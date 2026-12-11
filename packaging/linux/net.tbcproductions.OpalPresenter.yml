@@ -49,7 +49,7 @@ modules:
       - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
       # Installs the toolchain pinned in rust-toolchain.toml.
       - .cargo-home/bin/rustup toolchain install
-      - .cargo-home/bin/cargo build --release --locked -p opal-presenter -p opal-mcp-stdio --features opal-presenter/video
+      - .cargo-home/bin/cargo build --release --locked --config 'profile.release.package.opal-ui-slint.codegen-units=16' -p opal-presenter -p opal-mcp-stdio --features opal-presenter/video
       - install -Dm755 target/release/opal-presenter /app/bin/opal-presenter
       - install -Dm755 target/release/opal-mcp-stdio /app/bin/opal-mcp-stdio
       - install -Dm644 packaging/linux/net.tbcproductions.OpalPresenter.desktop /app/share/applications/net.tbcproductions.OpalPresenter.desktop
