@@ -1,0 +1,2100 @@
+// The words page's ribbon: Home (undo, the clipboard, the words' font and
+// marks, styles, find and replace), Insert (sections, slides, breaks,
+// chords and symbols), Design (the Theme, and the slide's text,
+// background, effects and footer), Transitions, Layout (where the words
+// sit on the slide), Chords for songs, and Review (spelling).
+//
+// The slide settings (Design, Transitions and Layout) apply to the slide
+// the cursor is in, its section or every slide, as Apply to says. A button
+// whose value differs from the Theme's has an accent dot.
+//
+// The flyouts the buttons open are drawn over the window by
+// `RibbonFlyoutHost`, by the button that opened them.
+
+import { Button, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { AnchorGrid, Flyout, FocusRing, NumberField, ToggleSwitch } from "@opal-fluent/widgets.slint";
+import { Gallery, GalleryGrid, RibbonButton, RibbonFlyouts, RibbonGroup, RibbonRow, RibbonSeparator, RibbonSize, RibbonSplitButton, RibbonStack, RibbonStrip, RibbonTabs } from "@opal-fluent/ribbon.slint";
+import { Icons } from "icons.slint";
+import { EditorModel, SlideModel } from "editor-model.slint";
+import { Amount, BackgroundControls, Row, Segmented, ThemeEditorModel, TypographyControls } from "theme-editor.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// Asks the words sheet to do `action` ("cut", "copy", "paste", or "type"
+// with `text`).
+export global SheetRequests {
+    public function send(action: string, text: string) {
+        EditorModel.sheet-action = action;
+        EditorModel.sheet-text = text;
+        EditorModel.sheet-request += 1;
+    }
+}
+
+// Whether a value differs from the Theme on this slide, at any scope: a
+// key ("width"), or a group of them ("g-background", as
+// `SlideModel.changed-keys` lists them).
+global Changed {
+    public pure function key(key: string) -> bool {
+        SlideModel.changed-keys.replace-all("," + key + ",", "") != SlideModel.changed-keys
+    }
+}
+
+// Whether the words can be formatted where the cursor is.
+global Can {
+    out property <bool> format: EditorModel.can-format && !EditorModel.read-only;
+    out property <bool> edit: !EditorModel.read-only;
+    out property <bool> slide: SlideModel.available && !EditorModel.read-only;
+    out property <bool> words: Can.slide && SlideModel.has-words;
+}
+
+// A mark for the words at the cursor (bold, italic…): an icon button,
+// checked when the words have it.
+component MarkButton inherits RibbonButton {
+    in property <string> change;
+    in property <int> mark: -1;
+    size: RibbonSize.icon;
+    enabled: Can.format;
+    checked: root.mark >= 0 && root.enabled && EditorModel.marks-on[root.mark];
+    clicked => {
+        EditorModel.format(0, root.change);
+    }
+}
+
+// Opens flyout `name` under the button. A click runs `opening` first;
+// a request from the keyboard doesn't, so it keeps what the key set.
+// (Set `opening`, never `clicked`: a `clicked` here would replace the
+// one that opens the flyout.)
+component FlyoutButton inherits RibbonButton {
+    in property <string> name;
+    callback opening();
+    opens: true;
+    checked: RibbonFlyouts.open == root.name;
+    clicked => {
+        root.opening();
+        root.toggle-flyout();
+    }
+
+    function toggle-flyout() {
+        RibbonFlyouts.toggle(root.name, { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+    }
+
+    property <string> requested: RibbonFlyouts.requested;
+    changed requested => {
+        if self.requested == root.name {
+            RibbonFlyouts.requested = "";
+            if RibbonFlyouts.open != root.name {
+                root.toggle-flyout();
+            }
+        }
+    }
+}
+
+// Which slides a change is for, as a button showing the choice with a
+// menu of the three and Reset to Theme.
+component ApplyTo inherits RibbonGroup {
+    label: EditorModel.ribbon.group-apply-to;
+
+    property <string> current: SlideModel.scopes[SlideModel.scope];
+
+    menu := ChoiceMenu {
+        right-click: Can.slide;
+        choices: Menus.join([
+            Menus.ticked-list(SlideModel.scopes, SlideModel.scope, 0, "scope:"),
+            [
+                { separator: true },
+                { id: "reset", text: SlideModel.labels.reset-scope, disabled: !SlideModel.can-reset },
+            ],
+        ]);
+        chosen(id) => {
+            if id.starts-with("scope:") {
+                SlideModel.scope = id.replace-all("scope:", "").to-float();
+                SlideModel.scope-chosen(SlideModel.scope);
+            } else if id == "reset" {
+                SlideModel.reset-scope();
+            }
+        }
+
+        RibbonButton {
+            size: RibbonSize.large;
+            icon: SlideModel.scope == 0 ? Icons.slide-add : SlideModel.scope == 1 ? Icons.heading : Icons.words;
+            label: root.current;
+            tip: SlideModel.labels.apply-to;
+            opens: true;
+            enabled: Can.slide;
+            min-width: 76px;
+            max-width: 150px;
+            clicked => {
+                menu.open({ x: self.x, y: self.y + self.height });
+            }
+        }
+    }
+}
+
+// Home: undo, the clipboard, the words' font and marks, styles, and find
+// and replace.
+component HomeTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-undo;
+        RibbonStack {
+            RibbonButton {
+                icon: Icons.undo;
+                label: EditorModel.undo-text;
+                size: RibbonSize.icon;
+                enabled: EditorModel.can-undo;
+                clicked => {
+                    EditorModel.undo();
+                }
+            }
+
+            RibbonButton {
+                icon: Icons.redo;
+                label: EditorModel.redo-text;
+                size: RibbonSize.icon;
+                enabled: EditorModel.can-redo;
+                clicked => {
+                    EditorModel.redo();
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-clipboard;
+        RibbonButton {
+            icon: Icons.paste;
+            label: EditorModel.ribbon.paste;
+            size: RibbonSize.large;
+            enabled: Can.edit && EditorModel.clipboard-has-text;
+            clicked => {
+                SheetRequests.send("paste", "");
+            }
+        }
+
+        RibbonStack {
+            RibbonButton {
+                icon: Icons.cut;
+                label: EditorModel.ribbon.cut;
+                enabled: Can.edit && EditorModel.words-selected;
+                clicked => {
+                    SheetRequests.send("cut", "");
+                    EditorModel.clipboard-has-text = true;
+                }
+            }
+
+            RibbonButton {
+                icon: Icons.copy;
+                label: EditorModel.ribbon.copy;
+                enabled: EditorModel.words-selected;
+                clicked => {
+                    SheetRequests.send("copy", "");
+                    EditorModel.clipboard-has-text = true;
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-font;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 2px;
+                height: 32px;
+                FontPicker {
+                    width: 150px;
+                    fonts: SlideModel.fonts;
+                    // The font in use: the words' own, else the slide's.
+                    current: EditorModel.run-font;
+                    current-index: SlideModel.text.font-index;
+                    enabled: Can.format;
+                    label: EditorModel.font-label;
+                    chosen(index, name) => {
+                        EditorModel.format-value(0, "font", name);
+                    }
+                }
+
+                NumberField {
+                    value: EditorModel.run-size.is-float() ? EditorModel.run-size.to-float() : EditorModel.words-points;
+                    can-clear: true;
+                    minimum: 4;
+                    maximum: 400;
+                    step: 1;
+                    field-width: 40px;
+                    enabled: Can.format;
+                    label: EditorModel.size-label;
+                    edited(v) => {
+                        EditorModel.format-value(0, "size", round(v));
+                    }
+                    cleared => {
+                        EditorModel.format-value(0, "size", "");
+                    }
+                }
+
+                RibbonButton {
+                    icon: Icons.grow;
+                    label: EditorModel.ribbon.grow;
+                    size: RibbonSize.icon;
+                    enabled: Can.format;
+                    clicked => {
+                        EditorModel.format(0, "grow");
+                    }
+                }
+
+                RibbonButton {
+                    icon: Icons.shrink;
+                    label: EditorModel.ribbon.shrink;
+                    size: RibbonSize.icon;
+                    enabled: Can.format;
+                    clicked => {
+                        EditorModel.format(0, "shrink");
+                    }
+                }
+
+                case-menu := ChoiceMenu {
+                    right-click: Can.format;
+                    choices: [
+                        { id: "all-caps", text: EditorModel.all-caps-text, checkable: true, checked: EditorModel.marks-on[6] },
+                        { id: "small-caps", text: EditorModel.small-caps-text, checkable: true, checked: EditorModel.marks-on[7] },
+                    ];
+                    chosen(id) => {
+                        EditorModel.format(0, id);
+                    }
+
+                    RibbonButton {
+                        icon: Icons.change-case;
+                        label: EditorModel.ribbon.change-case;
+                        size: RibbonSize.icon;
+                        opens: true;
+                        enabled: Can.format;
+                        checked: Can.format && (EditorModel.marks-on[6] || EditorModel.marks-on[7]);
+                        clicked => {
+                            case-menu.open({ x: self.x, y: self.y + self.height });
+                        }
+                    }
+                }
+
+                MarkButton {
+                    icon: Icons.clear-formatting;
+                    label: EditorModel.clear-formatting-text;
+                    change: "clear";
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 2px;
+                height: 28px;
+                alignment: start;
+                MarkButton {
+                    icon: Icons.bold;
+                    label: EditorModel.bold-text;
+                    change: "bold";
+                    mark: 0;
+                }
+
+                MarkButton {
+                    icon: Icons.italic;
+                    label: EditorModel.italic-text;
+                    change: "italic";
+                    mark: 1;
+                }
+
+                MarkButton {
+                    icon: Icons.underline;
+                    label: EditorModel.underline-text;
+                    change: "underline";
+                    mark: 2;
+                }
+
+                MarkButton {
+                    icon: Icons.strikethrough;
+                    label: EditorModel.strikethrough-text;
+                    change: "strikethrough";
+                    mark: 3;
+                }
+
+                MarkButton {
+                    icon: Icons.subscript;
+                    label: EditorModel.subscript-text;
+                    change: "subscript";
+                    mark: 5;
+                }
+
+                MarkButton {
+                    icon: Icons.superscript;
+                    label: EditorModel.superscript-text;
+                    change: "superscript";
+                    mark: 4;
+                }
+
+                ColourPicker {
+                    compact: true;
+                    icon: Icons.text-colour;
+                    hex: EditorModel.run-colour;
+                    enabled: Can.format;
+                    can-clear: true;
+                    label: EditorModel.colour-label;
+                    picked(hex) => {
+                        EditorModel.format-value(0, "colour", hex);
+                    }
+                    changed(hex) => {
+                        EditorModel.format-value(0, "colour", hex);
+                    }
+                }
+
+                ColourPicker {
+                    compact: true;
+                    icon: Icons.highlight;
+                    hex: EditorModel.run-highlight;
+                    enabled: Can.format;
+                    can-clear: true;
+                    label: EditorModel.highlight-label;
+                    picked(hex) => {
+                        EditorModel.format-value(0, "highlight", hex);
+                    }
+                    changed(hex) => {
+                        EditorModel.format-value(0, "highlight", hex);
+                    }
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-styles;
+        horizontal-stretch: 1;
+        max-width: 560px;
+        styles := Gallery {
+            items: EditorModel.style-items;
+            label: EditorModel.ribbon.group-styles;
+            more-text: EditorModel.ribbon.all-styles;
+            pictured: false;
+            tile-width: 92px;
+            enabled: Can.format;
+            chosen(i) => {
+                EditorModel.style-peek(-1);
+                EditorModel.style-index = i + 1;
+                EditorModel.format(0, "style");
+            }
+            peek(i) => {
+                EditorModel.style-peek(i);
+            }
+            flyout: "styles";
+            open: RibbonFlyouts.open == "styles";
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-editing;
+        RibbonStack {
+            FlyoutButton {
+                name: "find";
+                icon: Icons.search;
+                label: EditorModel.ribbon.find;
+                opens: false;
+                opening => {
+                    RibbonFlyouts.find-field = "find";
+                }
+            }
+        }
+    }
+}
+
+// Insert: a section, a new slide, an optional break, and for songs a
+// chord; symbols.
+component InsertTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-slides;
+        // A flyout rather than a menu: its Automatic numbering switch
+        // leaves it open.
+        if EditorModel.kind == "song": FlyoutButton {
+            name: "section";
+            icon: Icons.section;
+            label: EditorModel.ribbon.section;
+            tip: EditorModel.insert-section-text;
+            size: RibbonSize.large;
+            enabled: Can.edit;
+        }
+
+        RibbonButton {
+            icon: Icons.slide-add;
+            label: EditorModel.ribbon.new-slide;
+            tip: EditorModel.new-slide-text;
+            size: RibbonSize.large;
+            enabled: Can.edit;
+            clicked => {
+                EditorModel.insert-slide();
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.optional-break;
+            label: EditorModel.ribbon.optional-break;
+            tip: EditorModel.optional-break-text;
+            size: RibbonSize.large;
+            enabled: Can.edit;
+            clicked => {
+                EditorModel.insert-break();
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-symbols;
+        FlyoutButton {
+            name: "symbol";
+            icon: Icons.symbol;
+            label: EditorModel.ribbon.symbol;
+            size: RibbonSize.large;
+            enabled: Can.edit;
+        }
+
+        // The service's date, in the format chosen: it shows the date of
+        // the service the slides are in.
+        if EditorModel.kind == "slides": date-menu := ChoiceMenu {
+            right-click: Can.edit;
+            choices: Menus.join([
+                Menus.list(EditorModel.date-choices, 0, "date:"),
+                [
+                    { separator: true, hidden: EditorModel.date-time == "" },
+                    { id: "time", text: EditorModel.date-time, hidden: EditorModel.date-time == "" },
+                ],
+            ]);
+            chosen(id) => {
+                if id.starts-with("date:") {
+                    SheetRequests.send("type", EditorModel.date-codes[id.replace-all("date:", "").to-float()]);
+                } else if id == "time" {
+                    SheetRequests.send("type", EditorModel.date-time-code);
+                }
+            }
+
+            RibbonButton {
+                icon: Icons.calendar;
+                label: EditorModel.ribbon.date;
+                tip: EditorModel.date-text;
+                size: RibbonSize.large;
+                opens: true;
+                enabled: Can.edit;
+                clicked => {
+                    date-menu.open({ x: self.x, y: self.y + self.height });
+                }
+            }
+        }
+    }
+}
+
+// The slide's text in the Design tab: its font and size, and a short
+// flyout each for Typography, Paragraph, Outline and Shadow.
+component SlideTextGroup inherits RibbonGroup {
+    label: EditorModel.ribbon.group-slide-text;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 2px;
+            height: 32px;
+            FontPicker {
+                width: 150px;
+                fonts: SlideModel.fonts;
+                current-index: SlideModel.text.font-index;
+                enabled: Can.words;
+                label: EditorModel.ribbon.slide-font;
+                chosen(index, name) => {
+                    SlideModel.text-choice("font", index);
+                }
+            }
+
+            NumberField {
+                value: SlideModel.text.size;
+                minimum: 4;
+                maximum: 400;
+                step: 1;
+                field-width: 40px;
+                enabled: Can.words;
+                label: EditorModel.ribbon.slide-size;
+                edited(v) => {
+                    SlideModel.text-number("size", v, true);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 2px;
+            height: 28px;
+            alignment: start;
+            FlyoutButton {
+                name: "text-typography";
+                icon: Icons.formatting;
+                label: EditorModel.ribbon.typography;
+                size: RibbonSize.icon;
+                enabled: Can.words;
+                changed: Changed.key("g-type");
+            }
+
+            FlyoutButton {
+                name: "text-paragraph";
+                icon: Icons.paragraph;
+                label: EditorModel.ribbon.paragraph;
+                size: RibbonSize.icon;
+                enabled: Can.words;
+                changed: Changed.key("g-paragraph");
+            }
+
+            RibbonSplitButton {
+                icon: Icons.text-effects;
+                label: EditorModel.ribbon.outline;
+                more-tip: EditorModel.ribbon.outline-options;
+                size: RibbonSize.icon;
+                enabled: Can.words;
+                checked: SlideModel.text.outline;
+                open: RibbonFlyouts.open == "text-outline";
+                changed: Changed.key("g-outline");
+                clicked => {
+                    SlideModel.text-flag("outline", !SlideModel.text.outline);
+                }
+                more => {
+                    RibbonFlyouts.toggle("text-outline", { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+                }
+
+                property <string> requested: RibbonFlyouts.requested;
+                changed requested => {
+                    if self.requested == "text-outline" {
+                        RibbonFlyouts.requested = "";
+                        if RibbonFlyouts.open != "text-outline" {
+                            self.more();
+                        }
+                    }
+                }
+            }
+
+            RibbonSplitButton {
+                icon: Icons.shadow;
+                label: EditorModel.ribbon.shadow;
+                more-tip: EditorModel.ribbon.shadow-options;
+                size: RibbonSize.icon;
+                enabled: Can.words;
+                checked: SlideModel.text.shadow;
+                open: RibbonFlyouts.open == "text-shadow";
+                changed: Changed.key("g-shadow");
+                clicked => {
+                    SlideModel.text-flag("shadow", !SlideModel.text.shadow);
+                }
+                more => {
+                    RibbonFlyouts.toggle("text-shadow", { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+                }
+
+                property <string> requested: RibbonFlyouts.requested;
+                changed requested => {
+                    if self.requested == "text-shadow" {
+                        RibbonFlyouts.requested = "";
+                        if RibbonFlyouts.open != "text-shadow" {
+                            self.more();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Design: the Theme, the slide's text, and its background, effects and
+// footer.
+component DesignTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    ApplyTo { }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-themes;
+        horizontal-stretch: 1;
+        max-width: 620px;
+        Gallery {
+            items: EditorModel.theme-items;
+            label: EditorModel.ribbon.group-themes;
+            more-text: EditorModel.ribbon.all-themes;
+            // 16:9 pictures that fit the ribbon's height.
+            tile-width: 84px;
+            enabled: Can.edit;
+            chosen(i) => {
+                EditorModel.theme-peek(-1);
+                EditorModel.theme-chosen(i);
+            }
+            peek(i) => {
+                EditorModel.theme-peek(i);
+            }
+            flyout: "themes";
+            open: RibbonFlyouts.open == "themes";
+        }
+    }
+
+    RibbonSeparator { }
+
+    SlideTextGroup { }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-slide-look;
+        FlyoutButton {
+            name: "background";
+            icon: Icons.background;
+            label: EditorModel.ribbon.background;
+            size: RibbonSize.large;
+            enabled: Can.slide;
+            changed: Changed.key("g-background");
+        }
+
+        FlyoutButton {
+            name: "effects";
+            icon: Icons.effects;
+            label: EditorModel.ribbon.effects;
+            size: RibbonSize.large;
+            enabled: Can.slide && SlideModel.has-backdrop;
+            changed: Changed.key("g-effects");
+        }
+
+        RibbonSplitButton {
+            icon: Icons.footer;
+            label: EditorModel.ribbon.footer;
+            tip: SlideModel.labels.footer;
+            more-tip: EditorModel.ribbon.footer-options;
+            enabled: Can.slide;
+            checked: SlideModel.footer;
+            changed: Changed.key("footer");
+            clicked => {
+                SlideModel.footer-toggled(!SlideModel.footer);
+            }
+            more => {
+                RibbonFlyouts.toggle("footer", { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+            }
+
+            property <string> requested: RibbonFlyouts.requested;
+            changed requested => {
+                if self.requested == "footer" {
+                    self.more();
+                }
+            }
+        }
+    }
+}
+
+// Transitions: which one leads into the slide, which way it goes, how long
+// it takes, and a preview.
+component TransitionsTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    ApplyTo { }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-transition;
+        horizontal-stretch: 1;
+        max-width: 760px;
+        Gallery {
+            items: SlideModel.transition-items;
+            label: EditorModel.ribbon.group-transition;
+            more-text: EditorModel.ribbon.all-transitions;
+            pictured: false;
+            tile-width: 76px;
+            enabled: Can.slide;
+            chosen(i) => {
+                SlideModel.transition-peek(-1);
+                SlideModel.transition-chosen(i);
+            }
+            peek(i) => {
+                SlideModel.transition-peek(i);
+            }
+            flyout: "transitions";
+            open: RibbonFlyouts.open == "transitions";
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-timing;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                height: 32px;
+                spacing: 6px;
+                Text {
+                    width: 64px;
+                    text: EditorModel.ribbon.direction;
+                    color: SlideModel.directions.length > 0 ? FluentTheme.text-muted : FluentTheme.text-faint;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+
+                ComboBox {
+                    width: 116px;
+                    model: SlideModel.directions;
+                    current-index: SlideModel.direction;
+                    enabled: Can.slide && SlideModel.directions.length > 0 && SlideModel.transition > 0;
+                    accessible-label: EditorModel.ribbon.direction;
+                    selected => {
+                        SlideModel.direction-chosen(self.current-index);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                height: 32px;
+                spacing: 6px;
+                Text {
+                    width: 64px;
+                    text: EditorModel.ribbon.duration;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+
+                NumberField {
+                    value: SlideModel.transition-seconds;
+                    minimum: 0;
+                    maximum: 10;
+                    step: 0.25;
+                    decimals: 2;
+                    field-width: 48px;
+                    unit: EditorModel.ribbon.seconds;
+                    enabled: Can.slide && SlideModel.transition > 0;
+                    label: EditorModel.ribbon.duration;
+                    edited(v) => {
+                        SlideModel.transition-seconds-changed(v, true);
+                    }
+                }
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.play;
+            label: EditorModel.ribbon.preview;
+            size: RibbonSize.large;
+            enabled: SlideModel.available;
+            clicked => {
+                SlideModel.preview-transition();
+            }
+        }
+    }
+}
+
+// Layout: where the words sit on the slide and how they line up, the box's
+// size, its margins, turn and opacity, and the slide's layout.
+component LayoutTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    ApplyTo { }
+
+    RibbonSeparator { }
+
+    // Custom slides: where the chosen box is and how big, as percentages
+    // of the slide, kept in step while it is dragged; typing moves it.
+    if SlideModel.placeable: RibbonGroup {
+        label: EditorModel.ribbon.position;
+        HorizontalLayout {
+            spacing: 14px;
+            for column[col] in 2: VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                for field[row] in [
+                    { label: col == 0 ? ThemeEditorModel.labels.left : ThemeEditorModel.labels.box-width, value: col == 0 ? SlideModel.place.x : SlideModel.place.w },
+                    { label: col == 0 ? ThemeEditorModel.labels.top : ThemeEditorModel.labels.box-height, value: col == 0 ? SlideModel.place.y : SlideModel.place.h },
+                ]: HorizontalLayout {
+                    height: 32px;
+                    spacing: 6px;
+                    Text {
+                        width: col == 0 ? 16px : 48px;
+                        text: field.label;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        vertical-alignment: center;
+                    }
+
+                    NumberField {
+                        value: round(field.value * 1000) / 10;
+                        minimum: 0;
+                        maximum: 100;
+                        step: 1;
+                        decimals: 1;
+                        unit: "%";
+                        field-width: 44px;
+                        enabled: SlideModel.place-shown && Can.slide;
+                        label: field.label;
+                        edited(v) => {
+                            // Typed fields go X, Y, width, height.
+                            SlideModel.place-typed(col == 0 ? row : 2 + row, v);
+                        }
+                    }
+                }
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.reset;
+            label: SlideModel.labels.reset-place;
+            tip: SlideModel.labels.reset-place-tip;
+            size: RibbonSize.large;
+            max-width: 84px;
+            enabled: SlideModel.placed && Can.slide;
+            clicked => {
+                SlideModel.place-reset();
+            }
+        }
+    }
+
+    if SlideModel.placeable: RibbonSeparator { }
+
+    RibbonGroup {
+        label: SlideModel.placeable ? EditorModel.ribbon.paragraph : EditorModel.ribbon.position;
+        if !SlideModel.placeable: AnchorGrid {
+            cell: 18px;
+            gap: 3px;
+            px: SlideModel.box.anchor-x;
+            py: SlideModel.box.anchor-y;
+            label: SlideModel.labels.anchor;
+            names: ThemeEditorModel.anchor-names;
+            enabled: Can.words;
+            chosen(x, y) => {
+                SlideModel.anchor-chosen(x, y);
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Segmented {
+                width: 128px;
+                height: 28px;
+                icons: [Icons.align-left, Icons.align-centre, Icons.align-right, Icons.align-justify];
+                items: ThemeEditorModel.aligns;
+                current: SlideModel.text.align-index;
+                label: ThemeEditorModel.labels.align;
+                enabled: Can.words;
+                chosen(i) => {
+                    SlideModel.text-choice("align", i);
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                height: 32px;
+                Segmented {
+                    width: 96px;
+                    height: 28px;
+                    y: 2px;
+                    icons: [Icons.align-top, Icons.align-middle, Icons.align-bottom];
+                    items: ThemeEditorModel.valigns;
+                    current: SlideModel.text.valign-index;
+                    label: ThemeEditorModel.labels.valign;
+                    enabled: Can.words;
+                    chosen(i) => {
+                        SlideModel.text-choice("valign", i);
+                    }
+                }
+
+                NumberField {
+                    value: SlideModel.text.line-height;
+                    minimum: 0.5;
+                    maximum: 3;
+                    step: 0.05;
+                    decimals: 2;
+                    field-width: 52px;
+                    enabled: Can.words;
+                    label: EditorModel.ribbon.line-spacing;
+                    edited(v) => {
+                        SlideModel.text-number("line-height", v, true);
+                    }
+                }
+            }
+        }
+    }
+
+    // Songs: the box's size (custom slides type it under Position).
+    if !SlideModel.placeable: RibbonSeparator { }
+
+    if !SlideModel.placeable: RibbonGroup {
+        label: EditorModel.ribbon.group-size;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            for field in [
+                { key: "width", label: EditorModel.ribbon.width, value: SlideModel.box.width },
+                { key: "height", label: EditorModel.ribbon.height, value: SlideModel.box.height },
+            ]: HorizontalLayout {
+                height: 32px;
+                spacing: 6px;
+                Text {
+                    width: 52px;
+                    text: field.label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+
+                NumberField {
+                    value: field.value;
+                    minimum: 5;
+                    maximum: 100;
+                    step: 1;
+                    unit: "%";
+                    field-width: 40px;
+                    enabled: Can.words;
+                    label: field.label;
+                    edited(v) => {
+                        SlideModel.box-changed(field.key, v, true);
+                    }
+                }
+
+                if Changed.key(field.key): Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    y: 13px;
+                    border-radius: 3px;
+                    background: FluentTheme.accent;
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-arrange;
+        // Custom slides place their boxes instead.
+        if !SlideModel.placeable: FlyoutButton {
+            name: "margins";
+            icon: Icons.margins;
+            label: EditorModel.ribbon.margins;
+            size: RibbonSize.large;
+            enabled: Can.words;
+            changed: Changed.key("g-margins");
+        }
+
+        FlyoutButton {
+            name: "rotate";
+            icon: Icons.rotate;
+            label: EditorModel.ribbon.rotate;
+            size: RibbonSize.large;
+            enabled: Can.words;
+            changed: Changed.key("rotation");
+        }
+
+        FlyoutButton {
+            name: "opacity";
+            icon: Icons.opacity;
+            label: EditorModel.ribbon.opacity;
+            size: RibbonSize.large;
+            enabled: Can.words;
+            changed: Changed.key("opacity");
+        }
+    }
+
+    // A song's layouts; custom slides have one.
+    if EditorModel.kind == "song": RibbonSeparator { }
+
+    if EditorModel.kind == "song": RibbonGroup {
+        label: EditorModel.ribbon.group-layout;
+        layout-menu := ChoiceMenu {
+            right-click: Can.slide && SlideModel.layouts.length > 1;
+            choices: Menus.ticked-list(SlideModel.layouts, SlideModel.layout, 0, "layout:");
+            chosen(id) => {
+                SlideModel.layout-chosen(id.replace-all("layout:", "").to-float());
+            }
+
+            RibbonButton {
+                icon: Icons.slide-layout;
+                label: EditorModel.ribbon.slide-layout;
+                tip: SlideModel.layouts[SlideModel.layout];
+                size: RibbonSize.large;
+                opens: true;
+                enabled: Can.slide && SlideModel.layouts.length > 1;
+                changed: Changed.key("layout");
+                clicked => {
+                    layout-menu.open({ x: self.x, y: self.y + self.height });
+                }
+            }
+        }
+    }
+}
+
+// Chords, for songs: shown or hidden, and moved up or down.
+component ChordsTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-chords;
+        FlyoutButton {
+            name: "chord";
+            icon: Icons.chord;
+            label: EditorModel.ribbon.insert-chord;
+            size: RibbonSize.large;
+            enabled: Can.edit;
+        }
+
+        RibbonButton {
+            icon: Icons.chords;
+            label: EditorModel.ribbon.show-chords;
+            tip: EditorModel.chords-shown ? EditorModel.chords-hide-text : EditorModel.chords-show-text;
+            size: RibbonSize.large;
+            checked: EditorModel.chords-shown;
+            clicked => {
+                EditorModel.toggle-chords();
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-transpose;
+        RibbonButton {
+            icon: Icons.transpose-down;
+            label: EditorModel.ribbon.transpose-down;
+            tip: EditorModel.transpose-down-text;
+            size: RibbonSize.large;
+            enabled: EditorModel.can-transpose && Can.edit;
+            clicked => {
+                EditorModel.transpose(-1, false);
+            }
+        }
+
+        Rectangle {
+            min-width: 52px;
+            accessible-role: text;
+            accessible-label: EditorModel.key-label;
+            accessible-value: key-text.text;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                key-text := Text {
+                    text: EditorModel.transpose-key == "" ? EditorModel.no-key-text : EditorModel.transpose-key;
+                    color: EditorModel.transpose-key != "" ? FluentTheme.text : FluentTheme.text-muted;
+                    font-size: TypeScale.subtitle;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    accessible-role: none;
+                }
+
+                Text {
+                    text: EditorModel.key-label;
+                    color: FluentTheme.text-faint;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    accessible-role: none;
+                }
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.transpose-up;
+            label: EditorModel.ribbon.transpose-up;
+            tip: EditorModel.transpose-up-text;
+            size: RibbonSize.large;
+            enabled: EditorModel.can-transpose && Can.edit;
+            clicked => {
+                EditorModel.transpose(1, false);
+            }
+        }
+    }
+}
+
+// Review: the next misspelt word.
+component ReviewTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-proofing;
+        RibbonButton {
+            icon: Icons.spelling;
+            label: EditorModel.ribbon.spelling;
+            size: RibbonSize.large;
+            clicked => {
+                EditorModel.next-misspelling();
+            }
+        }
+    }
+}
+
+// The ribbon: its tabs, and the chosen tab's groups under them. Too narrow
+// for a tab's groups, it scrolls sideways rather than squashing them.
+export component EditorRibbon inherits VerticalLayout {
+    spacing: 0;
+
+    RibbonTabs {
+        label: EditorModel.ribbon.ribbon;
+        current <=> EditorModel.ribbon-tab;
+        titles: EditorModel.kind == "song" ? [
+            EditorModel.ribbon.tab-home,
+            EditorModel.ribbon.tab-insert,
+            EditorModel.ribbon.tab-design,
+            EditorModel.ribbon.tab-transitions,
+            EditorModel.ribbon.tab-layout,
+            EditorModel.ribbon.tab-chords,
+            EditorModel.ribbon.tab-review,
+        ] : [
+            EditorModel.ribbon.tab-home,
+            EditorModel.ribbon.tab-insert,
+            EditorModel.ribbon.tab-design,
+            EditorModel.ribbon.tab-transitions,
+            EditorModel.ribbon.tab-layout,
+            EditorModel.ribbon.tab-review,
+        ];
+        ids: EditorModel.kind == "song" ? ["home", "insert", "design", "transitions", "layout", "chords", "review"] : ["home", "insert", "design", "transitions", "layout", "review"];
+        chosen => {
+            RibbonFlyouts.close();
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    RibbonStrip {
+        if EditorModel.ribbon-tab == "home": HomeTab { }
+        if EditorModel.ribbon-tab == "insert": InsertTab { }
+        if EditorModel.ribbon-tab == "design": DesignTab { }
+        if EditorModel.ribbon-tab == "transitions": TransitionsTab { }
+        if EditorModel.ribbon-tab == "layout": LayoutTab { }
+        if EditorModel.ribbon-tab == "chords" && EditorModel.kind == "song": ChordsTab { }
+        if EditorModel.ribbon-tab == "review": ReviewTab { }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// A row of the section flyout, drawn as a menu's: a tick (for a switch),
+// the words, the hover fill.
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> checkable;
+    in property <bool> checked;
+    callback activated();
+
+    height: 32px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed ? FluentTheme.pressed : touch.has-hover || focus.has-focus ? FluentTheme.tab-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        root.activated();
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 8px;
+        Rectangle {
+            width: 16px;
+            if root.checkable && root.checked: Image {
+                source: Icons.tick;
+                colorize: FluentTheme.text;
+                width: 16px;
+                height: 16px;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.activated();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// The section flyout: each section type, then Automatic numbering, which
+// switches without closing it.
+component SectionMenu inherits VerticalLayout {
+    padding: 4px;
+    spacing: 0;
+    accessible-role: list;
+
+    for type[i] in EditorModel.section-types: MenuRow {
+        text: type;
+        activated => {
+            RibbonFlyouts.close();
+            EditorModel.insert-section(i);
+        }
+    }
+
+    Rectangle {
+        height: 9px;
+        Rectangle {
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+    }
+
+    MenuRow {
+        text: EditorModel.section-numbering-label;
+        checkable: true;
+        checked: EditorModel.section-numbering;
+        activated => {
+            EditorModel.section-numbering-toggled();
+        }
+    }
+}
+
+component FindPanel inherits VerticalLayout {
+    padding: 14px;
+    spacing: 10px;
+
+    // The keyboard goes where Find & Replace was asked for: Ctrl+F (Cmd+F)
+    // in Find, the replace shortcut in Replace with.
+    function take-keyboard() {
+        if RibbonFlyouts.find-field == "replace" && !EditorModel.read-only {
+            replace-field.focus();
+            replace-field.select-all();
+        } else {
+            find-field.focus();
+            find-field.select-all();
+        }
+    }
+
+    property <int> asked: RibbonFlyouts.find-focus;
+    changed asked => {
+        root.take-keyboard();
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        find-field := LineEdit {
+            text <=> EditorModel.find-text;
+            placeholder-text: EditorModel.ribbon.find-label;
+            accessible-label: EditorModel.ribbon.find-label;
+            accepted => {
+                EditorModel.find(true);
+            }
+            init => {
+                root.take-keyboard();
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.chevron-up;
+            label: EditorModel.ribbon.find-previous;
+            size: RibbonSize.icon;
+            height: 32px;
+            enabled: EditorModel.find-text != "";
+            clicked => {
+                EditorModel.find(false);
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.chevron-down;
+            label: EditorModel.ribbon.find-next;
+            size: RibbonSize.icon;
+            height: 32px;
+            enabled: EditorModel.find-text != "";
+            clicked => {
+                EditorModel.find(true);
+            }
+        }
+    }
+
+    // Hidden, not left out, so the keyboard can be put in it.
+    HorizontalLayout {
+        visible: !EditorModel.read-only;
+        max-height: EditorModel.read-only ? 0px : 100px;
+        spacing: 6px;
+        replace-field := LineEdit {
+            text <=> EditorModel.replace-text;
+            placeholder-text: EditorModel.ribbon.replace-label;
+            accessible-label: EditorModel.ribbon.replace-label;
+            accepted => {
+                EditorModel.replace-one();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: EditorModel.find-message;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+
+        if !EditorModel.read-only: Button {
+            text: EditorModel.ribbon.replace-one;
+            enabled: EditorModel.find-text != "";
+            clicked => {
+                EditorModel.replace-one();
+            }
+        }
+
+        if !EditorModel.read-only: Button {
+            text: EditorModel.ribbon.replace-all;
+            enabled: EditorModel.find-text != "";
+            clicked => {
+                EditorModel.replace-all();
+            }
+        }
+    }
+}
+
+// The symbols the Symbol button offers.
+component SymbolPanel inherits VerticalLayout {
+    property <[string]> symbols: ["©", "℗", "®", "™", "–", "—", "…", "•", "·", "“", "”", "‘", "’", "«", "»", "¡", "¿", "°", "±", "×", "÷", "½", "¼", "¾", "♪", "♭", "♯", "†", "§", "¶", "€", "£", "←", "→", "↑", "↓"];
+    property <int> columns: 9;
+    padding: 10px;
+
+    Rectangle {
+        height: ceil(root.symbols.length / root.columns) * 36px;
+        accessible-role: list;
+        accessible-label: EditorModel.ribbon.symbol;
+        for symbol[i] in root.symbols: Rectangle {
+            x: mod(i, root.columns) * 36px;
+            y: floor(i / root.columns) * 36px;
+            width: 34px;
+            height: 34px;
+            border-radius: FluentTheme.control-radius;
+            background: touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+            accessible-role: button;
+            accessible-label: symbol;
+            accessible-action-default => {
+                SheetRequests.send("type", symbol);
+            }
+            Text {
+                text: symbol;
+                color: FluentTheme.text;
+                font-size: 17px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            touch := TouchArea {
+                clicked => {
+                    SheetRequests.send("type", symbol);
+                }
+            }
+        }
+    }
+}
+
+// A chord to type at the cursor, by its name.
+// A chord name is at most 10 characters.
+component ChordPanel inherits HorizontalLayout {
+    property <string> name;
+    property <string> kept;
+    padding: 14px;
+    spacing: 8px;
+
+    LineEdit {
+        text <=> root.name;
+        accessible-label: EditorModel.ribbon.chord-name;
+        edited(text) => {
+            if text.character-count > 10 {
+                self.text = root.kept;
+            } else {
+                root.kept = text;
+            }
+        }
+        accepted => {
+            if root.name.is-empty == false {
+                SheetRequests.send("type", "[" + root.name + "]");
+                RibbonFlyouts.close();
+            }
+        }
+        init => {
+            self.focus();
+        }
+    }
+
+    Button {
+        text: EditorModel.ribbon.insert-chord;
+        primary: true;
+        enabled: !root.name.is-empty;
+        clicked => {
+            SheetRequests.send("type", "[" + root.name + "]");
+            RibbonFlyouts.close();
+        }
+    }
+}
+
+// A labelled number with a slider, for the Layout tab's flyouts.
+component AmountRow inherits Row {
+    in property <float> value;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <string> unit;
+    marks: SlideModel.marks;
+    reset(key) => {
+        SlideModel.reset(key);
+    }
+    Amount {
+        label: root.label;
+        value: root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: 1;
+        unit: root.unit;
+        enabled: Can.words;
+        changed(v, final) => {
+            SlideModel.box-changed(root.key, v, final);
+        }
+    }
+}
+
+// The open ribbon flyout, over the window by the button that opened it.
+// Placed over the whole window.
+export component RibbonFlyoutHost inherits Rectangle {
+    if RibbonFlyouts.open == "find": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.find;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        FindPanel { }
+    }
+
+    if RibbonFlyouts.open == "section": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: 0;
+        card-width: 220px;
+        label: EditorModel.ribbon.section;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        SectionMenu { }
+    }
+
+    if RibbonFlyouts.open == "symbol": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 344px;
+        label: EditorModel.ribbon.symbol;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        SymbolPanel { }
+    }
+
+    if RibbonFlyouts.open == "chord": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 300px;
+        label: EditorModel.ribbon.chord-name;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        ChordPanel { }
+    }
+
+    if RibbonFlyouts.open == "styles": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 460px;
+        label: EditorModel.ribbon.all-styles;
+        dismissed => {
+            EditorModel.style-peek(-1);
+            RibbonFlyouts.close();
+        }
+        GalleryGrid {
+            query <=> RibbonFlyouts.search;
+            items: EditorModel.style-items;
+            shown-count: EditorModel.style-shown;
+            label: EditorModel.ribbon.group-styles;
+            search-label: EditorModel.ribbon.search-styles;
+            pictured: false;
+            tile-width: 108px;
+            chosen(i) => {
+                EditorModel.style-peek(-1);
+                EditorModel.style-index = i + 1;
+                EditorModel.format(0, "style");
+                RibbonFlyouts.close();
+            }
+            peek(i) => {
+                EditorModel.style-peek(i);
+            }
+            searched(text) => {
+                EditorModel.gallery-searched("styles", text);
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "themes": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 560px;
+        label: EditorModel.ribbon.all-themes;
+        dismissed => {
+            EditorModel.theme-peek(-1);
+            RibbonFlyouts.close();
+        }
+        GalleryGrid {
+            query <=> RibbonFlyouts.search;
+            items: EditorModel.theme-items;
+            shown-count: EditorModel.theme-shown;
+            label: EditorModel.ribbon.group-themes;
+            search-label: EditorModel.ribbon.search-themes;
+            tile-width: 128px;
+            chosen(i) => {
+                EditorModel.theme-peek(-1);
+                EditorModel.theme-chosen(i);
+                RibbonFlyouts.close();
+            }
+            peek(i) => {
+                EditorModel.theme-peek(i);
+            }
+            searched(text) => {
+                EditorModel.gallery-searched("themes", text);
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "transitions": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 440px;
+        label: EditorModel.ribbon.all-transitions;
+        dismissed => {
+            SlideModel.transition-peek(-1);
+            RibbonFlyouts.close();
+        }
+        GalleryGrid {
+            query <=> RibbonFlyouts.search;
+            items: SlideModel.transition-items;
+            shown-count: SlideModel.transition-shown;
+            label: EditorModel.ribbon.group-transition;
+            search-label: EditorModel.ribbon.search-transitions;
+            pictured: false;
+            tile-width: 84px;
+            chosen(i) => {
+                SlideModel.transition-peek(-1);
+                SlideModel.transition-chosen(i);
+                RibbonFlyouts.close();
+            }
+            peek(i) => {
+                SlideModel.transition-peek(i);
+            }
+            searched(text) => {
+                EditorModel.gallery-searched("transitions", text);
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "text-typography": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 420px;
+        label: EditorModel.ribbon.typography;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            TypographyControls {
+                part: "typography";
+                text: SlideModel.text;
+                fonts: SlideModel.fonts;
+                off: !Can.words;
+                marks: SlideModel.marks;
+                titled: false;
+                number(key, v, final) => {
+                    SlideModel.text-number(key, v, final);
+                }
+                flag(key, on) => {
+                    SlideModel.text-flag(key, on);
+                }
+                choice(key, i) => {
+                    SlideModel.text-choice(key, i);
+                }
+                colour(key, hex, alpha) => {
+                    SlideModel.text-colour(key, hex, alpha);
+                }
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "text-paragraph": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.paragraph;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            TypographyControls {
+                part: "paragraph";
+                text: SlideModel.text;
+                fonts: SlideModel.fonts;
+                off: !Can.words;
+                marks: SlideModel.marks;
+                titled: false;
+                number(key, v, final) => {
+                    SlideModel.text-number(key, v, final);
+                }
+                flag(key, on) => {
+                    SlideModel.text-flag(key, on);
+                }
+                choice(key, i) => {
+                    SlideModel.text-choice(key, i);
+                }
+                colour(key, hex, alpha) => {
+                    SlideModel.text-colour(key, hex, alpha);
+                }
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "text-outline": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.outline;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            TypographyControls {
+                part: "outline";
+                changed-groups: SlideModel.changed-groups;
+                reset-label: SlideModel.labels.reset-scope;
+                reset-group(group) => {
+                    SlideModel.reset-group(group);
+                }
+                text: SlideModel.text;
+                fonts: SlideModel.fonts;
+                off: !Can.words;
+                marks: SlideModel.marks;
+                titled: false;
+                number(key, v, final) => {
+                    SlideModel.text-number(key, v, final);
+                }
+                flag(key, on) => {
+                    SlideModel.text-flag(key, on);
+                }
+                choice(key, i) => {
+                    SlideModel.text-choice(key, i);
+                }
+                colour(key, hex, alpha) => {
+                    SlideModel.text-colour(key, hex, alpha);
+                }
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "text-shadow": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.shadow;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            TypographyControls {
+                part: "shadow";
+                changed-groups: SlideModel.changed-groups;
+                reset-label: SlideModel.labels.reset-scope;
+                reset-group(group) => {
+                    SlideModel.reset-group(group);
+                }
+                text: SlideModel.text;
+                fonts: SlideModel.fonts;
+                off: !Can.words;
+                marks: SlideModel.marks;
+                titled: false;
+                number(key, v, final) => {
+                    SlideModel.text-number(key, v, final);
+                }
+                flag(key, on) => {
+                    SlideModel.text-flag(key, on);
+                }
+                choice(key, i) => {
+                    SlideModel.text-choice(key, i);
+                }
+                colour(key, hex, alpha) => {
+                    SlideModel.text-colour(key, hex, alpha);
+                }
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "background": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.background;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            BackgroundControls {
+                kinds: SlideModel.kinds;
+                kind: SlideModel.kind;
+                code: SlideModel.code;
+                off: !Can.slide;
+                bg-colour: SlideModel.bg-colour;
+                bg-hex: SlideModel.bg-hex;
+                bg-alpha: SlideModel.bg-alpha;
+                gradient-type: SlideModel.gradient-type;
+                gradient-angle: SlideModel.gradient-angle;
+                gradient-centre-x: SlideModel.gradient-centre-x;
+                gradient-centre-y: SlideModel.gradient-centre-y;
+                stops: SlideModel.stops;
+                gradient-animated: SlideModel.gradient-animated;
+                gradient-motion: SlideModel.gradient-motion;
+                gradient-duration: SlideModel.gradient-duration;
+                media-name: SlideModel.media-name;
+                fit: SlideModel.fit;
+                focus-x: SlideModel.focus-x;
+                focus-y: SlideModel.focus-y;
+                marks: SlideModel.marks;
+                video-paused: ThemeEditorModel.video-paused;
+                video-can-play: ThemeEditorModel.video-can-play;
+                video-time: ThemeEditorModel.video-time;
+                video-start: SlideModel.video-start;
+                video-end: SlideModel.video-end;
+                video-length: ThemeEditorModel.video-length;
+                video-problem: SlideModel.video-problem;
+                video-note: ThemeEditorModel.video-caution;
+                media-title: SlideModel.media-title;
+                video-paused-toggled => {
+                    ThemeEditorModel.video-paused-toggled();
+                }
+                video-time-edited(key, text) => {
+                    SlideModel.video-time-edited(key, text);
+                }
+                kind-chosen(i) => {
+                    SlideModel.kind-chosen(i);
+                }
+                bg-colour-picked(hex, alpha) => {
+                    SlideModel.bg-colour-picked(hex, alpha);
+                }
+                gradient-type-chosen(i) => {
+                    SlideModel.gradient-type-chosen(i);
+                }
+                gradient-angle-changed(v, final) => {
+                    SlideModel.gradient-angle-changed(v, final);
+                }
+                gradient-centre-set(x, y) => {
+                    SlideModel.gradient-centre-set(x, y);
+                }
+                stop-colour-picked(i, hex, alpha) => {
+                    SlideModel.stop-colour-picked(i, hex, alpha);
+                }
+                stop-moved(i, at, final) => {
+                    SlideModel.stop-moved(i, at, final);
+                }
+                add-stop => {
+                    SlideModel.add-stop();
+                }
+                remove-stop(i) => {
+                    SlideModel.remove-stop(i);
+                }
+                gradient-animated-toggled(on) => {
+                    SlideModel.gradient-animated-toggled(on);
+                }
+                gradient-motion-chosen(i) => {
+                    SlideModel.gradient-motion-chosen(i);
+                }
+                gradient-duration-changed(v, final) => {
+                    SlideModel.gradient-duration-changed(v, final);
+                }
+                choose-media => {
+                    RibbonFlyouts.close();
+                    SlideModel.choose-media();
+                }
+                fit-chosen(i) => {
+                    SlideModel.fit-chosen(i);
+                }
+                focus-set(x, y) => {
+                    SlideModel.focus-set(x, y);
+                }
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "effects": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 360px;
+        label: EditorModel.ribbon.effects;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            for field in [
+                { key: "blur", label: SlideModel.labels.blur, value: SlideModel.effects.blur, max: 10, step: 0.5 },
+                { key: "brightness", label: SlideModel.labels.brightness, value: SlideModel.effects.brightness, max: 200, step: 5 },
+                { key: "contrast", label: SlideModel.labels.contrast, value: SlideModel.effects.contrast, max: 200, step: 5 },
+                { key: "saturation", label: SlideModel.labels.saturation, value: SlideModel.effects.saturation, max: 200, step: 5 },
+                { key: "greyscale", label: SlideModel.labels.greyscale, value: SlideModel.effects.greyscale, max: 100, step: 5 },
+                { key: "noise", label: SlideModel.labels.noise, value: SlideModel.effects.noise, max: 100, step: 5 },
+            ]: Row {
+                label: field.label;
+                help: field.key == "blur" ? SlideModel.labels.effects-help : "";
+                marks: SlideModel.marks;
+                key: field.key;
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+                Amount {
+                    label: field.label;
+                    value: field.value;
+                    minimum: 0;
+                    maximum: field.max;
+                    step: field.step;
+                    unit: "%";
+                    enabled: Can.slide && SlideModel.has-backdrop;
+                    changed(v, final) => {
+                        SlideModel.effect-changed(field.key, v, final);
+                    }
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "footer": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 360px;
+        label: EditorModel.ribbon.footer-options;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 12px;
+            Row {
+                label: SlideModel.labels.footer;
+                marks: SlideModel.marks;
+                key: "footer";
+                reset(key) => {
+                    SlideModel.reset(key);
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    ToggleSwitch {
+                        checked: SlideModel.footer;
+                        enabled: Can.slide;
+                        accessible-label: SlideModel.labels.footer;
+                        toggled => {
+                            SlideModel.footer-toggled(self.checked);
+                        }
+                    }
+                }
+            }
+
+            // A song's footer is set in its Theme and filled in from its
+            // details: shown here as the slide shows it.
+            if EditorModel.kind == "song": Rectangle {
+                min-height: preview-text.preferred-height + 20px;
+                border-radius: FluentTheme.control-radius;
+                background: #000000;
+                preview-text := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: SlideModel.footer-preview;
+                    color: #ffffffcc;
+                    font-size: TypeScale.caption;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+            }
+
+            if EditorModel.kind == "song": HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Button {
+                    text: EditorModel.ribbon.edit-in-theme;
+                    clicked => {
+                        RibbonFlyouts.close();
+                        EditorModel.edit-theme();
+                    }
+                }
+
+                Button {
+                    text: EditorModel.ribbon.song-details;
+                    clicked => {
+                        RibbonFlyouts.close();
+                        EditorModel.show-details();
+                    }
+                }
+            }
+
+            // Custom slides show their own footer text, never a template.
+            if EditorModel.kind != "song": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: SlideModel.labels.footer-text;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                }
+
+                TextEdit {
+                    height: 72px;
+                    text <=> SlideModel.footer-text;
+                    wrap: word-wrap;
+                    read-only: EditorModel.read-only;
+                    accessible-label: SlideModel.labels.footer-text;
+                    edited(text) => {
+                        SlideModel.footer-text-edited(text);
+                    }
+                }
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "margins": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.margins;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            AmountRow {
+                label: SlideModel.labels.margin-across;
+                key: "margin-x";
+                value: SlideModel.box.margin-x;
+                minimum: 0;
+                maximum: 45;
+                unit: "%";
+            }
+
+            AmountRow {
+                label: SlideModel.labels.margin-down;
+                key: "margin-y";
+                value: SlideModel.box.margin-y;
+                minimum: 0;
+                maximum: 45;
+                unit: "%";
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "rotate": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.rotate;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            AmountRow {
+                label: SlideModel.labels.rotation;
+                key: "rotation";
+                value: SlideModel.box.rotation;
+                minimum: -180;
+                maximum: 180;
+                unit: "°";
+            }
+        }
+    }
+
+    if RibbonFlyouts.open == "opacity": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 380px;
+        label: EditorModel.ribbon.opacity;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 14px;
+            AmountRow {
+                label: SlideModel.labels.opacity;
+                key: "opacity";
+                value: SlideModel.box.opacity;
+                minimum: 0;
+                maximum: 100;
+                unit: "%";
+            }
+        }
+    }
+
+}

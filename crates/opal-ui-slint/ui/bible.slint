@@ -1,0 +1,685 @@
+// The Bible panel: choose a translation and a passage, see its verses, and
+// show it live.
+//
+// A passage is typed ("Genesis 2:5-3:6"); the verses show in a table
+// underneath as they are found, while typing.
+// Rust fills `BibleModel` from `bible.list` and
+// `bible.passage`; showing runs `live.show_passage`.
+
+import { Button, ComboBox, LineEdit, ListView, ScrollView, Spinner } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { ActionCard, ActionRow, EmptyState, IconButton, InfoSeverity, Toolbar } from "@opal-fluent/widgets.slint";
+import { TourAnchor } from "tour.slint";
+import { Icons } from "icons.slint";
+import { DragModel } from "drag.slint";
+
+// A Bible that ships with Opal, as the empty Bible panel lists it.
+export struct BundledBible {
+    abbreviation: string,
+    name: string,
+    // 0 not installed (or waiting its turn), 1 installing, 2 installed.
+    state: int,
+    // What a screen reader says of its state, empty when not installing.
+    state-text: string,
+}
+
+export struct BibleVerse {
+    // "16", or "3:16" when a passage crosses chapters.
+    number: string,
+    text: string,
+    // The words with the words of Jesus in their colour and footnote
+    // letters raised, for light and dark appearances.
+    styled: styled-text,
+    styled-dark: styled-text,
+    // A section heading before the words, or empty.
+    heading: string,
+    selected: bool,
+}
+
+export global BibleModel {
+    // Whether the library has any Bibles.
+    in property <bool> has-bibles;
+    // Each Bible as shown ("WEB · World English Bible").
+    in property <[string]> bibles;
+    in-out property <int> bible-index;
+    in-out property <string> reference;
+    // Why the reference can't be shown, or empty.
+    in property <string> problem;
+    in property <InfoSeverity> problem-level;
+    // The passage found: its reference and verses.
+    in property <string> heading;
+    in property <[BibleVerse]> verses;
+    // The verses are search results (by their words), not a passage: each
+    // shows its reference above its words. They are chosen as a
+    // passage's verses are.
+    in property <bool> searching;
+    // How many verses are chosen in the table; none means all of them.
+    in property <int> chosen-count;
+    // The chosen verses' reference, or empty when none are chosen.
+    in property <string> chosen-reference;
+    // Every verse in the table, as a reference: what goes to the service,
+    // Preview or Live when none are chosen.
+    in property <string> shown-reference;
+    in property <string> select-all-text;
+    // A verse is clicked (`add`: Ctrl or ⌘ held; `extend`: Shift held).
+    callback verse-clicked(index: int, add: bool, extend: bool);
+    // The keyboard in the table: Shift+↑/↓ extends (`step` -1 or 1),
+    // Ctrl/⌘+A chooses all, Escape none.
+    callback extend-selection(step: int);
+    callback select-all();
+    // The verse table has the keyboard: Edit › Select all chooses them all.
+    in-out property <bool> table-has-keys;
+    // A key pressed in the verse table: whether it was Select all
+    // (Command/Ctrl+A), which the table took.
+    pure callback list-key(text: string, control: bool, alt: bool, shift: bool, meta: bool) -> bool;
+    callback clear-selection();
+    // How the verses go on the slides: the layout styles.
+    in property <[string]> layout-choices;
+    in-out property <int> layout-index: 3;
+    // "None", then each Bible: another translation under the first.
+    in property <[string]> second-choices;
+    in-out property <int> second-index: 0;
+    in property <string> second-label;
+
+    in property <string> bible-label;
+    in property <string> reference-label;
+    in property <string> reference-hint;
+    in property <string> layout-label;
+    in property <string> show-text;
+    in property <string> add-text;
+    in property <string> import-text;
+    in property <string> get-text;
+    in property <string> add-bundled-text;
+    in property <string> empty-text;
+    // The Bibles Opal ships, under "Public domain", while there are none
+    // (or while they install).
+    in property <[BundledBible]> bundled;
+    in property <string> bundled-heading;
+    in property <bool> installing;
+    // "Installing 2 of 3…".
+    in property <string> installing-text;
+    in property <string> verses-label;
+    // The table's headings, and what it says with no verses.
+    in property <string> verse-column;
+    in property <string> text-column;
+    // In the table when a reference or a search finds nothing.
+    in property <string> none-text;
+    // How many verses the table shows, as words ("3 verses").
+    pure callback count-text(count: int) -> string;
+    // "3 of 34 verses".
+    pure callback chosen-count-text(chosen: int, count: int) -> string;
+
+    callback bible-chosen(index: int);
+    callback second-chosen(index: int);
+    callback layout-chosen();
+    callback reference-edited(text: string);
+    // Book names that start with what is typed, while a book is typed;
+    // the one Tab or Return takes.
+    in property <[string]> suggestions;
+    in-out property <int> suggestion-index;
+    // Return in the reference field: shows the passage live, or says why
+    // it can't.
+    callback attempt();
+    callback show();
+    callback add-to-service();
+    callback import();
+    callback get-bible();
+    callback add-bundled();
+    // The chosen Bible's name, copyright and permissions.
+    in property <string> details-text;
+    callback edit-details();
+    in property <string> manage-text;
+    callback manage();
+}
+
+export component BiblePanel inherits Rectangle {
+    background: FluentTheme.panel;
+
+    // Takes suggestion `index`: the book's name and a space, ready for
+    // the chapter and verses.
+    function complete(index: int) {
+        if index < 0 || index >= BibleModel.suggestions.length {
+            return;
+        }
+        let name = BibleModel.suggestions[index] + " ";
+        BibleModel.reference = name;
+        BibleModel.reference-edited(name);
+        reference-field.set-selection-offsets(name.character-count, name.character-count);
+    }
+
+    // No Bibles yet: Opal's own, to install with one button, then the
+    // other ways to get one. It stays while they install, so the operator
+    // sees each one go in.
+    if !BibleModel.has-bibles || BibleModel.installing: EmptyState {
+        property <bool> narrow: root.width < 340px;
+        icon: Icons.bible;
+        title: BibleModel.empty-text;
+
+        ActionCard {
+            heading: BibleModel.bundled-heading;
+            inset: 14px;
+
+            VerticalLayout {
+                padding-top: 6px;
+                spacing: 0px;
+                for bible in BibleModel.bundled: HorizontalLayout {
+                    height: 36px;
+                    spacing: 10px;
+                    accessible-role: text;
+                    accessible-label: bible.state-text == "" ? bible.name : bible.name + ", " + bible.state-text;
+
+                    Rectangle {
+                        width: 42px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: FluentTheme.control-radius;
+                        background: FluentTheme.control;
+                        border-width: 1px;
+                        border-color: FluentTheme.card-stroke;
+                        Text {
+                            text: bible.abbreviation;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: bible.name;
+                        // Waiting its turn while the others install.
+                        color: BibleModel.installing && bible.state == 0 ? FluentTheme.text-faint : FluentTheme.text;
+                        font-size: TypeScale.body;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+
+                    if bible.state == 2: Image {
+                        source: Icons.tick;
+                        colorize: FluentTheme.success;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    // With reduced motion the spinner stands still as a
+                    // download arrow.
+                    if bible.state == 1 && Motion.move: Spinner {
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                        indeterminate: true;
+                    }
+
+                    if bible.state == 1 && !Motion.move: Image {
+                        source: Icons.download;
+                        colorize: FluentTheme.accent;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+
+                Rectangle {
+                    height: 10px;
+                }
+
+                Button {
+                    text: BibleModel.installing ? BibleModel.installing-text : BibleModel.add-bundled-text;
+                    primary: !BibleModel.installing;
+                    enabled: !BibleModel.installing;
+                    clicked => {
+                        BibleModel.add-bundled();
+                    }
+                }
+            }
+        }
+
+        if !BibleModel.installing: ActionCard {
+            ActionRow {
+                icon: Icons.download;
+                title: BibleModel.get-text;
+                compact: narrow;
+                clicked => {
+                    BibleModel.get-bible();
+                }
+            }
+
+            ActionRow {
+                first: false;
+                icon: Icons.import;
+                title: BibleModel.import-text;
+                compact: narrow;
+                clicked => {
+                    BibleModel.import();
+                }
+            }
+        }
+    }
+
+    // Always there (hidden with no Bibles), so the reference field can be
+    // reached from here.
+    VerticalLayout {
+        visible: BibleModel.has-bibles && !BibleModel.installing;
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 12px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 4px;
+            ComboBox {
+                horizontal-stretch: 1;
+                model: BibleModel.bibles;
+                current-index: BibleModel.bible-index;
+                accessible-label: BibleModel.bible-label;
+                selected(value) => {
+                    BibleModel.bible-index = self.current-index;
+                    BibleModel.bible-chosen(self.current-index);
+                }
+            }
+
+            IconButton {
+                icon: Icons.edit;
+                text: BibleModel.details-text;
+                clicked => {
+                    BibleModel.edit-details();
+                }
+            }
+
+            IconButton {
+                icon: Icons.bible;
+                text: BibleModel.manage-text;
+                clicked => {
+                    BibleModel.manage();
+                }
+            }
+        }
+
+        // Typing a reference finds it; Return shows it live. While a
+        // book's name is typed, the names it could be are suggested under
+        // the field: Tab or Return takes the one chosen.
+        HorizontalLayout {
+            spacing: 4px;
+        reference-field := LineEdit {
+            horizontal-stretch: 1;
+            text <=> BibleModel.reference;
+            placeholder-text: BibleModel.reference-hint;
+            accessible-label: BibleModel.reference-label;
+            edited(text) => {
+                BibleModel.reference-edited(text);
+            }
+            accepted(text) => {
+                BibleModel.attempt();
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    BibleModel.suggestions = [];
+                }
+            }
+            key-pressed(event) => {
+                if BibleModel.suggestions.length == 0 {
+                    return reject;
+                }
+                if event.text == Key.DownArrow {
+                    BibleModel.suggestion-index = min(BibleModel.suggestion-index + 1, BibleModel.suggestions.length - 1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    BibleModel.suggestion-index = max(BibleModel.suggestion-index - 1, 0);
+                    return accept;
+                }
+                if event.text == Key.Tab || event.text == Key.Return {
+                    root.complete(BibleModel.suggestion-index);
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    BibleModel.suggestions = [];
+                    return accept;
+                }
+                reject
+            }
+        }
+
+            // Every verse in the table, passage or search results.
+            IconButton {
+                icon: Icons.select-all;
+                text: BibleModel.select-all-text;
+                enabled: BibleModel.verses.length > 0 && BibleModel.chosen-count < BibleModel.verses.length;
+                clicked => {
+                    BibleModel.select-all();
+                }
+            }
+        }
+
+        // The verses found, as a table: the verse, then its words.
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 80px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+            clip: true;
+
+            VerticalLayout {
+                Rectangle {
+                    height: 26px;
+                    background: FluentTheme.strip;
+                    // The passage drags by its heading or any verse, to the
+                    // service or Live.
+                    DragArea {
+                        enabled: BibleModel.verses.length > 0;
+                        allow-copy: true;
+                        data: DragModel.passage-data(BibleModel.chosen-reference != "" ? BibleModel.chosen-reference : BibleModel.shown-reference);
+                        drag-finished(action) => {
+                            DragModel.finish();
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        // Search results carry their reference above the
+                        // words, so only the words have a column.
+                        if !BibleModel.searching: Text {
+                            width: 44px;
+                            text: BibleModel.verse-column;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: BibleModel.text-column;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: FluentTheme.divider;
+                    }
+                }
+
+                // Nothing found, said in the table itself.
+                if BibleModel.verses.length == 0 && BibleModel.problem != "": Text {
+                    vertical-stretch: 1;
+                    text: BibleModel.none-text;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-description: BibleModel.problem;
+                }
+
+                if BibleModel.verses.length > 0 || BibleModel.problem == "": table-keys := FocusScope {
+                    vertical-stretch: 1;
+                    changed has-focus => {
+                        BibleModel.table-has-keys = self.has-focus;
+                    }
+                    key-pressed(event) => {
+                        if BibleModel.verses.length == 0 {
+                            return reject;
+                        }
+                        if event.modifiers.shift && event.text == Key.DownArrow {
+                            BibleModel.extend-selection(1);
+                            return accept;
+                        }
+                        if event.modifiers.shift && event.text == Key.UpArrow {
+                            BibleModel.extend-selection(-1);
+                            return accept;
+                        }
+                        // Select all: always Command/Ctrl+A, the system's key.
+                        if BibleModel.list-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
+                            return accept;
+                        }
+                        if event.text == Key.Escape && BibleModel.chosen-count > 0 {
+                            BibleModel.clear-selection();
+                            return accept;
+                        }
+                        reject
+                    }
+
+                // Only the rows in view are made, however many there are.
+                ListView {
+                    accessible-role: table;
+                    accessible-label: BibleModel.verses-label;
+                        for verse[index] in BibleModel.verses: Rectangle {
+                            background: verse.selected ? FluentTheme.selected : result-touch.has-hover ? FluentTheme.tab-hover : mod(index, 2) == 1 ? FluentTheme.zebra : transparent;
+                            accessible-role: list-item;
+                            accessible-label: (verse.heading != "" ? verse.heading + ". " : "") + verse.number + " " + verse.text;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: verse.selected;
+                            accessible-action-default => {
+                                BibleModel.verse-clicked(index, true, false);
+                            }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-top: 5px;
+                                padding-bottom: 5px;
+                                spacing: 8px;
+                                // The number lines up with the words, under
+                                // the heading. Search results put their
+                                // reference above the words instead.
+                                if !BibleModel.searching: VerticalLayout {
+                                    width: 44px;
+                                    if verse.heading != "": Rectangle {
+                                        height: verse-heading.preferred-height + 2px;
+                                    }
+                                    Text {
+                                        text: verse.number;
+                                        color: FluentTheme.text-muted;
+                                        font-size: TypeScale.caption;
+                                        font-weight: 600;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    if BibleModel.searching: Text {
+                                        text: verse.number;
+                                        color: FluentTheme.accent;
+                                        font-size: TypeScale.caption;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    verse-heading := Text {
+                                        visible: verse.heading != "";
+                                        height: verse.heading != "" ? self.preferred-height : 0px;
+                                        text: verse.heading;
+                                        color: FluentTheme.text-muted;
+                                        font-size: TypeScale.body;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                    }
+
+                                    StyledText {
+                                        text: FluentTheme.dark ? verse.styled-dark : verse.styled;
+                                        default-color: FluentTheme.text;
+                                        default-font-size: TypeScale.body;
+                                    }
+                                }
+                            }
+
+                            // Over the words, so the whole row clicks and drags.
+                            DragArea {
+                                allow-copy: true;
+                                data: DragModel.passage-data(BibleModel.chosen-reference != "" ? BibleModel.chosen-reference : BibleModel.shown-reference);
+                                drag-finished(action) => {
+                                    DragModel.finish();
+                                }
+
+                                // A click chooses the verse (Ctrl/⌘ adds
+                                // one, Shift a range).
+                                result-touch := TouchArea {
+                                    // The keys held with the click.
+                                    property <bool> add;
+                                    property <bool> extend;
+                                    pointer-event(event) => {
+                                        self.add = event.modifiers.control || event.modifiers.meta;
+                                        self.extend = event.modifiers.shift;
+                                    }
+                                    clicked => {
+                                        table-keys.focus();
+                                        BibleModel.verse-clicked(index, self.add, self.extend);
+                                    }
+                                }
+                            }
+                        }
+                }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: BibleModel.layout-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+            }
+
+            ComboBox {
+                horizontal-stretch: 1;
+                model: BibleModel.layout-choices;
+                current-index: BibleModel.layout-index;
+                accessible-label: BibleModel.layout-label;
+                selected(value) => {
+                    BibleModel.layout-index = self.current-index;
+                    BibleModel.layout-chosen();
+                }
+            }
+        }
+
+        // A second translation under the first, when there is one to choose.
+        if BibleModel.second-choices.length > 2: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: BibleModel.second-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+            }
+
+            ComboBox {
+                horizontal-stretch: 1;
+                model: BibleModel.second-choices;
+                current-index: BibleModel.second-index;
+                accessible-label: BibleModel.second-label;
+                selected(value) => {
+                    BibleModel.second-index = self.current-index;
+                    BibleModel.second-chosen(self.current-index);
+                }
+            }
+        }
+
+    }
+
+        // As the library tabs' own: add to the service and go live at the
+        // left, how many verses at the right.
+        Toolbar {
+            top-line: true;
+            IconButton {
+                icon: Icons.add-to-service;
+                text: BibleModel.add-text;
+                enabled: BibleModel.verses.length > 0;
+                clicked => {
+                    BibleModel.add-to-service();
+                }
+            }
+
+            IconButton {
+                icon: Icons.live;
+                text: BibleModel.show-text;
+                enabled: BibleModel.verses.length > 0;
+                clicked => {
+                    BibleModel.show();
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: BibleModel.verses.length == 0 ? "" : BibleModel.chosen-count > 0 ? BibleModel.chosen-count-text(BibleModel.chosen-count, BibleModel.verses.length) : BibleModel.count-text(BibleModel.verses.length);
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                width: 6px;
+            }
+        }
+    }
+
+    // The suggestions, over what is under the field so nothing moves.
+    if BibleModel.has-bibles && BibleModel.suggestions.length > 0: Rectangle {
+        x: reference-field.absolute-position.x - root.absolute-position.x;
+        y: reference-field.absolute-position.y - root.absolute-position.y + reference-field.height + 2px;
+        width: reference-field.width;
+        height: suggestion-list.preferred-height + 8px;
+        background: FluentTheme.flyout;
+        border-radius: FluentTheme.control-radius;
+        border-width: 1px;
+        border-color: FluentTheme.card-stroke;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000040;
+        drop-shadow-offset-y: 4px;
+        accessible-role: list;
+        accessible-label: BibleModel.reference-label;
+
+        suggestion-list := VerticalLayout {
+            padding: 4px;
+            spacing: 1px;
+            for name[index] in BibleModel.suggestions: Rectangle {
+                height: 28px;
+                border-radius: FluentTheme.control-radius;
+                background: index == BibleModel.suggestion-index ? FluentTheme.selected : pick.has-hover ? FluentTheme.tab-hover : transparent;
+                accessible-role: list-item;
+                accessible-label: name;
+                accessible-item-selected: index == BibleModel.suggestion-index;
+                pick := TouchArea {
+                    clicked => {
+                        root.complete(index);
+                    }
+                }
+
+                Text {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text: name;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // The reference field, for a tour.
+    TourAnchor {
+        name: "bible-reference";
+        x: reference-field.absolute-position.x - root.absolute-position.x;
+        y: reference-field.absolute-position.y - root.absolute-position.y;
+        width: reference-field.width;
+        height: reference-field.height;
+    }
+}

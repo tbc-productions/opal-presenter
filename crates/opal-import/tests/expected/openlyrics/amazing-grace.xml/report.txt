@@ -1,0 +1,4 @@
+format: openlyrics
+item: 01-amazing-grace-new-britain.opal from <fixtures>/amazing-grace.xml
+warning: import-warning-unknown-formatting-tag {tag=mystery} | <fixtures>/amazing-grace.xml (Amazing Grace (New Britain)): the formatting tag `mystery` was not recognised, so its text was kept without formatting
+warning: import-warning-translation-without-original {section=e, language=es} | <fixtures>/amazing-grace.xml (Amazing Grace (New Britain)) /content/sections: section `e` exists only in es, so it was added as its own section

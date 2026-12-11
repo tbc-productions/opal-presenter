@@ -1,0 +1,46 @@
+[package]
+name = "opal-core"
+description = "The single-writer core: command dispatch, undo, preview and live state, timers and autosave."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-api.workspace = true
+opal-dirs.workspace = true
+opal-plugins.workspace = true
+opal-crash.workspace = true
+opal-guide.workspace = true
+opal-docking.workspace = true
+opal-bible.workspace = true
+opal-i18n.workspace = true
+opal-library.workspace = true
+opal-import.workspace = true
+opal-lm.workspace = true
+opal-model.workspace = true
+blake3.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+ureq.workspace = true
+jiff.workspace = true
+roxmltree.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+zip.workspace = true
+
+[dev-dependencies]
+opal-docking.workspace = true
+opal-model.workspace = true
+rusqlite.workspace = true
+zip.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

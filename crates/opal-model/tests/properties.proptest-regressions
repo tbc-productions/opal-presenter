@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 436f2a567806dff0f45f24b028681d28ea1201923b16c0704906a6219cb9e966 # shrinks to item = Item { version: 1, id: ItemId(00000000-0000-0000-0000-000000000000), title: "a", created: None, modified: None, metadata: {}, body: Song { core: SongCore { alternate_titles: [], authors: [], copyright: None, ccli: None, key: None, tempo: None, songbooks: [], topics: [], extra: {} }, content: LyricContent { language: None, sections: [], variations: [], translations: {}, extra: {} } }, theme: Some(ThemeRef { theme: None, overrides: ThemeOverrides { master: None, background: None, transition: None, layers: {LayerId("a"): LayerPatch { props: LayerProps { frame: None, z: None, hidden: None, opacity: Some(0.9407839035406601), blend: None, filters: None, placeholder: None, text: None, format: None, fitting: None, shape: None, radius: None, fill: None, stroke: None, asset: None, fit: None, focus: None, looped: None, muted: None }, extra: {} }}, sections: {}, extra: {} }, extra: {} }), style_fallbacks: {}, assets: [], extra: {} }
+cc 4a0f5b7f34f633f453a2e214e88f27fa0ffb2696fd3647b32b4f989c5b2d833c # shrinks to item = Item { version: 1, id: ItemId(00000000-0000-0000-0000-000000000000), title: "a", created: None, modified: None, favourite: false, notes: None, metadata: {}, body: Opaque { kind: Kind::media, core: {}, content: {} }, theme: None, style_fallbacks: {}, assets: [], extra: {} }

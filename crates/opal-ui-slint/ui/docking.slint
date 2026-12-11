@@ -1,0 +1,725 @@
+// Docked panels. Rust (opal-docking) solves the layout; this file only draws
+// what it is given and reports pointer and keyboard input back through the
+// `DockModel` global. Every string comes from Rust, which reads it from
+// i18n/<locale>/docking.ftl.
+
+import { Button, Palette, ScrollView } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { FocusRing, IconButton } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+import { LivePanel, PreviewPanel } from "panels.slint";
+import { LibraryPanel } from "library.slint";
+import { ServicePanel } from "service.slint";
+import { BiblePanel } from "bible.slint";
+import { TourAnchor } from "tour.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+export { Palette, FluentTheme }
+
+export struct DockTab {
+    title: string,
+    // The panel's id, for its icon.
+    panel: string,
+    x: length,
+    width: length,
+    active: bool,
+    // It doesn't fit the strip: the ⋯ button lists it.
+    hidden: bool,
+}
+
+// A tab the ⋯ button lists: its title and its place in the group.
+export struct DockHidden {
+    title: string,
+    index: int,
+}
+
+export struct DockGroup {
+    id: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    strip-height: length,
+    tabs: [DockTab],
+    active: int,
+    // The showing panel's id, title and "Close <title>" label.
+    panel: string,
+    title: string,
+    close-label: string,
+    // Some tabs don't fit: a ⋯ button at the strip's end lists them.
+    overflow: bool,
+    hidden: [DockHidden],
+}
+
+export struct DockSplitter {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    // A vertical bar between side-by-side panels, dragged left and right.
+    vertical: bool,
+}
+
+export struct DockDrag {
+    active: bool,
+    title: string,
+    x: length,
+    y: length,
+    preview-visible: bool,
+    preview-x: length,
+    preview-y: length,
+    preview-width: length,
+    preview-height: length,
+    // A thin insertion marker between tabs rather than an area.
+    preview-marker: bool,
+}
+
+export struct DockPanelItem {
+    title: string,
+    open: bool,
+}
+
+
+export global DockModel {
+    // Menu lines (Rust): hidden tabs, chosen as `id` and the tab's
+    // place; panels, ticked when open and off when `locked`.
+    pure callback hidden-lines(list: [DockHidden], level: int, id: string) -> [MenuChoice];
+    pure callback panel-lines(list: [DockPanelItem], locked: bool, level: int, id: string) -> [MenuChoice];
+    // The solved layout.
+    in property <[DockGroup]> groups;
+    in property <[DockSplitter]> splitters;
+    in property <length> layout-width;
+    in property <length> layout-height;
+    in property <DockDrag> drag;
+    // The panels are locked (View › Lock panels): no dragging, docking
+    // or closing. The dividers still resize them.
+    in property <bool> locked;
+
+    // Panel menu and status line.
+    in property <[DockPanelItem]> panels;
+    in property <string> status;
+
+    // Text.
+    in property <string> panels-text;
+    in property <string> reset-text;
+    in property <string> close-text;
+    in property <string> dock-to-text;
+    in property <string> dock-left-text;
+    in property <string> dock-right-text;
+    in property <string> dock-top-text;
+    in property <string> dock-bottom-text;
+    in property <string> empty-text;
+    // The ⋯ button that lists the tabs that don't fit.
+    in property <string> more-tabs-text;
+
+    callback viewport-changed(width: length, height: length);
+    callback tab-pressed(group: int, tab: int);
+    callback tab-close(group: int);
+    callback tab-dock(group: int, edge: string);
+    callback tab-drag-started(group: int, tab: int);
+    callback pointer-moved(x: length, y: length);
+    callback pointer-released(x: length, y: length);
+    callback drag-cancelled();
+    callback splitter-pressed(splitter: int, x: length, y: length);
+    callback splitter-moved(x: length, y: length);
+    callback splitter-released();
+    callback toggle-panel(index: int);
+    callback reset-layout();
+}
+
+// A small cross, drawn rather than taken from a font.
+component CloseGlyph inherits Path {
+    width: 8px;
+    height: 8px;
+    viewbox-width: 8;
+    viewbox-height: 8;
+    commands: "M 0 0 L 8 8 M 8 0 L 0 8";
+    stroke-width: 1.4px;
+}
+
+component Tab inherits Rectangle {
+    in property <DockTab> tab;
+    in property <DockGroup> group;
+    in property <int> group-index;
+    in property <int> index;
+    in property <bool> strip-focused;
+    callback focus-strip();
+
+    property <bool> dragging;
+
+    accessible-role: AccessibleRole.tab;
+    accessible-label: tab.title;
+    accessible-item-selected: tab.active;
+    accessible-action-default => {
+        DockModel.tab-pressed(group-index, index);
+    }
+
+    // The showing tab is a filled chip with a short accent bar under it.
+    chip := Rectangle {
+        x: 2px;
+        y: 4px;
+        width: parent.width - 4px;
+        height: parent.height - 8px;
+        border-radius: FluentTheme.control-radius;
+        background: tab.active || touch.has-hover ? FluentTheme.tab-hover : transparent;
+        // Hover fades; choosing a tab (often from the keyboard) is instant.
+        animate background { duration: tab.active ? 0ms : Motion.hover; easing: ease; }
+    }
+
+    Rectangle {
+        x: (parent.width - 16px) / 2;
+        y: parent.height - 5px;
+        width: 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: tab.active ? FluentTheme.accent : transparent;
+    }
+
+    words := Text {
+        visible: false;
+        text: tab.title;
+        font-size: TypeScale.body-compact;
+        font-weight: 600;
+    }
+
+    // Wide enough for the name: padding, icon, gaps and the close slot.
+    property <bool> named: root.width >= 12px + 16px + 7px + words.preferred-width + 7px + 24px + 6px;
+
+    Tooltip {
+        text: @markdown("\{tab.title}");
+    }
+
+    // Keyboard focus is shown as a ring around the showing tab (inside
+    // it, since the strip clips).
+    FocusRing {
+        x: 2px;
+        y: 4px;
+        width: parent.width - 4px;
+        height: parent.height - 8px;
+        outset: 0;
+        shown: tab.active && root.strip-focused;
+    }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.focus-strip();
+                if event.button == PointerEventButton.left || event.button == PointerEventButton.right {
+                    DockModel.tab-pressed(group-index, index);
+                }
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.dragging {
+                root.dragging = false;
+                if event.kind == PointerEventKind.up {
+                    DockModel.pointer-released(group.x + tab.x + self.mouse-x, group.y + self.mouse-y);
+                } else {
+                    DockModel.drag-cancelled();
+                }
+            }
+        }
+        moved => {
+            if self.pressed {
+                if !root.dragging && !DockModel.locked && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    root.dragging = true;
+                    DockModel.tab-drag-started(group-index, index);
+                }
+                if root.dragging {
+                    DockModel.pointer-moved(group.x + tab.x + self.mouse-x, group.y + self.mouse-y);
+                }
+            }
+        }
+    }
+
+    // Constant padding, weight and close slot, so nothing shifts as the
+    // pointer passes or the tab is chosen: the name is always semibold
+    // (its colour says which tab shows) and the close button fades in
+    // within space kept for it.
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 7px;
+        Image {
+            source: Icons.panel(tab.panel);
+            colorize: tab.active ? FluentTheme.accent : FluentTheme.text-muted;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        // Folded to its icon (and close button) when the strip is too
+        // narrow for the name, which the tooltip still gives.
+        if root.named: Text {
+            text: tab.title;
+            color: tab.active ? FluentTheme.text : FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        if !root.named: Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        // No room for it on a tab folded to its icon.
+        if root.width >= 12px + 16px + 7px + 24px + 6px && !DockModel.locked: Rectangle {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 3px;
+            opacity: tab.active || touch.has-hover || close-touch.has-hover ? 1 : 0;
+            animate opacity { duration: Motion.hover; easing: ease; }
+            background: close-touch.has-hover ? FluentTheme.tab-hover : transparent;
+            accessible-role: button;
+            accessible-label: group.close-label;
+            accessible-action-default => {
+                DockModel.tab-pressed(group-index, index);
+                DockModel.tab-close(group-index);
+            }
+            CloseGlyph {
+                stroke: close-touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
+            }
+
+            close-touch := TouchArea {
+                enabled: tab.active || touch.has-hover || self.has-hover;
+                clicked => {
+                    DockModel.tab-pressed(group-index, index);
+                    DockModel.tab-close(group-index);
+                }
+            }
+        }
+    }
+}
+
+component TabStrip inherits Rectangle {
+    in property <DockGroup> group;
+    in property <int> group-index;
+
+    background: FluentTheme.panel;
+    clip: true;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    menu := ChoiceMenu {
+        width: 100%;
+        height: 100%;
+        choices: [
+            { id: "close", text: group.close-label, disabled: DockModel.locked },
+            { id: "dock", text: DockModel.dock-to-text, disabled: DockModel.locked },
+            { id: "left", text: DockModel.dock-left-text, level: 1 },
+            { id: "right", text: DockModel.dock-right-text, level: 1 },
+            { id: "top", text: DockModel.dock-top-text, level: 1 },
+            { id: "bottom", text: DockModel.dock-bottom-text, level: 1 },
+        ];
+        chosen(id) => {
+            if id == "close" {
+                DockModel.tab-close(group-index);
+            } else {
+                DockModel.tab-dock(group-index, id);
+            }
+        }
+
+        keys := FocusScope {
+            // The focus ring shows for keyboard use only, not after a click.
+            property <bool> from-keyboard;
+
+            width: 100%;
+            height: 100%;
+            accessible-role: tab-list;
+            accessible-label: group.title;
+
+            focus-gained(reason) => {
+                self.from-keyboard = reason == FocusReason.tab-navigation;
+            }
+
+            key-pressed(event) => {
+                if event.text != Key.Escape {
+                    self.from-keyboard = true;
+                }
+                if event.text == Key.Escape && DockModel.drag.active {
+                    DockModel.drag-cancelled();
+                    return accept;
+                }
+                if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                    return reject;
+                }
+                if event.text == Key.LeftArrow {
+                    DockModel.tab-pressed(group-index, max(0, group.active - 1));
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    DockModel.tab-pressed(group-index, min(group.tabs.length - 1, group.active + 1));
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    DockModel.tab-pressed(group-index, 0);
+                    return accept;
+                }
+                if event.text == Key.End {
+                    DockModel.tab-pressed(group-index, group.tabs.length - 1);
+                    return accept;
+                }
+                if event.text == Key.Delete && !DockModel.locked {
+                    DockModel.tab-close(group-index);
+                    return accept;
+                }
+                if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                    menu.open-by-key({ x: group.tabs[group.active].x, y: group.strip-height });
+                    return accept;
+                }
+                reject
+            }
+
+            for tab[index] in group.tabs: Tab {
+                visible: !tab.hidden;
+                x: tab.x;
+                y: 0;
+                width: tab.width;
+                height: group.strip-height;
+                tab: tab;
+                group: root.group;
+                group-index: root.group-index;
+                index: index;
+                strip-focused: keys.has-focus && keys.from-keyboard;
+                focus-strip => {
+                    keys.focus();
+                }
+            }
+        }
+    }
+
+    // The tabs that don't fit, listed by a ⋯ button at the strip's end.
+    hidden-menu := ChoiceMenu {
+        // Opened by the ⋯ button only: a right-click is the tab menu's.
+        right-click: false;
+        choices: DockModel.hidden-lines(group.hidden, 0, "tab:");
+        chosen(id) => {
+            DockModel.tab-pressed(group-index, id.replace-all("tab:", "").to-float());
+        }
+    }
+
+    if group.overflow: more := IconButton {
+        x: parent.width - self.width - 4px;
+        y: (group.strip-height - self.height) / 2;
+        width: 28px;
+        height: 28px;
+        icon: Icons.more;
+        icon-size: 16px;
+        text: DockModel.more-tabs-text;
+        clicked => {
+            hidden-menu.open({ x: self.x, y: self.y + self.height });
+        }
+    }
+}
+
+component Panel inherits Rectangle {
+    in property <DockGroup> group;
+    in property <int> group-index;
+
+    background: FluentTheme.panel;
+    border-radius: FluentTheme.radius;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: group.title;
+
+    // Each panel in the group, for a tour: the whole group.
+    for tab in group.tabs: TourAnchor {
+        name: tab.panel;
+    }
+
+    TabStrip {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: group.strip-height;
+        group: root.group;
+        group-index: root.group-index;
+    }
+
+    if group.panel == "live": LivePanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+    }
+
+    if group.panel == "preview": PreviewPanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+    }
+
+    if group.panel == "songs": LibraryPanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+        tab: 0;
+    }
+
+    if group.panel == "presentations": LibraryPanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+        tab: 1;
+    }
+
+    if group.panel == "media": LibraryPanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+        tab: 2;
+    }
+
+    if group.panel == "themes": LibraryPanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+        tab: 3;
+    }
+
+    if group.panel == "loops": LibraryPanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+        tab: 4;
+    }
+
+    if group.panel == "service": ServicePanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+    }
+
+    if group.panel == "bible": BiblePanel {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+    }
+
+    // Any other panel (such as the docking example's) shows its title.
+    if group.panel != "live" && group.panel != "preview" && group.panel != "songs" && group.panel != "presentations" && group.panel != "media" && group.panel != "themes" && group.panel != "loops" && group.panel != "service" && group.panel != "bible": VerticalLayout {
+        y: group.strip-height;
+        height: parent.height - group.strip-height;
+        padding: 18px;
+        spacing: 8px;
+        alignment: start;
+        Text {
+            text: group.title;
+            color: FluentTheme.text;
+            font-size: TypeScale.title;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+}
+
+component Splitter inherits Rectangle {
+    in property <DockSplitter> splitter;
+    in property <int> index;
+
+    // The grab area is wider than the gap so it is easy to hit.
+    property <length> slop: 3px;
+
+    Rectangle {
+        x: splitter.vertical ? (parent.width - 2px) / 2 : 0;
+        y: splitter.vertical ? 0 : (parent.height - 2px) / 2;
+        width: splitter.vertical ? 2px : parent.width;
+        height: splitter.vertical ? parent.height : 2px;
+        // Lights at once when pressed; on hover only after a moment, so
+        // passing over a gap doesn't flash it.
+        background: touch.pressed || touch.has-hover ? FluentTheme.accent : transparent;
+        animate background {
+            duration: touch.pressed ? 0ms : 100ms;
+            delay: touch.has-hover && !touch.pressed ? 200ms : 0ms;
+            easing: ease;
+        }
+    }
+
+    touch := TouchArea {
+        x: splitter.vertical ? -slop : 0;
+        y: splitter.vertical ? 0 : -slop;
+        width: splitter.vertical ? parent.width + 2 * slop : parent.width;
+        height: splitter.vertical ? parent.height : parent.height + 2 * slop;
+        // Locked panels still resize: locking keeps them in place.
+        mouse-cursor: splitter.vertical ? MouseCursor.col-resize : MouseCursor.row-resize;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                DockModel.splitter-pressed(index, splitter.x + self.x + self.mouse-x, splitter.y + self.y + self.mouse-y);
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                DockModel.splitter-released();
+            }
+        }
+        moved => {
+            if self.pressed {
+                DockModel.splitter-moved(splitter.x + self.x + self.mouse-x, splitter.y + self.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+// The docked panels, laid out by Rust. Scrolls if the window is smaller than
+// the panels' minimum sizes.
+export component DockArea inherits Rectangle {
+    // Clear over a window backdrop, which then shows between the panels.
+    background: FluentTheme.backdrop-gap;
+
+    // A small margin keeps the panels' rounded corners off the window edge.
+    property <length> margin: 4px;
+
+    scroll := ScrollView {
+        x: root.margin;
+        y: root.margin;
+        width: parent.width - 2 * root.margin;
+        height: parent.height - 2 * root.margin;
+        mouse-drag-pan-enabled: false;
+        content-width: DockModel.layout-width;
+        content-height: DockModel.layout-height;
+
+        init => {
+            DockModel.viewport-changed(self.visible-width, self.visible-height);
+        }
+        changed visible-width => {
+            DockModel.viewport-changed(self.visible-width, self.visible-height);
+        }
+        changed visible-height => {
+            DockModel.viewport-changed(self.visible-width, self.visible-height);
+        }
+
+        for group[index] in DockModel.groups: Panel {
+            x: group.x;
+            y: group.y;
+            width: group.width;
+            height: group.height;
+            group: group;
+            group-index: index;
+        }
+
+        for splitter[index] in DockModel.splitters: Splitter {
+            x: splitter.x;
+            y: splitter.y;
+            width: splitter.width;
+            height: splitter.height;
+            splitter: splitter;
+            index: index;
+        }
+
+        if DockModel.drag.preview-visible: Rectangle {
+            x: DockModel.drag.preview-x;
+            y: DockModel.drag.preview-y;
+            width: DockModel.drag.preview-width;
+            height: DockModel.drag.preview-height;
+            background: DockModel.drag.preview-marker ? FluentTheme.accent : FluentTheme.drop-fill;
+            border-color: FluentTheme.accent;
+            border-width: DockModel.drag.preview-marker ? 0 : 2px;
+            border-radius: DockModel.drag.preview-marker ? 1px : FluentTheme.radius;
+            // Slides to the next place it would dock rather than jumping;
+            // the dragged tab's label stays with the pointer.
+            animate x, y, width, height {
+                duration: Motion.move ? 120ms : 0ms;
+                easing: cubic-bezier(0, 0, 0, 1);
+            }
+        }
+
+        if DockModel.drag.active: Rectangle {
+            x: DockModel.drag.x + 14px;
+            y: DockModel.drag.y + 10px;
+            width: min(240px, ghost-text.preferred-width + 28px);
+            height: 30px;
+            background: FluentTheme.ghost;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: FluentTheme.accent;
+            drop-shadow-blur: 10px;
+            drop-shadow-color: #00000060;
+            drop-shadow-offset-y: 3px;
+            ghost-text := Text {
+                x: 14px;
+                width: parent.width - 28px;
+                text: DockModel.drag.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if DockModel.groups.length == 0: Text {
+            x: 0;
+            y: 0;
+            width: scroll.visible-width;
+            height: scroll.visible-height;
+            text: DockModel.empty-text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Panels menu and "Reset layout", for the top of the operator window.
+export component DockToolbar inherits Rectangle {
+    background: FluentTheme.backdrop-strip;
+    height: 44px;
+
+    panels-menu := ChoiceMenu {
+        choices: DockModel.panel-lines(DockModel.panels, DockModel.locked, 0, "panel:");
+        chosen(id) => {
+            DockModel.toggle-panel(id.replace-all("panel:", "").to-float());
+        }
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 8px;
+        spacing: 8px;
+
+        panels-button := Button {
+            icon: Icons.panels;
+            colorize-icon: true;
+            text: DockModel.panels-text;
+            clicked => {
+                panels-menu.open({ x: self.x, y: self.y + self.height });
+            }
+        }
+
+        Button {
+            text: DockModel.reset-text;
+            clicked => {
+                DockModel.reset-layout();
+            }
+        }
+
+        Text {
+            text: DockModel.status;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// A window with just the toolbar and the docked panels. The docking example
+// uses it; the app will build its own window around `DockArea`.
+export component DockWindow inherits Window {
+    in property <string> window-title;
+    title: root.window-title;
+    // The app icon in the title bar (Windows and Linux; macOS takes the
+    // app bundle's icon): in one colour, which reads better that small,
+    // matching the title bar's text. Windows' taskbar shows it in colour
+    // (set from Rust).
+    icon: FluentTheme.dark ? @image-url("../../../packaging/icons/opal-presenter-mono-on-dark.png") : @image-url("../../../packaging/icons/opal-presenter-mono-on-light.png");
+    // As the operator window: the standard controls' text at 14px.
+    default-font-family: TypeScale.family;
+    default-font-size: TypeScale.body;
+    preferred-width: 1400px;
+    preferred-height: 860px;
+    min-width: 320px;
+    min-height: 240px;
+    background: FluentTheme.gap;
+
+    VerticalLayout {
+        DockToolbar { }
+        DockArea {
+            vertical-stretch: 1;
+        }
+    }
+}

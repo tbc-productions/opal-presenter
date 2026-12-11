@@ -1,0 +1,19 @@
+// Where the editor window's dividers (and the library's folders column)
+// sit, as this computer remembers them
+// (`layout.set_editor_split`): the width of the column each one sizes, or 0
+// for its default. Rust fills these in; `resized` tells it a divider moved.
+export global EditorSplits {
+    // The theme inspector, beside the canvas.
+    in-out property <length> theme-inspector;
+    // On the words page of a song or custom slides: the words column,
+    // beside the slide.
+    in-out property <length> words;
+    // The library's folders column (Media and Presentations), in the
+    // operator window.
+    in-out property <length> library-folders;
+    // The loop editor's preview, beside its list of items.
+    in-out property <length> loop-preview;
+    // A divider was dragged, moved with the keys or reset: `split` is the
+    // property's name, `size` the column's width (0 for its default).
+    callback resized(split: string, size: length);
+}

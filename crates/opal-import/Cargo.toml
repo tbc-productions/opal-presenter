@@ -1,0 +1,34 @@
+[package]
+name = "opal-import"
+description = "Importers for other presentation programs and song formats, and OpenLyrics export."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+blake3.workspace = true
+opal-api.workspace = true
+opal-bible.workspace = true
+opal-model.workspace = true
+roxmltree.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+fluent-syntax.workspace = true
+opal-model.workspace = true
+rusqlite.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

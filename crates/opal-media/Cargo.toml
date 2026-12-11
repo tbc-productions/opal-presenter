@@ -1,0 +1,24 @@
+[package]
+name = "opal-media"
+description = "Video, audio, camera, stream and NDI playback and capture."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Video file playback through GStreamer. Off by default so machines without
+# the GStreamer development libraries can still build the workspace; see
+# docs/gstreamer.md.
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+
+[dependencies]
+opal-render.workspace = true
+gstreamer = { workspace = true, optional = true }
+gstreamer-app = { workspace = true, optional = true }
+gstreamer-video = { workspace = true, optional = true }
+
+[lints]
+workspace = true

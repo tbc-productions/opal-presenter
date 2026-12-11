@@ -1,0 +1,17 @@
+// Seconds written the way Opal's commands read times: `h:mm:ss` for a
+// length or a place in a video, and `HH:MM` (24-hour) for a time of day.
+// The time fields give whole seconds; these turn them back into text for
+// the handlers that parse text.
+export global ClockFormat {
+    pure function two(n: int) -> string {
+        return n < 10 ? "0\{n}" : "\{n}";
+    }
+
+    pure public function length(seconds: int) -> string {
+        return "\{floor(seconds / 3600)}:\{two(mod(floor(seconds / 60), 60))}:\{two(mod(seconds, 60))}";
+    }
+
+    pure public function time-of-day(seconds: int) -> string {
+        return "\{two(mod(floor(seconds / 3600), 24))}:\{two(mod(floor(seconds / 60), 60))}";
+    }
+}

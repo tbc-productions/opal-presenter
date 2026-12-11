@@ -1,0 +1,26 @@
+[package]
+name = "opal-cli"
+description = "Headless Opal tools: validate, import, reindex, export, render and the soak test."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-api.workspace = true
+opal-core.workspace = true
+opal-output = { path = "../../crates/opal-output" }
+memory-stats.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros"] }
+opal-dirs.workspace = true
+opal-i18n.workspace = true
+opal-import.workspace = true
+opal-library.workspace = true
+opal-model.workspace = true
+opal-render.workspace = true

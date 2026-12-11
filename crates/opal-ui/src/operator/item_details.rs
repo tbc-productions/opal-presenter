@@ -1,0 +1,307 @@
+//! The small details dialog for library items without an editor of their
+//! own: pictures, videos and sounds, presentations, web pages, live feeds
+//! and countdowns. `editor.open` opens it in place of the editor window; it shares
+//! the editor's draft, so Save, a change made elsewhere and a deleted item
+//! work as they do there.
+
+use opal_model::Body;
+use opal_model::media::MediaType;
+use slint::{ComponentHandle, SharedString};
+
+use super::editor::Shown;
+use super::{Operator, spawn};
+use crate::ItemDetailsModel;
+
+/// Whether items of `kind` open in the details dialog rather than the
+/// editor window: every kind without an editor of its own.
+#[must_use]
+pub(super) fn in_dialog(kind: &str) -> bool {
+    !matches!(kind, "song" | "slides" | "style" | "theme" | "loop")
+}
+
+/// The file manager, for "Show in Finder" (as the library's item menu).
+const SYSTEM: &str = if cfg!(target_os = "macos") {
+    "macos"
+} else if cfg!(windows) {
+    "windows"
+} else {
+    "other"
+};
+
+impl Operator {
+    fn item_details_model(&self) -> ItemDetailsModel<'_> {
+        self.window.global::<ItemDetailsModel<'_>>()
+    }
+
+    pub(super) fn set_item_details_texts(&self) {
+        let text = &self.text;
+        let model = self.item_details_model();
+        let t = |id: &str| SharedString::from(text.text(id));
+        model.set_heading(t("item-details-heading"));
+        model.set_title_label(t("editor-title"));
+        model.set_cancel_text(t("editor-cancel"));
+        model.set_save_text(t("item-details-ok"));
+        model.set_close_text(t("editor-close"));
+        model.set_countdown_mode_label(t("editor-countdown-mode"));
+        model.set_countdown_modes(super::strings(vec![
+            text.text("editor-countdown-length-mode"),
+            text.text("editor-countdown-until-mode"),
+            text.text("editor-countdown-clock-mode"),
+        ]));
+        model.set_countdown_length_label(t("editor-countdown-length"));
+        model.set_countdown_length_problem(t("editor-countdown-length-problem"));
+        model.set_countdown_until_label(t("editor-countdown-until"));
+        model.set_countdown_heading_label(t("editor-countdown-heading"));
+        model.set_countdown_finished_label(t("editor-countdown-finished"));
+        model.set_countdown_finished_help(t("editor-countdown-finished-help"));
+        model.set_show_in_folder_text(
+            text.text_with("library-panel-show-in-folder", &[("system", SYSTEM)])
+                .into(),
+        );
+    }
+
+    pub(super) fn connect_item_details(&self) {
+        let model = self.item_details_model();
+        let weak = self.this.clone();
+        let with = move |f: &dyn Fn(&Operator)| {
+            if let Some(operator) = weak.upgrade() {
+                f(&operator);
+            }
+        };
+        {
+            let with = with.clone();
+            model.on_title_edited(move |title| {
+                opal_crash::guard(|| {
+                    with(&|o| o.edit(Shown::Status, |draft| draft.set_title(title.as_str())));
+                });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_show_in_folder(move || {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        if let Some(id) = o.editor.borrow().id.clone() {
+                            o.dispatch(
+                                opal_api::ShowInFolder {
+                                    id,
+                                    others: Vec::new(),
+                                }
+                                .into(),
+                            );
+                        }
+                    });
+                });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_cancelled(move || {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        let operator = o.rc();
+                        spawn(async move { operator.editor_finish().await });
+                    });
+                });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_countdown_mode_chosen(move |mode| {
+                opal_crash::guard(|| {
+                    // The dialog's order: a timer, until a time, the time of
+                    // day; the editor's: until, timer, clock.
+                    let editor_mode = match mode {
+                        0 => 1,
+                        1 => 0,
+                        _ => 2,
+                    };
+                    with(&|o| {
+                        o.countdown_mode_chosen(editor_mode);
+                        o.show_item_details(Shown::Details);
+                    });
+                });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_countdown_edited(move |field, text| {
+                opal_crash::guard(|| {
+                    with(&|o| o.editor_text(&field, &text));
+                });
+            });
+        }
+        model.on_saved(move || {
+            opal_crash::guard(|| {
+                with(&|o| o.item_details_save());
+            });
+        });
+    }
+
+    /// Save: writes the draft and closes the dialog (at once, when nothing
+    /// changed).
+    fn item_details_save(&self) {
+        self.editor.borrow_mut().close_after_save = true;
+        self.editor_save();
+    }
+
+    /// Opens the dialog, or brings what it shows up to date: `shown` says
+    /// how much changed (with [`Shown::Status`], only whether it can be
+    /// saved, so the fields being typed in are left alone).
+    pub(super) fn show_item_details(&self, shown: Shown) {
+        let text = &self.text;
+        let model = self.item_details_model();
+        {
+            let view = self.editor.borrow();
+            let Some(draft) = &view.draft else { return };
+            model.set_read_only(draft.is_read_only());
+            model.set_can_save(draft.can_save() && draft.has_changes());
+            let (message, error) = view.dialog_message(text);
+            model.set_message(message.into());
+            model.set_message_is_error(error);
+        }
+        if shown == Shown::Status {
+            return;
+        }
+        let (kind, id, facts) = {
+            let view = self.editor.borrow();
+            let Some(draft) = &view.draft else { return };
+            let item = draft.item();
+            if shown == Shown::Everything {
+                model.set_title(item.title.as_str().into());
+            }
+            let kind = item.kind().as_str().to_owned();
+            model.set_kind(kind.as_str().into());
+            model.set_icon_kind(match kind.as_str() {
+                "media" => 4,
+                "presentation" => 5,
+                "countdown" => 2,
+                _ => 6,
+            });
+            if let Body::Countdown { content, .. } = &item.body {
+                model.set_countdown_mode(match (&content.until, content.seconds) {
+                    (Some(_), _) => 1,
+                    (None, Some(_)) => 0,
+                    (None, None) => 2,
+                });
+                if shown == Shown::Everything {
+                    model.set_countdown_until(content.until.clone().unwrap_or_default().into());
+                    model.set_countdown_until_seconds(super::editor::until_seconds(
+                        content.until.as_deref(),
+                    ));
+                    model.set_countdown_length_seconds(super::service::whole_seconds(
+                        content.seconds,
+                    ));
+                    model.set_countdown_length(
+                        content
+                            .seconds
+                            .map_or_else(String::new, super::service::clock)
+                            .into(),
+                    );
+                    model.set_countdown_heading(content.heading.clone().unwrap_or_default().into());
+                    model.set_countdown_finished(
+                        content.finished.clone().unwrap_or_default().into(),
+                    );
+                }
+            }
+            model.set_audio(matches!(
+                &item.body,
+                Body::Media { content, .. } if content.media_type == MediaType::Audio
+            ));
+            let has_file = matches!(&item.body, Body::Media { .. } | Body::Presentation { .. });
+            model.set_can_show_in_folder(has_file);
+            model.set_has_tags(matches!(&item.body, Body::Presentation { .. }));
+            (kind, item.id.to_string(), facts(text, &item.body))
+        };
+        model.set_facts(facts.into());
+        // Tags (a presentation's here, a picture's with its details) and a
+        // picture's, video's or sound's details.
+        if shown == Shown::Everything {
+            let tags = self
+                .editor
+                .borrow()
+                .draft
+                .as_ref()
+                .map_or_default(|d| d.item().tags.join(", "));
+            self.window
+                .global::<crate::MediaDetailsModel<'_>>()
+                .set_tags(tags.into());
+        }
+        if kind == "media" {
+            self.show_media_details();
+        }
+        self.show_item_details_thumbnail(&id);
+        model.set_open(true);
+    }
+
+    /// The item's thumbnail, once the core has drawn it.
+    fn show_item_details_thumbnail(&self, id: &str) {
+        let wanted = id.to_owned();
+        let thumb = self.thumb(id, 0, move |o| {
+            if o.editor.borrow().id.as_deref() == Some(wanted.as_str()) {
+                o.show_item_details_thumbnail(&wanted);
+            }
+        });
+        let model = self.item_details_model();
+        match thumb {
+            super::thumbs::Thumb::Ready(image) => {
+                model.set_thumbnail(image);
+                model.set_has_thumbnail(true);
+            }
+            _ => model.set_has_thumbnail(false),
+        }
+    }
+
+    /// Closes the dialog (the draft has gone).
+    pub(super) fn hide_item_details(&self) {
+        self.item_details_model().set_open(false);
+    }
+}
+
+/// What Opal knows about an item without an editor: "PDF · 12 slides ·
+/// sermon.pdf", "Video · 1920 × 1080 · 0:32 · sunrise.mp4", a web page's
+/// address or a live feed's camera.
+fn facts(text: &opal_i18n::Localiser, body: &Body) -> String {
+    let mut facts: Vec<String> = Vec::new();
+    match body {
+        Body::Media { content, .. } => {
+            facts.push(text.text(match content.media_type {
+                MediaType::Image => "library-type-image",
+                MediaType::Video => "library-type-video",
+                _ => "library-type-audio",
+            }));
+            if let (Some(width), Some(height)) = (content.width, content.height) {
+                facts.push(format!("{width} × {height}"));
+            }
+            if let Some(duration) = content.duration {
+                facts.push(super::media_details::time_text(duration));
+            }
+            if let Some(name) = &content.file_name {
+                facts.push(name.clone());
+            }
+        }
+        Body::Presentation { content, .. } => {
+            facts.push(text.text(&format!(
+                "library-type-{}",
+                content.presentation_type.as_str()
+            )));
+            if !content.images.is_empty() {
+                facts.push(text.text_with(
+                    "item-details-slides",
+                    &[("count", &content.images.len().to_string())],
+                ));
+            }
+            if let Some(name) = &content.file_name {
+                facts.push(name.clone());
+            }
+        }
+        Body::Web { content, .. } => facts.push(content.url.clone()),
+        Body::Camera { content, .. } => {
+            if let Some(source) = content.device.as_ref().or(content.url.as_ref()) {
+                facts.push(source.clone());
+            }
+        }
+        _ => {}
+    }
+    facts.join(" · ")
+}

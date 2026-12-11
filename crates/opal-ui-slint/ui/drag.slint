@@ -1,0 +1,371 @@
+// Drag and drop inside the operator window.
+//
+// Library rows, the Bible panel's passage and service entries can be
+// dragged (Slint's `DragArea`). They drop on the service (at the insertion
+// line, or on the middle of an entry a loop can show, to loop them), on
+// Preview and on Live (`DropArea`). Nothing leaves the window, and nothing comes in from
+// the desktop.
+//
+// A drag's payload is opaque to Slint: Rust makes it (`library-data` and
+// the rest), says what it is and where it may go (`describe`), and runs
+// the commands when it is dropped (`dropped`). Every drop is a command on
+// the command bus, the same ones the menus and shortcuts run.
+
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { KindColours, OpalColours } from "theme.slint";
+import { Icons } from "icons.slint";
+
+// What is being dragged, and where it may go.
+export struct DragInfo {
+    title: string,
+    // Its kind, as in KindColours; -1 for none (a heading).
+    kind: int,
+    // It can go in the service, in Preview and live.
+    service: bool,
+    preview: bool,
+    live: bool,
+    // It is a theme: dropped on a service entry, Preview or Live, it
+    // shows them with it.
+    theme: bool,
+    // It is a service entry (dropping in the service moves it).
+    entry: bool,
+    // A service entry's rows: where it starts and the row after its
+    // slides, so dropping next to itself shows no line.
+    from: int,
+    to: int,
+    // The library tab a dragged library row is from (so a folder of that
+    // tab can take it), or -1.
+    library-tab: int,
+    // It is a picture, video or live feed, so it can be the background of
+    // a song, custom slides, a countdown or a Bible passage; and whether
+    // what Preview and Live show now can take it.
+    background: bool,
+    preview-background: bool,
+    live-background: bool,
+}
+
+export global DragModel {
+    // A drag is over the window, and what it is.
+    in-out property <bool> active;
+    in-out property <DragInfo> info;
+    // The pointer, in window coordinates.
+    in-out property <Point> pointer;
+    // Where a drop in the service goes: before row `gap` (the number of
+    // rows for the end). -1 for none.
+    in-out property <int> gap: -1;
+    // A theme over the service: the entry row it would go on, or -1.
+    in-out property <int> theme-row: -1;
+    // Dropped on the middle of a service entry that can take it, it makes
+    // a loop of the two (or joins the loop): the entry's row, or -1; and
+    // what will happen, in words.
+    in-out property <int> loop-row: -1;
+    in-out property <string> loop-text;
+    // A picture, video or live feed over the middle of a service entry
+    // that can take it as its background: the entry's row, or -1.
+    in-out property <int> background-row: -1;
+
+    in property <string> preview-hint;
+    in property <string> live-hint;
+    in property <string> theme-preview-hint;
+    in property <string> theme-live-hint;
+    in property <string> background-hint;
+
+    // The payloads: a library row, a service entry and the Bible panel's
+    // passage.
+    pure callback library-data(tab: int, id: string) -> data-transfer;
+    pure callback entry-data(id: string) -> data-transfer;
+    pure callback passage-data(reference: string) -> data-transfer;
+    pure callback describe(data: data-transfer) -> DragInfo;
+    // What dropping on service row `row` makes: "Drop to make a loop with
+    // …" or "Drop to add to …"; empty when it can't make a loop there.
+    pure callback loop-hint(data: data-transfer, row: int) -> string;
+    // Runs the drop: on "service" (before row `at`), "theme" (a theme on
+    // the entry at row `at`), "loop" (on the entry at row `at`),
+    // "background" (the entry at row `at`), "preview", "live",
+    // "preview-background" or "live-background".
+    callback dropped(data: data-transfer, target: string, at: int);
+    // A library row dropped on folder `folder` of tab `tab` (-1 for no
+    // folder).
+    callback dropped-in-folder(data: data-transfer, tab: int, folder: int);
+
+    // Called by every drop target as the pointer moves over it.
+    public function track(data: data-transfer, position: Point) {
+        if !root.active {
+            root.info = root.describe(data);
+            root.active = true;
+        }
+        root.pointer = position;
+    }
+
+    public function finish() {
+        root.active = false;
+        root.gap = -1;
+        root.theme-row = -1;
+        root.background-row = -1;
+        root.clear-loop();
+    }
+
+    public function clear-loop() {
+        root.loop-row = -1;
+        root.loop-text = "";
+    }
+
+    // Over the middle of service row `row`: whether a drop there makes a
+    // loop, kept with its words. Rows take the top and bottom quarters for
+    // moving.
+    public function try-loop(data: data-transfer, row: int, y: length, height: length) -> bool {
+        if y < height / 4 || y > height * 3 / 4 {
+            root.clear-loop();
+            return false;
+        }
+        root.loop-text = root.loop-hint(data, row);
+        if root.loop-text == "" {
+            root.clear-loop();
+            return false;
+        }
+        root.gap = -1;
+        root.theme-row = -1;
+        root.loop-row = row;
+        true
+    }
+}
+
+// Under the whole window: follows the pointer where nothing takes the drop,
+// so the ghost keeps up, and clears the drop positions.
+export component DragTracker inherits DropArea {
+    can-drop(event) => {
+        DragModel.track(event.data, { x: self.absolute-position.x + event.position.x, y: self.absolute-position.y + event.position.y });
+        DragModel.gap = -1;
+        DragModel.theme-row = -1;
+        DragModel.background-row = -1;
+        DragModel.clear-loop();
+        DragAction.none
+    }
+}
+
+// What a drop on the middle of a row will do ("Drop to make a loop with
+// …"), at the row's right, over the row's drop fill.
+export component LoopHint inherits Rectangle {
+    in property <bool> shown;
+    property <length> room: self.width;
+    visible: shown;
+    pill := Rectangle {
+        x: root.width - self.width - 8px;
+        y: (root.height - self.height) / 2;
+        width: min(root.room * 0.7, label.preferred-width + 16px);
+        height: 22px;
+        border-radius: 11px;
+        background: FluentTheme.accent;
+        label := Text {
+            x: 8px;
+            width: parent.width - 16px;
+            text: DragModel.background-row >= 0 ? DragModel.background-hint : DragModel.loop-text;
+            color: FluentTheme.on-accent;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The dragged item's title beside the pointer, 1:1 with it. `origin` is
+// where this sits in the window.
+export component DragGhost inherits Rectangle {
+    in property <Point> origin;
+
+    property <bool> shown: DragModel.active;
+    x: DragModel.pointer.x - origin.x + 14px;
+    y: DragModel.pointer.y - origin.y + 12px;
+    width: min(260px, row.preferred-width);
+    height: 32px;
+    opacity: shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: shown ? Motion.fast : 0ms; easing: cubic-bezier(0, 0, 0, 1); }
+    background: FluentTheme.ghost;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000050;
+    drop-shadow-offset-y: 4px;
+    accessible-role: none;
+
+    row := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        if DragModel.info.kind >= 0: Image {
+            source: Icons.kind(DragModel.info.kind);
+            colorize: KindColours.of(DragModel.info.kind);
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: DragModel.info.title;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The line where a drop goes in a list, with a ring at its start. It moves
+// between gaps quickly, and never holds up the drop.
+export component InsertLine inherits Rectangle {
+    height: 8px;
+    animate y { duration: Motion.move ? 120ms : 0ms; easing: cubic-bezier(0, 0, 0, 1); }
+
+    Rectangle {
+        x: 0;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: FluentTheme.accent;
+        background: FluentTheme.panel;
+    }
+
+    Rectangle {
+        x: 7px;
+        y: 3px;
+        width: parent.width - 7px;
+        height: 2px;
+        border-radius: 1px;
+        background: FluentTheme.accent;
+    }
+}
+
+// One half (or all) of Preview or Live as a drop target: a tinted,
+// outlined area with a pill saying what dropping there does. While the
+// pointer is elsewhere in the panel it stays quiet: no tint, a hairline
+// outline and a plain pill, so both choices read at once.
+component DropZone inherits Rectangle {
+    in property <bool> hovered;
+    in property <image> icon;
+    in property <string> label;
+    in property <brush> tone;
+    in property <brush> pill;
+    in property <brush> on-pill;
+
+    background: root.hovered ? root.tone.with-alpha(FluentTheme.dark ? 0.16 : 0.10) : transparent;
+    border-width: root.hovered ? 2px : 1px;
+    border-color: root.hovered ? root.tone : FluentTheme.divider;
+    border-radius: FluentTheme.radius;
+    animate background, border-color { duration: Motion.fade; easing: ease; }
+
+    Rectangle {
+        width: min(parent.width - 24px, hint.preferred-width + 48px);
+        height: 36px;
+        border-radius: 18px;
+        background: root.hovered ? root.pill : FluentTheme.flyout;
+        border-width: root.hovered ? 0 : 1px;
+        border-color: FluentTheme.card-stroke;
+        animate background { duration: Motion.fade; easing: ease; }
+        hint := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 16px;
+            spacing: 8px;
+            alignment: center;
+            Image {
+                source: root.icon;
+                colorize: root.hovered ? root.on-pill : FluentTheme.text-muted;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Text {
+                text: root.label;
+                color: root.hovered ? root.on-pill : FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// The slide list of Preview or Live as a drop target: dropping previews it
+// or sends it live. It never covers the panel's picture.
+// Live is tinted red, since dropping there puts it in front of everyone.
+// A picture, video or live feed over a panel showing something that takes
+// a background (a song, custom slides, a countdown or a Bible passage,
+// from the service or straight from the library) splits the list: the top
+// half shows the media itself, the bottom half puts it behind the words.
+export component PanelDrop inherits DropArea {
+    in property <bool> live;
+
+    // What dropping can do here: show it, or put it behind what is shown.
+    property <bool> can-show: DragModel.info.theme || (live ? DragModel.info.live : DragModel.info.preview);
+    property <bool> can-background: DragModel.info.background && (live ? DragModel.info.live-background : DragModel.info.preview-background);
+    property <bool> split: root.can-show && root.can-background && !DragModel.info.theme;
+    // The pointer is over the bottom half (only matters when split).
+    property <bool> lower;
+    property <bool> as-background: root.can-background && (!root.split || root.lower);
+    property <bool> takes: root.can-show || root.can-background;
+    property <brush> tone: live ? OpalColours.on-air : FluentTheme.accent;
+    // The label's pill: a deeper red, so white words on it read clearly.
+    property <brush> pill: live ? OpalColours.on-air : FluentTheme.accent;
+    property <brush> on-pill: live ? #ffffff : FluentTheme.on-accent;
+    property <string> show-label: DragModel.info.theme ? (root.live ? DragModel.theme-live-hint : DragModel.theme-preview-hint) : root.live ? DragModel.live-hint : DragModel.preview-hint;
+
+    can-drop(event) => {
+        DragModel.track(event.data, { x: self.absolute-position.x + event.position.x, y: self.absolute-position.y + event.position.y });
+        DragModel.gap = -1;
+        DragModel.clear-loop();
+        root.lower = event.position.y >= self.height / 2;
+        self.takes ? DragAction.copy : DragAction.none
+    }
+    dropped(event) => {
+        root.lower = event.position.y >= self.height / 2;
+        DragModel.dropped(event.data, root.as-background ? (live ? "live-background" : "preview-background") : live ? "live" : "preview", 0);
+        DragModel.finish();
+        DragAction.copy
+    }
+
+    Rectangle {
+        opacity: root.has-drag ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.fade; easing: ease; }
+        // The panel's own surface mostly covers what is under it, so the
+        // labels read cleanly; the tint says which target it is.
+        background: FluentTheme.panel.with-alpha(0.9);
+        border-radius: FluentTheme.radius;
+
+        if !root.split: DropZone {
+            hovered: true;
+            icon: root.as-background ? Icons.media : root.live ? Icons.live : Icons.preview;
+            label: root.as-background ? DragModel.background-hint : root.show-label;
+            tone: root.tone;
+            pill: root.pill;
+            on-pill: root.on-pill;
+        }
+        if root.split: DropZone {
+            y: 0;
+            height: (parent.height - 6px) / 2;
+            hovered: !root.lower;
+            icon: root.live ? Icons.live : Icons.preview;
+            label: root.show-label;
+            tone: root.tone;
+            pill: root.pill;
+            on-pill: root.on-pill;
+        }
+        if root.split: DropZone {
+            y: parent.height - self.height;
+            height: (parent.height - 6px) / 2;
+            hovered: root.lower;
+            icon: Icons.media;
+            label: DragModel.background-hint;
+            tone: root.tone;
+            pill: root.pill;
+            on-pill: root.on-pill;
+        }
+    }
+}

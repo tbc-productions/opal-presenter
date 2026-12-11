@@ -1,0 +1,14 @@
+/target
+/dist
+**/*.rs.bk
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/settings.local.json
+# Screenshots the output example saves to the current folder
+/opal-*-*.png
+
+# Plugins built and packed while making them.
+examples/plugins/*/plugin.wasm
+*.opalplugin

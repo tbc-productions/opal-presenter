@@ -1,0 +1,367 @@
+// A small dialog for a library item that has no editor of its own: a
+// picture, video or sound, a presentation, a web page, a live feed or a
+// countdown. It
+// shows the item's thumbnail, its title (which can be changed), what Opal
+// knows about it, a picture's, video's or sound's own details and its tags,
+// with Show in Finder where it has a file. Opened with `editor.open`, like
+// any editor; Save writes the item with `library.save_item`.
+
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogButton, DialogFooter, DialogHeader, DialogFrame, DialogSpacer, HelpButton, TagsField } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+import { MediaDetails, MediaDetailsModel } from "media-details.slint";
+import { Segmented } from "theme-editor.slint";
+import { ClockFormat } from "clock-format.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
+
+export global ItemDetailsModel {
+    in-out property <bool> open;
+    // "media", "presentation", "web", "camera" or "other".
+    in property <string> kind;
+    // The kind's icon (as `Icons.kind`), shown when there's no picture.
+    in property <int> icon-kind: 4;
+    // A sound, which has a speaker for its icon.
+    in property <bool> audio;
+    in property <image> thumbnail;
+    in property <bool> has-thumbnail;
+    in property <string> heading;
+    in property <string> title-label;
+    in property <string> title;
+    in property <bool> read-only;
+    // "PDF · 12 slides · sermon.pdf": what Opal knows about it.
+    in property <string> facts;
+    // Something to know before saving (it changed elsewhere, or can't be
+    // saved), or nothing.
+    in property <string> message;
+    in property <bool> message-is-error;
+    // Presentations have tags here; a picture's, video's or sound's are
+    // with its other details.
+    in property <bool> has-tags;
+    in property <string> show-in-folder-text;
+    in property <bool> can-show-in-folder;
+    in property <string> cancel-text;
+    in property <string> save-text;
+    in property <string> close-text;
+    in property <bool> can-save;
+
+    // A countdown: what it shows (0 a timer, 1 until a time, 2 the time
+    // of day), with each choice's words, and its fields.
+    in property <string> countdown-mode-label;
+    in property <[string]> countdown-modes;
+    in property <int> countdown-mode;
+    in property <string> countdown-length-label;
+    // What is wrong with a length, such as none at all.
+    in property <string> countdown-length-problem;
+    in property <string> countdown-length;
+    // The length, and the time it counts down to, in seconds (the time
+    // as seconds after midnight); -1 for none.
+    in property <int> countdown-length-seconds: -1;
+    in property <int> countdown-until-seconds: -1;
+    in property <string> countdown-until-label;
+    in property <string> countdown-until;
+    in property <string> countdown-heading-label;
+    in property <string> countdown-heading;
+    in property <string> countdown-finished-label;
+    in property <string> countdown-finished-help;
+    in property <string> countdown-finished;
+    callback countdown-mode-chosen(mode: int);
+    // A countdown field changed: "countdown-length", "-until", "-heading"
+    // or "-finished".
+    callback countdown-edited(field: string, text: string);
+
+    callback title-edited(text: string);
+    callback show-in-folder();
+    callback cancelled();
+    callback saved();
+}
+
+component Label inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body;
+    overflow: elide;
+}
+
+// The item's picture, or its kind's icon: 16:9, the picture fitted inside.
+component Thumbnail inherits Rectangle {
+    width: 160px;
+    height: 90px;
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.dark ? #1a1a1a : #e8e8e8;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    clip: true;
+    accessible-role: image;
+    accessible-label: ItemDetailsModel.title;
+
+    if ItemDetailsModel.has-thumbnail: Image {
+        width: 100%;
+        height: 100%;
+        source: ItemDetailsModel.thumbnail;
+        image-fit: contain;
+    }
+
+    if !ItemDetailsModel.has-thumbnail: Image {
+        width: 32px;
+        height: 32px;
+        source: ItemDetailsModel.audio ? Icons.speaker : Icons.kind(ItemDetailsModel.icon-kind);
+        colorize: FluentTheme.text-muted;
+    }
+}
+
+// A countdown's fields: what it shows, then what that needs, and the
+// words above it and at its end.
+component CountdownFields inherits VerticalLayout {
+    spacing: 12px;
+
+    // A length that can't count (none, or over a day) isn't kept, so it
+    // stays as typed, with what is wrong, until a good one arrives.
+    property <int> length-typed: -1;
+    property <bool> length-invalid;
+    property <int> length-shown: root.length-invalid ? root.length-typed : ItemDetailsModel.countdown-length-seconds;
+    property <int> length-kept: ItemDetailsModel.countdown-length-seconds;
+    changed length-kept => {
+        root.length-invalid = false;
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        Label {
+            text: ItemDetailsModel.countdown-mode-label;
+        }
+
+        Segmented {
+            items: ItemDetailsModel.countdown-modes;
+            current: ItemDetailsModel.countdown-mode;
+            enabled: !ItemDetailsModel.read-only;
+            label: ItemDetailsModel.countdown-mode-label;
+            chosen(mode) => {
+                ItemDetailsModel.countdown-mode-chosen(mode);
+            }
+        }
+    }
+
+    if ItemDetailsModel.countdown-mode == 0: VerticalLayout {
+        spacing: 4px;
+        Label {
+            text: ItemDetailsModel.countdown-length-label;
+        }
+
+        TimeField {
+            seconds: true;
+            value: max(0, root.length-shown);
+            empty: root.length-shown < 0;
+            enabled: !ItemDetailsModel.read-only;
+            label: ItemDetailsModel.countdown-length-label;
+            error: root.length-invalid ? ItemDetailsModel.countdown-length-problem : "";
+            edited(v) => {
+                root.length-typed = v;
+                root.length-invalid = v <= 0 || v > 86400;
+                ItemDetailsModel.countdown-edited("countdown-length", ClockFormat.length(v));
+            }
+        }
+    }
+
+    if ItemDetailsModel.countdown-mode == 1: VerticalLayout {
+        spacing: 4px;
+        Label {
+            text: ItemDetailsModel.countdown-until-label;
+        }
+
+        TimeField {
+            time-of-day: true;
+            value: max(0, ItemDetailsModel.countdown-until-seconds);
+            empty: ItemDetailsModel.countdown-until-seconds < 0;
+            enabled: !ItemDetailsModel.read-only;
+            label: ItemDetailsModel.countdown-until-label;
+            edited(v) => {
+                ItemDetailsModel.countdown-edited("countdown-until", ClockFormat.time-of-day(v));
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Label {
+                text: ItemDetailsModel.countdown-heading-label;
+            }
+
+            LineEdit {
+                text: ItemDetailsModel.countdown-heading;
+                read-only: ItemDetailsModel.read-only;
+                accessible-label: ItemDetailsModel.countdown-heading-label;
+                edited(text) => {
+                    ItemDetailsModel.countdown-edited("countdown-heading", text);
+                }
+            }
+        }
+
+        if ItemDetailsModel.countdown-mode != 2: VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 4px;
+                Label {
+                    text: ItemDetailsModel.countdown-finished-label;
+                }
+
+                HelpButton {
+                    text: ItemDetailsModel.countdown-finished-help;
+                }
+
+                Rectangle { }
+            }
+
+            LineEdit {
+                text: ItemDetailsModel.countdown-finished;
+                read-only: ItemDetailsModel.read-only;
+                accessible-label: ItemDetailsModel.countdown-finished-label;
+                edited(text) => {
+                    ItemDetailsModel.countdown-edited("countdown-finished", text);
+                }
+            }
+        }
+    }
+}
+
+export component ItemDetailsDialog inherits DialogFrame {
+    label: ItemDetailsModel.heading;
+    max-card-width: 560px;
+    fit: true;
+    // Changes are kept until Save or Cancel; Escape cancels.
+    dismiss-on-scrim: ItemDetailsModel.read-only;
+    dismissed => {
+        ItemDetailsModel.cancelled();
+    }
+
+    header := DialogHeader {
+        title: ItemDetailsModel.heading;
+    }
+
+    // The details scroll when the window is too short for them all, so
+    // the buttons always show.
+    body := ScrollView {
+        height: min(details.preferred-height, root.height - 48px - header.preferred-height - footer.preferred-height - 2px);
+
+        details := VerticalLayout {
+            width: body.visible-width;
+            padding: 24px;
+            padding-top: 16px;
+            spacing: 16px;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: 16px;
+                Thumbnail { }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Label {
+                            text: ItemDetailsModel.title-label;
+                        }
+
+                        title := LineEdit {
+                            text: ItemDetailsModel.title;
+                            read-only: ItemDetailsModel.read-only;
+                            accessible-label: ItemDetailsModel.title-label;
+                            init => {
+                                if !ItemDetailsModel.read-only {
+                                    self.focus();
+                                }
+                            }
+                            edited(text) => {
+                                ItemDetailsModel.title-edited(text);
+                            }
+                            accepted => {
+                                if ItemDetailsModel.can-save {
+                                    ItemDetailsModel.saved();
+                                }
+                            }
+                        }
+                    }
+
+                    if ItemDetailsModel.facts != "": Text {
+                        text: ItemDetailsModel.facts;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                }
+            }
+
+            if ItemDetailsModel.kind == "media": MediaDetails {
+                show-facts: false;
+            }
+
+            if ItemDetailsModel.kind == "countdown": CountdownFields { }
+
+            if ItemDetailsModel.has-tags: VerticalLayout {
+                spacing: 2px;
+                Label {
+                    text: MediaDetailsModel.tags-label;
+                }
+
+                TagsField {
+                    tags: MediaDetailsModel.tags;
+                    read-only: ItemDetailsModel.read-only;
+                    label: MediaDetailsModel.tags-label;
+                    edited(tags) => {
+                        MediaDetailsModel.text-edited("tags", tags);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.message != "": Text {
+                text: ItemDetailsModel.message;
+                color: ItemDetailsModel.message-is-error ? FluentTheme.critical : FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+    }
+
+    footer := DialogFooter {
+        if ItemDetailsModel.can-show-in-folder: DialogButton {
+            text: ItemDetailsModel.show-in-folder-text;
+            clicked => {
+                ItemDetailsModel.show-in-folder();
+            }
+        }
+
+        DialogSpacer { }
+
+        if !ItemDetailsModel.read-only: DialogButton {
+            text: ItemDetailsModel.cancel-text;
+            clicked => {
+                ItemDetailsModel.cancelled();
+            }
+        }
+
+        if !ItemDetailsModel.read-only: DialogButton {
+            text: ItemDetailsModel.save-text;
+            primary: true;
+            enabled: ItemDetailsModel.can-save;
+            clicked => {
+                ItemDetailsModel.saved();
+            }
+        }
+
+        if ItemDetailsModel.read-only: DialogButton {
+            text: ItemDetailsModel.close-text;
+            primary: true;
+            clicked => {
+                ItemDetailsModel.cancelled();
+            }
+        }
+    }
+}

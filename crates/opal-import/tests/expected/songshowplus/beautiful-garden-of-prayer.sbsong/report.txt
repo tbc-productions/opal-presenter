@@ -1,0 +1,2 @@
+format: songshowplus
+item: 01-beautiful-garden-of-prayer-demonstration.opal from <fixtures>/beautiful-garden-of-prayer.sbsong

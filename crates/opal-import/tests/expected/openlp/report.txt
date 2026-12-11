@@ -1,0 +1,54 @@
+format: openlp
+item: 01-test-gradient.opal from <temp>/Data/themes/Test Gradient/Test Gradient.json
+item: 02-test-picture.opal from <temp>/Data/themes/Test Picture/Test Picture.xml
+item: 03-holy-holy-holy.opal from <temp>/Data/songs/songs.sqlite#1
+item: 04-rock-of-ages.opal from <temp>/Data/songs/songs.sqlite#2
+item: 05-test-song-in-two-languages.opal from <temp>/Data/songs/songs.sqlite#3
+item: 06-plain-text-test-song.opal from <temp>/Data/songs/songs.sqlite#6
+item: 07-welcome.opal from <temp>/Data/custom/custom.sqlite#1
+item: 08-sunrise.opal from <temp>/Data/images/images.sqlite#1
+item: 09-banner.opal from <temp>/Data/images/images.sqlite#2
+item: 10-intro-loop.opal from <temp>/Data/media/media.sqlite#1
+item: 11-sermon.opal from <temp>/Data/presentations/presentations.sqlite#1
+item: 12-test-hymn-from-service.opal from <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz
+item: 13-old-test-song.opal from <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz
+item: 14-notices.opal from <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz
+item: 15-psalm-23-1-xyz.opal from <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz
+item: 16-banner-2.opal from <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz
+item: 17-morning-2026-11-29-09-30.opal from <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz
+asset: 1bf86db4da5e9ed0165aedf199e21a59085b1d427677d42189c58ddd61f398cd.jpg (picture.jpg)
+asset: 8de3f398ba09159a75e847f881eb012ed703b79265c1279b89c2e7d5156d469f.mp3 (holy.mp3)
+asset: f11014306414878a42f7dd195a9d59863cbf57f4a6dd8e9bb311cf12ddf07135.jpg (sunrise.jpg)
+asset: 453c3452c53c0cad5c35b054d8a2afe755597ebf4f7b63fb43d93751c31eb087.png (banner.png)
+asset: 192705ef19077bf6808e26747592fca5c96f1e1015ae6b761c4bf55d0e60a6fb.mp4 (intro_loop.mp4)
+asset: da5c2c0903195731550737192642afd937604be88ed2dd2bdd316b9f65371fb8.pdf (sermon.pdf)
+asset: 9762520be687f3f8d0e2d30f212be69017a4cda0ca78d6634358190474846369.png (banner.png)
+bible: tkj (Test King James, TKJ) from <temp>/Data/bibles/Test King James (TKJ).sqlite
+warning: import-warning-theme-font-not-included {font=Gill Sans} | <temp>/Data/themes/Test Gradient/Test Gradient.json (Test Gradient): the theme uses the font `Gill Sans`, whose file does not come with it
+warning: import-warning-theme-font-not-included {font=Arial} | <temp>/Data/themes/Test Picture/Test Picture.xml (Test Picture): the theme uses the font `Arial`, whose file does not come with it
+warning: import-warning-media-missing {path=/nowhere/gone.mp3} | <temp>/Data/songs/songs.sqlite#1 (Holy, Holy, Holy) /assets: the media file `/nowhere/gone.mp3` could not be found, so it was left out
+warning: import-warning-unknown-formatting-tag {tag=tt} | <temp>/Data/songs/songs.sqlite#2 (Rock of Ages): the formatting tag `tt` was not recognised, so its text was kept without formatting
+warning: import-warning-unknown-section-in-order {section=x9} | <temp>/Data/songs/songs.sqlite#2 (Rock of Ages) /content/variations/0/order: the verse order names `x9`, which the song does not have, so it was left out
+warning: import-warning-invalid-ccli {value=CCLI 12} | <temp>/Data/songs/songs.sqlite#2 (Rock of Ages) /core/ccli: `CCLI 12` is not a CCLI song number; it was kept as metadata
+warning: import-warning-translation-without-original {section=c1, language=de} | <temp>/Data/songs/songs.sqlite#3 (Test Song in Two Languages) /content/sections: section `c1` exists only in de, so it was added as its own section
+warning: import-warning-not-imported {what=temporary-songs, count=1} | <temp>/Data: 1 temporary-songs were not imported
+warning: import-warning-added-from-service {title=Test Hymn From Service} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Test Hymn From Service): `Test Hymn From Service` was not in the library, so it was added from the service file
+warning: import-warning-added-from-service {title=Old Test Song} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Old Test Song): `Old Test Song` was not in the library, so it was added from the service file
+warning: import-warning-added-from-service {title=Notices} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Notices): `Notices` was not in the library, so it was added from the service file
+warning: import-warning-passage-as-slides {title=Psalm 23:1 (XYZ)} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Psalm 23:1 (XYZ)): the Bible passage `Psalm 23:1 (XYZ)` became slides, because its Bible is not in the library
+warning: import-warning-added-from-service {title=Psalm 23:1 (XYZ)} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Psalm 23:1 (XYZ)): `Psalm 23:1 (XYZ)` was not in the library, so it was added from the service file
+warning: import-warning-added-from-service {title=Pictures} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Pictures): `Pictures` was not in the library, so it was added from the service file
+warning: import-warning-service-item-split {title=Pictures, count=2} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Pictures): `Pictures` has 2 pictures, so it became 2 entries
+warning: import-warning-not-imported {what=alerts, count=2} | <temp>/Data: 2 alerts were not imported
+skipped: import-skip-unknown-format {} | <temp>/Data/themes/Not A Theme (Not A Theme): it is not in a format Opal can import
+skipped: import-skip-invalid-xml {problem=the root node was opened but never closed} | <temp>/Data/songs/songs.sqlite#5 (Broken Test Song): its XML is malformed: the root node was opened but never closed
+skipped: import-skip-no-content {} | <temp>/Data/songs/songs.sqlite#7 (Empty Test Song): it has no lyrics or slides
+skipped: import-skip-no-content {} | <temp>/Data/custom/custom.sqlite#2 (Empty Test Slides): it has no lyrics or slides
+skipped: import-skip-unreadable {problem=the file is not an OSIS, Zefania, OpenSong, USX, USFM, JSON, CSV, SWORD or WordProject Bible} | <temp>/Data/bibles/Broken.sqlite: it could not be read: the file is not an OSIS, Zefania, OpenSong, USX, USFM, JSON, CSV, SWORD or WordProject Bible
+skipped: import-skip-file-missing {path=/nowhere/gone.jpg} | <temp>/Data/images/images.sqlite#3 (gone.jpg): its file `/nowhere/gone.jpg` could not be found
+skipped: import-skip-not-a-file {path=optical:1:5:3:0:1000:First DVD Clip:/dev/sr0} | <temp>/Data/media/media.sqlite#2 (First DVD Clip): it plays from `optical:1:5:3:0:1000:First DVD Clip:/dev/sr0`, which is not a file
+skipped: import-skip-unknown-format {} | <temp>/Data/media/media.sqlite#3 (notes.txt): it is not in a format Opal can import
+skipped: import-skip-unreadable {problem=invalid Zip archive: Could not find EOCD} | <temp>/Data/servicemanager/Broken.osz: it could not be read: invalid Zip archive: Could not find EOCD
+skipped: import-skip-file-missing {path=missing.png} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (missing.png): its file `missing.png` could not be found
+skipped: import-skip-not-a-file {path=optical:1:5:3:654375:672069:First DVD Clip:/dev/sr0} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (First DVD Clip): it plays from `optical:1:5:3:654375:672069:First DVD Clip:/dev/sr0`, which is not a file
+skipped: import-skip-unsupported-entry {kind=alerts} | <temp>/Data/servicemanager/Morning 2026-11-29 09-30.osz (Car alert): Opal cannot import `alerts` service entries

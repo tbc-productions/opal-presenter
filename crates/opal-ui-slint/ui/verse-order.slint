@@ -1,0 +1,112 @@
+// The verse order field, with its menu of sections and what is wrong
+// with it underneath: on the words page for the default arrangement, and
+// on the arrangements page for the one chosen.
+
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { HelpButton, IconButton, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+import { OrderField, OrderPill } from "order-field.slint";
+import { Icons } from "icons.slint";
+import { EditorModel } from "editor-model.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// A verse order ("V1 C1 V2 C1") as pills, one per section, in
+// the section's colour, with a menu of every section to add one to the end, and what
+// is wrong with it underneath in room kept for it. `arrangement` is -1
+// for the default arrangement.
+export component VerseOrder inherits VerticalLayout {
+    in property <int> arrangement: -1;
+    in property <[OrderPill]> pills;
+    in property <string> spoken;
+    in property <string> message;
+    in property <int> level;
+    in property <bool> show-label: true;
+    spacing: 6px;
+
+    tags-menu := ChoiceMenu {
+        choices: Menus.list(EditorModel.order-tags, 0, "tag:");
+        chosen(id) => {
+            EditorModel.order-tag-added(root.arrangement, id.replace-all("tag:", "").to-float());
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        if root.show-label: HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: EditorModel.verse-order-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+            }
+
+            HelpButton {
+                text: EditorModel.verse-order-help;
+            }
+        }
+
+        field := OrderField {
+            horizontal-stretch: 1;
+            pills: root.pills;
+            spoken: root.spoken;
+            label: EditorModel.verse-order-label;
+            read-only: EditorModel.read-only;
+            added(tag) => {
+                EditorModel.order-pill-added(root.arrangement, tag);
+            }
+            removed(index) => {
+                EditorModel.order-pill-removed(root.arrangement, index);
+            }
+            moved(from, to) => {
+                EditorModel.order-pill-moved(root.arrangement, from, to);
+            }
+            undo => {
+                EditorModel.undo();
+            }
+            redo => {
+                EditorModel.redo();
+            }
+            left => {
+                root.settle();
+            }
+        }
+
+        add := IconButton {
+            icon: Icons.add;
+            text: EditorModel.add-to-order-text;
+            enabled: !EditorModel.read-only && EditorModel.order-tags.length > 0;
+            clicked => {
+                tags-menu.open({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height });
+            }
+        }
+    }
+
+    // What is wrong with the order, as it was when the field was last
+    // left (or Return pressed, or a tag added from the menu): typing
+    // never makes the bar come, go or grow, so nothing moves under the
+    // keys.
+    property <string> shown-message;
+    property <int> shown-level;
+    function settle() {
+        root.shown-message = root.message;
+        root.shown-level = root.level;
+    }
+    init => {
+        root.settle();
+    }
+    changed message => {
+        if !field.has-focus {
+            root.settle();
+        }
+    }
+    changed level => {
+        if !field.has-focus {
+            root.settle();
+        }
+    }
+
+    InfoBar {
+        text: root.shown-level > 0 ? root.shown-message : "";
+        severity: root.shown-level == 2 ? InfoSeverity.error : InfoSeverity.warning;
+    }
+}

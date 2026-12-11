@@ -1,0 +1,2 @@
+format: easyworship-service
+item: 01-vi-plojed-og-vi-sade.opal from <fixtures>/service.ewsx#1

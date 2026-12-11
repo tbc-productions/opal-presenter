@@ -1,0 +1,5 @@
+format: chordpro
+item: 01-holy-holy-holy.opal from <fixtures>/holy-holy-holy.cho
+warning: import-warning-unknown-directive {directive=mystery_directive} | <fixtures>/holy-holy-holy.cho (Holy, Holy, Holy): the directive `mystery_directive` was not recognised and was left out
+warning: import-warning-skipped-block {block=tab} | <fixtures>/holy-holy-holy.cho (Holy, Holy, Holy): a `tab` block was left out because it cannot be shown on slides
+warning: library-problem-unrecognised-chord {chord=Slower} | <fixtures>/holy-holy-holy.cho (Holy, Holy, Holy) /content/sections/0/slides/1/0: `Slower` is not a chord Opal recognises, so it will not be transposed

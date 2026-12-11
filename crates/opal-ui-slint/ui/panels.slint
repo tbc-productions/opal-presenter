@@ -1,0 +1,2120 @@
+// The Live and Preview panels, side by side as in a vision mixer: Preview
+// holds what goes live next (its slides above its picture, with Go live),
+// and Live shows what the audience sees (its slides above its picture, with
+// the live controls). Data and text come from Rust through the `LiveModel`
+// and `PreviewModel` globals; every button runs a command on the command
+// bus.
+
+import { Button, ComboBox, LineEdit, ScrollView, Slider } from "std-widgets.slint";
+import { ClockText, EmptyState, IconButton, Link, ProgressBar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { OpalColours, SectionColours } from "theme.slint";
+import { AlertsModel } from "alerts.slint";
+import { Icons } from "icons.slint";
+import { FluentIcons } from "@opal-fluent/icons.slint";
+import { SlideMetrics, Thumbnail } from "thumbnail.slint";
+import { TourAnchor } from "tour.slint";
+import { PanelDrop } from "drag.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// A monitor in the Live panel's diagram: where it is, as fractions of the
+// box around every monitor, its number, and whether the main output is on it.
+export struct MonitorBox {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    number: string,
+    chosen: bool,
+}
+
+export struct SlideRow {
+    // "1", "2", ... as shown to the operator.
+    number: string,
+    text: string,
+    live: bool,
+    // On the first slide of each section: its name ("Verse 1") and jump
+    // key ("V1"). Empty on the others.
+    section: string,
+    key: string,
+    // The row header: the section's key on each of its slides ("V1"), or
+    // the slide's number.
+    tag: string,
+    // The section's colour (see SectionColours), or -1 for text slides;
+    // and which shade of it, by the section's number (0 the colour itself,
+    // then lighter and darker in turn), so verse 1 and verse 3 differ.
+    colour: int,
+    shade: int,
+    // A picture, video or presentation: the slide's thumbnail shows beside
+    // its number. Empty until it arrives (a placeholder shows); `no-picture`
+    // when there is none to wait for.
+    pictured: bool,
+    thumbnail: image,
+    no-picture: bool,
+    // A presentation's slide that plays animations on a click, so it takes
+    // more than one press: its thumbnail is marked.
+    animated: bool,
+    // In a loop: how long the slide shows ("8 sec", "Until it ends").
+    // Empty for anything else.
+    time: string,
+    // A live feed's one slide: drawn as a screen with the feed's icon and
+    // `feed-name` (the device's name or the stream's address).
+    feed: bool,
+    feed-name: string,
+    // Whether the words have raised or lowered parts (verse numbers,
+    // footnote letters): they show from `styled` (light) or `styled-dark`,
+    // in a quieter shade, as a list can't raise them.
+    marked: bool,
+    styled: styled-text,
+    styled-dark: styled-text,
+}
+
+export global LiveModel {
+    // The live item's title, or empty.
+    in property <string> title;
+    // The live slide's row in `slides`, or -1.
+    in property <int> current: -1;
+    // How the Live and Preview slide lists follow the current slide (see
+    // SlideList).
+    in property <int> follow: 2;
+    // Whether the slide keys move Preview (the list used last) rather than
+    // Live.
+    in-out property <bool> preview-active;
+    // Another list (the service's) has the keyboard, so the slide keys
+    // move neither Live nor Preview.
+    in-out property <bool> keys-elsewhere;
+    // The live picture, drawn by the main output's render thread into a
+    // texture Slint shows without a copy.
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <float> picture-aspect: 16 / 9;
+
+    in property <[SlideRow]> slides;
+    in property <bool> blanked;
+    // The blank mode in use (its place in `blank-modes`), or -1 while the
+    // slide is showing.
+    in property <int> blank-index: -1;
+    // What the audience sees, for the status on the picture: "On air", or
+    // what blanking shows. Empty when nothing is loaded.
+    in property <string> status;
+    // Each blank button's tooltip: what it does, with its keys.
+    in property <[string]> blank-modes;
+    in property <string> blank-modes-label;
+    // Read out after a slide's number when it plays animations on a click.
+    in property <string> animated-label;
+    // What is live shows as it is, without a theme (a presentation made
+    // in another app, a picture, video or web page), so blanking to the
+    // theme is off; the button's tooltip says why.
+    in property <bool> no-theme;
+    in property <string> no-theme-tip;
+    // "Moving on every 8 seconds, round and round" while slides move on by
+    // themselves; empty otherwise.
+    in property <string> advance-text;
+    in property <string> stop-advance-text;
+    // A live video or sound: what plays ("Playing Welcome loop"), whether
+    // it is paused, and the words for its controls. Empty text for none.
+    in property <string> media-text;
+    in property <bool> media-paused;
+    // What plays; and, for a web page, which plays through the system's
+    // own output, where it is heard (otherwise `sounds[sound-index]`,
+    // with a menu to choose another).
+    in property <string> media-title;
+    in property <bool> media-output-fixed;
+    in property <string> media-output;
+    in property <string> pause-text;
+    in property <string> play-text;
+    in property <string> restart-text;
+    // How far it has got: whether that is known (it is playing), seconds
+    // played, how long it plays (0 while not known) and how loud, 0 to 1.
+    in property <bool> media-known;
+    in property <float> media-seconds;
+    in property <float> media-duration;
+    in property <float> media-volume: 1;
+    // Whether it plays again at its end, and the words for Stop and Loop.
+    in property <bool> media-looped;
+    in property <string> stop-media-text;
+    in property <string> loop-text;
+    // Names for the media bar's parts, for screen readers.
+    in property <string> position-label;
+    in property <string> elapsed-label;
+    in property <string> remaining-label;
+    in property <string> volume-label;
+    // The live song's tracks, to play one; and whether one is playing
+    // (then Stop shows with the controls).
+    in property <[string]> tracks;
+    in property <string> tracks-label;
+    in property <bool> track-playing;
+    in property <string> stop-track-text;
+    // The alert showing over the slide, or empty.
+    in property <string> alert;
+    in property <string> alert-placeholder;
+    in property <string> alert-label;
+    // Goes up by one to start typing an alert (F7).
+    in property <int> alert-requests;
+    in property <string> hide-alert-text;
+    // How many alerts wait their turn ("1 waiting"), or empty.
+    in property <string> alert-waiting;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+
+    // Where the main output is: index 0 is "In a window", then each monitor.
+    in property <[string]> screens;
+    in property <int> screen-index;
+    // The connected monitors, laid out as they are arranged, and the
+    // width of their arrangement over its height.
+    in property <[MonitorBox]> monitor-map;
+    in property <float> monitor-aspect: 1.6;
+    in property <string> identify-text;
+    in property <string> monitors-label;
+    in property <string> output-status;
+    // Where video and sound play: index 0 is the computer's default, then
+    // each sound output. Hidden when the list is empty (no sound playback).
+    in property <[string]> sounds;
+    in property <int> sound-index;
+    in property <string> sound-label;
+
+    // Text.
+    in property <string> previous-text;
+    in property <string> hide-desktop-text;
+    in property <string> next-text;
+    in property <string> blank-text;
+    in property <string> unblank-text;
+    in property <string> screen-label;
+    in property <string> slides-label;
+    // What a screen reader hears while there are no slides.
+    in property <string> empty-label;
+
+    // Goes up by one when Preview or Live is clicked: the main window then
+    // takes the keyboard back from any list or field, so the slide keys
+    // move the panel clicked.
+    out property <int> keys-requests;
+    public function take-keys(preview: bool) {
+        self.preview-active = preview;
+        self.keys-requests += 1;
+    }
+
+    callback previous();
+    callback next();
+    callback toggle-blank();
+    // Blanks to mode `mode` straight away (or switches to it).
+    callback blank-to(mode: int);
+    callback stop-advance();
+    // 0 plays on, 1 pauses, 2 starts again, 3 moves to `value` seconds,
+    // 4 sets the volume to `value`, and 5 sets it while it is being
+    // dragged (Rust sends only some of these); 6 stops and goes back to
+    // the start, 7 plays again at the end and 8 stops at the end.
+    callback control-media(action: int, value: float);
+    // Plays the live song's track `index`, or stops it (-1).
+    callback play-track(index: int);
+    callback show-alert(text: string);
+    callback hide-alert();
+    callback go-to(index: int);
+    // A row of a pictured item has come into view: its thumbnail is
+    // wanted.
+    callback thumbnail-wanted(index: int);
+    callback choose-screen(index: int);
+    callback identify();
+    callback choose-sound(index: int);
+}
+
+export global PreviewModel {
+    // The slides of the item in Preview; `live` marks the chosen one.
+    in property <[SlideRow]> slides;
+    // The item's title, or empty.
+    in property <string> title;
+    // The chosen slide's row in `slides`, or -1.
+    in property <int> current: -1;
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <float> picture-aspect: 16 / 9;
+    in property <string> go-live-text;
+    in property <string> slides-label;
+    // What a screen reader hears while there are no slides.
+    in property <string> empty-label;
+    in property <string> picture-label;
+    // A line over the picture about a live feed in Preview: that it is
+    // starting, or that it couldn't be opened and what to do. Empty
+    // otherwise.
+    in property <string> feed-notice;
+    in property <bool> feed-failed;
+    // Shown in place of the slides when the item in Preview has none yet
+    // (a new loop), or empty.
+    in property <string> empty-text;
+    // Whether the item in Preview is a library item, so it can be edited,
+    // and whether it can be added to the service (it isn't from it).
+    in property <bool> can-edit;
+    in property <bool> can-add;
+    in property <string> edit-text;
+    in property <string> add-text;
+    // Double-clicking a slide sends it live; otherwise it adds the item to
+    // the service.
+    in property <bool> double-click-live: true;
+    // A video or sound in Preview, which plays for the operator only:
+    // whether the item plays, and whether it is playing now (rather than
+    // stopped).
+    in property <bool> plays;
+    in property <bool> media-known;
+    in property <bool> media-paused;
+    in property <float> media-seconds;
+    in property <float> media-duration;
+    in property <float> media-volume: 1;
+    // What plays (or that it stopped as it went live), and where it is
+    // heard: the preview output's place in LiveModel's sounds.
+    in property <string> media-title;
+    in property <int> sound-index;
+
+    // Chooses the slide going live starts at.
+    callback select(index: int);
+    // As Live's.
+    callback thumbnail-wanted(index: int);
+    // A double click on slide `index`: goes live from it, or adds the
+    // item to the service (see `double-click-live`).
+    callback activate(index: int);
+    callback go-live();
+    // Opens the item in the editor, or adds it to the service.
+    callback edit();
+    callback add-to-service();
+    // As LiveModel's control-media, for the video or sound in Preview.
+    callback control-media(action: int, value: float);
+    // Plays media in Preview through LiveModel's sounds[index].
+    callback choose-sound(index: int);
+}
+
+// A loop in Live or Preview, for its bar (`LoopBar`).
+export struct LoopBarState {
+    // Whether a loop shows there: the bar takes the media strip's place.
+    shown: bool,
+    // Paused, or finished: the first button plays.
+    paused: bool,
+    // Whether it goes round again after its last item (this showing only).
+    repeat: bool,
+    // The slide showing: seconds it has shown, and how long it shows (0
+    // while that isn't known).
+    seconds: float,
+    duration: float,
+    // Where it is: "2 of 8 · Round 1 of 3".
+    place: string,
+    // Seconds left in this round, or -1 while that isn't known.
+    round-left: float,
+    // Waiting at the start in Preview: the length of a round ("2 min
+    // 34 sec a round"). Empty otherwise.
+    round-length: string,
+    // The item showing has sound: its volume shows.
+    sound: bool,
+}
+
+// The loop bars' state and words. Rust keeps the times moving between
+// the core's reports.
+export global LoopBarModel {
+    in property <LoopBarState> live;
+    in property <LoopBarState> preview;
+    in property <string> play-text;
+    in property <string> pause-text;
+    in property <string> restart-text;
+    in property <string> repeat-text;
+    in property <string> stop-text;
+    // Before the time left in the round ("Round −"), and its spoken name.
+    in property <string> round-left-text;
+    in property <string> round-left-label;
+    in property <string> position-label;
+    in property <string> label;
+    // 0 plays, 1 pauses, 2 starts again, 3 stops, 4 turns Repeat on and
+    // 5 off: `live.control_loop`, or `preview.control_loop`.
+    callback control(preview: bool, action: int);
+}
+
+// Where a video or sound is: time played, a bar to move through it, and
+// time left. While the bar is dragged, the times follow it, and letting go
+// moves there.
+component SeekBar inherits HorizontalLayout {
+    in property <float> seconds;
+    in property <float> duration;
+    in property <string> position-label;
+    in property <string> elapsed-label;
+    in property <string> remaining-label;
+    callback seek(seconds: float);
+
+    property <bool> dragging;
+    property <float> shown: root.dragging ? bar.value : min(root.seconds, root.duration);
+    changed seconds => {
+        if !root.dragging {
+            bar.value = min(root.seconds, root.duration);
+        }
+    }
+
+    spacing: 6px;
+
+    // Each time keeps the width of the longest it can read, so the bar
+    // between them keeps its length as they change.
+    ClockText {
+        seconds: root.shown;
+        longest: root.duration;
+        alignment: right;
+        text-color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        label: root.elapsed-label;
+    }
+
+    bar := Slider {
+        horizontal-stretch: 1;
+        minimum: 0;
+        maximum: max(root.duration, 0.1);
+        step: 1;
+        value: min(root.seconds, root.duration);
+        accessible-label: root.position-label;
+        changed(value) => {
+            root.dragging = true;
+        }
+        released(value) => {
+            root.dragging = false;
+            root.seek(value);
+        }
+    }
+
+    ClockText {
+        seconds: max(0, root.duration - root.shown);
+        longest: root.duration;
+        prefix: "−";
+        alignment: left;
+        text-color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        label: root.remaining-label;
+    }
+}
+
+// How loud a video or sound plays: a speaker and a short bar.
+component VolumeBar inherits HorizontalLayout {
+    in property <float> volume;
+    in property <string> label;
+    // Whether the speaker shows beside the bar, and the bar's width.
+    in property <bool> show-icon: true;
+    in property <length> bar-width: 80px;
+    in property <bool> enabled: true;
+    // While dragging, for hearing it change; and when let go.
+    callback adjusting(volume: float);
+    callback set(volume: float);
+
+    property <bool> dragging;
+    changed volume => {
+        if !root.dragging {
+            bar.value = root.volume;
+        }
+    }
+
+    spacing: 4px;
+
+    if root.show-icon: Image {
+        source: Icons.speaker;
+        colorize: FluentTheme.text-muted;
+        width: 16px;
+        height: 16px;
+        y: (parent.height - self.height) / 2;
+        accessible-role: none;
+    }
+
+    bar := Slider {
+        width: root.bar-width;
+        enabled: root.enabled;
+        minimum: 0;
+        maximum: 1;
+        step: 0.05;
+        value: root.volume;
+        accessible-label: root.label;
+        changed(value) => {
+            root.dragging = true;
+            root.adjusting(value);
+        }
+        released(value) => {
+            root.dragging = false;
+            root.set(value);
+        }
+    }
+}
+
+// The controls for a playing video or sound, under a panel's slides and
+// never over its picture, the same in Live and Preview. The first line
+// plays or pauses, starts again, shows where it is (time played, a bar to
+// move through it, time left), loops and stops; the second names where it
+// is heard (click to choose another, when it can be chosen), what plays,
+// and how loud, as a bar and a level.
+component MediaStrip inherits Rectangle {
+    // What plays, and where it is heard.
+    in property <string> title;
+    in property <string> output;
+    // The sound outputs to choose from, and the chosen one; empty when
+    // the output can't be chosen (a web page plays through the system's).
+    in property <[string]> outputs;
+    in property <int> output-index;
+    in property <string> output-label;
+    in property <bool> paused;
+    // Whether it is playing (so where it is and how loud are known).
+    in property <bool> known;
+    in property <float> seconds;
+    in property <float> duration;
+    in property <float> volume: 1;
+    // Stop shows (Live), and Loop.
+    in property <bool> can-stop;
+    in property <string> stop-text;
+    in property <bool> can-loop;
+    in property <bool> looped;
+    // As LiveModel's control-media.
+    callback control(action: int, value: float);
+    callback stop();
+    callback choose-output(index: int);
+
+    property <bool> narrow: root.width < 320px;
+    property <bool> choosable: root.outputs.length > 1;
+
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.info-fill;
+    border-width: 1px;
+    border-color: FluentTheme.info-stroke;
+
+    VerticalLayout {
+        padding: 2px;
+        padding-bottom: 4px;
+        spacing: 0;
+
+        HorizontalLayout {
+            spacing: 2px;
+
+            IconButton {
+                icon: root.paused ? Icons.play : Icons.pause;
+                text: root.paused ? LiveModel.play-text : LiveModel.pause-text;
+                clicked => {
+                    root.control(root.paused ? 0 : 1, 0);
+                }
+            }
+
+            IconButton {
+                icon: Icons.restart;
+                text: LiveModel.restart-text;
+                clicked => {
+                    root.control(2, 0);
+                }
+            }
+
+            if root.known && root.duration > 0: SeekBar {
+                horizontal-stretch: 1;
+                seconds: root.seconds;
+                duration: root.duration;
+                position-label: LiveModel.position-label;
+                elapsed-label: LiveModel.elapsed-label;
+                remaining-label: LiveModel.remaining-label;
+                seek(seconds) => {
+                    root.control(3, seconds);
+                }
+            }
+
+            if !(root.known && root.duration > 0): Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if root.can-loop: IconButton {
+                icon: Icons.repeat;
+                text: LiveModel.loop-text;
+                checked: root.looped;
+                clicked => {
+                    root.control(root.looped ? 8 : 7, 0);
+                }
+            }
+
+            if root.can-stop: IconButton {
+                icon: Icons.stop;
+                text: root.stop-text;
+                clicked => {
+                    root.stop();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 24px;
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 6px;
+
+            Image {
+                source: Icons.speaker;
+                colorize: FluentTheme.text-muted;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: none;
+            }
+
+            // Where it is heard: a menu of outputs when one can be chosen.
+            output := Rectangle {
+                horizontal-stretch: 0;
+                min-width: 0;
+                preferred-width: output-row.preferred-width + 4px;
+                border-radius: 3px;
+                background: output-touch.has-hover && root.choosable ? FluentTheme.tab-hover : transparent;
+                accessible-role: button;
+                accessible-enabled: root.choosable;
+                accessible-label: root.output-label + ": " + root.output;
+                accessible-action-default => {
+                    if root.choosable {
+                        outputs-menu.open({ x: output.x, y: output.y + output.height });
+                    }
+                }
+
+                output-row := HorizontalLayout {
+                    padding-left: 2px;
+                    padding-right: 2px;
+                    spacing: 2px;
+
+                    Text {
+                        text: root.output;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if root.choosable: Image {
+                        source: Icons.chevron-down;
+                        colorize: FluentTheme.text-muted;
+                        width: 12px;
+                        height: 12px;
+                        y: (parent.height - self.height) / 2;
+                        accessible-role: none;
+                    }
+                }
+
+                output-touch := TouchArea {
+                    mouse-cursor: root.choosable ? pointer : default;
+                    clicked => {
+                        if root.choosable {
+                            outputs-menu.open({ x: output.x, y: output.y + output.height });
+                        }
+                    }
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.title == "" ? "" : "· " + root.title;
+                color: FluentTheme.text-faint;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // How loud, always in sight: a bar and its level.
+            VolumeBar {
+                show-icon: false;
+                bar-width: root.narrow ? 56px : 80px;
+                enabled: root.known;
+                volume: root.volume;
+                label: LiveModel.volume-label;
+                adjusting(volume) => {
+                    root.control(5, volume);
+                }
+                set(volume) => {
+                    root.control(4, volume);
+                }
+            }
+
+            Text {
+                width: 36px;
+                text: "\{round(root.volume * 100)}%";
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+    }
+
+    outputs-menu := ChoiceMenu {
+        right-click: root.choosable;
+        choices: Menus.ticked-list(root.outputs, root.output-index, 0, "output:");
+        chosen(id) => {
+            root.choose-output(id.replace-all("output:", "").to-float());
+        }
+    }
+}
+
+// How far a loop's slide has got: time shown, a bar that fills, and time
+// left, as the media strip's SeekBar shows them. It can't be dragged: the
+// loop moves on by itself.
+component LoopProgress inherits HorizontalLayout {
+    in property <float> seconds;
+    in property <float> duration;
+
+    property <float> shown: max(0, min(root.seconds, root.duration));
+
+    spacing: 6px;
+
+    ClockText {
+        seconds: root.shown;
+        longest: root.duration;
+        alignment: right;
+        text-color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        label: LiveModel.elapsed-label;
+    }
+
+    ProgressBar {
+        horizontal-stretch: 1;
+        value: root.shown;
+        maximum: root.duration;
+        label: LoopBarModel.position-label;
+    }
+
+    ClockText {
+        seconds: max(0, root.duration - root.shown);
+        longest: root.duration;
+        prefix: "−";
+        alignment: left;
+        text-color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        label: LiveModel.remaining-label;
+    }
+}
+
+// A loop's bar, in the media strip's place and built like it. The first
+// line plays or pauses, starts again, shows how far the slide has got,
+// turns Repeat on or off for this showing, and in Live stops the loop.
+// The second says where it is ("2 of 8 · Round 1 of 3"), how loud an item
+// with sound plays, and the time left in the round; in Preview, waiting
+// at the start, the length of a round.
+component LoopBar inherits Rectangle {
+    in property <LoopBarState> state;
+    // Preview's bar: no Stop, and `preview.control_loop`.
+    in property <bool> preview;
+    in property <float> volume: 1;
+    callback adjusting-volume(volume: float);
+    callback set-volume(volume: float);
+
+    property <bool> narrow: root.width < 320px;
+
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.info-fill;
+    border-width: 1px;
+    border-color: FluentTheme.info-stroke;
+    accessible-role: groupbox;
+    accessible-label: LoopBarModel.label;
+
+    VerticalLayout {
+        padding: 2px;
+        padding-bottom: 4px;
+        spacing: 0;
+
+        HorizontalLayout {
+            spacing: 2px;
+
+            IconButton {
+                icon: root.state.paused ? Icons.play : Icons.pause;
+                text: root.state.paused ? LoopBarModel.play-text : LoopBarModel.pause-text;
+                clicked => {
+                    LoopBarModel.control(root.preview, root.state.paused ? 0 : 1);
+                }
+            }
+
+            IconButton {
+                icon: Icons.restart;
+                text: LoopBarModel.restart-text;
+                clicked => {
+                    LoopBarModel.control(root.preview, 2);
+                }
+            }
+
+            if root.state.duration > 0: LoopProgress {
+                horizontal-stretch: 1;
+                seconds: root.state.seconds;
+                duration: root.state.duration;
+            }
+
+            if !(root.state.duration > 0): Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            IconButton {
+                icon: Icons.repeat;
+                text: LoopBarModel.repeat-text;
+                checked: root.state.repeat;
+                clicked => {
+                    LoopBarModel.control(root.preview, root.state.repeat ? 5 : 4);
+                }
+            }
+
+            if !root.preview: IconButton {
+                icon: Icons.stop;
+                text: LoopBarModel.stop-text;
+                clicked => {
+                    LoopBarModel.control(false, 3);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 24px;
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0;
+                text: root.state.place;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.state.sound: VolumeBar {
+                bar-width: root.narrow ? 48px : 72px;
+                volume: root.volume;
+                label: LiveModel.volume-label;
+                adjusting(volume) => {
+                    root.adjusting-volume(volume);
+                }
+                set(volume) => {
+                    root.set-volume(volume);
+                }
+            }
+
+            if root.state.round-length != "": Text {
+                text: root.state.round-length;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+            }
+
+            if root.state.round-length == "" && root.state.round-left >= 0: ClockText {
+                seconds: root.state.round-left;
+                longest: max(root.state.round-left, 600);
+                prefix: LoopBarModel.round-left-text;
+                alignment: right;
+                text-color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                label: LoopBarModel.round-left-label;
+            }
+        }
+    }
+}
+
+// What the audience sees, beside the live item's title and on the
+// picture: a red dot for on air, amber while blanked, with the words
+// saying which. On the picture it sits on a dark chip so it reads over any
+// slide. It never animates: it mirrors the output.
+component OnAirBadge inherits Rectangle {
+    in property <string> status;
+    in property <bool> held;
+    in property <bool> on-picture;
+    property <color> colour: root.held ? OpalColours.held : OpalColours.on-air;
+
+    width: badge.preferred-width + 30px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.on-picture ? #000000b3 : root.colour.with-alpha(0.14);
+    accessible-role: text;
+    accessible-label: root.status;
+
+    Rectangle {
+        x: 10px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.colour;
+    }
+
+    badge := Text {
+        x: 23px;
+        text: root.status;
+        color: root.on-picture ? #ffffff : FluentTheme.text;
+        font-size: TypeScale.caption;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+// A picture of a slide, keeping its shape and fitting the space it has.
+// What goes on over it (the media controls, an alert) sits in a card along
+// its bottom edge, so nothing around the picture moves when it shows.
+component Screen inherits Rectangle {
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <float> aspect: 16 / 9;
+    in property <string> label;
+    // One line over the picture (a live feed starting, or one that
+    // couldn't be opened), and whether it is a problem.
+    in property <string> notice;
+    in property <bool> problem;
+
+    min-height: 120px;
+    // Space is shared by stretch alone, so it never depends on what shows.
+    preferred-height: 120px;
+    background: FluentTheme.gap;
+    border-radius: FluentTheme.control-radius;
+    clip: true;
+
+    property <length> fit-width: min(self.width, self.height * root.aspect);
+    property <length> fit-height: fit-width / root.aspect;
+
+    Rectangle {
+        x: (parent.width - parent.fit-width) / 2;
+        y: (parent.height - parent.fit-height) / 2;
+        width: parent.fit-width;
+        height: parent.fit-height;
+        background: black;
+        accessible-role: image;
+        accessible-label: root.label;
+
+        if root.has-picture: Image {
+            width: 100%;
+            height: 100%;
+            source: root.picture;
+            image-fit: fill;
+        }
+
+        if root.notice != "": HorizontalLayout {
+            padding: 12px;
+            spacing: 6px;
+            alignment: center;
+            if root.problem: Image {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                source: FluentIcons.alert;
+                colorize: #fce100;
+                accessible-role: none;
+            }
+            Text {
+                text: root.notice;
+                color: #ffffffd9;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        alignment: end;
+        @children
+    }
+}
+
+// A card over the bottom of a picture, for controls and lines about what
+// is playing or showing.
+component PictureCard inherits Rectangle {
+    background: FluentTheme.flyout;
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: FluentTheme.card-shadow-near;
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        @children
+    }
+}
+
+component SlideItem inherits Rectangle {
+    in property <SlideRow> slide;
+    in property <int> index;
+    // In Live, the current slide is on air: red, or amber while blanked.
+    // In Preview it is the accent.
+    in property <bool> tally;
+    in property <bool> held;
+    // The row header's width: the list's widest tag, so a reference such
+    // as "119:176" shows whole and every row lines up.
+    in property <length> tag-width: 30px;
+    // The item's title, for the thumbnail's label.
+    in property <string> item-title;
+    callback chosen();
+    callback activated();
+
+    property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
+    // Where the words start: after the thumbnail, for a pictured slide.
+    property <length> words-x: root.tag-width + 10px + (slide.pictured ? SlideMetrics.thumbnail-width + 10px : 0);
+    // Room kept at the row's end for a loop slide's time.
+    property <length> time-room: slide.time == "" ? 0 : time-text.preferred-width + 12px;
+
+    // The words' height as drawn: four lines at most. `preferred-height`
+    // ignores `max-height`, so the cap is applied here.
+    property <length> words-height: min(92px, slide.marked ? styled.preferred-height : words.preferred-height);
+
+    height: slide.pictured ? max(SlideMetrics.thumbnail-height + 12px, root.words-height + 16px) : max(40px, root.words-height + 16px);
+    background: slide.live ? (root.tally ? root.mark.with-alpha(0.2) : FluentTheme.selected) : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: (slide.section != "" ? slide.section + ", " : "") + slide.tag + " " + slide.text + (slide.time != "" ? ", " + slide.time : "");
+    accessible-item-selected: slide.live;
+    accessible-action-default => {
+        root.chosen();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.chosen();
+        }
+        double-clicked => {
+            root.activated();
+        }
+    }
+
+    // The row header: the section's key on the section's colour (a shade
+    // of it by the section's number), which stays whichever slide is
+    // current, so a verse never loses its colour. Slides with no song
+    // section (Bible verses, custom slides, pages) have no fill, only the
+    // label: muted, or the accent colour on the current slide.
+    Rectangle {
+        x: 0;
+        width: root.tag-width;
+        property <color> tone: SectionColours.shade(slide.colour, slide.shade);
+        property <bool> light: 0.299 * self.tone.red + 0.587 * self.tone.green + 0.114 * self.tone.blue > 150;
+        background: slide.colour >= 0 ? self.tone : transparent;
+        Text {
+            text: slide.tag;
+            color: slide.colour >= 0 ? (parent.light ? #000000e6 : #ffffff) : slide.live ? (root.tally ? FluentTheme.text : FluentTheme.accent) : FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // The current slide: a bar in the tally colour beside the header.
+    if slide.live: Rectangle {
+        x: root.tag-width;
+        width: 3px;
+        background: root.mark;
+    }
+
+    if slide.pictured: Thumbnail {
+        x: root.tag-width + 10px;
+        y: (parent.height - self.height) / 2;
+        width: SlideMetrics.thumbnail-width;
+        height: SlideMetrics.thumbnail-height;
+        source: slide.thumbnail;
+        no-picture: slide.no-picture;
+        animated: slide.animated;
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "");
+    }
+
+    // In a loop, how long the slide shows, at the row's end.
+    time-text := Text {
+        visible: slide.time != "";
+        x: parent.width - self.width - 8px;
+        width: self.preferred-width;
+        text: slide.time;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
+    }
+
+    styled := StyledText {
+        visible: slide.marked;
+        x: root.words-x;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room);
+        height: min(self.preferred-height, 92px);
+        text: FluentTheme.dark ? slide.styled-dark : slide.styled;
+        default-color: FluentTheme.text;
+        default-font-size: TypeScale.body;
+        max-lines: 4;
+    }
+
+    words := Text {
+        visible: !slide.marked;
+        x: root.words-x;
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room);
+        text: slide.text;
+        color: FluentTheme.text;
+        font-size: TypeScale.body;
+        line-height-factor: 1.15;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+        // At most about four lines per slide.
+        max-height: 92px;
+    }
+
+    // A line under each row.
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// A presentation's slide in the grid: its picture, larger, with its number
+// beneath; the current one ringed (on air in Live, the accent in Preview).
+component SlideTile inherits Rectangle {
+    in property <SlideRow> slide;
+    in property <bool> tally;
+    in property <bool> held;
+    in property <length> picture-height;
+    in property <string> item-title;
+    callback chosen();
+    callback activated();
+
+    property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
+
+    border-radius: FluentTheme.control-radius;
+    background: slide.live ? (root.tally ? root.mark.with-alpha(0.14) : FluentTheme.selected) : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.item-title + " " + slide.number + (slide.time != "" ? ", " + slide.time : "");
+    accessible-item-selected: slide.live;
+    accessible-action-default => {
+        root.chosen();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.chosen();
+        }
+        double-clicked => {
+            root.activated();
+        }
+    }
+
+    picture := Thumbnail {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        height: root.picture-height;
+        source: slide.thumbnail;
+        no-picture: slide.no-picture;
+        animated: slide.animated;
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "");
+    }
+
+    // The current slide, ringed outside its picture.
+    if slide.live: Rectangle {
+        x: picture.x - 3px;
+        y: picture.y - 3px;
+        width: picture.width + 6px;
+        height: picture.height + 6px;
+        border-radius: FluentTheme.control-radius + 3px;
+        border-width: 2px;
+        border-color: root.mark;
+    }
+
+    Text {
+        x: 6px;
+        y: picture.y + picture.height + 4px;
+        width: parent.width - 12px;
+        height: 20px;
+        text: slide.time == "" ? slide.number : slide.number + " · " + slide.time;
+        color: slide.live ? (root.tally ? FluentTheme.text : FluentTheme.accent) : FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        font-weight: slide.live ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// A live feed's one slide: a screen-shaped tile, dark as slides are,
+// with the feed's icon and the device's name (or the stream's address),
+// ringed while it is the current slide. It is drawn rather than captured:
+// the same in Live, Preview and every panel, with nothing to open just to
+// show it. Preview's screen shows the feed's real picture.
+component FeedTile inherits Rectangle {
+    in property <SlideRow> slide;
+    in property <bool> tally;
+    in property <bool> held;
+    in property <string> item-title;
+    callback chosen();
+    callback activated();
+
+    property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
+    property <length> tile-width: max(0px, min(root.width - 24px, (root.height - 24px) * 16 / 9, 360px));
+
+    accessible-role: list-item;
+    accessible-label: root.item-title + (slide.feed-name != "" ? ", " + slide.feed-name : "");
+    accessible-item-selected: slide.live;
+    accessible-action-default => {
+        root.chosen();
+    }
+
+    TouchArea {
+        clicked => {
+            root.chosen();
+        }
+        double-clicked => {
+            root.activated();
+        }
+    }
+
+    screen := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 12px;
+        width: root.tile-width;
+        height: self.width * 9 / 16;
+        border-radius: FluentTheme.control-radius;
+        clip: true;
+        background: @linear-gradient(180deg, #2a2f36 0%, #15181c 100%);
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            padding: 10px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: min(32px, screen.height * 0.25);
+                    height: self.width;
+                    source: Icons.live-feed;
+                    colorize: #ffffffb3;
+                    accessible-role: none;
+                }
+            }
+
+            if slide.feed-name != "" && screen.height >= 60px: Text {
+                text: slide.feed-name;
+                color: #ffffffe6;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                horizontal-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+
+        // A hairline edge, so the screen stays a shape on a dark panel.
+        Rectangle {
+            border-radius: FluentTheme.control-radius;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+        }
+    }
+
+    // The current slide, ringed outside its screen.
+    if slide.live: Rectangle {
+        x: screen.x - 3px;
+        y: screen.y - 3px;
+        width: screen.width + 6px;
+        height: screen.height + 6px;
+        border-radius: FluentTheme.control-radius + 3px;
+        border-width: 2px;
+        border-color: root.mark;
+    }
+}
+
+// Slides in a table, the current one highlighted; an empty table when
+// there are none. A presentation's slides, where there is room, are a
+// wrapping grid of larger pictures with their numbers instead. As the
+// current slide changes the list follows it the way Settings says
+// (`follow`): by default the current slide and the one after it stay in
+// view, so the operator sees what shows next. The highlight moves at once;
+// only the scrolling glides, and not at all with reduced motion.
+component SlideList inherits Rectangle {
+    in property <[SlideRow]> slides;
+    in property <string> label;
+    // With no slides: the panel's icon alone, and its accessible name.
+    in property <image> empty-icon;
+    in property <string> empty-label;
+    // The item's title, for its slides' thumbnails.
+    in property <string> item-title;
+    // The slide keys move this list.
+    in property <bool> active;
+    // Live's list: the current slide in the tally colours.
+    in property <bool> tally;
+    in property <bool> held;
+    // The current slide's row, or -1.
+    in property <int> current: -1;
+    // How the list follows it: 0 not at all, 1 the current slide in view,
+    // 2 the current and next slides in view, 3 the current slide at the
+    // top, 4 in the middle.
+    in property <int> follow: 2;
+    callback chosen(index: int);
+    callback activated(index: int);
+    // A click below the rows.
+    callback clicked();
+    // A pictured row has come into view.
+    callback thumbnail-wanted(index: int);
+
+    // The widest tag, measured by laying them all out unseen (a column is
+    // as wide as its widest line), with a little room either side; never
+    // narrower than "V1" needs, so songs keep their usual column. Slint
+    // 1.19 has no tabular figures, so the column fits the widest one as
+    // drawn.
+    property <length> tag-width: max(30px, tags.preferred-width + 10px);
+
+    // A presentation (slides that are pictures, without words) in a panel
+    // wide enough for two tiles or more: the grid.
+    property <bool> grid: root.slides.length > 1 && root.slides[0].pictured && root.slides[0].text == "" && root.width >= 340px;
+    property <int> columns: max(2, floor((root.width - 12px) / 168px));
+    property <length> tile-width: (root.width - 12px - (self.columns - 1) * 4px) / self.columns;
+    property <length> picture-height: (self.tile-width - 12px) * 9 / 16;
+    property <length> tile-height: self.picture-height + 12px + 24px;
+
+    // Where the list is scrolling to (how far its top is above the view),
+    // and whether it is still on its way.
+    property <length> target;
+    property <bool> gliding;
+    // Where the glide has got to. Each step covers a third of what is
+    // left, so it starts at once and settles gently, and a new target
+    // part-way simply bends it.
+    property <length> position;
+    Timer {
+        interval: 16ms;
+        running: root.gliding;
+        triggered => {
+            if abs((root.target - root.position) / 1px) < 1 {
+                root.position = root.target;
+                root.gliding = false;
+            } else {
+                root.position += (root.target - root.position) * 0.34;
+            }
+        }
+    }
+
+    // How far down a list `content` high should be scrolled, from `now`,
+    // for a view `view` high to follow the current slide (from `top` to
+    // `bottom`) and the one after it (ending at `next-bottom`; `bottom`
+    // again when there is none) and, going back up the list, the one
+    // before it (starting at `prev-top`; `top` again when there is none).
+    pure function wanted(prev-top: length, top: length, bottom: length, next-bottom: length, now: length, view: length, content: length) -> length {
+        if root.follow == 3 {
+            return self.held-in(top - 4px, view, content);
+        }
+        if root.follow == 4 {
+            return self.held-in((top + bottom - view) / 2, view, content);
+        }
+        // Kept in view with a little room: the current slide with the
+        // one before and the one after when all three fit, so the list
+        // moves the same way going up as going down; else the current
+        // and the next when both fit.
+        if root.follow == 2 && next-bottom - prev-top + 12px <= view {
+            return self.held-in(self.shown(prev-top - 6px, next-bottom + 6px, now, view), view, content);
+        }
+        if root.follow == 2 && next-bottom - top + 12px <= view {
+            return self.held-in(self.shown(top - 6px, next-bottom + 6px, now, view), view, content);
+        }
+        return self.held-in(self.shown(top - 6px, min(bottom + 6px, top - 6px + view), now, view), view, content);
+    }
+    // The nearest place to `now` that shows `from` to `to`.
+    pure function shown(from: length, to: length, now: length, view: length) -> length {
+        return from < now ? from : to > now + view ? to - view : now;
+    }
+    pure function held-in(place: length, view: length, content: length) -> length {
+        return max(0px, min(place, content - view));
+    }
+
+    Rectangle {
+        visible: false;
+        width: 0;
+        height: 0;
+        tags := VerticalLayout {
+            for slide in root.slides: Text {
+                text: slide.tag;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+            }
+        }
+    }
+
+    min-height: 60px;
+    // Space is shared by stretch alone, so the table keeps its height
+    // whatever it holds.
+    preferred-height: 60px;
+    max-height: 100000px;
+    border-radius: FluentTheme.control-radius;
+    clip: true;
+
+    // A live feed: its one slide as a screen.
+    property <bool> feed: root.slides.length == 1 && root.slides[0].feed;
+
+    if root.feed: FeedTile {
+        width: root.width;
+        height: root.height;
+        slide: root.slides[0];
+        tally: root.tally;
+        held: root.held;
+        item-title: root.item-title;
+        chosen => {
+            root.chosen(0);
+        }
+        activated => {
+            root.activated(0);
+        }
+    }
+
+    if root.grid && !root.feed: grid-scroll := ScrollView {
+        accessible-role: list;
+        accessible-label: root.label;
+        content-height: tiles.height;
+        property <int> current: root.current;
+        property <int> follow: root.follow;
+        property <int> columns: root.columns;
+        changed current => {
+            self.follow-now(true);
+        }
+        changed follow => {
+            self.follow-now(true);
+        }
+        // The grid found its size, or was laid out again: there at once.
+        changed visible-height => {
+            self.follow-now(false);
+        }
+        changed columns => {
+            self.follow-now(false);
+        }
+        init => {
+            self.follow-now(false);
+        }
+        pure function row-top(index: int) -> length {
+            return 4px + floor(index / root.columns) * (root.tile-height + 4px);
+        }
+        function follow-now(glide: bool) {
+            if root.follow == 0 || self.current < 0 || self.visible-height <= 0px {
+                return;
+            }
+            root.target = root.wanted(self.row-top(max(self.current - 1, 0)) - 4px, self.row-top(self.current) - 4px, self.row-top(self.current) + root.tile-height, self.row-top(min(self.current + 1, root.slides.length - 1)) + root.tile-height, -self.content-y, self.visible-height, tiles.height);
+            if glide && Motion.move {
+                root.position = -self.content-y;
+                root.gliding = true;
+            } else {
+                root.gliding = false;
+                root.position = root.target;
+                self.content-y = -root.target;
+            }
+        }
+        // The glide: the list's place as the timer moves it.
+        property <length> position: root.position;
+        changed position => {
+            self.content-y = -self.position;
+        }
+
+        tiles := Rectangle {
+            x: 0;
+            y: 0;
+            width: grid-scroll.visible-width;
+            height: max(grid-scroll.visible-height, ceil(root.slides.length / root.columns) * (root.tile-height + 4px) + 8px);
+            TouchArea {
+                clicked => {
+                    root.clicked();
+                }
+            }
+            for slide[index] in root.slides: SlideTile {
+                x: 6px + mod(index, root.columns) * (root.tile-width + 4px);
+                y: 4px + floor(index / root.columns) * (root.tile-height + 4px);
+                width: root.tile-width;
+                height: root.tile-height;
+                slide: slide;
+                tally: root.tally;
+                held: root.held;
+                picture-height: root.picture-height;
+                item-title: root.item-title;
+                property <bool> on-screen: self.y + self.height >= -grid-scroll.content-y && self.y <= -grid-scroll.content-y + grid-scroll.visible-height;
+                changed on-screen => {
+                    if self.on-screen && slide.thumbnail.width == 0 && !slide.no-picture {
+                        root.thumbnail-wanted(index);
+                    }
+                }
+                init => {
+                    if self.on-screen && slide.thumbnail.width == 0 && !slide.no-picture {
+                        root.thumbnail-wanted(index);
+                    }
+                }
+                changed slide => {
+                    if self.on-screen && slide.thumbnail.width == 0 && !slide.no-picture {
+                        root.thumbnail-wanted(index);
+                    }
+                }
+                chosen => {
+                    root.chosen(index);
+                }
+                activated => {
+                    root.activated(index);
+                }
+            }
+        }
+    }
+
+    if !root.grid && !root.feed: scroll := ScrollView {
+        accessible-role: list;
+        accessible-label: root.label;
+        // As tall as its rows: left to itself the view takes the layout's
+        // own height, which is the view's, and then nothing scrolls.
+        content-height: max(self.visible-height, rows.preferred-height);
+        property <int> current: root.current;
+        property <int> follow: root.follow;
+        // The current row and the one after it, as their rows report
+        // them: rows differ in height, and move as words wrap and
+        // thumbnails arrive.
+        property <length> current-top;
+        property <length> current-bottom;
+        property <length> next-bottom;
+        property <length> prev-top;
+        changed follow => {
+            self.follow-now(true);
+        }
+        changed visible-height => {
+            self.follow-now(false);
+        }
+        function follow-now(glide: bool) {
+            if root.follow == 0 || self.current < 0 || self.visible-height <= 0px || self.current-bottom <= self.current-top {
+                return;
+            }
+            root.target = root.wanted(self.current > 0 && self.prev-top < self.current-top ? self.prev-top : self.current-top, self.current-top, self.current-bottom, self.current + 1 < root.slides.length ? max(self.next-bottom, self.current-bottom) : self.current-bottom, -self.content-y, self.visible-height, rows.preferred-height);
+            if glide && Motion.move {
+                root.position = -self.content-y;
+                root.gliding = true;
+            } else {
+                root.gliding = false;
+                root.position = root.target;
+                self.content-y = -root.target;
+            }
+        }
+        // The glide: the list's place as the timer moves it.
+        property <length> position: root.position;
+        changed position => {
+            self.content-y = -self.position;
+        }
+
+        rows := VerticalLayout {
+            min-height: scroll.visible-height;
+            for slide[index] in root.slides: SlideItem {
+                slide: slide;
+                index: index;
+                tally: root.tally;
+                held: root.held;
+                tag-width: root.tag-width;
+                item-title: root.item-title;
+                // Only rows that can be seen ask for their thumbnails, so a
+                // long presentation stays quick.
+                property <bool> on-screen: self.y + self.height >= -scroll.content-y && self.y <= -scroll.content-y + scroll.visible-height;
+                // 1 the current row, 2 the one after it, 3 the one before.
+                property <int> place: index == scroll.current ? 1 : index == scroll.current + 1 ? 2 : index == scroll.current - 1 ? 3 : 0;
+                property <length> bottom: self.y + self.height;
+                // Tells the list where this row is, when it is the
+                // current row or the next; the list then follows.
+                function report(glide: bool) {
+                    if self.place == 1 {
+                        scroll.current-top = self.y;
+                        scroll.current-bottom = self.bottom;
+                        scroll.follow-now(glide);
+                    } else if self.place == 2 {
+                        scroll.next-bottom = self.bottom;
+                        scroll.follow-now(glide);
+                    } else if self.place == 3 {
+                        scroll.prev-top = self.y;
+                        scroll.follow-now(glide);
+                    }
+                }
+                changed place => {
+                    self.report(true);
+                }
+                changed bottom => {
+                    self.report(false);
+                }
+                changed on-screen => {
+                    if self.on-screen && slide.pictured && slide.thumbnail.width == 0 && !slide.no-picture {
+                        root.thumbnail-wanted(index);
+                    }
+                }
+                init => {
+                    self.report(false);
+                    if self.on-screen && slide.pictured && slide.thumbnail.width == 0 && !slide.no-picture {
+                        root.thumbnail-wanted(index);
+                    }
+                }
+                changed slide => {
+                    if self.on-screen && slide.pictured && slide.thumbnail.width == 0 && !slide.no-picture {
+                        root.thumbnail-wanted(index);
+                    }
+                }
+                chosen => {
+                    root.chosen(index);
+                }
+                activated => {
+                    root.activated(index);
+                }
+            }
+            // The space below the rows.
+            TouchArea {
+                vertical-stretch: 1;
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
+
+    if root.slides.length == 0 && root.empty-label != "": EmptyState {
+        icon: root.empty-icon;
+        title: root.empty-label;
+        icon-only: true;
+    }
+
+    // Over the rows: 2 px of accent while the slide keys move this list, a
+    // hairline otherwise (and while empty, since there is nothing to move).
+    Rectangle {
+        property <bool> ring: root.active && root.slides.length > 0;
+        border-radius: FluentTheme.control-radius;
+        border-width: ring ? 2px : 1px;
+        border-color: ring ? FluentTheme.accent : FluentTheme.divider;
+    }
+}
+
+// A short amber line about something going on, with a way to stop it.
+component InfoRow inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> label;
+    in property <string> action;
+    callback clicked();
+
+    spacing: 8px;
+    padding-left: 4px;
+    Rectangle {
+        width: 7px;
+        height: 7px;
+        y: (parent.height - 7px) / 2;
+        border-radius: 3.5px;
+        background: OpalColours.held;
+    }
+
+    Text {
+        text: root.text;
+        color: FluentTheme.text;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+        accessible-label: root.label;
+    }
+
+    Link {
+        text: root.action;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Each way to blank, one click away; amber while the audience sees it.
+component BlankModes inherits HorizontalLayout {
+    spacing: 2px;
+    accessible-role: groupbox;
+    accessible-label: LiveModel.blank-modes-label;
+    // In the order shown: the theme's background, the logo, black, then
+    // the desktop (`blank-modes` lists black first).
+    for i in [1, 2, 0, 3]: IconButton {
+        icon: [Icons.blank-black, Icons.blank-background, Icons.blank-logo, Icons.blank-desktop][i];
+        text: i == 1 && LiveModel.no-theme ? LiveModel.no-theme-tip : i == 3 && LiveModel.blank-index == 3 ? LiveModel.hide-desktop-text : LiveModel.blank-modes[i];
+        // Without a theme there is nothing to blank to; the tooltip says
+        // why.
+        enabled: i != 1 || !LiveModel.no-theme;
+        checked: LiveModel.blank-index == i;
+        checked-colour: OpalColours.held;
+        clicked => {
+            if LiveModel.blank-index == i {
+                LiveModel.toggle-blank();
+            } else {
+                LiveModel.blank-to(i);
+            }
+        }
+        // The four buttons together, for a tour.
+        TourAnchor {
+            name: i == 1 ? "blank" : "";
+            x: 0;
+            width: 4 * parent.width + 3 * 2px;
+        }
+    }
+}
+
+// The Live panel's controls: previous and next, each way to blank (amber
+// while the audience sees it), the alert and where the output goes. In a
+// narrow panel the blank modes get a row of their own.
+component LiveTools inherits VerticalLayout {
+    in property <bool> two-rows;
+    callback alert-clicked();
+    callback screen-clicked(y: length);
+
+    spacing: 2px;
+
+    HorizontalLayout {
+        spacing: 2px;
+
+        IconButton {
+            icon: Icons.chevron-up;
+            text: LiveModel.previous-text;
+            enabled: LiveModel.can-previous;
+            clicked => {
+                LiveModel.take-keys(false);
+                LiveModel.previous();
+            }
+        }
+
+        IconButton {
+            icon: Icons.chevron-down;
+            text: LiveModel.next-text;
+            enabled: LiveModel.can-next;
+            clicked => {
+                LiveModel.take-keys(false);
+                LiveModel.next();
+            }
+        }
+
+        if !root.two-rows: ToolbarSeparator { }
+
+        if !root.two-rows: BlankModes { }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        IconButton {
+            icon: Icons.megaphone;
+            text: LiveModel.alert-label;
+            checked: LiveModel.alert != "" || AlertsModel.open;
+            checked-colour: LiveModel.alert != "" ? OpalColours.on-air : FluentTheme.accent;
+            clicked => {
+                root.alert-clicked();
+            }
+        }
+
+        screen-button := IconButton {
+            icon: Icons.screen;
+            text: LiveModel.screen-label + ": " + LiveModel.screens[LiveModel.screen-index];
+            clicked => {
+                root.screen-clicked(self.height);
+            }
+        }
+    }
+
+    if root.two-rows: BlankModes { }
+}
+
+// The row above a panel's slides: the item's title, and in Live what the
+// audience sees. Always there, so the slides never move as items come and
+// go.
+component TitleRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> status;
+    in property <bool> held;
+
+    height: 28px;
+    spacing: 8px;
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.title;
+        color: FluentTheme.text;
+        font-size: TypeScale.body;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.status != "": OnAirBadge {
+        y: (parent.height - self.height) / 2;
+        status: root.status;
+        held: root.held;
+    }
+}
+
+// What the audience sees, top to bottom: its title, its slides, the live
+// controls, then its picture. Each is always there at the same size; what
+// comes and goes (the media controls, an alert) sits over the picture.
+export component LivePanel inherits Rectangle {
+    // Where the alerts flyout opens: under the alert button, its right
+    // edge with the panel's.
+    function place-alerts() {
+        AlertsModel.anchor = {
+            x: root.absolute-position.x + root.width - 380px - 8px,
+            y: root.absolute-position.y + tools.y + 40px,
+        };
+    }
+    // Opened another way (Tools › Alerts…, F7): it goes to the same place.
+    property <bool> alerts-open: AlertsModel.open;
+    changed alerts-open => {
+        if self.alerts-open {
+            root.place-alerts();
+        }
+    }
+    property <length> panel-right: root.absolute-position.x + root.width;
+    changed panel-right => {
+        root.place-alerts();
+    }
+    init => {
+        root.place-alerts();
+    }
+
+    // A click anywhere in the panel makes the slide keys move Live.
+    TouchArea {
+        clicked => {
+            LiveModel.take-keys(false);
+        }
+    }
+
+    screen-menu := ChoiceMenu {
+        choices: Menus.join([
+            Menus.ticked-list(LiveModel.screens, LiveModel.screen-index, 0, "screen:"),
+            [
+                { separator: true, hidden: LiveModel.monitor-map.length == 0 },
+                { id: "identify", text: LiveModel.identify-text, hidden: LiveModel.monitor-map.length == 0 },
+                { separator: true, hidden: LiveModel.sounds.length <= 1 },
+                { id: "sound", text: LiveModel.sound-label, hidden: LiveModel.sounds.length <= 1 },
+            ],
+            Menus.ticked-list(LiveModel.sounds, LiveModel.sound-index, 1, "sound:"),
+        ]);
+        chosen(id) => {
+            if id.starts-with("screen:") {
+                LiveModel.choose-screen(id.replace-all("screen:", "").to-float());
+            } else if id == "identify" {
+                LiveModel.identify();
+            } else if id.starts-with("sound:") {
+                LiveModel.choose-sound(id.replace-all("sound:", "").to-float());
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+
+        TitleRow {
+            title: LiveModel.title;
+            status: LiveModel.status;
+            held: LiveModel.blanked;
+        }
+
+        // The slides, then what plays with them at the bottom of their
+        // room: the media strip and track links shorten the slides only,
+        // so the toolbar and picture never move.
+        Rectangle {
+            vertical-stretch: 3;
+
+            SlideList {
+                y: 0;
+                width: parent.width;
+                height: parent.height - (below.height > 0 ? below.height + 6px : 0);
+                slides: LiveModel.slides;
+                label: LiveModel.slides-label;
+                empty-icon: Icons.live;
+                empty-label: LiveModel.empty-label;
+                item-title: LiveModel.title;
+                current: LiveModel.current;
+                follow: LiveModel.follow;
+                active: !LiveModel.preview-active && !LiveModel.keys-elsewhere && !TextInputInterface.text-input-focused;
+                tally: true;
+                held: LiveModel.blanked;
+                chosen(index) => {
+                    LiveModel.take-keys(false);
+                    LiveModel.go-to(index);
+                }
+                activated(index) => {
+                    LiveModel.take-keys(false);
+                    LiveModel.go-to(index);
+                }
+                clicked => {
+                    LiveModel.take-keys(false);
+                }
+                thumbnail-wanted(index) => {
+                    LiveModel.thumbnail-wanted(index);
+                }
+            }
+
+            // Dropping here previews or goes live; the picture below is
+            // never covered, so the operator always sees it.
+            PanelDrop {
+                y: 0;
+                width: parent.width;
+                height: parent.height - (below.height > 0 ? below.height + 6px : 0);
+                live: true;
+            }
+
+            below := VerticalLayout {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 6px;
+
+                // A live loop: its bar, in the media strip's place.
+                if LoopBarModel.live.shown: LoopBar {
+                    state: LoopBarModel.live;
+                    volume: LiveModel.media-volume;
+                    adjusting-volume(volume) => {
+                        LiveModel.control-media(5, volume);
+                    }
+                    set-volume(volume) => {
+                        LiveModel.control-media(4, volume);
+                    }
+                }
+
+                // The live video, sound or song track, while one plays.
+                if LiveModel.media-text != "" && !LoopBarModel.live.shown: MediaStrip {
+                    title: LiveModel.media-title;
+                    output: LiveModel.media-output-fixed ? LiveModel.media-output : LiveModel.sounds.length > 0 ? LiveModel.sounds[LiveModel.sound-index] : "";
+                    outputs: LiveModel.media-output-fixed ? [] : LiveModel.sounds;
+                    output-index: LiveModel.sound-index;
+                    output-label: LiveModel.sound-label;
+                    paused: LiveModel.media-paused;
+                    known: LiveModel.media-known;
+                    seconds: LiveModel.media-seconds;
+                    duration: LiveModel.media-duration;
+                    volume: LiveModel.media-volume;
+                    can-stop: true;
+                    stop-text: LiveModel.track-playing ? LiveModel.stop-track-text : LiveModel.stop-media-text;
+                    can-loop: true;
+                    looped: LiveModel.media-looped;
+                    control(action, value) => {
+                        LiveModel.control-media(action, value);
+                    }
+                    stop => {
+                        if LiveModel.track-playing {
+                            LiveModel.play-track(-1);
+                        } else {
+                            LiveModel.control-media(6, 0);
+                        }
+                    }
+                    choose-output(index) => {
+                        LiveModel.choose-sound(index);
+                    }
+                }
+
+                // The live song's tracks, to play one.
+                if LiveModel.tracks.length > 0 && !LiveModel.track-playing: HorizontalLayout {
+                    spacing: 4px;
+                    padding-left: 4px;
+                    Image {
+                        source: Icons.songs;
+                        colorize: FluentTheme.text-faint;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                        accessible-role: none;
+                    }
+
+                    for track[index] in LiveModel.tracks: Link {
+                        text: track;
+                        accessible-label: LiveModel.tracks-label + ": " + track;
+                        clicked => {
+                            LiveModel.play-track(index);
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+
+        tools := LiveTools {
+            two-rows: root.width < 340px;
+            alert-clicked => {
+                root.place-alerts();
+                AlertsModel.open-requested();
+            }
+            screen-clicked(y) => {
+                screen-menu.open({ x: root.width - 8px, y: tools.y + y });
+            }
+        }
+
+        Screen {
+            vertical-stretch: 2;
+            picture: LiveModel.picture;
+            has-picture: LiveModel.has-picture;
+            aspect: LiveModel.picture-aspect;
+            label: LiveModel.status;
+
+            if LiveModel.advance-text != "" || LiveModel.output-status != "": PictureCard {
+                // The audience screen couldn't open, or went away.
+                if LiveModel.output-status != "": Text {
+                    text: LiveModel.output-status;
+                    color: FluentTheme.critical;
+                    font-size: TypeScale.caption;
+                    wrap: word-wrap;
+                }
+
+                if LiveModel.advance-text != "": InfoRow {
+                    text: LiveModel.advance-text;
+                    label: LiveModel.advance-text;
+                    action: LiveModel.stop-advance-text;
+                    clicked => {
+                        LiveModel.stop-advance();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What goes live next, top to bottom: its title, its slides (click one to
+// start there, double-click to go live from it), its toolbar with Go live,
+// and a picture of the chosen slide. Each is always there at the same size.
+export component PreviewPanel inherits Rectangle {
+    // A click anywhere in the panel makes the slide keys move Preview.
+    TouchArea {
+        clicked => {
+            LiveModel.take-keys(true);
+        }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+
+        TitleRow {
+            title: PreviewModel.title;
+        }
+
+        // The slides, then the strip for a video or sound in Preview, which
+        // takes its room from the slides.
+        Rectangle {
+            vertical-stretch: 3;
+
+            SlideList {
+                y: 0;
+                width: parent.width;
+                height: parent.height - (below.height > 0 ? below.height + 6px : 0);
+                slides: PreviewModel.slides;
+                label: PreviewModel.slides-label;
+                empty-icon: Icons.preview;
+                empty-label: PreviewModel.empty-text == "" ? PreviewModel.empty-label : "";
+                item-title: PreviewModel.title;
+                current: PreviewModel.current;
+                follow: LiveModel.follow;
+                active: LiveModel.preview-active && !LiveModel.keys-elsewhere && !TextInputInterface.text-input-focused;
+                chosen(index) => {
+                    LiveModel.take-keys(true);
+                    PreviewModel.select(index);
+                }
+                activated(index) => {
+                    LiveModel.take-keys(!PreviewModel.double-click-live);
+                    PreviewModel.activate(index);
+                }
+                clicked => {
+                    LiveModel.take-keys(true);
+                }
+                thumbnail-wanted(index) => {
+                    PreviewModel.thumbnail-wanted(index);
+                }
+            }
+
+            if PreviewModel.empty-text != "": Text {
+                x: 12px;
+                y: 0;
+                width: parent.width - 24px;
+                height: parent.height - (below.height > 0 ? below.height + 6px : 0);
+                text: PreviewModel.empty-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // Dropping here previews or goes live; the picture below is
+            // never covered, so the operator always sees it.
+            PanelDrop {
+                y: 0;
+                width: parent.width;
+                height: parent.height - (below.height > 0 ? below.height + 6px : 0);
+                live: false;
+            }
+
+            below := VerticalLayout {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 6px;
+
+                // A video or sound in Preview plays here, heard only through the
+                // preview sound output.
+                // A loop in Preview: its bar, waiting at the start until
+                // it is played.
+                if LoopBarModel.preview.shown: LoopBar {
+                    state: LoopBarModel.preview;
+                    preview: true;
+                    volume: PreviewModel.media-volume;
+                    adjusting-volume(volume) => {
+                        PreviewModel.control-media(5, volume);
+                    }
+                    set-volume(volume) => {
+                        PreviewModel.control-media(4, volume);
+                    }
+                }
+
+                if PreviewModel.plays && !LoopBarModel.preview.shown: MediaStrip {
+                    title: PreviewModel.media-title;
+                    output: LiveModel.sounds.length > 0 ? LiveModel.sounds[PreviewModel.sound-index] : "";
+                    outputs: LiveModel.sounds;
+                    output-index: PreviewModel.sound-index;
+                    output-label: LiveModel.sound-label;
+                    paused: !PreviewModel.media-known || PreviewModel.media-paused;
+                    known: PreviewModel.media-known;
+                    seconds: PreviewModel.media-seconds;
+                    duration: PreviewModel.media-duration;
+                    volume: PreviewModel.media-volume;
+                    control(action, value) => {
+                        // Play starts one that stopped when it went live.
+                        PreviewModel.control-media(action, value);
+                    }
+                    choose-output(index) => {
+                        PreviewModel.choose-sound(index);
+                    }
+                }
+            }
+        }
+
+        // Edit and Add to service, then Go live, the panel's main action.
+        HorizontalLayout {
+            spacing: 2px;
+            IconButton {
+                icon: Icons.edit;
+                text: PreviewModel.edit-text;
+                enabled: PreviewModel.can-edit;
+                clicked => {
+                    PreviewModel.edit();
+                }
+            }
+
+            IconButton {
+                icon: Icons.add-to-service;
+                text: PreviewModel.add-text;
+                enabled: PreviewModel.can-add;
+                clicked => {
+                    PreviewModel.add-to-service();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            IconButton {
+                icon: Icons.live;
+                text: PreviewModel.go-live-text;
+                // The only coloured icon in the toolbar (grey while it
+                // can't act).
+                tint: FluentTheme.accent;
+                enabled: PreviewModel.slides.length > 0;
+                clicked => {
+                    LiveModel.take-keys(false);
+                    PreviewModel.go-live();
+                }
+                TourAnchor {
+                    name: "go-live";
+                }
+            }
+        }
+
+        Screen {
+            vertical-stretch: 2;
+            picture: PreviewModel.picture;
+            has-picture: PreviewModel.has-picture;
+            aspect: PreviewModel.picture-aspect;
+            label: PreviewModel.picture-label;
+            notice: PreviewModel.feed-notice;
+            problem: PreviewModel.feed-failed;
+        }
+    }
+}

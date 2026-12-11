@@ -1,0 +1,260 @@
+// The verse order's token field: each tag a pill in its section's
+// colour. Opal's own, as it knows section colours.
+
+import { SectionColours } from "theme.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+
+// A tag in a verse order: its section's colour and shade (`colour` -1 for
+// none), or an error, with what is wrong in `tip`.
+export struct OrderPill {
+    text: string,
+    colour: int,
+    step: int,
+    error: bool,
+    tip: string,
+}
+
+// Fluent's token field, for a verse order: each tag a pill in its
+// section's colour, and room after them to type the next. Space, Return
+// or leaving the field turns what is typed into a pill; an unknown tag
+// becomes an error pill, with what is wrong in its tooltip. Backspace
+// after a pill removes it; Left and Right move between pills (Backspace or
+// Delete removes the chosen one); a pill dragged to another place goes
+// there, with a marker where it will land; Ctrl/Cmd+Z undoes. Long orders
+// wrap. Screen readers read it as text ("V1, C1, V2").
+export component OrderField inherits Rectangle {
+    in property <[OrderPill]> pills;
+    // The order as text, for screen readers.
+    in property <string> spoken;
+    in property <string> label;
+    in property <bool> read-only;
+    callback added(tag: string);
+    callback removed(index: int);
+    callback moved(from: int, to: int);
+    callback undo();
+    callback redo();
+    // The field was left (what was typed is a pill by now).
+    callback left();
+
+    // The pill the keyboard is on; -1 while typing.
+    property <int> chosen: -1;
+    // A pill being dragged: which, where the pointer is (in the window),
+    // and the place it would land (0 before the first; -1 for none).
+    property <int> dragging: -1;
+    property <length> px;
+    property <length> py;
+    property <int> drop-at: -1;
+    property <bool> focused: typing.has-focus || keys.has-focus;
+    // The keyboard is in the field.
+    out property <bool> has-focus: root.focused;
+
+    function commit() {
+        if typing.text != "" {
+            root.added(typing.text.to-uppercase());
+            typing.text = "";
+        }
+    }
+
+    height: max(32px, flow.preferred-height);
+    border-radius: FluentTheme.control-radius;
+    background: root.read-only ? transparent : FluentTheme.control;
+    border-width: 1px;
+    border-color: root.focused ? FluentTheme.accent : FluentTheme.divider;
+    // Read as the order ("V1, C1, V2"); the box inside is where the next
+    // tag is typed.
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    accessible-description: root.spoken;
+
+    // A click on the empty part puts the keyboard after the last pill.
+    TouchArea {
+        mouse-cursor: text;
+        clicked => {
+            root.chosen = -1;
+            typing.focus();
+        }
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.modifiers.control || event.modifiers.meta) && event.text == "z" {
+                if event.modifiers.shift {
+                    root.redo();
+                } else {
+                    root.undo();
+                }
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.chosen = max(0, root.chosen - 1);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                if root.chosen + 1 >= root.pills.length {
+                    root.chosen = -1;
+                    typing.focus();
+                } else {
+                    root.chosen += 1;
+                }
+                return accept;
+            }
+            if (event.text == Key.Backspace || event.text == Key.Delete) && !root.read-only && root.chosen >= 0 {
+                let gone = root.chosen;
+                root.removed(gone);
+                if root.pills.length == 0 {
+                    root.chosen = -1;
+                    typing.focus();
+                } else {
+                    root.chosen = event.text == Key.Backspace ? max(0, gone - 1) : min(gone, root.pills.length - 1);
+                }
+                return accept;
+            }
+            if event.text == Key.Escape || event.text == Key.Return {
+                root.chosen = -1;
+                typing.focus();
+                return accept;
+            }
+            reject
+        }
+        changed has-focus => {
+            if !self.has-focus && !typing.has-focus {
+                root.chosen = -1;
+                root.left();
+            }
+        }
+    }
+
+    flow := FlexboxLayout {
+        padding: 4px;
+        padding-left: 6px;
+        spacing: 4px;
+        for pill[index] in root.pills: Rectangle {
+            property <color> tone: pill.error ? FluentTheme.critical : pill.colour >= 0 ? SectionColours.shade(pill.colour, pill.step) : FluentTheme.text-muted;
+            property <bool> held: root.dragging == index;
+            property <bool> on: root.chosen == index && keys.has-focus;
+            // Where the dragged pill would land, by this pill: before it
+            // (left half) or after it (right half).
+            property <bool> under: root.dragging >= 0 && root.px >= self.absolute-position.x - 2px && root.px < self.absolute-position.x + self.width + 2px && root.py >= self.absolute-position.y && root.py < self.absolute-position.y + self.height;
+            property <int> slot: self.under ? (root.px < self.absolute-position.x + self.width / 2 ? index : index + 1) : -1;
+            changed slot => {
+                if self.slot >= 0 {
+                    root.drop-at = self.slot;
+                }
+            }
+
+            height: 22px;
+            width: words.preferred-width + 16px;
+            border-radius: 11px;
+            background: self.tone.with-alpha(self.on ? 0.5 : 0.28);
+            border-width: pill.error || self.on ? 1px : 0;
+            border-color: self.on ? FluentTheme.accent : self.tone;
+            opacity: self.held ? 0.5 : 1;
+            accessible-role: none;
+
+            words := Text {
+                x: 8px;
+                text: pill.text;
+                color: FluentTheme.text;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            // The marker where the dragged pill will land.
+            if root.dragging >= 0 && (root.drop-at == index || (root.drop-at == root.pills.length && index == root.pills.length - 1)): Rectangle {
+                x: root.drop-at == index ? -3px : parent.width + 1px;
+                width: 2px;
+                height: parent.height;
+                background: FluentTheme.accent;
+            }
+
+            touch := TouchArea {
+                enabled: !root.read-only;
+                mouse-cursor: root.dragging >= 0 ? MouseCursor.grabbing : MouseCursor.default;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        root.chosen = index;
+                        keys.focus();
+                    } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        if root.dragging == index && event.kind == PointerEventKind.up && root.drop-at >= 0 && root.drop-at != index && root.drop-at != index + 1 {
+                            let to = root.drop-at > index ? root.drop-at - 1 : root.drop-at;
+                            root.moved(index, to);
+                            root.chosen = to;
+                        }
+                        root.dragging = -1;
+                        root.drop-at = -1;
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        root.px = self.absolute-position.x + self.mouse-x;
+                        root.py = self.absolute-position.y + self.mouse-y;
+                        if root.dragging < 0 && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                            root.dragging = index;
+                        }
+                    }
+                }
+            }
+
+            if pill.tip != "": Tooltip {
+                text: @markdown("\{pill.tip}");
+            }
+        }
+
+        // Where the next tag is typed.
+        Rectangle {
+            height: 22px;
+            min-width: 48px;
+            horizontal-stretch: 1;
+            typing := TextInput {
+                y: (parent.height - self.height) / 2;
+                width: 100%;
+                read-only: root.read-only;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                single-line: true;
+                accessible-label: root.label;
+                key-pressed(event) => {
+                    if (event.modifiers.control || event.modifiers.meta) && event.text == "z" && self.text == "" {
+                        if event.modifiers.shift {
+                            root.redo();
+                        } else {
+                            root.undo();
+                        }
+                        return accept;
+                    }
+                    if event.text == " " || event.text == Key.Return || event.text == "," {
+                        root.commit();
+                        return accept;
+                    }
+                    if event.text == Key.Backspace && self.text == "" && root.pills.length > 0 && !root.read-only {
+                        root.removed(root.pills.length - 1);
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow && self.cursor-position-byte-offset == 0 && root.pills.length > 0 {
+                        root.commit();
+                        root.chosen = root.pills.length - 1;
+                        keys.focus();
+                        return accept;
+                    }
+                    reject
+                }
+                edited => {
+                    if self.text != self.text.to-uppercase() {
+                        self.text = self.text.to-uppercase();
+                    }
+                }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.commit();
+                        if !keys.has-focus {
+                            root.left();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

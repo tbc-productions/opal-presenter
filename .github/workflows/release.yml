@@ -1,0 +1,303 @@
+name: Release
+
+# Builds the installers on all three platforms with `cargo xtask dist`.
+#
+# - Pushing a tag `v<version>` (the version in Cargo.toml, such as
+#   v0.1.0-alpha.1) makes a release, uploads the installers to it,
+#   and publishes it once every platform has built. A version with a
+#   pre-release part (0.1.0-alpha.1) is marked as a pre-release.
+# - Pull requests that change packaging, and Run workflow, build the
+#   installers without releasing them.
+#
+# The installers are not signed yet; packaging/release-body.md, the
+# release's description, tells people how to open them.
+#
+# The same file runs on Gitea and GitHub, and releases on the host it runs
+# on. Jobs use the machines named in the repository variables MACOS_RUNNER,
+# WINDOWS_RUNNER and FLATPAK_RUNNER, or GitHub's hosted machines when they
+# aren't set. The release API differs between the hosts only in deleting
+# and uploading files.
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - 'xtask/src/dist.rs'
+      - 'xtask/src/dist/**'
+      - 'xtask/Cargo.toml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Make the release
+        id: create
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          apt-get update -q && apt-get install -yq jq
+          VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::The tag $TAG doesn't match the version in Cargo.toml ($VERSION). Tag v$VERSION, or change the version first."
+            exit 1
+          fi
+          case "$VERSION" in
+            *-*) PRERELEASE=true ;;
+            *) PRERELEASE=false ;;
+          esac
+          API="${GITHUB_API_URL%/}/repos/${GITHUB_REPOSITORY}/releases"
+          AUTH="Authorization: token ${TOKEN}"
+          # Run again for the same tag, the release is reused and its
+          # installers replaced. Drafts can't be found by tag, so look
+          # through the list.
+          curl -fsSL -H "$AUTH" "$API?per_page=50" -o releases.json
+          ID=$(jq -r --arg tag "$TAG" 'map(select(.tag_name == $tag)) | first | .id // empty' releases.json)
+          if [ -n "$ID" ]; then
+            for ASSET in $(jq -r --arg tag "$TAG" 'map(select(.tag_name == $tag)) | first | .assets[].id' releases.json); do
+              if [ "${GITEA_ACTIONS:-}" = "true" ]; then
+                curl -fsS -X DELETE -H "$AUTH" "$API/$ID/assets/$ASSET"
+              else
+                curl -fsS -X DELETE -H "$AUTH" "$API/assets/$ASSET"
+              fi
+            done
+          else
+            BODY=$(jq -n \
+              --arg tag "$TAG" \
+              --arg name "Opal Presenter $VERSION" \
+              --rawfile body packaging/release-body.md \
+              --argjson prerelease "$PRERELEASE" \
+              '{tag_name: $tag, name: $name, body: $body, draft: true, prerelease: $prerelease}')
+            ID=$(curl -fsSL -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+              -d "$BODY" "$API" | jq -r .id)
+          fi
+          echo "release_id=$ID" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macos
+    needs: release
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          # A build folder of its own, outside the checkout: release builds
+          # with video would otherwise rebuild CI's every time.
+          echo "CARGO_TARGET_DIR=$HOME/.cache/opal-dist/target" >> "$GITHUB_ENV"
+
+      - name: Build the installer
+        shell: bash
+        run: cargo xtask dist
+
+      - name: Upload to the release
+        if: needs.release.outputs.release_id != ''
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          for file in dist/Opal-Presenter-*; do
+            name="$(basename "$file")"
+            echo "Uploading $name"
+            if [ "${GITEA_ACTIONS:-}" = "true" ]; then
+              curl -fsS -X POST -H "Authorization: token ${TOKEN}" \
+                -F "attachment=@${file}" \
+                "${GITHUB_API_URL%/}/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+                -o /dev/null
+            else
+              curl -fsS -X POST -H "Authorization: token ${TOKEN}" \
+                -H 'Content-Type: application/octet-stream' --data-binary "@${file}" \
+                "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+                -o /dev/null
+            fi
+          done
+
+  windows:
+    name: windows
+    needs: release
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install Rust
+        shell: powershell
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $installer = Join-Path $env:RUNNER_TEMP 'rustup-init.exe'
+            Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile $installer
+            & $installer -y --profile minimal --default-toolchain none
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.cargo\bin"
+            $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          }
+          rustup toolchain install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A build folder of its own (see the macOS job).
+          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=$env:USERPROFILE\.cache\opal-dist\target"
+          exit 0
+
+      - name: Build the installers
+        shell: powershell
+        run: |
+          # Visual Studio's developer environment: the linker, and the
+          # Visual C++ runtime that goes in the installer.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) {
+            Write-Error 'Visual Studio with the C++ x64 build tools was not found.'
+            exit 1
+          }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+          cargo xtask dist
+          exit $LASTEXITCODE
+
+      - name: Upload to the release
+        if: needs.release.outputs.release_id != ''
+        shell: powershell
+        env:
+          TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          foreach ($file in Get-ChildItem dist -Filter 'Opal-Presenter-*' -File) {
+            Write-Output "Uploading $($file.Name)"
+            if ($env:GITEA_ACTIONS -eq 'true') {
+              $api = "$($env:GITHUB_API_URL.TrimEnd('/'))/repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID/assets"
+              curl.exe -fsS -X POST -H "Authorization: token $env:TOKEN" `
+                -F "attachment=@$($file.FullName)" "$api`?name=$($file.Name)" -o NUL
+            } else {
+              $api = "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID/assets"
+              curl.exe -fsS -X POST -H "Authorization: token $env:TOKEN" `
+                -H 'Content-Type: application/octet-stream' --data-binary "@$($file.FullName)" `
+                "$api`?name=$($file.Name)" -o NUL
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          exit 0
+
+  linux:
+    name: linux
+    needs: release
+    # A machine that allows the privileged containers Flatpak's sandbox
+    # needs.
+    runs-on: ${{ vars.FLATPAK_RUNNER || 'ubuntu-latest' }}
+    container:
+      image: node:22-trixie
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install Flatpak and Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -q
+          apt-get install -yq --no-install-recommends build-essential ca-certificates curl \
+            flatpak flatpak-builder elfutils
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install
+          dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # The container starts empty each run: keep the Flatpak runtime and
+      # SDK, and flatpak-builder's downloads, between runs.
+      - name: Restore the Flatpak cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.local/share/flatpak
+            ~/.cache/opal-dist/flatpak-builder
+          key: flatpak-${{ hashFiles('packaging/linux/*.yml') }}
+          restore-keys: |
+            flatpak-
+
+      - name: Build the installer
+        shell: bash
+        run: cargo xtask dist
+
+      - name: Upload to the release
+        if: needs.release.outputs.release_id != ''
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          for file in dist/Opal-Presenter-*; do
+            name="$(basename "$file")"
+            echo "Uploading $name"
+            if [ "${GITEA_ACTIONS:-}" = "true" ]; then
+              curl -fsS -X POST -H "Authorization: token ${TOKEN}" \
+                -F "attachment=@${file}" \
+                "${GITHUB_API_URL%/}/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+                -o /dev/null
+            else
+              curl -fsS -X POST -H "Authorization: token ${TOKEN}" \
+                -H 'Content-Type: application/octet-stream' --data-binary "@${file}" \
+                "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+                -o /dev/null
+            fi
+          done
+
+  publish:
+    name: publish
+    needs: [release, macos, windows, linux]
+    if: needs.release.outputs.release_id != ''
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm
+    steps:
+      - name: Publish the release
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CI_TOKEN || github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          curl -fsS -X PATCH -H "Authorization: token ${TOKEN}" \
+            -H 'Content-Type: application/json' -d '{"draft": false}' \
+            "${GITHUB_API_URL%/}/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -o /dev/null

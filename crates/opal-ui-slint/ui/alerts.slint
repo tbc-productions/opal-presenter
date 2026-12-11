@@ -1,0 +1,366 @@
+// Tools › Alerts… (F7): saved alert messages to show over the live slide,
+// with a field for the name or number that fills a message's <>. And the
+// alert style, shown as a page of Settings. Rust fills the globals and
+// runs the `alerts.*`, `live.show_alert`, `live.hide_alert` and
+// `settings.set_alert_style` commands.
+
+import { Button, CheckBox, ComboBox, LineEdit, StandardListView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { Flyout, HelpButton, IconButton, Link } from "@opal-fluent/widgets.slint";
+import { OpalColours } from "theme.slint";
+import { Icons } from "icons.slint";
+import { SpellText } from "spelling.slint";
+
+export global AlertsModel {
+    in-out property <bool> open;
+
+    // Words.
+    in property <string> heading;
+    in property <string> message-label;
+    in property <string> message-hint;
+    in property <string> value-label;
+    in property <string> saved-label;
+    in property <string> empty-text;
+    in property <string> new-text;
+    in property <string> save-text;
+    in property <string> delete-text;
+    in property <string> style-text;
+    in property <string> display-text;
+    in property <string> on-air-label;
+    in property <string> hide-text;
+
+    // The saved alerts, the one chosen (-1 for none), and the message
+    // being written with the name or number for its <>.
+    in property <[StandardListViewItem]> saved;
+    in-out property <int> chosen: -1;
+    in-out property <string> message;
+    in-out property <string> value;
+    // Rust works these out as the message changes.
+    in property <bool> has-placeholder;
+    in property <bool> edited;
+    // The alert on air, and how many wait their turn ("2 waiting"), or
+    // empty.
+    in property <string> on-air;
+    in property <string> waiting;
+
+    out property <bool> can-display: root.message != "" && (!root.has-placeholder || root.value != "");
+
+    callback choose(index: int);
+    callback message-edited(text: string);
+    callback save-new();
+    callback save-changes();
+    callback delete();
+    callback display(close: bool);
+    callback hide();
+    callback open-style();
+    callback close();
+    // Where the flyout opens (under Live's alert button), and the button
+    // asking for it.
+    in-out property <Point> anchor: { x: 100000px, y: 100000px };
+    callback open-requested();
+}
+
+// What an alert's band looks like, on a small screen.
+export global AlertStyleModel {
+    // Words.
+    // The sample slide's words, faint behind the alert in the preview.
+    in property <string> sample-words;
+    in property <string> look-heading;
+    in property <string> timing-heading;
+    in property <string> position-label;
+    in property <[string]> positions;
+    in property <string> text-colour-label;
+    in property <string> background-label;
+    in property <string> background-hint;
+    in property <string> font-label;
+    in property <string> size-label;
+    in property <string> scroll-text;
+    in property <string> repeat-label;
+    in property <string> seconds-label;
+    in property <string> seconds-hint;
+    in property <string> preview-label;
+    in property <string> sample;
+
+    // The draft: what OK applies.
+    in-out property <int> position;
+    in-out property <string> text-colour;
+    in-out property <string> background;
+    in-out property <string> font;
+    // The fonts offered: Opal's own, then this computer's.
+    in property <[string]> fonts;
+    in-out property <int> font-index: -1;
+    // Percent of the screen's height.
+    in-out property <int> size;
+    in-out property <bool> scroll;
+    in-out property <int> repeat;
+    in-out property <int> seconds;
+    // The colours typed, once they read as colours.
+    in property <color> text-swatch: #ffffff;
+    in property <brush> band-swatch: #101418e6;
+
+    callback text-colour-edited(text: string);
+    callback background-edited(text: string);
+}
+
+// Alerts, in a flyout under Live's alert button (Tools › Alerts…, F7): the
+// message with its Alert button, the name or number for a message's <>,
+// and the presets. Choosing a preset puts it in the message; Alert (or
+// Return) shows it and closes the flyout.
+export component AlertsDialog inherits Flyout {
+    // Goes up by one to move the keyboard to the name or number.
+    property <int> value-requests;
+
+    label: AlertsModel.heading;
+    card-width: 380px;
+    anchor: AlertsModel.anchor;
+    dismissed => {
+        AlertsModel.close();
+    }
+
+    function alert() {
+        if AlertsModel.has-placeholder && AlertsModel.value == "" {
+            root.value-requests += 1;
+        } else if AlertsModel.can-display {
+            AlertsModel.display(true);
+        }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+
+        // The alert on air, with Hide.
+        if AlertsModel.on-air != "": Rectangle {
+            height: 32px;
+            border-radius: FluentTheme.control-radius;
+            background: OpalColours.on-air.transparentize(0.86);
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 6px;
+                spacing: 8px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: OpalColours.on-air;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: AlertsModel.on-air;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body-compact;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-label: AlertsModel.on-air-label + ": " + AlertsModel.on-air;
+                }
+
+                if AlertsModel.waiting != "": Text {
+                    text: AlertsModel.waiting;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+
+                Link {
+                    text: AlertsModel.hide-text;
+                    accessible-label: AlertsModel.hide-text + ": " + AlertsModel.on-air;
+                    clicked => {
+                        AlertsModel.hide();
+                    }
+                }
+            }
+        }
+
+        // The message, and the button that shows it.
+        HorizontalLayout {
+            spacing: 6px;
+            message := SpellText {
+                field: 5;
+                single-line: true;
+                horizontal-stretch: 1;
+                height: 32px;
+                text <=> AlertsModel.message;
+                accessible-label: AlertsModel.message-label;
+                init => {
+                    self.focus();
+                }
+                edited(text) => {
+                    AlertsModel.message-edited(text);
+                }
+                accepted => {
+                    root.alert();
+                }
+            }
+
+            HelpButton {
+                text: AlertsModel.message-hint;
+            }
+
+            IconButton {
+                icon: Icons.megaphone;
+                text: AlertsModel.display-text;
+                label: AlertsModel.display-text;
+                primary: true;
+                enabled: AlertsModel.message != "";
+                clicked => {
+                    root.alert();
+                }
+            }
+        }
+
+        // The name or number for the message's <>, while it has one.
+        if AlertsModel.has-placeholder: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: AlertsModel.value-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+            }
+
+            value := LineEdit {
+                property <int> requests: root.value-requests;
+                changed requests => {
+                    self.focus();
+                }
+                horizontal-stretch: 1;
+                text <=> AlertsModel.value;
+                accessible-label: AlertsModel.value-label;
+                accepted => {
+                    root.alert();
+                }
+            }
+        }
+
+        // The presets, with what can be done to them.
+        HorizontalLayout {
+            spacing: 2px;
+            Text {
+                horizontal-stretch: 1;
+                text: AlertsModel.saved-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            IconButton {
+                icon: Icons.add;
+                text: AlertsModel.new-text;
+                enabled: AlertsModel.message != "";
+                clicked => {
+                    AlertsModel.save-new();
+                }
+            }
+
+            IconButton {
+                icon: Icons.save;
+                text: AlertsModel.save-text;
+                enabled: AlertsModel.chosen >= 0 && AlertsModel.edited && AlertsModel.message != "";
+                clicked => {
+                    AlertsModel.save-changes();
+                }
+            }
+
+            IconButton {
+                icon: Icons.delete;
+                text: AlertsModel.delete-text;
+                enabled: AlertsModel.chosen >= 0;
+                clicked => {
+                    AlertsModel.delete();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 168px;
+
+            Rectangle {
+                border-radius: FluentTheme.control-radius;
+                border-width: 1px;
+                border-color: FluentTheme.divider;
+                background: FluentTheme.control;
+            }
+
+            list := StandardListView {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                model: AlertsModel.saved;
+                current-item <=> AlertsModel.chosen;
+                accessible-label: AlertsModel.saved-label;
+                current-item-changed(index) => {
+                    AlertsModel.choose(index);
+                }
+            }
+
+            if AlertsModel.saved.length == 0: Text {
+                text: AlertsModel.empty-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Link {
+                text: AlertsModel.style-text;
+                clicked => {
+                    AlertsModel.open-style();
+                }
+            }
+        }
+    }
+}
+
+// A small screen with the alert's band on it, as the style would show it.
+export component AlertPreview inherits Rectangle {
+    property <float> fraction: AlertStyleModel.size / 100;
+    property <length> band-height: min(root.height, root.height * root.fraction * 2.2);
+
+    width: 320px;
+    height: 180px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: @linear-gradient(135deg, #2b3a4f 0%, #1b2230 100%);
+    clip: true;
+    accessible-role: image;
+    accessible-label: AlertStyleModel.preview-label;
+
+    // A slide behind it, faintly.
+    Text {
+        y: root.height * 0.32;
+        width: root.width;
+        text: AlertStyleModel.sample-words;
+        color: #ffffff59;
+        font-size: root.height * 0.09;
+        font-weight: 700;
+        horizontal-alignment: center;
+        accessible-role: none;
+    }
+
+    Rectangle {
+        y: AlertStyleModel.position == 0 ? 0 : AlertStyleModel.position == 1 ? (root.height - root.band-height) / 2 : root.height - root.band-height;
+        height: root.band-height;
+        background: AlertStyleModel.band-swatch;
+        Text {
+            x: AlertStyleModel.scroll ? root.width * 0.18 : (parent.width - self.width) / 2;
+            width: AlertStyleModel.scroll ? self.preferred-width : min(self.preferred-width, parent.width * 0.92);
+            text: AlertStyleModel.sample;
+            color: AlertStyleModel.text-swatch;
+            font-family: AlertStyleModel.font;
+            font-size: max(6px, root.height * root.fraction);
+            font-weight: 600;
+            vertical-alignment: center;
+            height: parent.height;
+            overflow: AlertStyleModel.scroll ? clip : elide;
+            accessible-role: none;
+        }
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "format": "opal.plugin",
+  "formatVersion": 1,
+  "id": "org.example.misbehaving",
+  "version": "1.0.0",
+  "name": "Misbehaving",
+  "opal": ">=0.1",
+  "permissions": { "commands": "read" },
+  "contributes": {
+    "commands": [
+      { "id": "org.example.misbehaving.fail", "title": "Fail" },
+      { "id": "org.example.misbehaving.spin", "title": "Spin" },
+      { "id": "org.example.misbehaving.grow", "title": "Grow" },
+      { "id": "org.example.misbehaving.plugins", "title": "Plugins" },
+      { "id": "org.example.misbehaving.fine", "title": "Fine" }
+    ]
+  }
+}

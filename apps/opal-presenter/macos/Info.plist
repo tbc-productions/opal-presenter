@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Linked into the executable (build.rs), so a build run straight from
+     the target folder is named Opal Presenter in the menu bar and the Dock,
+     as the installed app is. An app bundle's own Info.plist wins. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Opal Presenter</string>
+	<key>CFBundleDisplayName</key>
+	<string>Opal Presenter</string>
+	<key>CFBundleIdentifier</key>
+	<string>net.tbcproductions.OpalPresenter.dev</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>

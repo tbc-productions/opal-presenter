@@ -1,0 +1,460 @@
+// A picture's, video's or sound's details in its details dialog: the part
+// that plays (start and end), going round, how loud, how it fills the
+// screen (cover, contain or stretch, with the point to keep in view), the
+// colour behind it, and its tags. Every change goes into the item's draft,
+// which Save writes with `library.save_item`.
+
+import { CheckBox, LineEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { AnchorGrid, HelpButton, InfoBar, InfoSeverity, SliderField, TagsField } from "@opal-fluent/widgets.slint";
+import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { Icons } from "icons.slint";
+
+export global MediaDetailsModel {
+    in property <bool> read-only;
+    // A video or sound plays; a picture or video is seen.
+    in property <bool> plays;
+    in property <bool> seen;
+    // "Video · 1920 × 1080 · 0:32", read from the file.
+    in property <string> facts;
+
+    in property <string> playing-heading;
+    in property <string> screen-heading;
+    in property <string> start-label;
+    in property <string> end-label;
+    in property <string> start;
+    in property <string> end;
+    // The end's placeholder: the file's length.
+    in property <string> times-hint;
+    in property <string> times-problem;
+    in property <string> loop-text;
+    in property <bool> looped;
+    in property <string> volume-label;
+    in property <float> volume: 1;
+
+    in property <string> fit-label;
+    in property <[string]> fits;
+    // 0 cover, 1 contain, 2 stretch.
+    in property <int> fit;
+    in property <string> focus-label;
+    in property <string> focus-hint;
+    // The picture (pictures only), its shape, the point kept in view, and
+    // the part a 16:9 screen shows when covering, as fractions of the
+    // picture.
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <float> picture-aspect: 16 / 9;
+    in property <float> focus-x: 0.5;
+    in property <float> focus-y: 0.5;
+    // The nine anchor positions' names, top left first.
+    in property <[string]> anchor-names;
+    in property <float> crop-x;
+    in property <float> crop-y;
+    in property <float> crop-width: 1;
+    in property <float> crop-height: 1;
+
+    in property <string> background-label;
+    in property <string> background;
+    in property <color> swatch: black;
+    in property <[color]> swatches;
+    in property <[string]> swatch-names;
+    // The swatch the colour is, or -1.
+    in property <int> chosen-swatch: -1;
+
+    in property <string> tags-label;
+    in property <string> tags;
+
+    // "start", "end", "background" or "tags".
+    callback text-edited(field: string, value: string);
+    callback loop-toggled(on: bool);
+    callback volume-changed(volume: float);
+    callback fit-chosen(fit: int);
+    callback focus-moved(x: float, y: float);
+    callback swatch-chosen(index: int);
+}
+
+component Label inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body;
+    overflow: elide;
+}
+
+component Section inherits Text {
+    color: FluentTheme.text;
+    font-size: TypeScale.body;
+    font-weight: 600;
+    overflow: elide;
+}
+
+// A field with its label above it, and a help button after the label
+// when there's `help`.
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> help;
+    spacing: 2px;
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        Label {
+            text: root.label;
+            vertical-alignment: center;
+        }
+
+        if root.help != "": HelpButton {
+            text: root.help;
+        }
+    }
+
+    @children
+}
+
+// Cover, contain or stretch, side by side; the chosen one filled. Left and
+// Right move between them.
+component Segments inherits Rectangle {
+    in property <[string]> choices;
+    in property <int> chosen;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback choose(index: int);
+
+    height: 30px;
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.control;
+    border-width: keys.has-focus ? 2px : 1px;
+    border-color: keys.has-focus ? FluentTheme.text : FluentTheme.divider;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow && root.chosen > 0 {
+                root.choose(root.chosen - 1);
+                return accept;
+            }
+            if event.text == Key.RightArrow && root.chosen < root.choices.length - 1 {
+                root.choose(root.chosen + 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for choice[n] in root.choices: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: FluentTheme.control-radius - 1px;
+            background: n == root.chosen ? FluentTheme.accent : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+            accessible-role: tab;
+            accessible-label: choice;
+            accessible-item-selected: n == root.chosen;
+            accessible-action-default => {
+                root.choose(n);
+            }
+            Text {
+                text: choice;
+                color: n == root.chosen ? FluentTheme.on-accent : FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                font-weight: n == root.chosen ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    keys.focus();
+                    root.choose(n);
+                }
+            }
+        }
+    }
+}
+
+// The picture with the part a 16:9 screen shows when it is covered, and
+// the point it is anchored by.
+component CropPreview inherits Rectangle {
+    property <length> pad-width: min(self.width, 280px);
+    property <length> pad-height: root.pad-width / MediaDetailsModel.picture-aspect;
+
+    height: root.pad-height;
+    accessible-role: image;
+    accessible-label: MediaDetailsModel.focus-label;
+
+    frame := Rectangle {
+        x: 0;
+        width: root.pad-width;
+        height: root.pad-height;
+        border-radius: FluentTheme.control-radius;
+        background: FluentTheme.dark ? #1a1a1a : #e8e8e8;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+        clip: true;
+
+        if MediaDetailsModel.has-picture: Image {
+            width: 100%;
+            height: 100%;
+            source: MediaDetailsModel.picture;
+            image-fit: fill;
+        }
+
+        // No picture to show (a video): thirds, to place the point by.
+        if !MediaDetailsModel.has-picture: Rectangle {
+            Rectangle {
+                x: parent.width / 3;
+                width: 1px;
+                background: FluentTheme.divider;
+            }
+
+            Rectangle {
+                x: parent.width * 2 / 3;
+                width: 1px;
+                background: FluentTheme.divider;
+            }
+
+            Rectangle {
+                y: parent.height / 3;
+                height: 1px;
+                background: FluentTheme.divider;
+            }
+
+            Rectangle {
+                y: parent.height * 2 / 3;
+                height: 1px;
+                background: FluentTheme.divider;
+            }
+        }
+
+        // What falls outside the screen, dimmed.
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height * MediaDetailsModel.crop-y;
+            background: #00000080;
+        }
+
+        Rectangle {
+            x: 0;
+            y: parent.height * (MediaDetailsModel.crop-y + MediaDetailsModel.crop-height);
+            width: parent.width;
+            height: parent.height * (1 - MediaDetailsModel.crop-y - MediaDetailsModel.crop-height);
+            background: #00000080;
+        }
+
+        Rectangle {
+            x: 0;
+            y: parent.height * MediaDetailsModel.crop-y;
+            width: parent.width * MediaDetailsModel.crop-x;
+            height: parent.height * MediaDetailsModel.crop-height;
+            background: #00000080;
+        }
+
+        Rectangle {
+            x: parent.width * (MediaDetailsModel.crop-x + MediaDetailsModel.crop-width);
+            y: parent.height * MediaDetailsModel.crop-y;
+            width: parent.width * (1 - MediaDetailsModel.crop-x - MediaDetailsModel.crop-width);
+            height: parent.height * MediaDetailsModel.crop-height;
+            background: #00000080;
+        }
+    }
+}
+
+export component MediaDetails inherits VerticalLayout {
+    // Whether to say what Opal read from the file, at the top.
+    in property <bool> show-facts: true;
+    property <bool> editable: !MediaDetailsModel.read-only;
+
+    spacing: 10px;
+
+    if root.show-facts && MediaDetailsModel.facts != "": Text {
+        text: MediaDetailsModel.facts;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        overflow: elide;
+    }
+
+    if MediaDetailsModel.plays: VerticalLayout {
+        spacing: 10px;
+        padding-top: 4px;
+        Section {
+            text: MediaDetailsModel.playing-heading;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Field {
+                label: MediaDetailsModel.start-label;
+                help: MediaDetailsModel.times-hint;
+                min-width: 160px;
+                max-width: 160px;
+                LineEdit {
+                    text: MediaDetailsModel.start;
+                    read-only: !root.editable;
+                    accessible-label: MediaDetailsModel.start-label;
+                    accepted(text) => {
+                        MediaDetailsModel.text-edited("start", text);
+                    }
+                    changed has-focus => {
+                        if !self.has-focus {
+                            MediaDetailsModel.text-edited("start", self.text);
+                        }
+                    }
+                }
+            }
+
+            Field {
+                label: MediaDetailsModel.end-label;
+                min-width: 160px;
+                max-width: 160px;
+                LineEdit {
+                    text: MediaDetailsModel.end;
+                    read-only: !root.editable;
+                    accessible-label: MediaDetailsModel.end-label;
+                    accepted(text) => {
+                        MediaDetailsModel.text-edited("end", text);
+                    }
+                    changed has-focus => {
+                        if !self.has-focus {
+                            MediaDetailsModel.text-edited("end", self.text);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Shown when a time is taken (Return, or leaving the field), in
+        // room kept for a line, so what follows stays put.
+        InfoBar {
+            text: MediaDetailsModel.times-problem;
+            severity: InfoSeverity.error;
+            keep-lines: 1;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            CheckBox {
+                text: MediaDetailsModel.loop-text;
+                checked: MediaDetailsModel.looped;
+                enabled: root.editable;
+                toggled => {
+                    MediaDetailsModel.loop-toggled(self.checked);
+                }
+            }
+        }
+
+        Field {
+            label: MediaDetailsModel.volume-label;
+            HorizontalLayout {
+                spacing: 10px;
+                Image {
+                    source: Icons.speaker;
+                    colorize: FluentTheme.text-muted;
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                SliderField {
+                    width: 340px;
+                    minimum: 0;
+                    maximum: 100;
+                    step: 1;
+                    unit: "%";
+                    value: round(MediaDetailsModel.volume * 100);
+                    enabled: root.editable;
+                    label: MediaDetailsModel.volume-label;
+                    edited(v) => {
+                        MediaDetailsModel.volume-changed(v / 100);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+
+    if MediaDetailsModel.seen: VerticalLayout {
+        spacing: 10px;
+        padding-top: 4px;
+        Section {
+            text: MediaDetailsModel.screen-heading;
+        }
+
+        Field {
+            label: MediaDetailsModel.fit-label;
+            Segments {
+                max-width: 360px;
+                label: MediaDetailsModel.fit-label;
+                choices: MediaDetailsModel.fits;
+                chosen: MediaDetailsModel.fit;
+                enabled: root.editable;
+                choose(index) => {
+                    MediaDetailsModel.fit-chosen(index);
+                }
+            }
+        }
+
+        if MediaDetailsModel.fit == 0: Field {
+            label: MediaDetailsModel.focus-label;
+            help: MediaDetailsModel.focus-hint;
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                AnchorGrid {
+                    px: MediaDetailsModel.focus-x;
+                    py: MediaDetailsModel.focus-y;
+                    label: MediaDetailsModel.focus-label;
+                    names: MediaDetailsModel.anchor-names;
+                    enabled: root.editable;
+                    chosen(x, y) => {
+                        MediaDetailsModel.focus-moved(x, y);
+                    }
+                }
+
+                CropPreview {
+                    width: 280px;
+                }
+            }
+        }
+
+        Field {
+            label: MediaDetailsModel.background-label;
+            HorizontalLayout {
+                alignment: start;
+                ColourPicker {
+                    width: 200px;
+                    hex: MediaDetailsModel.background;
+                    enabled: root.editable;
+                    can-clear: true;
+                    label: MediaDetailsModel.background-label;
+                    picked(hex) => {
+                        MediaDetailsModel.text-edited("background", hex);
+                    }
+                    changed(hex) => {
+                        MediaDetailsModel.text-edited("background", hex);
+                    }
+                }
+            }
+        }
+    }
+
+    Field {
+        label: MediaDetailsModel.tags-label;
+        TagsField {
+            tags: MediaDetailsModel.tags;
+            read-only: !root.editable;
+            label: MediaDetailsModel.tags-label;
+            edited(tags) => {
+                MediaDetailsModel.text-edited("tags", tags);
+            }
+        }
+    }
+}

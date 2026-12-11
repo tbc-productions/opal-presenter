@@ -1,0 +1,226 @@
+name: CI
+
+# Pull requests run on macOS only, and lint and test only the packages they
+# change and the packages that depend on them (`cargo xtask ci --changed`).
+# Every platform runs every check only when the workflow is started by hand.
+# Merges to master don't run CI
+# again: start a full run before a release, or after a change the narrower
+# pull request run may have missed.
+#
+# The same file runs on Gitea and GitHub. Jobs use the machines named in
+# the repository variables MACOS_RUNNER and WINDOWS_RUNNER, or GitHub's
+# hosted machines when they aren't set.
+on:
+  # Changes that touch only Markdown skip CI. A change that also touches
+  # anything else still runs it.
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  # No debug info in CI builds: smaller target folders and faster links.
+  # Backtraces still show function names.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  # With no debug info, Cargo also strips the standard library's by default,
+  # which takes time and fails on macOS (rust-objcopy can't find libLLVM).
+  CARGO_PROFILE_DEV_STRIP: 'false'
+  CARGO_PROFILE_TEST_STRIP: 'false'
+
+jobs:
+  macos:
+    name: macos
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history, so `--changed` can find where the branch left
+          # master.
+          fetch-depth: 0
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          # Installs the toolchain pinned in rust-toolchain.toml.
+          rustup toolchain install
+          # Put the pinned toolchain and cargo-installed tools on PATH for the
+          # later steps. Homebrew's rustup is keg-only, so its cargo proxies
+          # are not on PATH in a non-login shell.
+          dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          # Each run checks out into a fresh folder, so keep the build
+          # folder outside it: later runs rebuild only what changed. Runs
+          # sharing it wait for each other through Cargo's own lock.
+          echo "CARGO_TARGET_DIR=$HOME/.cache/opal-ci/target" >> "$GITHUB_ENV"
+          # Intermediate files go there too. Otherwise a `build-dir` in the
+          # runner user's Cargo configuration, named after the checkout's
+          # path, puts them in a new folder every run: nothing is reused,
+          # and each run leaves several gigabytes behind.
+          echo "CARGO_BUILD_BUILD_DIR=$HOME/.cache/opal-ci/target" >> "$GITHUB_ENV"
+
+      - name: Formatting, lints and tests
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git fetch --no-tags origin master
+            cargo xtask ci --changed
+          else
+            cargo xtask ci
+          fi
+
+      # Linux checks licences on every full run; pull requests check them
+      # here when they change the dependencies.
+      - name: Dependency licences and advisories
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if git diff --quiet "$(git merge-base HEAD origin/master)" -- '*Cargo.toml' Cargo.lock deny.toml; then
+            echo "The dependencies are unchanged."
+            exit 0
+          fi
+          command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny
+          cargo deny check
+
+  linux:
+    name: linux
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Pin the image: runners may map `ubuntu-latest` to different images
+    # (one used a musl-based image without apt-get). Opal targets glibc.
+    container:
+      image: node:20-bookworm
+    env:
+      # Keep peak memory down on the small Linux runner: the interface crate
+      # needs about 3.5 GB while it compiles, and with two compiles at once
+      # its library and its tests were built together and the job was
+      # killed for want of memory. One at a time, with no debug information.
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install build tools and Rust
+        shell: bash
+        run: |
+          # zstd lets the cache step compress with zstd, on every core,
+          # rather than with gzip on one.
+          apt-get update -q && apt-get install -yq build-essential pkg-config zstd
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          # Installs the toolchain pinned in rust-toolchain.toml.
+          rustup toolchain install
+          dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # The container starts empty each run, so keep the downloaded crates,
+      # the compiled dependencies and cargo-deny in the runner's cache
+      # between runs. Saving takes minutes, so only a full run started by
+      # hand saves it, and only when the lock file or toolchain has changed (see the
+      # last step).
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+            target
+          # One per toolchain and lock file.
+          key: linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            linux-
+
+      - name: Formatting, lints and tests
+        shell: bash
+        run: cargo xtask ci
+
+      - name: Dependency licences and advisories
+        shell: bash
+        run: |
+          command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny
+          cargo deny check
+
+      # Opal's own crates rebuild on every run anyway, so leave them out of
+      # the cache: it keeps only the dependencies, which are most of the
+      # build, and stays a few gigabytes rather than growing.
+      - name: Leave Opal's own crates out of the cache
+        if: github.event_name == 'workflow_dispatch' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          packages=$(cargo metadata --no-deps --format-version 1 \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s).packages)console.log("-p "+p.name)})')
+          cargo clean $packages
+
+      - name: Save the build cache
+        if: github.event_name == 'workflow_dispatch' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  windows:
+    name: windows
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install Rust
+        shell: powershell
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $installer = Join-Path $env:RUNNER_TEMP 'rustup-init.exe'
+            Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile $installer
+            & $installer -y --profile minimal --default-toolchain none
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.cargo\bin"
+            $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+          }
+          # Installs the toolchain pinned in rust-toolchain.toml.
+          rustup toolchain install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Keep the build folder outside the fresh checkout, so later runs
+          # rebuild only what changed (see the macOS job).
+          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=$env:USERPROFILE\.cache\opal-ci\target"
+          Add-Content $env:GITHUB_ENV "CARGO_BUILD_BUILD_DIR=$env:USERPROFILE\.cache\opal-ci\target"
+          exit 0
+
+      - name: Formatting, lints and tests
+        shell: powershell
+        run: |
+          # Load the Visual Studio developer environment (LIB, INCLUDE, PATH)
+          # so link.exe finds the C runtime libraries such as msvcrt.lib.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) {
+            Write-Error 'Visual Studio with the C++ x64 build tools was not found.'
+            exit 1
+          }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+          cargo xtask ci
+          exit $LASTEXITCODE

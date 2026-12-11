@@ -1,0 +1,18 @@
+Bibles bundled with Opal Presenter
+==================================
+
+These translations are in the public domain, so they ship with Opal and a
+new library has them offline from the start. They were downloaded from
+fetch.bible (https://fetch.bible) on 2026-11-30 with Opal's own downloader
+and saved in Opal's Bible format (docs/format/bible.md), and downloaded
+again on 2026-12-06 to keep their paragraph and poetry marks, and on
+2026-12-07 to keep the words of Jesus, section headings and footnotes (the
+words are unchanged).
+
+web.opal-bible  World English Bible (Updated, British) — public domain
+                https://worldenglish.bible/ (British spelling, to match
+                Opal's Australian English)
+kjv.opal-bible  King James Version (1769) — public domain, except in the
+                United Kingdom, where the Crown's rights in it continue
+bsb.opal-bible  Berean Standard Bible — public domain (CC0), credit:
+                BSB Publishing, LLC

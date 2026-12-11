@@ -1,0 +1,1351 @@
+//! The wgpu compositor: one pass per frame that puts each side's background
+//! (a colour, video converted from NV12, or a still image) under its slide
+//! layer, runs the transition between the two sides, then fades the lot to
+//! black.
+//!
+//! **Transitions are a registry.** The shader is a common prelude, one small
+//! WGSL function per transition, and a common ending. A transition's
+//! function is `transition(uv, p) -> vec4<f32>`: it returns premultiplied
+//! colour at `uv` for progress `p`, using `from_at(uv)` and `to_at(uv)`,
+//! which give each side's picture (transparent outside the screen). Adding
+//! a transition is a [`TransitionKind`] variant and an entry in
+//! [`shader_for`]. Pipelines are built the first time each is used.
+//!
+//! **Footers stay still.** A slide whose theme leaves its footer out of
+//! transitions has the footer drawn as a layer of its own, which goes over
+//! the transition's result: the footers do not move, but the old one fades
+//! into the new one over the transition's time (a footer that stays the same
+//! does not change at all).
+//!
+//! **Shared backgrounds stay still.** When both sides have the same
+//! background (the same video, image or colour) the transition runs on the
+//! slide layers only and the background is drawn under the result, so a
+//! looping video carries on through a slide change without a flash. When
+//! the backgrounds differ (a new item), each side's background travels with
+//! it.
+//!
+//! Blending happens on non-linear sRGB values, so targets should
+//! use a non-sRGB format such as `Bgra8Unorm` or `Rgba8Unorm`.
+
+use crate::filter::{ColourStep, FilterChain, VIGNETTE_WGSL};
+use crate::renderer::Layer;
+use crate::slide::{AnimatedGradient, GradientEffect, MAX_GRADIENT_STOPS, Rgba};
+use crate::transition::{Direction, Transition, TransitionKind};
+use crate::video::{Nv12Textures, VideoFrames};
+
+const PRELUDE: &str = r"
+struct Side {
+    // Cheap filters for video and animated gradients: a colour matrix and offset, then a vignette.
+    matrix: mat4x4<f32>,
+    offset: vec4<f32>,
+    // Video crop: xy scale, zw offset.
+    crop: vec4<f32>,
+    // Flat colour, straight alpha (also backdrop colour behind video / gradient).
+    colour: vec4<f32>,
+    // x: vignette amount, y: vignette size.
+    vignette: vec4<f32>,
+    // x: 0 none, 1 colour, 2 video, 3 image, 4 animated gradient.
+    kind: vec4<f32>,
+    // Animated gradient: x (0 linear, 1 radial), y (1 wave, 2 flow, 3 swirl, 4 pulse),
+    // z (linear angle in radians, or radial radius), w (cycle duration in seconds).
+    grad_params: vec4<f32>,
+    // Animated gradient: xy radial centre (0..1), z stop count (2..8), w opacity (0..1).
+    grad_meta: vec4<f32>,
+    // Up to 8 gradient colour stops (straight RGBA 0..1) and their positions (0..1).
+    grad_colours: array<vec4<f32>, 8>,
+    grad_stops: array<vec4<f32>, 2>,
+};
+
+struct Uniforms {
+    side_a: Side,
+    side_b: Side,
+    // x: progress, y: black, z: 1 if the background is shared, w: aspect.
+    state: vec4<f32>,
+    // See `TransitionShader::params`.
+    params: vec4<f32>,
+    // xy: the target's size in pixels, z: the overlay's mix, w: 1 for a key
+    // output.
+    size: vec4<f32>,
+    // An alert's scrolling words: the band they show in, in pixels (left,
+    // top, right, bottom); then their left edge, width and height in
+    // pixels, and w 1 when there are any.
+    ticker_band: vec4<f32>,
+    ticker: vec4<f32>,
+    // An alert coming and going: x how far its band is moved off (in uv,
+    // up or down), y how much of the band shows, z how much of its still
+    // words show.
+    overlay_motion: vec4<f32>,
+    // x: elapsed seconds for animated backgrounds.
+    time: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var from_y: texture_2d<f32>;
+@group(0) @binding(3) var from_uv: texture_2d<f32>;
+@group(0) @binding(4) var from_image: texture_2d<f32>;
+@group(0) @binding(5) var to_y: texture_2d<f32>;
+@group(0) @binding(6) var to_uv: texture_2d<f32>;
+@group(0) @binding(7) var to_image: texture_2d<f32>;
+@group(0) @binding(8) var from_layer: texture_2d<f32>;
+@group(0) @binding(9) var to_layer: texture_2d<f32>;
+@group(0) @binding(10) var overlay_layer: texture_2d<f32>;
+@group(0) @binding(11) var ticker_layer: texture_2d<f32>;
+@group(0) @binding(12) var footer_layer: texture_2d<f32>;
+@group(0) @binding(13) var words_layer: texture_2d<f32>;
+@group(0) @binding(14) var from_footer_layer: texture_2d<f32>;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> VsOut {
+    // One triangle that covers the whole target.
+    let q = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    var out: VsOut;
+    out.pos = vec4<f32>(q * 2.0 - 1.0, 0.0, 1.0);
+    out.uv = vec2<f32>(q.x, 1.0 - q.y);
+    return out;
+}
+
+fn premul(c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+fn mod289_3(x: vec3<f32>) -> vec3<f32> { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+fn mod289_4(x: vec4<f32>) -> vec4<f32> { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+fn permute4(x: vec4<f32>) -> vec4<f32> { return mod289_4(((x * 34.0) + 1.0) * x); }
+fn taylor_inv_sqrt4(r: vec4<f32>) -> vec4<f32> { return 1.79284291400159 - 0.85373472095314 * r; }
+
+fn snoise3(v: vec3<f32>) -> f32 {
+    let C = vec2<f32>(1.0 / 6.0, 1.0 / 3.0);
+    let D = vec4<f32>(0.0, 0.5, 1.0, 2.0);
+    var i = floor(v + dot(v, C.yyy));
+    let x0 = v - i + dot(i, C.xxx);
+    let g = step(x0.yzx, x0.xyz);
+    let l = vec3<f32>(1.0) - g;
+    let i1 = min(g.xyz, l.zxy);
+    let i2 = max(g.xyz, l.zxy);
+    let x1 = x0 - i1 + C.xxx;
+    let x2 = x0 - i2 + C.yyy;
+    let x3 = x0 - D.yyy;
+    i = mod289_3(i);
+    let p = permute4(permute4(permute4(
+        i.z + vec4<f32>(0.0, i1.z, i2.z, 1.0))
+        + i.y + vec4<f32>(0.0, i1.y, i2.y, 1.0))
+        + i.x + vec4<f32>(0.0, i1.x, i2.x, 1.0));
+    let n_ = 0.142857142857;
+    let ns = n_ * D.wyz - D.xzx;
+    let j = p - 49.0 * floor(p * ns.z * ns.z);
+    let x_ = floor(j * ns.z);
+    let y_ = floor(j - 7.0 * x_);
+    let x = x_ * ns.x + ns.yyyy;
+    let y = y_ * ns.x + ns.yyyy;
+    let h = vec4<f32>(1.0) - abs(x) - abs(y);
+    let b0 = vec4<f32>(x.xy, y.xy);
+    let b1 = vec4<f32>(x.zw, y.zw);
+    let s0 = floor(b0) * 2.0 + 1.0;
+    let s1 = floor(b1) * 2.0 + 1.0;
+    let sh = -step(h, vec4<f32>(0.0));
+    let a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+    let a1 = b1.xzyw + s1.xzyw * sh.zzww;
+    var p0 = vec3<f32>(a0.xy, h.x);
+    var p1 = vec3<f32>(a0.zw, h.y);
+    var p2 = vec3<f32>(a1.xy, h.z);
+    var p3 = vec3<f32>(a1.zw, h.w);
+    let norm = taylor_inv_sqrt4(vec4<f32>(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+    p0 = p0 * norm.x;
+    p1 = p1 * norm.y;
+    p2 = p2 * norm.z;
+    p3 = p3 * norm.w;
+    var m = max(vec4<f32>(0.6) - vec4<f32>(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), vec4<f32>(0.0));
+    m = m * m;
+    return 42.0 * dot(m * m, vec4<f32>(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+}
+
+fn stop_at(s: Side, i: u32) -> f32 {
+    let v = s.grad_stops[i >> 2u];
+    let lane = i & 3u;
+    if lane == 0u { return v.x; }
+    if lane == 1u { return v.y; }
+    if lane == 2u { return v.z; }
+    return v.w;
+}
+
+fn sample_gradient(s: Side, t_in: f32) -> vec4<f32> {
+    let t = clamp(t_in, 0.0, 1.0);
+    let count = clamp(u32(s.grad_meta.z + 0.5), 2u, 8u);
+    var prev_at = stop_at(s, 0u);
+    var prev_col = s.grad_colours[0u];
+    if t <= prev_at {
+        return prev_col;
+    }
+    for (var i = 1u; i < 8u; i = i + 1u) {
+        if i >= count {
+            break;
+        }
+        let next_at = stop_at(s, i);
+        let next_col = s.grad_colours[i];
+        if t <= next_at {
+            let span = max(next_at - prev_at, 0.0001);
+            return mix(prev_col, next_col, clamp((t - prev_at) / span, 0.0, 1.0));
+        }
+        prev_at = next_at;
+        prev_col = next_col;
+    }
+    return prev_col;
+}
+
+fn linear_coord(p: vec2<f32>, aspect: f32, angle: f32) -> f32 {
+    let dir = vec2<f32>(sin(angle), -cos(angle));
+    let half = 0.5 * (aspect * abs(dir.x) + abs(dir.y));
+    return dot(p, dir) / (2.0 * max(half, 0.0001)) + 0.5;
+}
+
+fn radial_coord(p: vec2<f32>, aspect: f32, centre: vec2<f32>, radius: f32) -> f32 {
+    let c = vec2<f32>((centre.x - 0.5) * aspect, centre.y - 0.5);
+    let far_x = max(centre.x, 1.0 - centre.x) * aspect;
+    let far_y = max(centre.y, 1.0 - centre.y);
+    let r = max(radius * length(vec2<f32>(far_x, far_y)), 0.0001);
+    return length(p - c) / r;
+}
+
+fn animated_gradient(s: Side, uv: vec2<f32>) -> vec4<f32> {
+    let aspect = max(u.state.w, 0.1);
+    let radial = s.grad_params.x > 0.5;
+    let effect = s.grad_params.y;
+    let duration = max(s.grad_params.w, 0.1);
+    let ph = fract(u.time.x / duration);
+    let tau = 6.2831853 * ph;
+    let p = vec2<f32>((uv.x - 0.5) * aspect, uv.y - 0.5);
+
+    var t = 0.0;
+    var sheen = 0.0;
+
+    if effect < 1.5 {
+        // Wave: silky undulating waves with soft luminous depth.
+        let base_t = select(
+            linear_coord(p, aspect, s.grad_params.z),
+            radial_coord(p, aspect, s.grad_meta.xy, s.grad_params.z),
+            radial,
+        );
+        let c1 = vec3<f32>(cos(tau), sin(tau), sin(tau + 1.0472)) * 0.55;
+        let c2 = vec3<f32>(cos(tau + 2.0944), sin(tau + 2.0944), cos(tau + 0.7)) * 0.42;
+        let w1 = snoise3(vec3<f32>(p * 1.35, 0.0) + c1);
+        let w2 = snoise3(vec3<f32>(p * 2.35 + vec2<f32>(w1 * 0.45, -w1 * 0.35), 2.7) + c2);
+        let wave = w1 * 0.65 + w2 * 0.35;
+        t = clamp(base_t + wave * 0.38, 0.0, 1.0);
+        sheen = clamp(wave * 0.075, -0.06, 0.08);
+    } else if effect < 2.5 {
+        // Flow: fluid domain-warped colour currents flowing seamlessly.
+        let base_t = select(
+            linear_coord(p, aspect, s.grad_params.z),
+            radial_coord(p, aspect, s.grad_meta.xy, s.grad_params.z),
+            radial,
+        );
+        let c1 = vec3<f32>(cos(tau), sin(tau), cos(tau + 1.2)) * 0.50;
+        let qx = snoise3(vec3<f32>(p * 1.35, 1.1) + c1);
+        let qy = snoise3(vec3<f32>(p * 1.35 + vec2<f32>(3.7, 1.9), 4.3) + c1);
+        let warp = snoise3(vec3<f32>(p * 1.6 + vec2<f32>(qx, qy) * 0.65, 2.3) + c1 * 0.7);
+        let flowed = base_t * 0.5 - ph + warp * 0.18;
+        t = 1.0 - abs(fract(flowed) * 2.0 - 1.0);
+        sheen = clamp(warp * 0.05, -0.04, 0.05);
+    } else if effect < 3.5 {
+        // Swirl: slow organic curl eddies gently folding the colours together.
+        let dist = length(p);
+        let c1 = vec3<f32>(cos(tau), sin(tau), sin(tau + 1.5)) * 0.50;
+        let n1 = snoise3(vec3<f32>(p * 1.45, 0.5) + c1);
+        let swirl_ang = (1.15 * exp(-dist * 1.2) + 0.35) * (sin(tau) * 0.85 + n1 * 0.85);
+        let cs = cos(swirl_ang);
+        let sn = sin(swirl_ang);
+        let sp = vec2<f32>(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+        let base_t = select(
+            linear_coord(sp, aspect, s.grad_params.z + tau),
+            radial_coord(
+                sp,
+                aspect,
+                s.grad_meta.xy + vec2<f32>(0.12 * sin(tau), 0.10 * sin(2.0 * tau)),
+                s.grad_params.z,
+            ),
+            radial,
+        );
+        t = clamp(base_t + n1 * 0.22, 0.0, 1.0);
+        sheen = clamp(n1 * 0.06, -0.05, 0.06);
+    } else {
+        // Pulse: soft luminous clouds breathing in and out.
+        let breath = 0.5 - 0.5 * cos(tau);
+        let c1 = vec3<f32>(cos(tau), sin(tau), cos(tau + 0.9)) * 0.45;
+        let cloud = snoise3(vec3<f32>(p * 1.55, 3.1) + c1);
+        if radial {
+            let r = s.grad_params.z * mix(0.85, 1.55, breath);
+            t = clamp(radial_coord(p, aspect, s.grad_meta.xy, r) + cloud * 0.18, 0.0, 1.0);
+        } else {
+            let base_t = linear_coord(p, aspect, s.grad_params.z);
+            let scale = mix(0.85, 1.65, breath);
+            t = clamp((base_t - 0.5) / scale + 0.5 + cloud * 0.20, 0.0, 1.0);
+        }
+        sheen = (breath - 0.5) * 0.08 + cloud * 0.035;
+    }
+
+    let sample = sample_gradient(s, t);
+    let alpha = clamp(sample.a * s.grad_meta.w, 0.0, 1.0);
+    let shaded = clamp(sample.rgb * (1.0 + sheen) + vec3<f32>(max(sheen, 0.0) * 0.22), vec3<f32>(0.0), vec3<f32>(1.0));
+    let fg = vec4<f32>(shaded * alpha, alpha);
+    let bg = premul(s.colour);
+    var out_c = fg + bg * (1.0 - fg.a);
+    // Apply cheap filters (colour matrix, offset, vignette and film grain).
+    if out_c.a > 0.0001 {
+        var rgb = out_c.rgb / out_c.a;
+        rgb = (s.matrix * vec4<f32>(rgb, 1.0)).rgb + s.offset.rgb;
+        rgb = rgb * vignette(uv, u.state.w, s.vignette.x, s.vignette.y);
+        rgb = rgb + vec3<f32>(grain(uv * u.size.xy, s.vignette.z));
+        rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        out_c = vec4<f32>(rgb * out_c.a, out_c.a);
+    }
+    return out_c;
+}
+
+// A side's background at uv, premultiplied (opaque where there is one).
+// Samples with an explicit level so it may be called anywhere.
+fn background(s: Side, ty: texture_2d<f32>, tuv: texture_2d<f32>, image: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let kind = s.kind.x;
+    if kind < 0.5 {
+        return vec4<f32>(0.0);
+    }
+    if kind < 1.5 {
+        return premul(s.colour);
+    }
+    if kind < 2.5 {
+        // NV12, BT.709 limited range, to non-linear RGB. Outside the
+        // video (a contained one), its background colour.
+        let vuv = uv * s.crop.xy + s.crop.zw;
+        if any(vuv < vec2<f32>(0.0)) || any(vuv > vec2<f32>(1.0)) {
+            return premul(s.colour);
+        }
+        let y = (textureSampleLevel(ty, samp, vuv, 0.0).r - 16.0 / 255.0) * (255.0 / 219.0);
+        let c = (textureSampleLevel(tuv, samp, vuv, 0.0).rg - vec2<f32>(128.0 / 255.0)) * (255.0 / 224.0);
+        var rgb = clamp(vec3<f32>(
+            y + 1.5748 * c.y,
+            y - 0.1873 * c.x - 0.4681 * c.y,
+            y + 1.8556 * c.x,
+        ), vec3<f32>(0.0), vec3<f32>(1.0));
+        rgb = (s.matrix * vec4<f32>(rgb, 1.0)).rgb + s.offset.rgb;
+        rgb = rgb * vignette(uv, u.state.w, s.vignette.x, s.vignette.y);
+        rgb = rgb + vec3<f32>(grain(uv * u.size.xy, s.vignette.z));
+        return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    }
+    if kind < 3.5 {
+        return premul(textureSampleLevel(image, samp, uv, 0.0));
+    }
+    return animated_gradient(s, uv);
+}
+
+// How much of the pixel at uv a picture filling the screen covers: 1
+// inside, 0 outside, and a one-pixel ramp at the edges, so moved and scaled
+// pictures have smooth edges on every GPU.
+fn coverage(uv: vec2<f32>) -> f32 {
+    let px = min(uv, vec2<f32>(1.0) - uv) * u.size.xy;
+    return clamp(min(px.x, px.y) + 0.5, 0.0, 1.0);
+}
+
+// Each side's picture at uv, premultiplied: its slide over its background,
+// or just its slide when the background is shared (it goes under the
+// transition's result instead). Transparent outside the screen.
+fn from_at(uv: vec2<f32>) -> vec4<f32> {
+    let c = coverage(uv);
+    if c <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let fg = premul(textureSampleLevel(from_layer, samp, uv, 0.0));
+    if u.state.z > 0.5 {
+        return fg * c;
+    }
+    return (fg + background(u.side_a, from_y, from_uv, from_image, uv) * (1.0 - fg.a)) * c;
+}
+
+fn to_at(uv: vec2<f32>) -> vec4<f32> {
+    let c = coverage(uv);
+    if c <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let fg = premul(textureSampleLevel(to_layer, samp, uv, 0.0));
+    if u.state.z > 0.5 {
+        return fg * c;
+    }
+    return (fg + background(u.side_b, to_y, to_uv, to_image, uv) * (1.0 - fg.a)) * c;
+}
+
+// uv held to the screen's edge pixels, for pictures that move or blur but
+// should still fill the screen: their edges stretch rather than leave a
+// gap.
+fn inside(uv: vec2<f32>) -> vec2<f32> {
+    let half = vec2<f32>(0.5) / u.size.xy;
+    return clamp(uv, half, vec2<f32>(1.0) - half);
+}
+
+fn over(top: vec4<f32>, below: vec4<f32>) -> vec4<f32> {
+    return top + below * (1.0 - top.a);
+}
+
+// An alert's scrolling words at uv, premultiplied: their texture slid to
+// its left edge and clipped to the band, with soft one-pixel edges.
+fn ticker_at(uv: vec2<f32>) -> vec4<f32> {
+    if u.ticker.w < 0.5 {
+        return vec4<f32>(0.0);
+    }
+    let px = uv * u.size.xy;
+    let b = u.ticker_band;
+    let inside = clamp(min(min(px.x - b.x, b.z - px.x), min(px.y - b.y, b.w - px.y)) + 0.5, 0.0, 1.0);
+    let tuv = vec2<f32>((px.x - u.ticker.x) / u.ticker.y, (px.y - b.y) / u.ticker.z);
+    let edge = min(min(tuv.x, 1.0 - tuv.x) * u.ticker.y, min(tuv.y, 1.0 - tuv.y) * u.ticker.z);
+    let shown = clamp(edge + 0.5, 0.0, 1.0) * inside;
+    if shown <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return premul(textureSampleLevel(ticker_layer, samp, tuv, 0.0)) * shown;
+}
+";
+
+const ENDING: &str = r"
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4<f32> {
+    var c = transition(in.uv, clamp(u.state.x, 0.0, 1.0));
+    if u.state.z > 0.5 {
+        c = over(c, background(u.side_b, to_y, to_uv, to_image, in.uv));
+    }
+    // The footers, when they stay still: over the transition, the old one
+    // fading into the new one as the transition goes.
+    let footer = mix(
+        premul(textureSampleLevel(from_footer_layer, samp, in.uv, 0.0)),
+        premul(textureSampleLevel(footer_layer, samp, in.uv, 0.0)),
+        clamp(u.state.x, 0.0, 1.0),
+    );
+    c = over(footer, c);
+    // Over black, then faded to black, then the overlay (an alert) on top,
+    // faded by u.size.z.
+    let shown = vec4<f32>(c.rgb * (1.0 - u.state.y), 1.0);
+    // The band slides in from its nearest edge (or fades, in the middle)
+    // with any scrolling words in it; still words fade in once it is
+    // there, and out before it goes.
+    let mix = clamp(u.size.z, 0.0, 1.0);
+    let m = u.overlay_motion;
+    let band_uv = vec2<f32>(in.uv.x, in.uv.y - m.x);
+    let inside = select(0.0, 1.0, band_uv.y >= 0.0 && band_uv.y <= 1.0);
+    let band = premul(textureSampleLevel(overlay_layer, samp, band_uv, 0.0)) * inside;
+    let moving = over(ticker_at(band_uv), band) * clamp(m.y, 0.0, 1.0);
+    let words = premul(textureSampleLevel(words_layer, samp, in.uv, 0.0)) * clamp(m.z, 0.0, 1.0);
+    let top = over(words, moving) * mix;
+    // A key output: how much of each pixel the picture covers, white on
+    // black, for a vision mixer's keyer (u.size.w).
+    if u.size.w > 0.5 {
+        let covered = c.a * (1.0 - u.state.y);
+        let k = top.a + covered * (1.0 - top.a);
+        return vec4<f32>(k, k, k, 1.0);
+    }
+    return vec4<f32>(top.rgb + shown.rgb * (1.0 - top.a), 1.0);
+}
+";
+
+/// A transition's shader: its name (also the pipeline's label) and its
+/// `transition(uv, p)` function. `params` reach the shader as
+/// `u.params` (a slide's or wipe's direction in `xy` and a wipe's softness
+/// in `z`; a blur, drop or rise amount in `x`; a scale's start and the old
+/// picture's growth, or a zoom's growth and shrink, in `xy`).
+#[derive(Clone, Copy, Debug)]
+pub struct TransitionShader {
+    /// A name unique to the WGSL.
+    pub name: &'static str,
+    /// The WGSL defining `fn transition(uv: vec2<f32>, p: f32) -> vec4<f32>`.
+    pub wgsl: &'static str,
+    /// Values for `u.params`.
+    pub params: [f32; 4],
+}
+
+const CUT: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    return select(from_at(uv), to_at(uv), p >= 0.5);
+}
+";
+
+const FADE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    return mix(from_at(uv), to_at(uv), p);
+}
+";
+
+const THROUGH_BLACK: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture fades to black over the first half, the new one in
+    // from black over the second.
+    let black = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if p < 0.5 {
+        return mix(from_at(uv), black, p * 2.0);
+    }
+    return mix(black, to_at(uv), p * 2.0 - 1.0);
+}
+";
+
+const WIPE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // A soft edge u.params.z wide crosses the screen the way u.params.xy
+    // points, uncovering the new picture behind it. `along` is 0 where
+    // the edge starts and 1 where it leaves.
+    let d = u.params.xy;
+    let soft = u.params.z;
+    let along = 0.5 + dot(uv - vec2<f32>(0.5), d);
+    let edge = p * (1.0 + soft);
+    let shown = 1.0 - smoothstep(edge - soft, edge, along);
+    return mix(from_at(uv), to_at(uv), shown);
+}
+";
+
+const ZOOM_IN: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture grows towards the viewer as it fades; the new one
+    // settles from a little smaller into place.
+    let c = vec2<f32>(0.5);
+    let leaving = from_at(inside(c + (uv - c) / (1.0 + u.params.x * p)));
+    let coming = to_at(inside(c + (uv - c) / mix(1.0 - u.params.y, 1.0, p)));
+    return mix(leaving, coming, p);
+}
+";
+
+const ZOOM_OUT: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture shrinks away as it fades; the new one settles from a
+    // little larger into place.
+    let c = vec2<f32>(0.5);
+    let leaving = from_at(c + (uv - c) / (1.0 - u.params.y * p));
+    let coming = to_at(c + (uv - c) / mix(1.0 + u.params.x, 1.0, p));
+    return mix(leaving, coming, p);
+}
+";
+
+const BLUR_IN: &str = r"
+// A picture at uv, blurred by `radius` pixels: thirteen taps on two rings,
+// weighted towards the centre. Cheap enough for every frame of a short
+// transition, soft enough at slide sizes.
+fn blurred_to(uv: vec2<f32>, radius: f32) -> vec4<f32> {
+    if radius < 0.25 {
+        return to_at(uv);
+    }
+    let px = vec2<f32>(radius) / u.size.xy;
+    var sum = to_at(uv) * 0.2;
+    for (var i = 0; i < 6; i = i + 1) {
+        let a = f32(i) * 1.0471976;
+        let o = vec2<f32>(cos(a), sin(a));
+        sum = sum + to_at(inside(uv + o * px * 0.5)) * 0.08 + to_at(inside(uv + o.yx * vec2<f32>(1.0, -1.0) * px)) * 0.053333;
+    }
+    return sum;
+}
+
+fn blurred_from(uv: vec2<f32>, radius: f32) -> vec4<f32> {
+    if radius < 0.25 {
+        return from_at(uv);
+    }
+    let px = vec2<f32>(radius) / u.size.xy;
+    var sum = from_at(uv) * 0.2;
+    for (var i = 0; i < 6; i = i + 1) {
+        let a = f32(i) * 1.0471976;
+        let o = vec2<f32>(cos(a), sin(a));
+        sum = sum + from_at(inside(uv + o * px * 0.5)) * 0.08 + from_at(inside(uv + o.yx * vec2<f32>(1.0, -1.0) * px)) * 0.053333;
+    }
+    return sum;
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // A pull of focus: the old picture goes out of focus as it fades, by
+    // up to u.params.x pixels, while the new one comes into focus from as
+    // far out. Sharp words never sit on top of each other.
+    let radius = u.params.x * (u.size.y / 1080.0);
+    return mix(blurred_from(uv, radius * p), blurred_to(uv, radius * (1.0 - p)), p);
+}
+";
+
+const DROP_IN: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture starts u.params.x of the screen higher and settles
+    // into place as it fades in; the old one sinks half as far as it
+    // fades out, so both move the same way and the eye follows one
+    // movement.
+    let coming = vec2<f32>(0.0, u.params.x * (1.0 - p));
+    let leaving = vec2<f32>(0.0, u.params.x * 0.5 * p);
+    // Clamped, so backgrounds fill the strips the movement leaves,
+    // rather than showing through to black.
+    return mix(from_at(inside(uv - leaving)), to_at(inside(uv + coming)), p);
+}
+";
+
+const SLIDE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    let d = u.params.xy;
+    // The old picture moves by d * p; the new one follows a screen behind.
+    // They never overlap, and their edge pixels share coverage, so adding
+    // them leaves no seam.
+    return to_at(uv + d * (1.0 - p)) + from_at(uv - d * p);
+}
+";
+
+const FADE_AND_SCALE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture grows from u.params.x of its size to full size about
+    // the centre as it fades in; the old one grows a little past full
+    // size (by u.params.y) as it fades out, as if both came towards the
+    // viewer.
+    let c = vec2<f32>(0.5);
+    let coming = mix(u.params.x, 1.0, p);
+    let leaving = 1.0 + u.params.y * p;
+    // Clamped, so a new background fills the edges (see the drop).
+    return mix(from_at(c + (uv - c) / leaving), to_at(inside(c + (uv - c) / coming)), p);
+}
+";
+
+const RISE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Both pictures move up u.params.x of the screen at one pace as they
+    // cross-fade: the old one rises out of its place as the new one rises
+    // into it, the way a song's lines roll on. One movement, one way.
+    let leaving = vec2<f32>(0.0, u.params.x * p);
+    let coming = vec2<f32>(0.0, u.params.x * (1.0 - p));
+    // Clamped, so backgrounds fill the strips the movement leaves (see the
+    // drop).
+    return mix(from_at(inside(uv + leaving)), to_at(inside(uv - coming)), p);
+}
+";
+
+const FILM_DISSOLVE: &str = r"
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let k = max(c, vec3<f32>(0.0));
+    return select(1.055 * pow(k, vec3<f32>(1.0 / 2.4)) - 0.055, k * 12.92, k <= vec3<f32>(0.0031308));
+}
+
+// A side's picture with a shared background put under it, so the light
+// of the words mixes with the light behind them (the ending's own
+// background then goes under an opaque picture and changes nothing).
+fn whole(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
+    if u.state.z > 0.5 {
+        return over(c, background(u.side_b, to_y, to_uv, to_image, uv));
+    }
+    return c;
+}
+
+// Premultiplied sRGB to premultiplied linear light, and back.
+fn to_light(c: vec4<f32>) -> vec4<f32> {
+    if c.a <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(srgb_to_linear(c.rgb / c.a) * c.a, c.a);
+}
+
+fn from_light(c: vec4<f32>) -> vec4<f32> {
+    if c.a <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(linear_to_srgb(c.rgb / c.a) * c.a, c.a);
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // A cross-fade of light rather than of sRGB values, as two exposures
+    // on film add: white words on a dark screen stay bright half-way
+    // instead of dimming to grey, and each picture's light gives way
+    // smoothly to the other's.
+    let leaving = to_light(whole(from_at(uv), uv));
+    let coming = to_light(whole(to_at(uv), uv));
+    return from_light(mix(leaving, coming, p));
+}
+";
+
+/// How blurred a Blur in starts (and how blurred the old picture ends), in
+/// pixels on a screen 1080 high (scaled with the screen in the shader's
+/// uniforms).
+pub const BLUR_IN_RADIUS: f32 = 24.0;
+
+/// How far a Drop in starts above its place, as a fraction of the screen:
+/// enough to read as a movement, not so far that words are chased by the
+/// eye.
+pub const DROP_IN_DISTANCE: f32 = 0.04;
+
+/// The size a Fade and scale starts at: a small change of size reads as
+/// depth, a large one as a zoom.
+pub const FADE_AND_SCALE_START: f32 = 0.92;
+
+/// How much the old picture grows as a Fade and scale takes it away.
+pub const FADE_AND_SCALE_LEAVING: f32 = 0.04;
+
+/// How far a Rise moves each picture, as a fraction of the screen: like a
+/// Drop in's, a movement the eye reads without chasing the words.
+pub const RISE_DISTANCE: f32 = 0.05;
+
+/// A wipe's soft edge, as a fraction of the screen.
+pub const WIPE_SOFTNESS: f32 = 0.08;
+
+/// How much a zoom grows the picture growing (0.4: to 140%) and shrinks
+/// the one shrinking (0.2: to 80%).
+pub const ZOOM_GROWTH: f32 = 0.4;
+/// See [`ZOOM_GROWTH`].
+pub const ZOOM_SHRINK: f32 = 0.2;
+
+/// The shader for each kind of transition: the registry.
+#[must_use]
+pub fn shader_for(kind: TransitionKind) -> TransitionShader {
+    let directed = |name, wgsl, d: Direction, softness| {
+        let [x, y] = d.vector();
+        TransitionShader {
+            name,
+            wgsl,
+            params: [x, y, softness, 0.0],
+        }
+    };
+    let plain = |name, wgsl| TransitionShader {
+        name,
+        wgsl,
+        params: [0.0; 4],
+    };
+    let with = |name, wgsl, value| TransitionShader {
+        name,
+        wgsl,
+        params: [value, 0.0, 0.0, 0.0],
+    };
+    match kind {
+        TransitionKind::Cut => plain("cut", CUT),
+        TransitionKind::Fade => plain("fade", FADE),
+        TransitionKind::ThroughBlack => plain("through-black", THROUGH_BLACK),
+        TransitionKind::BlurIn => with("blur-in", BLUR_IN, BLUR_IN_RADIUS),
+        TransitionKind::DropIn => with("drop-in", DROP_IN, DROP_IN_DISTANCE),
+        TransitionKind::Slide(d) => directed("slide", SLIDE, d, 0.0),
+        TransitionKind::FadeAndScale => TransitionShader {
+            name: "fade-and-scale",
+            wgsl: FADE_AND_SCALE,
+            params: [FADE_AND_SCALE_START, FADE_AND_SCALE_LEAVING, 0.0, 0.0],
+        },
+        TransitionKind::Wipe(d) => directed("wipe", WIPE, d, WIPE_SOFTNESS),
+        TransitionKind::ZoomIn => TransitionShader {
+            name: "zoom-in",
+            wgsl: ZOOM_IN,
+            params: [ZOOM_GROWTH, ZOOM_SHRINK, 0.0, 0.0],
+        },
+        TransitionKind::ZoomOut => TransitionShader {
+            name: "zoom-out",
+            wgsl: ZOOM_OUT,
+            params: [ZOOM_GROWTH, ZOOM_SHRINK, 0.0, 0.0],
+        },
+        TransitionKind::Rise => with("rise", RISE, RISE_DISTANCE),
+        TransitionKind::FilmDissolve => plain("film-dissolve", FILM_DISSOLVE),
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SideUniform {
+    matrix: [[f32; 4]; 4],
+    offset: [f32; 4],
+    crop: [f32; 4],
+    colour: [f32; 4],
+    vignette: [f32; 4],
+    kind: [f32; 4],
+    grad_params: [f32; 4],
+    grad_meta: [f32; 4],
+    grad_colours: [[f32; 4]; MAX_GRADIENT_STOPS],
+    grad_stops: [[f32; 4]; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniforms {
+    from: SideUniform,
+    to: SideUniform,
+    state: [f32; 4],
+    params: [f32; 4],
+    size: [f32; 4],
+    ticker_band: [f32; 4],
+    ticker: [f32; 4],
+    overlay_motion: [f32; 4],
+    time: [f32; 4],
+}
+
+/// A background as the compositor draws it this frame.
+#[derive(Clone, Copy, Debug)]
+pub enum BackgroundRef<'a> {
+    /// A flat colour.
+    Colour(Rgba),
+    /// The latest frame of a video, with filters whose cheap steps apply.
+    Video(&'a VideoFrames, &'a FilterChain),
+    /// A still image layer, drawn at the target's size.
+    Image(&'a Layer),
+    /// A GPU-animated gradient, evaluated every frame in the shader.
+    Gradient(&'a AnimatedGradient),
+}
+
+impl BackgroundRef<'_> {
+    /// True if both are the same background (the same video or image, or
+    /// equal colours or animated gradients).
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Colour(a), Self::Colour(b)) => a == b,
+            (Self::Video(a, fa), Self::Video(b, fb)) => std::ptr::eq(*a, *b) && fa == fb,
+            (Self::Image(a), Self::Image(b)) => a.texture == b.texture,
+            (Self::Gradient(a), Self::Gradient(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl crate::transition::Background {
+    /// The background as the compositor takes it.
+    #[must_use]
+    pub fn as_ref(&self) -> BackgroundRef<'_> {
+        match self {
+            Self::Colour(colour) => BackgroundRef::Colour(*colour),
+            Self::Video(video, filters) => BackgroundRef::Video(video, filters),
+            Self::Image(layer) => BackgroundRef::Image(layer),
+            Self::Gradient(gradient) => BackgroundRef::Gradient(gradient),
+        }
+    }
+}
+
+/// No filters, for video given without any.
+pub static NO_FILTERS: FilterChain = FilterChain(Vec::new());
+
+/// One side of a frame: a slide layer over a background.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Side<'a> {
+    /// The slide layer, drawn at the target's size.
+    pub layer: Option<&'a Layer>,
+    /// What is behind it.
+    pub background: Option<BackgroundRef<'a>>,
+}
+
+/// What to draw in one frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Frame<'a> {
+    /// The picture transitioning out.
+    pub from: Side<'a>,
+    /// The picture transitioning in (or shown).
+    pub to: Side<'a>,
+    /// The new picture's footer when it stays still through the
+    /// transition (drawn over it, fading in as it goes), at the targets'
+    /// size. `None` when the footer takes part (it is in the layers).
+    pub footer: Option<&'a Layer>,
+    /// The old picture's footer when it stays still, fading out as `footer`
+    /// fades in.
+    pub from_footer: Option<&'a Layer>,
+    /// Eased progress: 0 shows `from`, 1 shows `to`.
+    pub mix: f32,
+    /// The transition between them.
+    pub transition: Transition,
+    /// Fade to black: 0 shows the picture, 1 is fully black.
+    pub black: f32,
+    /// A layer over everything, black included (an alert's band).
+    pub overlay: Option<&'a Layer>,
+    /// The alert's words when they stand still, over its band.
+    pub overlay_words: Option<&'a Layer>,
+    /// How far up (negative) or down the band moves to be out of sight,
+    /// in fractions of the height; 0 for one that fades instead.
+    pub overlay_shift: f32,
+    /// How far the alert has come in, 0 to 1: the band first, then its
+    /// still words (and back the other way as it goes).
+    pub overlay_mix: f32,
+    /// An alert's scrolling words, over the overlay, faded with it.
+    pub ticker: Option<TickerFrame<'a>>,
+    /// Draw the key instead of the picture: how much of each pixel the
+    /// picture covers, white on black, for a vision mixer's keyer. Pictures
+    /// for keying have no backgrounds.
+    pub key: bool,
+    /// Elapsed seconds for animated backgrounds (such as animated gradients).
+    pub time: f32,
+}
+
+/// An alert's scrolling words for one frame.
+#[derive(Clone, Copy, Debug)]
+pub struct TickerFrame<'a> {
+    /// The words on one line, as tall as the band.
+    pub layer: &'a Layer,
+    /// The band the words show in, in pixels: left, top, right, bottom.
+    pub band: [f32; 4],
+    /// The words' left edge, in pixels.
+    pub left: f32,
+}
+
+/// Composites frames into render targets. Keep one per render thread: the
+/// uniform buffer is not shared.
+pub struct Compositor {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    sampler: wgpu::Sampler,
+    uniforms: wgpu::Buffer,
+    modules: Vec<(&'static str, wgpu::ShaderModule)>,
+    pipelines: Vec<((&'static str, wgpu::TextureFormat), wgpu::RenderPipeline)>,
+    no_video: Nv12Textures,
+    no_layer: Layer,
+}
+
+impl Compositor {
+    /// Creates a compositor on the shared device.
+    #[must_use]
+    pub fn new(gpu: &crate::Gpu) -> Self {
+        let device = &gpu.device;
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let mut entries = vec![
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ];
+        entries.extend((2..=14).map(texture_entry));
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("compositor"),
+            entries: &entries,
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("compositor"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("compositor"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("compositor uniforms"),
+            size: std::mem::size_of::<Uniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            device: device.clone(),
+            queue: gpu.queue.clone(),
+            layout,
+            pipeline_layout,
+            sampler,
+            uniforms,
+            modules: Vec::new(),
+            pipelines: Vec::new(),
+            no_video: Nv12Textures::black(device, &gpu.queue),
+            // A 1 × 1 transparent layer stands in for "no slide" and "no
+            // image". New textures are zeroed: transparent black.
+            no_layer: Layer::new(device, 1, 1),
+        }
+    }
+
+    fn pipeline(
+        &mut self,
+        shader: &TransitionShader,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        let key = (shader.name, format);
+        if let Some((_, pipeline)) = self.pipelines.iter().find(|(k, _)| *k == key) {
+            return pipeline.clone();
+        }
+        let module = if let Some((_, module)) = self.modules.iter().find(|(n, _)| *n == shader.name)
+        {
+            module.clone()
+        } else {
+            let module = self
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(shader.name),
+                    source: wgpu::ShaderSource::Wgsl(
+                        format!("{PRELUDE}\n{VIGNETTE_WGSL}\n{}\n{ENDING}", shader.wgsl).into(),
+                    ),
+                });
+            self.modules.push((shader.name, module.clone()));
+            module
+        };
+        let pipeline = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(shader.name),
+                layout: Some(&self.pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+        self.pipelines.push((key, pipeline.clone()));
+        pipeline
+    }
+
+    /// Builds every transition's pipeline for `format` now, so the first
+    /// use of a transition on a live output does not stall a frame.
+    pub fn prepare(&mut self, format: wgpu::TextureFormat) {
+        for kind in TransitionKind::ALL {
+            let _ = self.pipeline(&shader_for(kind), format);
+        }
+    }
+
+    /// Records `frame` into every target. All targets must have the same
+    /// size, `target_size` in pixels; slide layers and
+    /// image backgrounds should have been drawn at the targets' size.
+    pub fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame<'_>,
+        targets: &[(&wgpu::TextureView, wgpu::TextureFormat)],
+        target_size: (u32, u32),
+    ) {
+        let target_aspect = target_size.0 as f32 / target_size.1.max(1) as f32;
+        let shared = match (&frame.from.background, &frame.to.background) {
+            (Some(a), Some(b)) => a.same(b),
+            (None, None) => true,
+            _ => false,
+        };
+        let shader = shader_for(frame.transition.kind);
+        let (from_side, from_textures) = self.side(&frame.from, target_aspect);
+        let (to_side, to_textures) = self.side(&frame.to, target_aspect);
+        self.queue.write_buffer(
+            &self.uniforms,
+            0,
+            bytemuck::bytes_of(&Uniforms {
+                from: from_side,
+                to: to_side,
+                state: [
+                    frame.mix.clamp(0.0, 1.0),
+                    frame.black.clamp(0.0, 1.0),
+                    if shared { 1.0 } else { 0.0 },
+                    target_aspect,
+                ],
+                params: shader.params,
+                size: [
+                    target_size.0 as f32,
+                    target_size.1 as f32,
+                    if frame.overlay.is_some() { 1.0 } else { 0.0 },
+                    if frame.key { 1.0 } else { 0.0 },
+                ],
+                ticker_band: frame.ticker.map_or([0.0; 4], |ticker| ticker.band),
+                ticker: frame.ticker.map_or([0.0; 4], |ticker| {
+                    let (width, height) = ticker.layer.size();
+                    [ticker.left, width as f32, height as f32, 1.0]
+                }),
+                overlay_motion: overlay_motion(frame.overlay_mix, frame.overlay_shift),
+                time: [frame.time, 0.0, 0.0, 0.0],
+            }),
+        );
+        let from_layer = frame.from.layer.unwrap_or(&self.no_layer);
+        let to_layer = frame.to.layer.unwrap_or(&self.no_layer);
+        let overlay_layer = frame.overlay.unwrap_or(&self.no_layer);
+        let ticker_layer = frame.ticker.map_or(&self.no_layer, |ticker| ticker.layer);
+        let footer_layer = frame.footer.unwrap_or(&self.no_layer);
+        let words_layer = frame.overlay_words.unwrap_or(&self.no_layer);
+        let from_footer_layer = frame.from_footer.unwrap_or(&self.no_layer);
+        let views = [
+            &from_textures.0,
+            &from_textures.1,
+            &from_textures.2,
+            &to_textures.0,
+            &to_textures.1,
+            &to_textures.2,
+            &from_layer.view,
+            &to_layer.view,
+            &overlay_layer.view,
+            &ticker_layer.view,
+            &footer_layer.view,
+            &words_layer.view,
+            &from_footer_layer.view,
+        ];
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.uniforms.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&self.sampler),
+            },
+        ];
+        for (binding, view) in (2..).zip(views) {
+            entries.push(wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            });
+        }
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("compositor"),
+            layout: &self.layout,
+            entries: &entries,
+        });
+        for (view, format) in targets {
+            let pipeline = self.pipeline(&shader, *format);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// A side's uniforms and its background's textures (Y, UV, image).
+    fn side(
+        &self,
+        side: &Side<'_>,
+        target_aspect: f32,
+    ) -> (
+        SideUniform,
+        (wgpu::TextureView, wgpu::TextureView, wgpu::TextureView),
+    ) {
+        let mut uniform = SideUniform {
+            matrix: ColourStep::IDENTITY.matrix.to_gpu().0,
+            offset: [0.0; 4],
+            crop: [1.0, 1.0, 0.0, 0.0],
+            colour: [0.0; 4],
+            vignette: [0.0; 4],
+            kind: [0.0; 4],
+            grad_params: [0.0; 4],
+            grad_meta: [0.0; 4],
+            grad_colours: [[0.0; 4]; MAX_GRADIENT_STOPS],
+            grad_stops: [[0.0; 4]; 2],
+        };
+        let mut textures = (
+            self.no_video.y.clone(),
+            self.no_video.uv.clone(),
+            self.no_layer.view.clone(),
+        );
+        match side.background {
+            None => {}
+            Some(BackgroundRef::Colour(colour)) => {
+                uniform.kind[0] = 1.0;
+                uniform.colour = colour.0.map(|v| f32::from(v) / 255.0);
+            }
+            Some(BackgroundRef::Video(video, filters)) => {
+                if let Some(ring) = video.ring() {
+                    let placement = video.placement();
+                    let (scale, offset) = crop(
+                        &placement,
+                        ring.width as f32 / ring.height as f32,
+                        target_aspect,
+                    );
+                    uniform.crop = [scale[0], scale[1], offset[0], offset[1]];
+                    let colour = placement.background.unwrap_or([0, 0, 0, 255]);
+                    uniform.colour = colour.map(|v| f32::from(v) / 255.0);
+                    let latest = ring.latest();
+                    textures.0 = latest.y.clone();
+                    textures.1 = latest.uv.clone();
+                    uniform.kind[0] = 2.0;
+                    let step = filters.cheap_step();
+                    let (matrix, offset) = step.matrix.to_gpu();
+                    uniform.matrix = matrix;
+                    uniform.offset = offset;
+                    uniform.vignette = [step.vignette[0], step.vignette[1], step.noise, 0.0];
+                }
+            }
+            Some(BackgroundRef::Image(layer)) => {
+                uniform.kind[0] = 3.0;
+                textures.2 = layer.view.clone();
+            }
+            Some(BackgroundRef::Gradient(gradient)) => {
+                uniform.kind[0] = 4.0;
+                uniform.colour = gradient.backdrop_colour.0.map(|v| f32::from(v) / 255.0);
+                let effect = match gradient.effect {
+                    GradientEffect::Wave => 1.0,
+                    GradientEffect::Flow => 2.0,
+                    GradientEffect::Swirl => 3.0,
+                    GradientEffect::Pulse => 4.0,
+                };
+                uniform.grad_params = [
+                    if gradient.radial { 1.0 } else { 0.0 },
+                    effect,
+                    if gradient.radial {
+                        gradient.radius.max(0.001)
+                    } else {
+                        gradient.angle_deg.to_radians()
+                    },
+                    gradient.duration.max(0.1),
+                ];
+                let count = gradient.stops.len().clamp(2, MAX_GRADIENT_STOPS);
+                uniform.grad_meta = [
+                    gradient.centre[0],
+                    gradient.centre[1],
+                    count as f32,
+                    gradient.opacity.clamp(0.0, 1.0),
+                ];
+                for (i, (at, colour)) in gradient.stops.iter().take(MAX_GRADIENT_STOPS).enumerate()
+                {
+                    uniform.grad_colours[i] = *colour;
+                    uniform.grad_stops[i / 4][i % 4] = *at;
+                }
+                let step = gradient.filters.cheap_step();
+                let (matrix, offset) = step.matrix.to_gpu();
+                uniform.matrix = matrix;
+                uniform.offset = offset;
+                uniform.vignette = [step.vignette[0], step.vignette[1], step.noise, 0.0];
+            }
+        }
+        (uniform, textures)
+    }
+}
+
+/// Scale and offset from the target's coordinates to the video's, so the
+/// video sits where `placement` puts it: covering the target around its
+/// focal point, contained, or stretched.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "fractions of the screen, well within f32"
+)]
+fn crop(
+    placement: &opal_model::media::VideoPlacement,
+    video_aspect: f32,
+    target_aspect: f32,
+) -> ([f32; 2], [f32; 2]) {
+    let (scale, offset) = placement.rect(f64::from(video_aspect), f64::from(target_aspect));
+    let axis = |scale: f64, offset: f64| {
+        let scale = scale.max(1e-6);
+        ((1.0 / scale) as f32, (-offset / scale) as f32)
+    };
+    let (sx, ox) = axis(scale[0], offset[0]);
+    let (sy, oy) = axis(scale[1], offset[1]);
+    ([sx, sy], [ox, oy])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{crop, shader_for};
+    use crate::transition::TransitionKind;
+    use opal_model::media::{VideoFit, VideoPlacement};
+
+    fn cover(video_aspect: f32, target_aspect: f32) -> ([f32; 2], [f32; 2]) {
+        crop(&VideoPlacement::default(), video_aspect, target_aspect)
+    }
+
+    #[test]
+    fn contained_video_leaves_bars() {
+        let placement = VideoPlacement {
+            fit: VideoFit::Contain,
+            ..VideoPlacement::default()
+        };
+        // 4:3 on 16:9: the video's x runs 0 to 1 across the middle three
+        // quarters of the screen.
+        let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0);
+        assert!((scale[0] - 4.0 / 3.0).abs() < 1e-6);
+        assert!((offset[0] + 1.0 / 6.0).abs() < 1e-6);
+        assert!((scale[1] - 1.0).abs() < 1e-6 && offset[1].abs() < 1e-6);
+    }
+
+    #[test]
+    fn cover_crops_the_long_side() {
+        // 16:9 video on a 4:3 screen keeps full height and crops the sides.
+        let (scale, offset) = cover(16.0 / 9.0, 4.0 / 3.0);
+        assert!((scale[1] - 1.0).abs() < 1e-6);
+        assert!((scale[0] - 0.75).abs() < 1e-6);
+        assert!((offset[0] - 0.125).abs() < 1e-6);
+        // 16:9 video on a 32:9 screen keeps full width and crops top and bottom.
+        let (scale, offset) = cover(16.0 / 9.0, 32.0 / 9.0);
+        assert!((scale[0] - 1.0).abs() < 1e-6);
+        assert!((scale[1] - 0.5).abs() < 1e-6);
+        assert!((offset[1] - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_transition_has_a_shader() {
+        for kind in TransitionKind::ALL {
+            let shader = shader_for(kind);
+            assert!(shader.wgsl.contains("fn transition("), "{kind:?}");
+        }
+    }
+}
+
+/// An alert's motion for the compositor, `mix` of the way in: its band's
+/// offset (towards `shift` while out of sight), how much of the band shows,
+/// and how much of its still words. The band takes the first 60% of the
+/// way, easing in; the words the last half, so they fade in as the band
+/// settles and out before it leaves.
+fn overlay_motion(mix: f32, shift: f32) -> [f32; 4] {
+    let mix = mix.clamp(0.0, 1.0);
+    let band = (mix / 0.6).min(1.0);
+    // Ease out: quick to move, gentle to settle.
+    let eased = 1.0 - (1.0 - band).powi(3);
+    let words = ((mix - 0.5) / 0.5).clamp(0.0, 1.0);
+    if shift == 0.0 {
+        [0.0, eased, words, 0.0]
+    } else {
+        [
+            (1.0 - eased) * shift,
+            if mix > 0.0 { 1.0 } else { 0.0 },
+            words,
+            0.0,
+        ]
+    }
+}
+
+#[cfg(test)]
+mod overlay_motion_tests {
+    use super::overlay_motion;
+
+    #[test]
+    fn the_band_comes_first_and_the_words_after() {
+        // Out of sight, below.
+        assert_eq!(overlay_motion(0.0, 0.3)[0], 0.3);
+        // Part way: the band is moving in, the words not yet there.
+        let early = overlay_motion(0.3, 0.3);
+        assert!(early[0] > 0.0 && early[0] < 0.3);
+        assert_eq!(early[2], 0.0);
+        // The band is in place before the words are whole.
+        let late = overlay_motion(0.8, 0.3);
+        assert!(late[0].abs() < 1e-6);
+        assert!(late[2] > 0.0 && late[2] < 1.0);
+        assert_eq!(overlay_motion(1.0, 0.3)[2], 1.0);
+        // In the middle it fades instead of moving.
+        assert_eq!(overlay_motion(0.3, 0.0)[0], 0.0);
+        assert!(overlay_motion(0.3, 0.0)[1] < 1.0);
+    }
+}

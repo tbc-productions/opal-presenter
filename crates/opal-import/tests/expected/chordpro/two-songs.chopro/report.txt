@@ -1,0 +1,5 @@
+format: chordpro
+item: 01-first-test-song.opal from <fixtures>/two-songs.chopro
+item: 02-no-title-in-this-song.opal from <fixtures>/two-songs.chopro
+warning: import-warning-chorus-recall-without-chorus {} | <fixtures>/two-songs.chopro (First Test Song): the song asks for the chorus before it has one, so that repeat was left out
+warning: import-warning-chorus-recall-without-chorus {} | <fixtures>/two-songs.chopro (No title in this song): the song asks for the chorus before it has one, so that repeat was left out

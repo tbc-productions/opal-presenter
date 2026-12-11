@@ -1,0 +1,292 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",
+    "apps/*",
+    "xtask",
+    "examples/plugins/service-notes",
+    "crates/opal-plugin-host/tests/misbehaving",
+]
+default-members = ["crates/*", "apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/tbc-productions/opal-presenter"
+
+# Direct dependencies are pinned exactly. wgpu, vello and Slint must move
+# together: Slint's `unstable-wgpu-30` and vello 0.12 both build on wgpu 30.
+# parley stays on the release Slint itself uses, so the interface and the
+# slides share one font stack.
+[workspace.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "accessibility",
+    "backend-winit",
+    "renderer-femtovg-wgpu",
+    "unstable-wgpu-30",
+    "unstable-winit-030",
+    "raw-window-handle-06",
+] }
+slint-build = "=1.19.1"
+# File and folder pickers. On Linux and the BSDs, the XDG desktop portal
+# (pure Rust, nothing to install); without the `wayland` feature, which
+# links the system Wayland library.
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
+# Slint's headless backend, for driving the interface in tests.
+i-slint-backend-testing = "=1.19.1"
+wgpu = "=30.0.2"
+vello = "=0.12.0"
+parley = "=0.12.0"
+# Word boundaries for double clicks in the words box: the release Slint
+# already uses.
+unicode-segmentation = "=1.13.3"
+gstreamer = "=0.25.4"
+gstreamer-app = "=0.25.2"
+gstreamer-video = "=0.25.4"
+png = "=0.18.1"
+imagesize = "=0.15.0"
+# JPEG decoding for theme images (opal-render). MIT, Apache-2.0 or Zlib.
+zune-jpeg = "=0.5.15"
+# The time of day for stage display clocks (opal-output). MIT or Unlicense.
+jiff = "=1.0.3"
+pollster = "=1.0.3"
+# Writes printed running orders as PDF files (opal-render). MIT or
+# Apache-2.0; text is laid out with parley and the fonts embedded.
+pdf-writer = "=0.15.0"
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+# AppKit bindings for raising output windows and for the application menu
+# on macOS: the releases Slint's winit backend already uses, so no second
+# copy is built.
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSApplication",
+    "NSButton",
+    "NSCell",
+    "NSControl",
+    "NSPanel",
+    "NSPrintInfo",
+    "NSPrintOperation",
+    "NSSavePanel",
+    "NSRunningApplication",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSView",
+    "NSWindow",
+    "NSScreen",
+    "NSGraphics",
+    "NSSpellChecker",
+    "objc2-core-foundation",
+] }
+# Runs AppKit calls on the main thread from the presentation drivers; the
+# release objc2 already brings in.
+dispatch2 = "=0.3.1"
+# Blocks, for watching when Opal comes forward and steps back during a
+# slide show; the release objc2 already brings in.
+block2 = "=0.6.2"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSArray",
+    "NSLocale",
+    "NSNotification",
+    "NSOperation",
+    "NSRange",
+    "NSString",
+    "NSURL",
+] }
+# The spell checker on Windows (the system's spell checking API) and the
+# loader for Enchant on Linux (opal-spell), the save dialog with an
+# “Include media” checkbox, and the print dialog (opal-ui): the releases
+# the window system and wgpu already use, so nothing new is built.
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# Keeps the pointer off output screens on X11 (opal-output's pointer
+# guard): the release winit already uses on Linux, so nothing new is built.
+x11rb = { version = "=0.13.2", default-features = false }
+# The desktop portal's save dialog on Linux, with its “Include media”
+# choice: the D-Bus release Slint's accessibility support already uses.
+zbus = { version = "=5.19.0", default-features = false, features = [
+    "async-io",
+    "blocking-api",
+] }
+libloading = "=0.8.9"
+serde = { version = "=1.0.230", features = ["derive"] }
+# `float_roundtrip` parses every number exactly, so numbers Opal writes in
+# item files read back as the same value.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+directories = "=6.0.0"
+fluent-bundle = "=0.16.0"
+unic-langid = "=0.9.6"
+opal-docking = { path = "crates/opal-docking" }
+opal-fluent = { path = "crates/opal-fluent" }
+opal-dirs = { path = "crates/opal-dirs" }
+opal-crash = { path = "crates/opal-crash" }
+opal-spell = { path = "crates/opal-spell" }
+opal-i18n = { path = "crates/opal-i18n" }
+opal-plugins = { path = "crates/opal-plugins" }
+opal-plugin-host = { path = "crates/opal-plugin-host" }
+opal-plugin = { path = "crates/opal-plugin" }
+# The command bus (opal-api and opal-core), with serde above. schemars stays
+# on 1.x, the major version rmcp generates MCP tool schemas with.
+schemars = "=1.2.3"
+thiserror = "=2.0.21"
+base64 = "=0.23.1"
+tokio = { version = "=1.54.1", default-features = false }
+fluent-syntax = "=0.12.0"
+# MCP: the server (streamable HTTP on localhost through axum) and the stdio
+# bridge's client. Only plain HTTP to localhost, so no TLS stack is built.
+rmcp = { version = "=3.12.0", default-features = false }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+futures = "=0.3.31"
+sha2 = "=0.11.0"
+# Plugin signatures (minisign, Ed25519): checked by Opal, made by
+# `cargo opal-plugin sign`.
+minisign-verify = "=0.3.2"
+minisign = { version = "=0.11.0", default-features = false }
+# Plugin code: WebAssembly components, run by wasmtime in
+# `opal-plugin-host` only. Pinned exactly; the two move together.
+wasmtime = { version = "=51.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "component-model", "parallel-compilation"] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
+# The plugin SDK's side of the interface, built into plugins.
+wit-bindgen = { version = "=0.64.0", default-features = false, features = ["macros", "realloc", "std"] }
+getrandom = "=0.4.3"
+opal-api = { path = "crates/opal-api" }
+opal-model = { path = "crates/opal-model" }
+opal-bible = { path = "crates/opal-bible" }
+# The library item model (opal-model). uuid generates UUIDv7 item ids;
+# unicode-normalization folds accents for file-name slugs; serde_path_to_error
+# says where in a file a value has the wrong shape. proptest and boon (a JSON
+# Schema validator, draft 2020-12) are test-only.
+uuid = { version = "=1.29.3", default-features = false, features = ["std", "serde", "v7"] }
+unicode-normalization = "=0.1.26"
+serde_path_to_error = "=0.1.20"
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+boon = "=0.6.1"
+# Importers (opal-import). roxmltree reads OpenLyrics and OpenLP's lyrics
+# XML; rusqlite (with SQLite built in) reads OpenLP and EasyWorship
+# databases. Only one libsqlite3-sys may be in the workspace, so every crate
+# that uses SQLite shares this entry. blake3 names assets, as the library's
+# asset store does.
+roxmltree = "=0.21.2"
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+# HTTPS for downloading freely licensed Bibles (opal-bible). rustls with
+# ring, and the operating system's certificate store (so church networks'
+# own certificates are trusted, and no bundled root list is needed).
+# PDF pages as pictures (opal-present). The pdfium library itself is a
+# separate download (pdfium-binaries), found at run time; see
+# docs/format/presentation-pictures.md.
+pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier", "gzip"] }
+blake3 = "=1.8.8"
+gethostname = "1.1"
+opal-import = { path = "crates/opal-import" }
+# The optional language model (opal-lm): runs llama.cpp's server, which is
+# downloaded only when someone turns the language model on. tar reads its
+# macOS and Linux downloads; MIT or Apache-2.0, already in the build.
+opal-lm = { path = "crates/opal-lm" }
+tar = { version = "=0.4.46", default-features = false }
+opal-mcp = { path = "crates/opal-mcp" }
+# Reads and writes .opal-pack files (zip). Deflate only, through flate2 and
+# zlib-rs: no C compression libraries, no encryption.
+# Reads the zlib blocks of SWORD Bible modules (opal-bible); already in the
+# build through zip, with the same pure-Rust backend.
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Watches library folders for changes from sync clients and other apps.
+notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }
+# Library storage (opal-library) shares rusqlite and blake3 above: blake3
+# also fingerprints item files, and SQLite (FTS5 included) keeps what
+# start-up found and the search index in the app's cache folder, never in a
+# library.
+opal-library = { path = "crates/opal-library" }
+opal-core = { path = "crates/opal-core" }
+opal-ui = { path = "crates/opal-ui" }
+opal-ui-slint = { path = "crates/opal-ui-slint" }
+opal-render = { path = "crates/opal-render" }
+opal-media = { path = "crates/opal-media" }
+opal-present = { path = "crates/opal-present" }
+opal-web = { path = "crates/opal-web" }
+# Memory in use, for the soak test (opal-cli). MIT or Apache-2.0.
+memory-stats = "=1.2.0"
+# QR codes for pairing MCP clients (opal-ui). MIT or Apache-2.0; no image
+# features, so it pulls in nothing else.
+qrcode = { version = "=0.15.0", default-features = false, features = ["std"] }
+# Whether the clipboard holds text, for Paste (Slint can't say).
+arboard = { version = "=3.7.0", default-features = false }
+opal-integrations = { path = "crates/opal-integrations" }
+# OBS remote control through obs-websocket 5 (opal-integrations). MIT.
+obws = { version = "=0.15.0", default-features = false }
+# Web page items over outputs: the system's own web view (WebKit on macOS,
+# WebView2 on Windows), as a child of the output window.
+wry = { version = "=0.58.2", default-features = false }
+# Pictures of a web page shown live, so Live shows what the audience sees
+# (opal-web, macOS): the WebKit and Core Graphics bindings wry and the
+# window system already build.
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-app-kit",
+    "WKWebView",
+    "WKSnapshotConfiguration",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGImage",
+] }
+raw-window-handle = "=0.6.2"
+# The user guide (opal-guide): its Markdown pages made into HTML. MIT; the
+# release Slint already builds, with its HTML writer turned on.
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
+opal-guide = { path = "crates/opal-guide" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+
+# Debug builds keep file and line numbers for backtraces, but not full debug
+# information. On macOS that information stays in every object file Cargo
+# keeps, which made each `opal-ui` build several gigabytes; Cargo never removes
+# builds left behind by older settings, so a busy worktree grew by hundreds of
+# gigabytes. Set `debug = true` locally when you need a debugger.
+[profile.dev]
+debug = "line-tables-only"
+
+# On macOS, `cargo xtask dist` turns `strip` off and runs Apple's `strip -S`
+# itself: the toolchain's rust-objcopy can't find its libLLVM there.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

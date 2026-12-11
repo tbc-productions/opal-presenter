@@ -1,0 +1,4 @@
+format: chordpro
+item: 01-rock-of-ages.opal from <fixtures>/dialect.txt
+warning: import-warning-encoding-guessed {encoding=Windows-1252} | <fixtures>/dialect.txt (Rock of Ages): the file is not UTF-8, so it was read as Windows-1252
+warning: import-warning-invalid-tempo {value=moderato} | <fixtures>/dialect.txt (Rock of Ages) /core/tempo: `moderato` is not a tempo in beats per minute; it was kept as metadata

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The installed app's Info.plist. `cargo xtask dist` fills in @VERSION@
+     (numbers only, as macOS requires) and @BUILD@. The usage descriptions
+     are what macOS shows when it asks people for permission. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Opal Presenter</string>
+	<key>CFBundleDisplayName</key>
+	<string>Opal Presenter</string>
+	<key>CFBundleIdentifier</key>
+	<string>net.tbcproductions.OpalPresenter</string>
+	<key>CFBundleExecutable</key>
+	<string>opal-presenter</string>
+	<key>CFBundleIconFile</key>
+	<string>opal-presenter</string>
+	<key>CFBundleIconName</key>
+	<string>opal-presenter</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Free software under the Mozilla Public License, version 2.0.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Opal Presenter controls Keynote and PowerPoint to show your presentations and turn them into slides.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Opal Presenter shows cameras and capture devices on your screens.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Opal Presenter plays the sound from capture devices.</string>
+	<!-- Opal's own files: double-clicking one opens it in Opal. Opal owns
+	     these types, so it declares (exports) them. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Opal service</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>opal-presenter</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.tbcproductions.opal.service</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Opal pack</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>opal-presenter</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.tbcproductions.opal.pack</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Opal library item</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>opal-presenter</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.tbcproductions.opal.item</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.tbcproductions.opal.service</string>
+			<key>UTTypeDescription</key>
+			<string>Opal service</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>opal-service</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/x-opal-service</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.tbcproductions.opal.pack</string>
+			<key>UTTypeDescription</key>
+			<string>Opal pack</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>opal-pack</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/x-opal-pack</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.tbcproductions.opal.item</string>
+			<key>UTTypeDescription</key>
+			<string>Opal library item</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>opal</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/x-opal-item</string>
+			</dict>
+		</dict>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Opal Presenter talks to OBS and to remotes and assistants on your network.</string>
+</dict>
+</plist>

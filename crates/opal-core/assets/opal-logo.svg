@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+<!--
+The logo Blank to logo shows until a church chooses its own: the app icon's
+mark on its opal colours. opal-logo.jpg is drawn from this at 3840 x 2160,
+with a fine grain against banding on projectors:
+  rsvg-convert -w 3840 -h 2160 opal-logo.svg -o big.png
+  magick -size 3840x2160 xc:gray50 -attenuate 0.12 +noise Gaussian -colorspace gray grain.png
+  magick big.png -alpha off grain.png -compose overlay -composite -sampling-factor 4:2:0 -quality 88 -strip opal-logo.jpg
+-->
+<defs>
+<linearGradient id="bg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#071A4A"/><stop offset=".55" stop-color="#14135A"/><stop offset="1" stop-color="#2A1260"/></linearGradient>
+<filter id="b" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="140"/></filter>
+<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="22"/></filter>
+<radialGradient id="vig" cx=".5" cy=".5" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></radialGradient>
+</defs>
+<rect width="1920" height="1080" fill="url(#bg)"/>
+<g filter="url(#b)">
+<ellipse cx="760" cy="420" rx="420" ry="300" fill="#0B6FD6" opacity=".75"/>
+<ellipse cx="1180" cy="400" rx="380" ry="280" fill="#7B3FEE" opacity=".75"/>
+<ellipse cx="1260" cy="300" rx="240" ry="170" fill="#E54FC8" opacity=".45"/>
+<ellipse cx="700" cy="320" rx="240" ry="170" fill="#19C6D9" opacity=".40"/>
+<ellipse cx="1160" cy="720" rx="300" ry="180" fill="#2BD39A" opacity=".35"/>
+<ellipse cx="930" cy="560" rx="170" ry="140" fill="#FFC857" opacity=".22"/>
+</g>
+<rect width="1920" height="1080" fill="url(#vig)"/>
+<g transform="translate(960 540) scale(2.35) translate(-132 -126)">
+<g filter="url(#g)" opacity=".35" fill="#CFE3FF"><path d="M56.05 199.55L63.34 39.08A31 13.02 13 0 1 123.75 53.02L59.95 200.45Z"/>
+<path d="M56.59 198.59L147.8 66.36A31 13.02 45 0 1 191.64 110.2L59.41 201.41Z"/>
+<path d="M57.55 198.05L204.98 134.25A31 13.02 77 0 1 218.92 194.66L58.45 201.95Z"/>
+<circle cx="58" cy="200" r="13"/></g>
+<path d="M56.05 199.55L63.34 39.08A31 13.02 13 0 1 123.75 53.02L59.95 200.45Z" fill="#FFFFFF"/>
+<path d="M56.59 198.59L147.8 66.36A31 13.02 45 0 1 191.64 110.2L59.41 201.41Z" fill="#EAF6FF"/>
+<path d="M57.55 198.05L204.98 134.25A31 13.02 77 0 1 218.92 194.66L58.45 201.95Z" fill="#FFEFFA"/>
+<circle cx="58" cy="200" r="13" fill="#FFFFFF"/>
+</g>
+</svg>

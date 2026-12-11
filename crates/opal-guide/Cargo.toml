@@ -1,0 +1,15 @@
+[package]
+name = "opal-guide"
+description = "The user guide: Markdown pages in docs/user-guide, made into HTML pages to open in a browser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+pulldown-cmark.workspace = true

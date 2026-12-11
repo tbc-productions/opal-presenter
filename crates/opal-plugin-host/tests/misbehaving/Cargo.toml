@@ -1,0 +1,17 @@
+[package]
+name = "opal-test-misbehaving-plugin"
+description = "A plugin whose code misbehaves, for opal-plugin-host's tests."
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-plugin.workspace = true

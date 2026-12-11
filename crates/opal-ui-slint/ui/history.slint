@@ -1,0 +1,793 @@
+// An item's history: the earlier versions its library keeps, newest
+// first, on the left; the chosen one on the right, read-only, with
+// Compare with current, Make current, Copy to library and (under More)
+// Save as a copy. The editor shows it as its History page; items with no
+// editor show it in a dialog. Each window has its own `HistoryModel`,
+// which Rust fills from `item.list_versions` and `item.get_version`.
+
+import { Button, ScrollView } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogSpacer, EmptyState, FocusRing, IconButton, MenuButton } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+
+export struct HistoryVersion {
+    // Who made it ("Added by Grace Lee" for the first), or "Unknown".
+    who: string,
+    // When, such as "Today 8:02 pm".
+    when: string,
+    // "Copied from St Peter’s shared", when it came from another library.
+    from: string,
+    current: bool,
+    // What a screen reader hears: "Grace Lee, today 8:02 pm, current".
+    label: string,
+}
+
+export struct HistoryDetail {
+    key: string,
+    value: string,
+}
+
+export struct HistorySection {
+    name: string,
+    // Each slide's lines, one string per slide.
+    slides: [string],
+    // Each slide drawn with its theme (custom slides), or none (songs:
+    // their words show on black).
+    pictures: [image],
+}
+
+// A detail that differs, for Compare: the chosen version's value and
+// the current one's ("" for none).
+export struct HistoryCompared {
+    key: string,
+    version: string,
+    other: string,
+}
+
+// A section of the two sides, lined up by name. `version-missing` or
+// `other-missing` when that side hasn't it.
+export struct HistoryComparedSection {
+    name: string,
+    version: [string],
+    other: [string],
+    // Each side's slides drawn, as `HistorySection.pictures`.
+    version-pictures: [image],
+    other-pictures: [image],
+    version-missing: bool,
+    other-missing: bool,
+    changed: bool,
+    // Custom slides: the section looks different (its theme or its
+    // changes to it), so every slide is marked.
+    restyled: bool,
+}
+
+export global HistoryModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> dialog-label;
+    // "This library keeps 10 versions of each item."
+    in property <string> keeps-text;
+    in property <[HistoryVersion]> versions;
+    in-out property <int> selected;
+    // The chosen version: "Grace Lee · Today 8:02 pm", or "Current version".
+    in property <string> chosen-heading;
+    in property <[HistoryDetail]> details;
+    in property <[HistorySection]> sections;
+    in property <string> empty-text;
+    in property <string> current-text;
+    in property <string> compare-text;
+    in property <string> make-current-text;
+    in property <string> copy-to-text;
+    in property <string> save-copy-text;
+    in property <string> more-text;
+    in property <string> close-text;
+    // The libraries Copy to library offers, by name.
+    in property <[string]> copy-targets;
+    // Compare: the chosen version beside the item as it is now.
+    in-out property <bool> comparing;
+    in property <[HistoryCompared]> compared-details;
+    in property <[HistoryComparedSection]> compared-sections;
+    in property <bool> compared-same;
+    in property <string> same-text;
+    in property <string> missing-text;
+    in property <string> different-text;
+    callback choose(int);
+    callback compare(bool);
+    callback make-current();
+    callback copy-to(int);
+    callback save-copy();
+    callback close();
+}
+
+// The width of the key column, beside the slides and in the details.
+global HistoryLayout {
+    out property <length> key-width: 140px;
+    out property <length> gap: 12px;
+}
+
+component VersionRow inherits Rectangle {
+    in property <HistoryVersion> version;
+    in property <bool> chosen;
+    callback clicked();
+    height: column.preferred-height;
+    border-radius: FluentTheme.control-radius;
+    background: root.chosen ? FluentTheme.tab-hover : touch.has-hover ? FluentTheme.pressed : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: list-item;
+    accessible-label: root.version.label;
+    accessible-item-selected: root.chosen;
+
+    // The chosen row's mark, as in Fluent lists.
+    if root.chosen: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: FluentTheme.accent;
+    }
+
+    column := VerticalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.version.who;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            if root.version.current: Rectangle {
+                border-radius: 10px;
+                background: FluentTheme.selected;
+                width: tag.preferred-width + 16px;
+                height: 20px;
+                tag := Text {
+                    text: HistoryModel.current-text;
+                    color: FluentTheme.accent;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Text {
+            text: root.version.when;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            overflow: elide;
+        }
+
+        if root.version.from != "": Text {
+            text: root.version.from;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The versions, newest first, one tab stop: the arrow keys move through
+// them and show each at once. How many the library keeps sits below.
+component VersionList inherits FocusScope {
+    // The ring shows only when the keyboard brought focus here, or moves
+    // through the versions.
+    property <bool> keyboard;
+    focus-gained(reason) => {
+        self.keyboard = reason == FocusReason.tab-navigation;
+    }
+    accessible-role: list;
+    accessible-label: HistoryModel.dialog-label;
+    key-pressed(event) => {
+        self.keyboard = true;
+        if event.text == Key.UpArrow && HistoryModel.selected > 0 {
+            HistoryModel.choose(HistoryModel.selected - 1);
+            return accept;
+        }
+        if event.text == Key.DownArrow && HistoryModel.selected < HistoryModel.versions.length - 1 {
+            HistoryModel.choose(HistoryModel.selected + 1);
+            return accept;
+        }
+        if event.text == Key.Home && HistoryModel.versions.length > 0 {
+            HistoryModel.choose(0);
+            return accept;
+        }
+        if event.text == Key.End && HistoryModel.versions.length > 0 {
+            HistoryModel.choose(HistoryModel.versions.length - 1);
+            return accept;
+        }
+        reject
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+                for version[index] in HistoryModel.versions: VersionRow {
+                    version: version;
+                    chosen: index == HistoryModel.selected;
+                    clicked => {
+                        root.focus();
+                        root.keyboard = false;
+                        HistoryModel.choose(index);
+                    }
+                }
+            }
+        }
+
+        if HistoryModel.versions.length > 0: Text {
+            x: 14px;
+            width: parent.width - 26px;
+            text: HistoryModel.keeps-text;
+            color: FluentTheme.text-faint;
+            font-size: TypeScale.caption;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+
+    FocusRing {
+        shown: root.has-focus && root.keyboard && HistoryModel.versions.length > 0;
+        radius: FluentTheme.control-radius;
+    }
+}
+
+// One slide of a version, as it shows: drawn with its theme when there
+// is a `picture`, else light words on black, 16:9. A dot at its corner
+// when `different`.
+component SlideCard inherits Rectangle {
+    in property <string> words;
+    in property <image> picture;
+    in property <bool> different;
+    in property <length> font-size: 10.5px;
+    height: self.width * 9 / 16;
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: #000000;
+    accessible-role: text;
+    accessible-label: root.different ? root.words + ", " + HistoryModel.different-text : root.words;
+
+    // Inside the outline, so it still shows round the picture.
+    if root.picture.width > 0: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: root.border-radius - 1px;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.picture;
+            image-fit: contain;
+            accessible-role: none;
+        }
+    }
+
+    if root.picture.width == 0: Rectangle {
+        clip: true;
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            text: root.words;
+            color: #ffffff;
+            font-size: root.font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    if root.different: Rectangle {
+        x: parent.width - 6px;
+        y: -4px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: FluentTheme.accent;
+        border-width: 2px;
+        border-color: FluentTheme.panel;
+    }
+}
+
+// Where a side has no such section: a dashed outline the size of a slide.
+component MissingCard inherits Rectangle {
+    height: self.width * 9 / 16;
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    background: FluentTheme.pressed;
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        text: HistoryModel.missing-text;
+        color: FluentTheme.text-faint;
+        font-size: TypeScale.caption;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// Slides side by side, wrapping onto new rows: `slides` at most
+// `card-width` wide each, `others` (the other side's, for Compare) to
+// mark those whose words differ.
+component SlideWrap inherits Rectangle {
+    in property <[string]> slides;
+    // Each slide drawn, when there are pictures.
+    in property <[image]> pictures;
+    in property <[string]> others;
+    in property <bool> marks;
+    // Every slide differs, whatever its words.
+    in property <bool> restyled;
+    in property <bool> missing;
+    in property <length> card-width: 200px;
+    in property <length> font-size: 10.5px;
+    property <length> gap: 10px;
+    property <int> columns: max(1, floor((self.width + self.gap) / (self.card-width + self.gap)));
+    property <length> card: min(self.card-width, (self.width - (self.columns - 1) * self.gap) / self.columns);
+    property <int> count: root.missing ? 1 : root.slides.length;
+    property <int> rows: max(1, ceil(self.count / self.columns));
+    min-height: root.rows * (self.card * 9 / 16) + (root.rows - 1) * self.gap;
+    preferred-height: self.min-height;
+
+    if root.missing: MissingCard {
+        x: 0;
+        y: 0;
+        width: root.card;
+    }
+
+    for slide[i] in (root.missing ? [] : root.slides): SlideCard {
+        x: mod(i, root.columns) * (root.card + root.gap);
+        y: floor(i / root.columns) * (root.card * 9 / 16 + root.gap);
+        width: root.card;
+        words: slide;
+        picture: root.pictures[i];
+        font-size: root.font-size;
+        different: root.marks && (root.restyled || slide != root.others[i]);
+    }
+}
+
+// The details as a quiet table: the key, then the value.
+component DetailTable inherits Rectangle {
+    in property <[HistoryDetail]> rows;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: FluentTheme.strip;
+    clip: true;
+    VerticalLayout {
+        for detail[index] in root.rows: VerticalLayout {
+            if index > 0: Rectangle {
+                height: 1px;
+                background: FluentTheme.divider;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: HistoryLayout.gap;
+                Text {
+                    width: HistoryLayout.key-width - 12px;
+                    text: detail.key;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: detail.value;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+// The details that differ, three columns: the key, the chosen version's
+// value and the current one's.
+component ComparedTable inherits Rectangle {
+    in property <length> column;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: FluentTheme.strip;
+    clip: true;
+    VerticalLayout {
+        for detail[index] in HistoryModel.compared-details: VerticalLayout {
+            if index > 0: Rectangle {
+                height: 1px;
+                background: FluentTheme.divider;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: HistoryLayout.gap;
+                Text {
+                    width: HistoryLayout.key-width - 12px;
+                    text: detail.key;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    overflow: elide;
+                }
+
+                Text {
+                    width: root.column;
+                    text: detail.version == "" ? HistoryModel.missing-text : detail.version;
+                    color: detail.version == "" ? FluentTheme.text-faint : FluentTheme.text;
+                    font-size: TypeScale.body;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    width: root.column;
+                    text: detail.other == "" ? HistoryModel.missing-text : detail.other;
+                    color: detail.other == "" ? FluentTheme.text-faint : FluentTheme.text;
+                    font-size: TypeScale.body;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// The chosen version, read-only: its details, then its words section by
+// section, as slides.
+component VersionView inherits ScrollView {
+    property <length> inner: self.visible-width - 48px;
+    VerticalLayout {
+        width: root.visible-width;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 20px;
+        padding-bottom: 32px;
+        spacing: 20px;
+        alignment: start;
+
+        if HistoryModel.details.length > 0: HorizontalLayout {
+            alignment: start;
+            DetailTable {
+                width: min(root.inner, 760px);
+                rows: HistoryModel.details;
+            }
+        }
+
+        for section in HistoryModel.sections: HorizontalLayout {
+            spacing: HistoryLayout.gap;
+            Text {
+                width: HistoryLayout.key-width;
+                text: section.name;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+
+            SlideWrap {
+                horizontal-stretch: 1;
+                slides: section.slides;
+                pictures: section.pictures;
+            }
+        }
+    }
+}
+
+// The chosen version beside the current one: the details that differ,
+// then the sections lined up by name, slides whose words differ marked.
+component CompareView inherits ScrollView {
+    property <length> inner: self.visible-width - 48px;
+    property <length> column: (self.inner - HistoryLayout.key-width - 2 * HistoryLayout.gap) / 2;
+    VerticalLayout {
+        width: root.visible-width;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 20px;
+        padding-bottom: 32px;
+        spacing: 16px;
+        alignment: start;
+
+        // The two sides named.
+        HorizontalLayout {
+            spacing: HistoryLayout.gap;
+            Rectangle {
+                width: HistoryLayout.key-width;
+            }
+
+            Text {
+                width: root.column;
+                text: HistoryModel.chosen-heading;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                width: root.column;
+                text: HistoryModel.current-text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                overflow: elide;
+            }
+        }
+
+        if HistoryModel.compared-same: Text {
+            text: HistoryModel.same-text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+        }
+
+        if HistoryModel.compared-details.length > 0: ComparedTable {
+            column: root.column;
+        }
+
+        for section in HistoryModel.compared-sections: HorizontalLayout {
+            spacing: HistoryLayout.gap;
+            Text {
+                width: HistoryLayout.key-width;
+                text: section.name;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+
+            SlideWrap {
+                width: root.column;
+                card-width: 168px;
+                font-size: 9px;
+                slides: section.version;
+                pictures: section.version-pictures;
+                others: section.other;
+                missing: section.version-missing;
+                marks: section.changed;
+                restyled: section.restyled;
+            }
+
+            SlideWrap {
+                width: root.column;
+                card-width: 168px;
+                font-size: 9px;
+                slides: section.other;
+                pictures: section.other-pictures;
+                others: section.version;
+                missing: section.other-missing;
+                marks: section.changed;
+                restyled: section.restyled;
+            }
+        }
+    }
+}
+
+// The chosen version's bar: its name, then what can be done with it.
+component VersionBar inherits Rectangle {
+    property <HistoryVersion> chosen: HistoryModel.versions[HistoryModel.selected];
+    property <bool> has-choice: HistoryModel.selected >= 0 && HistoryModel.selected < HistoryModel.versions.length;
+    property <bool> is-current: root.has-choice && root.chosen.current;
+    height: 56px;
+
+    copy-menu := ContextMenuArea {
+        Menu {
+            for target[n] in HistoryModel.copy-targets: MenuItem {
+                title: target;
+                activated => {
+                    HistoryModel.copy-to(n);
+                }
+            }
+        }
+    }
+
+    more-menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: HistoryModel.save-copy-text;
+                activated => {
+                    HistoryModel.save-copy();
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 8px;
+        alignment: stretch;
+        Text {
+            text: HistoryModel.chosen-heading;
+            color: FluentTheme.text;
+            font-size: TypeScale.subtitle;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: HistoryModel.compare-text;
+                icon: Icons.compare;
+                colorize-icon: true;
+                checkable: true;
+                checked: HistoryModel.comparing && !root.is-current;
+                enabled: root.has-choice && !root.is-current;
+                clicked => {
+                    HistoryModel.compare(self.checked);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: HistoryModel.make-current-text;
+                enabled: root.has-choice && !root.is-current;
+                clicked => {
+                    HistoryModel.make-current();
+                }
+            }
+        }
+
+        if HistoryModel.copy-targets.length > 0: VerticalLayout {
+            alignment: center;
+            MenuButton {
+                icon: Icons.copy;
+                text: HistoryModel.copy-to-text;
+                enabled: root.has-choice;
+                clicked => {
+                    copy-menu.show({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height + 4px });
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.more;
+                text: HistoryModel.more-text;
+                enabled: root.has-choice;
+                clicked => {
+                    more-menu.show({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height + 4px });
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// The chosen version: its bar, then the version alone or beside the
+// current one. With nothing kept yet, says so.
+component VersionPane inherits VerticalLayout {
+    // The current version has nothing to compare with.
+    property <bool> comparing: HistoryModel.comparing && !HistoryModel.versions[HistoryModel.selected].current;
+
+    if HistoryModel.versions.length == 0: EmptyState {
+        vertical-stretch: 1;
+        icon: Icons.history;
+        title: HistoryModel.empty-text;
+        Text {
+            text: HistoryModel.keeps-text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if HistoryModel.versions.length > 0: VersionBar { }
+
+    if HistoryModel.versions.length > 0 && root.comparing: CompareView {
+        vertical-stretch: 1;
+    }
+
+    if HistoryModel.versions.length > 0 && !root.comparing: VersionView {
+        vertical-stretch: 1;
+    }
+}
+
+// The editor's History page: the versions on the left, the chosen one
+// filling the rest.
+export component HistoryPage inherits HorizontalLayout {
+    // Gives the version list the keyboard.
+    public function focus-list() {
+        list.focus();
+    }
+
+    VerticalLayout {
+        width: 300px;
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        list := VersionList {
+            vertical-stretch: 1;
+        }
+    }
+
+    Rectangle {
+        width: 1px;
+        background: FluentTheme.divider;
+    }
+
+    VersionPane {
+        horizontal-stretch: 1;
+    }
+}
+
+// History for items with no editor (pictures, video, presentations), in
+// a dialog: the same page under the item's name, with Close.
+export component HistoryDialog inherits DialogFrame {
+    fit: false;
+    max-card-width: 1100px;
+    label: HistoryModel.dialog-label;
+    dismissed => {
+        HistoryModel.close();
+    }
+    init => {
+        page.focus-list();
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 24px;
+            padding-bottom: 12px;
+            Text {
+                text: HistoryModel.heading;
+                color: FluentTheme.text;
+                font-size: TypeScale.title;
+                font-weight: 600;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+
+        page := HistoryPage {
+            vertical-stretch: 1;
+        }
+
+        DialogFooter {
+            DialogSpacer { }
+            DialogButton {
+                text: HistoryModel.close-text;
+                clicked => {
+                    HistoryModel.close();
+                }
+            }
+        }
+    }
+}

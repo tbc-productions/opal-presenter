@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Opal Presenter
+GenericName=Presentation Software
+Comment=Show songs, Bible passages, slides and media on your church’s screens
+Exec=opal-presenter %F
+Icon=net.tbcproductions.OpalPresenter
+Terminal=false
+Categories=AudioVideo;Presentation;Office;
+Keywords=church;worship;lyrics;songs;bible;projection;slides;
+MimeType=application/x-opal-service;application/x-opal-pack;application/x-opal-item;
+StartupWMClass=net.tbcproductions.OpalPresenter

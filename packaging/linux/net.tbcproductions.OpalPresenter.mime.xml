@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Opal's own file types, for shared-mime-info: services, packs and
+     library items open in Opal (the .desktop file's MimeType). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-opal-service">
+    <comment>Opal service</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.opal-service"/>
+    <icon name="net.tbcproductions.OpalPresenter"/>
+  </mime-type>
+  <mime-type type="application/x-opal-pack">
+    <comment>Opal pack</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.opal-pack"/>
+    <icon name="net.tbcproductions.OpalPresenter"/>
+  </mime-type>
+  <mime-type type="application/x-opal-item">
+    <comment>Opal library item</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.opal"/>
+    <icon name="net.tbcproductions.OpalPresenter"/>
+  </mime-type>
+</mime-info>

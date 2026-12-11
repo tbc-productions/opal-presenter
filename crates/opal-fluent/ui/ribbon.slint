@@ -1,0 +1,1190 @@
+// The editor's ribbon, as in a word processor: a row of tabs and, under
+// it, the chosen tab's commands in labelled groups. Buttons come in three
+// sizes (large with the label under the icon, small with it beside, and
+// icon only); some open a menu or a flyout, marked with a chevron. A
+// gallery shows a row of choices with arrows to page through them and an
+// expander that shows them all.
+//
+// One flyout is open at a time (`RibbonFlyouts`); the editor draws it over
+// the window, by the button that opened it.
+
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { FocusRing } from "widgets.slint";
+import { FluentIcons } from "icons.slint";
+
+// Which ribbon flyout is open ("" for none), and where: under the button
+// that opened it, centred on it, or over the gallery that opened it.
+export global RibbonFlyouts {
+    in-out property <string> open;
+    // Where the card's top goes, and the left edge of what it is centred
+    // on (or of the card itself, with no `anchor-width`), in the window.
+    in-out property <Point> anchor;
+    // How wide the button is that the card is centred on; 0 for none.
+    in-out property <length> anchor-width;
+    in-out property <length> anchor-height;
+    // Which gallery's grid the expander opened, and what is typed in its
+    // search box.
+    in-out property <string> search;
+    // The flyout whose button opens it as if clicked (for the keyboard,
+    // and screenshots). The button clears it once it has.
+    in-out property <string> requested;
+    // Which field Find & Replace puts the keyboard in ("find" or
+    // "replace"), and a count that puts it there again while it is open.
+    in-out property <string> find-field: "find";
+    in-out property <int> find-focus;
+
+    // Opens flyout `name` centred under the button at `at` (its top-left
+    // corner in the window), `width` by `height`, or closes it when it is
+    // already open.
+    public function toggle(name: string, at: Point, width: length, height: length) {
+        if root.open == name {
+            root.open = "";
+        } else {
+            root.anchor = { x: at.x, y: at.y + height + 4px };
+            root.anchor-width = width;
+            root.anchor-height = height;
+            root.search = "";
+            root.open = name;
+        }
+    }
+
+    // Opens gallery flyout `name` over the gallery at `at`, as if the
+    // gallery grew to show every choice.
+    public function expand(name: string, at: Point) {
+        // Back by the card's padding, so its tiles line up with the row's.
+        root.anchor = { x: at.x - 12px, y: at.y };
+        root.anchor-width = 0;
+        root.anchor-height = 0;
+        root.search = "";
+        root.open = name;
+    }
+
+    public function close() {
+        root.open = "";
+    }
+}
+
+export enum RibbonSize {
+    // The icon over its label, the height of the group.
+    large,
+    // The icon with its label beside it, a third of the group's height.
+    small,
+    // The icon alone, a third of the group's height.
+    icon,
+}
+
+// A tab of the ribbon.
+component RibbonTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    out property <bool> has-focus: focus.has-focus;
+
+    height: 34px;
+    min-width: label.preferred-width + 24px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    label := Text {
+        text: root.text;
+        color: root.selected || touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        font-weight: root.selected ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    // The accent under the chosen tab.
+    if root.selected: Rectangle {
+        x: 12px;
+        y: parent.height - 3px;
+        width: parent.width - 24px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: FluentTheme.accent;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// The ribbon's tabs. Left and right arrows move between them.
+export component RibbonTabs inherits HorizontalLayout {
+    in property <[string]> titles;
+    in property <[string]> ids;
+    in-out property <string> current;
+    in property <string> label;
+    callback chosen(string);
+
+    padding-left: 8px;
+    spacing: 0;
+    alignment: start;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+
+    for title[i] in root.titles: RibbonTab {
+        text: title;
+        selected: root.current == root.ids[i];
+        clicked => {
+            root.current = root.ids[i];
+            root.chosen(root.ids[i]);
+        }
+    }
+}
+
+// A group of the ribbon: its commands, with its name under them.
+export component RibbonGroup inherits VerticalLayout {
+    in property <string> label;
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 6px;
+    spacing: 0;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+
+    HorizontalLayout {
+        height: 70px;
+        spacing: 2px;
+        alignment: start;
+        @children
+    }
+
+    Text {
+        height: 20px;
+        text: root.label;
+        color: FluentTheme.text-faint;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// A column of small buttons or fields inside a group: up to three rows.
+export component RibbonStack inherits VerticalLayout {
+    alignment: center;
+    spacing: 2px;
+    @children
+}
+
+// A row inside a stack.
+export component RibbonRow inherits HorizontalLayout {
+    alignment: start;
+    spacing: 2px;
+    height: 28px;
+    @children
+}
+
+// The strip under the tabs that holds a tab's groups. When the window is
+// too narrow for them, it scrolls sideways: with the trackpad or wheel, or
+// with the arrows that show at an edge with more beyond it.
+export component RibbonStrip inherits Rectangle {
+    height: 98px;
+    background: FluentTheme.strip;
+    clip: true;
+
+    // How far one arrow press moves: most of what shows, so a group
+    // cut off at the edge comes fully into view.
+    property <length> step: max(120px, self.width * 0.6);
+    property <length> hidden: max(0, row.preferred-width - self.width);
+    property <length> offset: -flick.content-x;
+
+    function scroll-by(delta: length) {
+        flick.content-x = -clamp(root.offset + delta, 0, root.hidden);
+    }
+
+    flick := Flickable {
+        content-width: max(self.width, row.preferred-width);
+        content-height: self.height;
+        // A mouse drag selects text in the ribbon's fields; the wheel and
+        // touch still scroll.
+        mouse-drag-pan-enabled: false;
+        animate content-x { duration: Motion.reduce ? 0ms : Motion.fast; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+
+        row := HorizontalLayout {
+            width: flick.content-width;
+            height: flick.height;
+            padding-left: 4px;
+            padding-right: 4px;
+            @children
+        }
+    }
+
+    for edge[e] in [{ back: true }, { back: false }]: Rectangle {
+        property <bool> shown: edge.back ? root.offset > 0.5px : root.offset < root.hidden - 0.5px;
+        x: edge.back ? 0 : root.width - self.width;
+        width: 28px;
+        height: root.height;
+        visible: self.shown;
+        background: @linear-gradient(edge.back ? 90deg : 270deg, FluentTheme.strip 60%, FluentTheme.strip.transparentize(1));
+        // A pointer's shortcut only: the keyboard reaches every control
+        // in the row by Tab.
+
+        Rectangle {
+            x: edge.back ? 4px : parent.width - self.width - 4px;
+            width: 20px;
+            height: 44px;
+            border-radius: 4px;
+            background: edge-touch.pressed ? FluentTheme.pressed : edge-touch.has-hover ? FluentTheme.tab-hover : transparent;
+            animate background { duration: Motion.hover; }
+
+            Image {
+                source: edge.back ? FluentIcons.chevron-left : FluentIcons.chevron-right;
+                colorize: FluentTheme.text-muted;
+                width: 12px;
+                height: 12px;
+            }
+        }
+
+        edge-touch := TouchArea {
+            clicked => {
+                root.scroll-by(edge.back ? -root.step : root.step);
+            }
+        }
+    }
+}
+
+// The line between two groups.
+export component RibbonSeparator inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        x: 4px;
+        y: 10px;
+        width: 1px;
+        height: parent.height - 20px;
+        background: FluentTheme.divider;
+    }
+}
+
+// A button of the ribbon. It never takes the keyboard when clicked, so the
+// selection in the words stays; Tab reaches it, and Return or Space
+// presses it. `changed` puts an accent dot in its corner: its value
+// differs from the theme's.
+export component RibbonButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    // Its tooltip and accessible name, when they say more than the label.
+    in property <string> tip;
+    in property <RibbonSize> size: RibbonSize.small;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    // It opens a menu or a flyout.
+    in property <bool> opens;
+    in property <bool> changed;
+    in property <length> icon-size: root.size == RibbonSize.large ? 24px : 18px;
+    // The icon's colour, when it isn't the text's.
+    in property <brush> tint: transparent;
+    out property <bool> has-focus: focus.has-focus;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: !root.enabled ? FluentTheme.text-faint : root.checked ? FluentTheme.accent : FluentTheme.text;
+    property <string> name: root.tip != "" ? root.tip : root.label;
+
+    min-width: root.size == RibbonSize.large ? max(48px, big.preferred-width + 12px) : root.size == RibbonSize.icon ? (root.opens ? 40px : 28px) : small.preferred-width + 12px;
+    preferred-width: self.min-width;
+    max-width: self.min-width;
+    height: root.size == RibbonSize.large ? 70px : 28px;
+    border-radius: FluentTheme.control-radius;
+    background: root.pressed ? FluentTheme.pressed : root.checked ? FluentTheme.accent.transparentize(0.82) : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checked;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    face := Rectangle {
+        transform-scale: root.pressed ? Motion.press-scale : 1;
+        animate transform-scale {
+            duration: root.pressed ? Motion.faster : Motion.fast;
+            easing: cubic-bezier(0, 0, 0, 1);
+        }
+
+        big := VerticalLayout {
+            visible: root.size == RibbonSize.large;
+            padding-top: 8px;
+            padding-bottom: 4px;
+            spacing: 4px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: root.icon;
+                    colorize: root.ink;
+                    width: root.icon-size;
+                    height: root.icon-size;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.label;
+                    color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    max-width: 92px;
+                }
+
+                if root.opens: Image {
+                    source: FluentIcons.chevron-down;
+                    colorize: FluentTheme.text-muted;
+                    width: 10px;
+                    height: 10px;
+                    y: 3px;
+                }
+            }
+        }
+
+        small := HorizontalLayout {
+            visible: root.size != RibbonSize.large;
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            alignment: center;
+            Image {
+                source: root.icon;
+                colorize: root.tint != transparent && root.enabled ? root.tint : root.ink;
+                width: root.icon-size;
+                height: root.icon-size;
+                y: (parent.height - self.height) / 2;
+            }
+
+            if root.size == RibbonSize.small && root.label != "": Text {
+                text: root.label;
+                color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+
+            if root.opens: Image {
+                source: FluentIcons.chevron-down;
+                colorize: FluentTheme.text-muted;
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+
+    if root.changed: Rectangle {
+        x: parent.width - 9px;
+        y: 4px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: FluentTheme.accent;
+        accessible-role: none;
+    }
+
+    // Hovered even while disabled, so the tooltip can say why.
+    touch := TouchArea {
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+
+    if root.name != "": Tooltip {
+        text: @markdown("\{root.name}");
+    }
+}
+
+// A button in two parts: the first does the command (it shows whether it
+// is on), the second opens its flyout. Large, the parts are stacked, with
+// the label under the icon; with `size: RibbonSize.icon` it is a small
+// icon with an arrow beside it, and the label is its tooltip.
+export component RibbonSplitButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> tip;
+    in property <string> more-tip;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    in property <bool> changed;
+    // Large (stacked) or icon (small, side by side).
+    in property <RibbonSize> size: RibbonSize.large;
+    // Its flyout is open.
+    in property <bool> open;
+    callback clicked();
+    callback more();
+
+    property <bool> small: root.size != RibbonSize.large;
+
+    width: root.small ? 46px : max(56px, name.preferred-width + 24px);
+    height: root.small ? 28px : 70px;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+
+    top := RibbonButton {
+        x: 0;
+        y: 0;
+        width: root.small ? 28px : parent.width;
+        size: RibbonSize.icon;
+        height: root.small ? 28px : 40px;
+        icon: root.icon;
+        icon-size: root.small ? 18px : 24px;
+        tip: root.tip != "" ? root.tip : root.small ? root.label : "";
+        enabled: root.enabled;
+        checked: root.checked;
+        changed: root.changed;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    bottom := Rectangle {
+        x: root.small ? 28px : 0;
+        y: root.small ? 0 : 40px;
+        width: root.small ? parent.width - 28px : parent.width;
+        height: root.small ? 28px : 30px;
+        border-radius: FluentTheme.control-radius;
+        background: touch.pressed && root.enabled ? FluentTheme.pressed : root.open ? FluentTheme.selected : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+        accessible-role: button;
+        accessible-label: root.more-tip;
+        accessible-enabled: root.enabled;
+        accessible-action-default => {
+            if root.enabled {
+                root.more();
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: root.small ? 0 : 2px;
+            name := Text {
+                text: root.small ? "" : root.label;
+                color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            Image {
+                source: FluentIcons.chevron-down;
+                colorize: FluentTheme.text-muted;
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        touch := TouchArea {
+            clicked => {
+                if root.enabled {
+                    root.more();
+                }
+            }
+        }
+
+        focus := FocusScope {
+            focus-on-click: false;
+            enabled: root.enabled;
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                    root.more();
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        FocusRing {
+            shown: focus.has-focus;
+        }
+
+        if root.more-tip != "": Tooltip {
+            text: @markdown("\{root.more-tip}");
+        }
+    }
+
+    // Shared edges, as one button.
+    Rectangle {
+        border-radius: FluentTheme.control-radius;
+        border-width: top.has-hover || touch.has-hover ? 1px : 0;
+        border-color: FluentTheme.divider;
+    }
+}
+
+// A choice in a gallery: a picture (or, without one, the name drawn in
+// the choice's own look), with its name under it.
+export struct GalleryItem {
+    name: string,
+    picture: image,
+    has-picture: bool,
+    // Without a picture: how the name is drawn.
+    colour: color,
+    bold: bool,
+    italic: bool,
+    // A vector drawing instead (an SVG path in a 24 × 24 box).
+    drawing: string,
+    selected: bool,
+    // Shown by the expander's search, and its place among those shown
+    // (in its group).
+    shown: bool,
+    slot: int,
+    // Which of a GalleryPicker's `groups` it goes under in the flyout.
+    group: int,
+}
+
+// Searching a gallery's choices, worked out in Rust (`install!`).
+export global GalleryTools {
+    // `items` with `shown` set on those whose name contains `query`
+    // (ignoring case), and `slot` counting them in order, in each group.
+    pure callback filter(items: [GalleryItem], query: string) -> [GalleryItem];
+    // How many of `items` are shown in `group`, or in all with -1.
+    pure callback shown-count(items: [GalleryItem], group: int) -> int;
+}
+
+// One choice of a gallery.
+export component GalleryTile inherits Rectangle {
+    in property <GalleryItem> item;
+    in property <length> picture-height: 42px;
+    in property <bool> pictured: true;
+    callback chosen();
+    callback peeked(bool);
+
+    // A picture is always the shape of a 16:9 screen, as wide as the tile.
+    property <length> frame-height: root.pictured ? (root.width - 6px) * 9 / 16 : root.picture-height - 6px;
+    height: root.frame-height + 28px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: list-item;
+    accessible-label: root.item.name;
+    accessible-item-selected: root.item.selected;
+    accessible-action-default => {
+        root.chosen();
+    }
+
+    // Resting on the choice (the pointer or the keyboard) previews it after
+    // `Motion.preview-wait`; moving off puts it back at once.
+    property <bool> resting: touch.has-hover || focus.has-focus;
+    property <bool> peeking;
+    // Escape put it back: no preview until the pointer moves on.
+    property <bool> put-back;
+    changed resting => {
+        self.put-back = false;
+        if !self.resting && self.peeking {
+            self.peeking = false;
+            root.peeked(false);
+        }
+    }
+
+    Timer {
+        interval: Motion.preview-wait;
+        running: root.resting && !root.peeking && !root.put-back;
+        triggered => {
+            root.peeking = true;
+            root.peeked(true);
+        }
+    }
+
+    // A name drawn in its own look needs no caption: it fills the tile.
+    property <bool> named-only: !root.pictured && !root.item.has-picture && root.item.drawing == "";
+
+    VerticalLayout {
+        padding: 3px;
+        spacing: 2px;
+        frame := Rectangle {
+            height: root.named-only ? root.height - 6px : root.frame-height;
+            border-radius: 4px;
+            background: root.pictured ? #000000 : FluentTheme.control;
+            clip: true;
+            if root.item.has-picture: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.picture;
+                image-fit: cover;
+            }
+
+            if !root.item.has-picture && root.item.drawing != "": Path {
+                width: 24px;
+                height: 24px;
+                x: (parent.width - 24px) / 2;
+                y: (parent.height - 24px) / 2;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: root.item.drawing;
+                stroke: root.item.selected ? FluentTheme.accent : FluentTheme.text;
+                stroke-width: 1.4px;
+                fill: transparent;
+            }
+
+            if !root.item.has-picture && root.item.drawing == "": Text {
+                // Kept inside the frame, so a long name ends in "…".
+                x: 4px;
+                width: parent.width - 8px;
+                height: parent.height;
+                text: root.item.name;
+                color: root.item.colour;
+                font-size: 15px;
+                font-weight: root.item.bold ? 700 : 400;
+                font-italic: root.item.italic;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // The chosen one has an accent edge.
+            Rectangle {
+                border-radius: 4px;
+                border-width: root.item.selected ? 2px : 1px;
+                border-color: root.item.selected ? FluentTheme.accent : FluentTheme.divider;
+            }
+        }
+
+        if !root.named-only: Text {
+            text: root.item.name;
+            color: root.item.selected ? FluentTheme.text : FluentTheme.text-muted;
+            font-size: 12px;
+            horizontal-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.chosen();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.chosen();
+                return accept;
+            }
+            // Escape puts back what was there.
+            if event.text == Key.Escape && root.peeking {
+                root.peeking = false;
+                root.put-back = true;
+                root.peeked(false);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+
+    Tooltip {
+        text: @markdown("\{root.item.name}");
+    }
+}
+
+// A gallery: as many choices as fit in one row, and beside them an
+// expander (a chevron) that opens them all. Pointing at a choice previews it
+// (`peek` with its index, -1 when the pointer leaves).
+export component Gallery inherits Rectangle {
+    in property <[GalleryItem]> items;
+    in property <string> label;
+    // The expander's tooltip and spoken name, such as "All styles".
+    in property <string> more-text;
+    in property <length> tile-width: 84px;
+    in property <bool> pictured: true;
+    in property <bool> enabled: true;
+    // The ribbon flyout the expander opens, with every choice; empty to
+    // run `expanded` instead (a GalleryPicker opens its own).
+    in property <string> flyout;
+    callback chosen(int);
+    callback peek(int);
+    callback expanded();
+
+    property <string> requested: RibbonFlyouts.requested;
+    changed requested => {
+        if self.requested != "" && self.requested == root.flyout {
+            RibbonFlyouts.expand(root.flyout, { x: root.absolute-position.x, y: root.absolute-position.y });
+        }
+    }
+
+    // The expander's column, at the right inside the frame.
+    property <length> expander-width: 18px;
+    // How many tiles fit, and the first one shown.
+    property <int> fit: max(1, floor((root.width - root.expander-width - 6px) / root.tile-width));
+    in-out property <int> first;
+    // Each tile's share of the row: the tiles that fit stretch to fill it.
+    property <length> step: (root.width - root.expander-width - 6px) / root.fit;
+    // Set while the expander's flyout is open, so it shows pressed.
+    in property <bool> open;
+
+    // As Word draws it: one frame holding the row of tiles and, at its
+    // right, a narrow column with a chevron that opens every choice.
+    min-width: root.expander-width + 6px + 2 * root.tile-width;
+    preferred-width: root.expander-width + 6px + min(6, max(2, root.items.length)) * root.tile-width;
+    height: 70px;
+    background: FluentTheme.control;
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    clip: true;
+    accessible-role: list;
+    accessible-label: root.label;
+
+    Rectangle {
+        x: 3px;
+        width: root.width - root.expander-width - 4px;
+        clip: true;
+        for item[i] in root.items: GalleryTile {
+            x: (i - root.first) * root.step;
+            y: (root.height - self.height) / 2;
+            width: root.step - 3px;
+            visible: i >= root.first && i < root.first + root.fit;
+            item: item;
+            pictured: root.pictured;
+            chosen => {
+                root.chosen(i);
+            }
+            peeked(on) => {
+                root.peek(on ? i : -1);
+            }
+        }
+    }
+
+    // Every choice.
+    expander := Rectangle {
+        property <bool> on: root.enabled && root.items.length > 0;
+        x: root.width - self.width;
+        width: root.expander-width;
+        background: (expand-touch.pressed || root.open) && self.on ? FluentTheme.pressed : expand-touch.has-hover && self.on ? FluentTheme.tab-hover : transparent;
+        animate background { duration: Motion.hover; easing: ease; }
+        accessible-role: button;
+        accessible-label: root.more-text;
+        accessible-enabled: self.on;
+        accessible-expandable: true;
+        accessible-expanded: root.open;
+        accessible-action-default => {
+            expand-touch.press();
+        }
+
+        Rectangle {
+            x: 0;
+            width: 1px;
+            background: FluentTheme.divider;
+        }
+
+        Image {
+            source: FluentIcons.chevron-down;
+            colorize: parent.on ? FluentTheme.text-muted : FluentTheme.text-faint;
+            width: 10px;
+            height: 10px;
+        }
+
+        expand-touch := TouchArea {
+            function press() {
+                if !parent.on {
+                    return;
+                }
+                if root.flyout == "" {
+                    root.expanded();
+                } else {
+                    RibbonFlyouts.expand(root.flyout, { x: root.absolute-position.x, y: root.absolute-position.y });
+                }
+            }
+            clicked => {
+                self.press();
+            }
+        }
+
+        Tooltip {
+            text: @markdown("\{root.more-text}");
+        }
+    }
+
+    // The row starts where the chosen tile is shown.
+    public function reveal(index: int) {
+        if index >= 0 && (index < root.first || index >= root.first + root.fit) {
+            root.first = max(0, min(index, root.items.length - root.fit));
+        }
+    }
+}
+
+// Every choice of a gallery, in a grid with a search box, for its flyout.
+// The choices the search hides are left out.
+export component GalleryGrid inherits VerticalLayout {
+    in property <[GalleryItem]> items;
+    in property <string> search-label;
+    in property <bool> searchable: true;
+    in property <length> tile-width: 104px;
+    in property <bool> pictured: true;
+    in property <string> label;
+    // How many choices the search shows.
+    in property <int> shown-count: root.items.length;
+    // What is typed in the search box (a ribbon binds it to
+    // `RibbonFlyouts.search`).
+    in-out property <string> query;
+    callback chosen(int);
+    callback peek(int);
+    callback searched(string);
+
+    padding: 12px;
+    spacing: 10px;
+
+    property <int> columns: max(1, floor((root.width - 24px) / root.tile-width));
+
+    if root.searchable: search := Rectangle {
+        height: 32px;
+        border-radius: FluentTheme.control-radius;
+        background: FluentTheme.control;
+        border-width: 1px;
+        border-color: field.has-focus ? FluentTheme.accent : FluentTheme.divider;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            Image {
+                source: FluentIcons.search;
+                colorize: FluentTheme.text-muted;
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            field := TextInput {
+                text <=> root.query;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-role: text-input;
+                accessible-label: root.search-label;
+                edited => {
+                    root.searched(self.text);
+                }
+                init => {
+                    self.focus();
+                }
+            }
+        }
+
+        if root.query == "": Text {
+            x: 34px;
+            text: root.search-label;
+            color: FluentTheme.text-faint;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+        }
+    }
+
+    // A row's height: a tile's (its picture 16:9 when pictured), and a
+    // little room.
+    property <length> row-height: root.pictured ? (root.tile-width - 10px) * 9 / 16 + 32px : 70px;
+
+    Rectangle {
+        // Rows of tiles, as many as the shown choices need.
+        height: max(1, ceil(root.shown-count / root.columns)) * root.row-height;
+        accessible-role: list;
+        accessible-label: root.label;
+        for item[i] in root.items: GalleryTile {
+            x: mod(item.slot, root.columns) * root.tile-width;
+            y: floor(item.slot / root.columns) * root.row-height;
+            width: root.tile-width - 4px;
+            visible: item.shown;
+            picture-height: 48px;
+            item: item;
+            pictured: root.pictured;
+            chosen => {
+                root.chosen(i);
+            }
+            peeked(on) => {
+                root.peek(on ? i : -1);
+            }
+        }
+    }
+
+    @children
+}
+
+// A gallery that stands on its own, anywhere in a window, as Word's: the
+// framed row of choices with a chevron at its right, which drops a flyout
+// from the row with every choice, under headings when there are `groups`,
+// and commands at its foot (`actions`, such as "Save as a new style…").
+// Choosing a tile or a command closes it; so do Escape and a click beside
+// it. Nothing outside it needs to know the flyout exists.
+export component GalleryPicker inherits Rectangle {
+    in property <[GalleryItem]> items;
+    in property <string> label;
+    in property <string> more-text;
+    // Headings in the flyout; each item names its own (`group`). Empty for
+    // one group with no heading.
+    in property <[string]> groups;
+    // Commands under the choices.
+    in property <[string]> actions;
+    // A search box at the top of the flyout, for long lists.
+    in property <bool> searchable;
+    in property <string> search-label;
+    in property <length> tile-width: 84px;
+    // How many tiles a row of the flyout holds.
+    in property <int> columns: 3;
+    in property <length> max-card-height: 480px;
+    in property <bool> pictured: true;
+    in property <bool> enabled: true;
+    callback chosen(int);
+    callback peek(int);
+    callback action(int);
+
+    property <string> query;
+    property <[GalleryItem]> found: GalleryTools.filter(root.items, root.query);
+    property <[string]> headings: root.groups.length > 0 ? root.groups : [""];
+    // A tile's height in the flyout, and room between rows.
+    property <length> row-height: root.pictured ? (root.tile-width - 9px) * 9 / 16 + 36px : 72px;
+    property <length> card-width: root.columns * root.tile-width + 14px;
+
+    min-width: row.min-width;
+    preferred-width: row.preferred-width;
+    height: row.height;
+
+    row := Gallery {
+        width: root.width;
+        items: root.items;
+        label: root.label;
+        more-text: root.more-text;
+        tile-width: root.tile-width;
+        pictured: root.pictured;
+        enabled: root.enabled;
+        chosen(i) => {
+            root.chosen(i);
+        }
+        peek(i) => {
+            root.peek(i);
+        }
+        expanded => {
+            root.expand();
+        }
+    }
+
+    // Drops from the chevron, its left edge at the chevron's, as Word's
+    // does; Slint keeps it inside the window.
+    flyout := PopupWindow {
+        x: root.width - 18px;
+        y: root.height + 2px;
+        width: root.card-width;
+        height: min(root.max-card-height, column.preferred-height);
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: FluentTheme.card-shadow-near;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.label;
+
+            FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        flyout.close();
+                        return accept;
+                    }
+                    reject
+                }
+
+                Flickable {
+                    content-height: column.preferred-height;
+                    interactive: column.preferred-height > self.height;
+                    mouse-drag-pan-enabled: false;
+                    column := VerticalLayout {
+                        width: parent.width;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 2px;
+
+                        if root.searchable: Rectangle {
+                            height: 44px;
+                            search := Rectangle {
+                                x: 7px;
+                                y: 4px;
+                                width: parent.width - 14px;
+                                height: 32px;
+                                border-radius: FluentTheme.control-radius;
+                                background: FluentTheme.control;
+                                border-width: 1px;
+                                border-color: field.has-focus ? FluentTheme.accent : FluentTheme.divider;
+                                Image {
+                                    x: 10px;
+                                    source: FluentIcons.search;
+                                    colorize: FluentTheme.text-muted;
+                                    width: 14px;
+                                    height: 14px;
+                                }
+
+                                field := TextInput {
+                                    x: 34px;
+                                    width: parent.width - 44px;
+                                    text <=> root.query;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    accessible-role: text-input;
+                                    accessible-label: root.search-label;
+                                    init => {
+                                        self.focus();
+                                    }
+                                }
+
+                                if root.query == "": Text {
+                                    x: 34px;
+                                    text: root.search-label;
+                                    color: FluentTheme.text-faint;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        for heading[g] in root.headings: VerticalLayout {
+                            property <int> count: GalleryTools.shown-count(root.found, root.groups.length > 0 ? g : -1);
+                            visible: self.count > 0;
+                            spacing: 2px;
+                            if heading != "": HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Text {
+                                    height: 26px;
+                                    text: heading;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.body-compact;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                            Rectangle {
+                                height: self.count > 0 ? ceil(parent.count / root.columns) * root.row-height : 0;
+                                property <int> count: parent.count;
+                                accessible-role: list;
+                                accessible-label: heading != "" ? heading : root.label;
+                                for item[i] in root.found: GalleryTile {
+                                    x: 7px + mod(item.slot, root.columns) * root.tile-width;
+                                    y: floor(item.slot / root.columns) * root.row-height;
+                                    width: root.tile-width - 3px;
+                                    visible: item.shown && (root.groups.length == 0 || item.group == g);
+                                    picture-height: 48px;
+                                    item: item;
+                                    pictured: root.pictured;
+                                    chosen => {
+                                        root.chosen(i);
+                                        flyout.close();
+                                    }
+                                    peeked(on) => {
+                                        root.peek(on ? i : -1);
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.actions.length > 0: Rectangle {
+                            height: 9px;
+                            Rectangle {
+                                x: 7px;
+                                width: parent.width - 14px;
+                                height: 1px;
+                                background: FluentTheme.divider;
+                            }
+                        }
+
+                        for command[c] in root.actions: Rectangle {
+                            height: 32px;
+                            x: 4px;
+                            width: parent.width - 8px;
+                            border-radius: FluentTheme.control-radius;
+                            background: command-touch.pressed ? FluentTheme.pressed : command-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                            accessible-role: button;
+                            accessible-label: command;
+                            accessible-action-default => {
+                                root.action(c);
+                                flyout.close();
+                            }
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                text: command;
+                                color: FluentTheme.text;
+                                font-size: TypeScale.body;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            command-touch := TouchArea {
+                                clicked => {
+                                    root.action(c);
+                                    flyout.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The row starts where the chosen tile is shown.
+    public function reveal(index: int) {
+        row.reveal(index);
+    }
+
+    // Opens the flyout with every choice, its search empty.
+    public function expand() {
+        root.query = "";
+        flyout.show();
+    }
+}

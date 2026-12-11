@@ -1,0 +1,23 @@
+{
+  "format": "opal-library",
+  "version": 1,
+  "id": "0193b6c2-6d1e-7c55-9a0e-2f4d9c1b7b04",
+  "name": "Fixture library",
+  "fields": [
+    {
+      "key": "org.example:mood",
+      "label": "Mood",
+      "type": "choice",
+      "choices": [
+        "Joyful",
+        "Reflective"
+      ],
+      "x-field": [
+        1
+      ]
+    }
+  ],
+  "x-manifest": {
+    "sync": "manual"
+  }
+}

@@ -1,0 +1,28 @@
+[package]
+name = "opal-api"
+description = "The command, query and event contract shared by the UI, MCP server and CLI."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+fluent-syntax.workspace = true
+opal-i18n.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

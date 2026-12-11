@@ -1,0 +1,39 @@
+{
+  "format": "opal-library",
+  "version": 1,
+  "id": "0193b6c2-6d1e-7c55-9a0e-2f4d9c1b7a00",
+  "name": "My Church Library",
+  "fields": [
+    {
+      "key": "org.mychurch:campus",
+      "label": "Campus",
+      "type": "choice",
+      "choices": [
+        "North",
+        "South"
+      ],
+      "kinds": [
+        "song",
+        "slides"
+      ]
+    },
+    {"key": "org.mychurch:season", "label": "Season", "type": "tags"},
+    {"key": "org.mychurch:last-reviewed", "label": "Last reviewed", "type": "date"}
+  ],
+  "themes": {
+    "default": "0193b6c2-6d1e-7c55-9a0e-2f4d9c1b7a16"
+  },
+  "savedFilters": [
+    {
+      "name": "Christmas loops",
+      "tab": "media",
+      "folder": "Backgrounds",
+      "tags": [
+        "Christmas"
+      ],
+      "types": [
+        "video"
+      ]
+    }
+  ]
+}

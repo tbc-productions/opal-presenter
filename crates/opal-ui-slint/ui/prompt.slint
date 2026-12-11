@@ -1,0 +1,182 @@
+// A small question that needs a few words: a folder's name, a saved
+// filter's name, an item's tags. A heading, one field (with a hint, and
+// what is wrong with what was typed), suggestions to add with a click, then
+// Cancel and the action. Return does it; Escape cancels.
+
+import { Button, LineEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogSpacer, HelpButton, InfoBar, InfoSeverity, TagsField } from "@opal-fluent/widgets.slint";
+import { DialogFrame } from "dialogs.slint";
+
+export global PromptModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> label;
+    in-out property <string> text;
+    in property <string> placeholder;
+    // The text is a list of tags: a field with +, and pills.
+    in property <bool> tags-mode;
+    // Under the field: what to type, or (in red) what is wrong with it.
+    in property <string> hint;
+    in property <string> problem;
+    in property <string> confirm-text;
+    in property <string> cancel-text;
+    // Words to add with a click (tags already in use), under a label.
+    in property <string> suggestions-label;
+    in property <[string]> suggestions;
+    callback edited(text: string);
+    callback suggestion-chosen(index: int);
+    callback accepted(text: string);
+    callback cancelled();
+}
+
+export component PromptDialog inherits DialogFrame {
+    label: PromptModel.heading;
+    max-card-width: 420px;
+    return-accepts: PromptModel.problem == "";
+    dismissed => {
+        PromptModel.cancelled();
+    }
+    accepted => {
+        PromptModel.accepted(PromptModel.text);
+    }
+
+    DialogHeader {
+        title: PromptModel.heading;
+    }
+
+    DialogBody {
+
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: PromptModel.label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    vertical-alignment: center;
+                }
+
+                if PromptModel.hint != "": HelpButton {
+                    text: PromptModel.hint;
+                }
+            }
+
+            if PromptModel.tags-mode: tags-field := TagsField {
+                tags <=> PromptModel.text;
+                label: PromptModel.label;
+                edited(tags) => {
+                    PromptModel.edited(tags);
+                }
+                init => {
+                    self.focus-field();
+                }
+            }
+
+            field := LineEdit {
+                visible: !PromptModel.tags-mode;
+                // A full-height field: its preferred height alone came
+                // out squashed.
+                height: PromptModel.tags-mode ? 0 : max(32px, self.min-height);
+                text <=> PromptModel.text;
+                placeholder-text: PromptModel.placeholder;
+                accessible-label: PromptModel.label;
+                edited(text) => {
+                    PromptModel.edited(text);
+                }
+                accepted(text) => {
+                    PromptModel.accepted(text);
+                }
+            }
+
+            // Checked as it is typed, so room is kept for two lines
+            // and nothing below moves under the keys.
+            InfoBar {
+                text: PromptModel.problem;
+                severity: InfoSeverity.error;
+                keep-lines: PromptModel.tags-mode ? 0 : 2;
+            }
+        }
+
+        if PromptModel.suggestions.length > 0: VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: PromptModel.suggestions-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+            }
+
+            FlexboxLayout {
+                spacing: 4px;
+                for word[n] in PromptModel.suggestions: Rectangle {
+                    height: 24px;
+                    preferred-width: word-text.preferred-width + 20px;
+                    border-radius: 12px;
+                    border-width: word-focus.has-focus ? 2px : 1px;
+                    border-color: word-focus.has-focus ? FluentTheme.text : FluentTheme.divider;
+                    background: word-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                    accessible-role: button;
+                    accessible-label: word;
+                    accessible-action-default => {
+                        PromptModel.suggestion-chosen(n);
+                    }
+
+                    word-text := Text {
+                        text: word;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.body-compact;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+
+                    word-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            PromptModel.suggestion-chosen(n);
+                        }
+                    }
+
+                    word-focus := FocusScope {
+                        focus-on-click: false;
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == " " {
+                                PromptModel.suggestion-chosen(n);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: PromptModel.cancel-text;
+            clicked => {
+                PromptModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: PromptModel.confirm-text;
+            primary: true;
+            enabled: PromptModel.problem == "";
+            clicked => {
+                PromptModel.accepted(PromptModel.text);
+            }
+        }
+    }
+
+    init => {
+        if !PromptModel.tags-mode {
+            field.focus();
+            field.select-all();
+        }
+    }
+}

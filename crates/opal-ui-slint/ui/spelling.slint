@@ -1,0 +1,539 @@
+// Spell checking in text fields: the underlines under misspelt words and
+// the menu that offers spellings for them.
+//
+// Rust checks each field's text with the computer's own spell checker
+// (`opal-spell`, off the interface's thread) and puts each line's misspelt
+// words in `Spelling.fields`. A `SpellLayer` behind a field's text draws
+// them: it stacks the field's lines as the text lays them out, and asks a
+// hidden copy of each line where a word starts and ends, so the underline
+// stays on its word however the lines wrap, scroll or resize.
+
+import { ScrollView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// A misspelt word: where it is in its line, in bytes, and what it might
+// have been meant as.
+export struct SpellWord {
+    start: int,
+    end: int,
+    word: string,
+    suggestions: [string],
+}
+
+// A line of a field (split at line breaks): where it starts in the
+// field's text, in bytes, its text, and its misspelt words.
+export struct SpellLine {
+    start: int,
+    text: string,
+    words: [SpellWord],
+}
+
+export struct SpellPlace {
+    line: int,
+    word: int,
+}
+
+// A spelling chosen from a field's menu, for the field to put in place of
+// bytes `start` to `end` of its text, as if typed. `serial` counts them, so
+// the same spelling twice is still a change.
+export struct SpellReplace {
+    field: int,
+    start: int,
+    end: int,
+    text: string,
+    serial: int,
+}
+
+export struct SpellField {
+    lines: [SpellLine],
+}
+
+export global Spelling {
+    // Spell checking is on, and the computer has a checker.
+    in property <bool> on;
+    // Underlines are dotted (macOS) rather than wavy.
+    in property <bool> dotted: true;
+    // Each field's lines, by its number (`operator/spelling.rs`).
+    in property <[SpellField]> fields;
+    in property <string> ignore-text;
+    in property <string> learn-text;
+    in property <string> no-guesses-text;
+    in property <string> undo-text;
+    in property <string> redo-text;
+    in property <string> cut-text;
+    in property <string> copy-text;
+    in property <string> paste-text;
+    in property <string> select-all-text;
+    // A field's text is now this (typed or set).
+    callback edited(int, string);
+    callback ignore(string);
+    callback learn(string);
+    // Types text into the field that has the keyboard, as if typed, so it
+    // replaces the selection and Undo takes it out in one step.
+    callback type-text(string);
+    // The misspelt word in field `field` that byte `offset` is in or just
+    // after; -1s for none.
+    pure callback word-at(int, int) -> SpellPlace;
+    // Suggestion `text` was chosen for word `word` of line `line` of field
+    // `field`: Rust works out what replaces what (keeping a chord inside
+    // the word) and sets `replacing`.
+    callback choose(int, int, int, string);
+    in property <SpellReplace> replacing;
+    // Then where the cursor goes (`start`): the end of the word.
+    in property <SpellReplace> placing;
+    // A field's cursor moved to this byte, or the field lost the keyboard:
+    // a word left half-typed is checked then.
+    callback cursor-moved(int, int);
+    callback left(int);
+}
+
+// The line under one misspelt word: dotted or wavy, in the colour that
+// says something is wrong.
+export component Squiggle inherits Rectangle {
+    clip: true;
+    if Spelling.dotted: Rectangle {
+        for i in max(0, floor(root.width / 4px)): Rectangle {
+            x: i * 4px + 1px;
+            y: (parent.height - self.height) / 2;
+            width: 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: FluentTheme.critical;
+        }
+    }
+    if !Spelling.dotted: Rectangle {
+        for i in max(0, ceil(root.width / 4px)): Path {
+            x: i * 4px;
+            y: 0;
+            width: 4px;
+            height: parent.height;
+            viewbox-width: 4;
+            viewbox-height: 3;
+            stroke: FluentTheme.critical;
+            stroke-width: 1px;
+            commands: "M 0 2.5 L 1 0.5 L 3 2.5 L 4 0.5";
+        }
+    }
+}
+
+// One misspelt word, in a row the size of its line. A hidden copy of the
+// line, as wide as the field, says where the word starts and ends.
+component MisspeltWord inherits Rectangle {
+    in property <string> line-text;
+    in property <SpellWord> word;
+    in property <length> font-size;
+    in property <length> line-height;
+    in property <bool> single-line;
+    // A right-click on the word, at this point in the row.
+    callback menu(Point);
+    property <length> x0;
+    property <length> y0;
+    property <length> x1;
+    property <length> y1;
+    property <bool> at-end;
+
+    function measure() {
+        root.at-end = false;
+        probe.set-selection-offsets(root.word.start, root.word.start);
+        root.at-end = true;
+        probe.set-selection-offsets(root.word.end, root.word.end);
+    }
+
+    init => {
+        root.measure();
+    }
+    changed width => {
+        root.measure();
+    }
+    changed line-text => {
+        root.measure();
+    }
+    changed word => {
+        root.measure();
+    }
+    changed font-size => {
+        root.measure();
+    }
+
+    probe := TextInput {
+        visible: false;
+        x: 0;
+        y: 0;
+        width: root.width;
+        text: root.line-text;
+        single-line: root.single-line;
+        wrap: root.single-line ? no-wrap : word-wrap;
+        font-size: root.font-size;
+        read-only: true;
+        accessible-role: none;
+        cursor-position-changed(position) => {
+            if root.at-end {
+                root.x1 = position.x;
+                root.y1 = position.y;
+            } else {
+                root.x0 = position.x;
+                root.y0 = position.y;
+            }
+        }
+    }
+
+    // A word that wraps onto the next line is marked to the end of its
+    // first.
+    property <length> end-x: root.y1 > root.y0 ? root.width : root.x1;
+
+    Squiggle {
+        x: root.x0;
+        y: root.y0 + root.line-height - 2px;
+        width: max(0px, root.end-x - root.x0);
+        height: 3px;
+    }
+
+    // Beneath the field's text, which lets right-clicks through.
+    TouchArea {
+        x: root.x0;
+        y: root.y0;
+        width: max(0px, root.end-x - root.x0);
+        height: root.line-height;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.menu({ x: self.x + self.mouse-x, y: self.y + self.mouse-y });
+            }
+        }
+    }
+}
+
+// The underlines for field `field`, placed behind its text at the text's
+// position and width.
+export component SpellLayer inherits Rectangle {
+    in property <int> field;
+    in property <length> font-size;
+    in property <bool> single-line;
+    property <[SpellLine]> lines: Spelling.on ? Spelling.fields[root.field].lines : [];
+    // A right-click on word `word` of line `line`, at this point in the
+    // layer.
+    callback menu(int, int, Point);
+
+    measure := Text {
+        visible: false;
+        text: "Ag";
+        font-size: root.font-size;
+        accessible-role: none;
+    }
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 0;
+        for line[l] in root.lines: Rectangle {
+            height: own.preferred-height;
+            own := Text {
+                visible: false;
+                x: 0;
+                y: 0;
+                width: parent.width;
+                text: line.text == "" ? " " : line.text;
+                font-size: root.font-size;
+                wrap: root.single-line ? no-wrap : word-wrap;
+                accessible-role: none;
+            }
+
+            for word[w] in line.words: MisspeltWord {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                line-text: line.text;
+                word: word;
+                font-size: root.font-size;
+                line-height: measure.preferred-height;
+                single-line: root.single-line;
+                menu(point) => {
+                    root.menu(l, w, { x: point.x, y: self.absolute-position.y - root.absolute-position.y + point.y });
+                }
+            }
+        }
+    }
+}
+
+// A text field's menu: spellings for the misspelt word it was opened on,
+// then Ignore and Add to dictionary, then the usual editing. Opened with
+// `open`; the field does what is chosen.
+export component SpellMenu inherits Rectangle {
+    in property <SpellWord> word;
+    in property <bool> has-word;
+    in property <bool> read-only;
+    in property <bool> has-selection;
+    in property <bool> has-text;
+    callback replace(string);
+    callback undo();
+    callback redo();
+    callback cut();
+    callback copy();
+    callback paste();
+    callback select-all();
+    width: 0;
+    height: 0;
+
+    public function open(point: Point) {
+        menu.open(point);
+    }
+
+    menu := ChoiceMenu {
+        choices: Menus.join([
+            Menus.list(root.has-word && !root.read-only ? root.word.suggestions : [], 0, "guess:"),
+            [
+                { id: "none", text: Spelling.no-guesses-text, disabled: true, hidden: !(root.has-word && (root.read-only || root.word.suggestions.length == 0)) },
+                { separator: true, hidden: !root.has-word },
+                { id: "ignore", text: Spelling.ignore-text, hidden: !root.has-word },
+                { id: "learn", text: Spelling.learn-text, hidden: !root.has-word },
+                { separator: true, hidden: !root.has-word },
+                { id: "undo", text: Spelling.undo-text, hidden: root.read-only },
+                { id: "redo", text: Spelling.redo-text, hidden: root.read-only },
+                { separator: true, hidden: root.read-only },
+                { id: "cut", text: Spelling.cut-text, disabled: !root.has-selection, hidden: root.read-only },
+                { id: "copy", text: Spelling.copy-text, disabled: !root.has-selection },
+                { id: "paste", text: Spelling.paste-text, hidden: root.read-only },
+                { id: "select-all", text: Spelling.select-all-text, disabled: !root.has-text },
+            ],
+        ]);
+        chosen(id) => {
+            if id.starts-with("guess:") {
+                root.replace(root.word.suggestions[id.replace-all("guess:", "").to-float()]);
+            } else if id == "ignore" {
+                Spelling.ignore(root.word.word);
+            } else if id == "learn" {
+                Spelling.learn(root.word.word);
+            } else if id == "undo" {
+                root.undo();
+            } else if id == "redo" {
+                root.redo();
+            } else if id == "cut" {
+                root.cut();
+            } else if id == "copy" {
+                root.copy();
+            } else if id == "paste" {
+                root.paste();
+            } else if id == "select-all" {
+                root.select-all();
+            }
+        }
+    }
+}
+
+// A text field whose words are spell checked: several lines (notes,
+// copyright), or one (`single-line`). Looks and behaves as Opal's other
+// fields, with Undo, the usual editing menu and keyboard.
+export component SpellText inherits Rectangle {
+    in property <int> field;
+    in-out property <string> text;
+    in property <bool> read-only;
+    in property <bool> single-line;
+    in property <string> placeholder;
+    in property <length> font-size: TypeScale.body;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted();
+    property <length> pad-x: 10px;
+    property <length> pad-y: root.single-line ? (root.height - measure.preferred-height) / 2 : 7px;
+    // Where the cursor is in the text, for the menu key.
+    property <Point> caret;
+    // The word the menu was opened on: its line and its place in the line.
+    property <int> menu-line: -1;
+    property <int> menu-word: -1;
+    property <SpellLine> line: Spelling.fields[root.field].lines[root.menu-line];
+    property <SpellWord> word: root.line.words[root.menu-word];
+
+    property <SpellReplace> placing: Spelling.placing;
+    changed placing => {
+        if root.placing.field == root.field {
+            input.set-selection-offsets(root.placing.start, root.placing.start);
+        }
+    }
+    property <SpellReplace> replacing: Spelling.replacing;
+    changed replacing => {
+        if root.replacing.field == root.field && !root.read-only {
+            input.focus();
+            input.set-selection-offsets(root.replacing.start, root.replacing.end);
+            Spelling.type-text(root.replacing.text);
+        }
+    }
+
+    public function set-selection-offsets(anchor: int, cursor: int) {
+        input.set-selection-offsets(anchor, cursor);
+    }
+
+    function open-menu(line: int, word: int, point: Point) {
+        root.menu-line = line;
+        root.menu-word = word;
+        spell-menu.open(point);
+    }
+
+    min-height: root.single-line ? 32px : 64px;
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: input.has-focus ? FluentTheme.accent : FluentTheme.divider;
+    accessible-role: text-input;
+    accessible-value: root.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-read-only: root.read-only;
+    accessible-action-set-value(value) => {
+        root.text = value;
+        root.edited(value);
+    }
+    accessible-action-set-selection-offsets(anchor, cursor) => {
+        input.set-selection-offsets(anchor, cursor);
+    }
+    forward-focus: input;
+
+    measure := Text {
+        visible: false;
+        text: "Ag";
+        font-size: root.font-size;
+        accessible-role: none;
+    }
+
+    // A click beside the text puts the keyboard in it; a right-click
+    // anywhere not on a misspelt word opens the usual menu.
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.open-menu(-1, -1, { x: self.mouse-x, y: self.mouse-y });
+            }
+        }
+    }
+
+    scroll := ScrollView {
+        x: root.pad-x;
+        y: root.single-line ? 0 : root.pad-y;
+        width: root.width - 2 * root.pad-x;
+        height: root.single-line ? root.height : root.height - 2 * root.pad-y;
+        vertical-scrollbar-policy: root.single-line ? ScrollBarPolicy.always-off : ScrollBarPolicy.as-needed;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        content-width: root.single-line ? max(self.visible-width, input.preferred-width + 4px) : self.visible-width;
+        content-height: root.single-line ? self.visible-height : max(self.visible-height, input.preferred-height);
+
+        SpellLayer {
+            x: input.x;
+            y: input.y;
+            width: input.width;
+            height: input.height;
+            field: root.field;
+            font-size: root.font-size;
+            single-line: root.single-line;
+            menu(line, word, point) => {
+                root.open-menu(line, word, {
+                    x: self.absolute-position.x - root.absolute-position.x + point.x,
+                    y: self.absolute-position.y - root.absolute-position.y + point.y,
+                });
+            }
+        }
+
+        input := TextInput {
+            x: 0;
+            y: root.single-line ? (scroll.visible-height - self.preferred-height) / 2 : 0;
+            width: root.single-line ? max(scroll.visible-width, self.preferred-width + 4px) : scroll.visible-width;
+            height: root.single-line ? self.preferred-height : max(scroll.visible-height, self.preferred-height);
+            text <=> root.text;
+            single-line: root.single-line;
+            wrap: root.single-line ? no-wrap : word-wrap;
+            read-only: root.read-only;
+            color: FluentTheme.text;
+            font-size: root.font-size;
+            selection-background-color: FluentTheme.drop-fill;
+            accessible-role: none;
+            edited => {
+                root.edited(self.text);
+            }
+            accepted => {
+                root.accepted();
+            }
+            init => {
+                Spelling.edited(root.field, self.text);
+            }
+            changed text => {
+                Spelling.edited(root.field, self.text);
+            }
+            changed cursor-position-byte-offset => {
+                Spelling.cursor-moved(root.field, self.cursor-position-byte-offset);
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    Spelling.left(root.field);
+                }
+            }
+            key-pressed(event) => {
+                if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                    let found = Spelling.word-at(root.field, self.cursor-position-byte-offset);
+                    root.open-menu(found.line, found.word, {
+                        x: self.absolute-position.x - root.absolute-position.x + root.caret.x,
+                        y: self.absolute-position.y - root.absolute-position.y + root.caret.y + measure.preferred-height,
+                    });
+                    return accept;
+                }
+                reject
+            }
+            // Keeps the cursor in view, with a little room.
+            cursor-position-changed(position) => {
+                root.caret = position;
+                if root.single-line {
+                    if position.x + scroll.content-x < 0 {
+                        scroll.content-x = -position.x;
+                    } else if position.x + scroll.content-x > scroll.visible-width - 2px {
+                        scroll.content-x = scroll.visible-width - 2px - position.x;
+                    }
+                } else if position.y + scroll.content-y < 0 {
+                    scroll.content-y = -position.y;
+                } else if position.y + measure.preferred-height + scroll.content-y > scroll.visible-height {
+                    scroll.content-y = scroll.visible-height - measure.preferred-height - position.y;
+                }
+            }
+        }
+    }
+
+    if root.text == "": Text {
+        x: root.pad-x;
+        y: root.single-line ? (root.height - self.preferred-height) / 2 : root.pad-y;
+        width: root.width - 2 * root.pad-x;
+        text: root.placeholder;
+        color: FluentTheme.text-muted;
+        font-size: root.font-size;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    spell-menu := SpellMenu {
+        x: 0;
+        y: 0;
+        word: root.word;
+        has-word: root.menu-line >= 0 && root.menu-word >= 0;
+        read-only: root.read-only;
+        has-selection: input.has-selection;
+        has-text: root.text != "";
+        replace(spelling) => {
+            Spelling.choose(root.field, root.menu-line, root.menu-word, spelling);
+        }
+        undo => {
+            input.undo();
+        }
+        redo => {
+            input.redo();
+        }
+        cut => {
+            input.cut();
+        }
+        copy => {
+            input.copy();
+        }
+        paste => {
+            input.paste();
+        }
+        select-all => {
+            input.select-all();
+        }
+    }
+}

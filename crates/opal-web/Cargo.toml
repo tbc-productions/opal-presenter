@@ -1,0 +1,41 @@
+[package]
+name = "opal-web"
+description = "Web page items, the SongSelect sign-in window and the user guide's view."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+opal-model.workspace = true
+raw-window-handle.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The system's own web view: WebKit on macOS, WebView2 on Windows. Linux
+# (WebKitGTK) waits until the build machines have its development files.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+wry.workspace = true
+
+# Each web view's own window, over its place in an Opal window (Windows).
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+# Pictures of the page for Live (macOS).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+block2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSError", "NSGeometry", "NSValue"] }
+objc2-app-kit = { workspace = true, features = [
+    "NSGraphicsContext",
+    "NSImage",
+    "NSImageRep",
+    "objc2-core-graphics",
+] }
+objc2-web-kit.workspace = true
+objc2-core-graphics.workspace = true
+
+[lints]
+workspace = true

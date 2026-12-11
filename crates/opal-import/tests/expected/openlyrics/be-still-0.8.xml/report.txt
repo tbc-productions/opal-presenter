@@ -1,0 +1,7 @@
+format: openlyrics
+item: 01-be-still-my-soul.opal from <fixtures>/be-still-0.8.xml
+warning: import-warning-transliteration-skipped {language=de, script=la} | <fixtures>/be-still-0.8.xml (Be Still, My Soul): the transliteration of the de lyrics into la was left out
+warning: import-warning-unknown-section-type {value=x1} | <fixtures>/be-still-0.8.xml (Be Still, My Soul) /content/sections: `x1` is not a section type Opal knows, so it was imported as Other
+warning: import-warning-unknown-chord-structure {structure=3-5-7-9} | <fixtures>/be-still-0.8.xml (Be Still, My Soul): the chord structure `3-5-7-9` was not recognised and was written as it is
+warning: import-warning-invalid-ccli {value=no number} | <fixtures>/be-still-0.8.xml (Be Still, My Soul) /core/ccli: `no number` is not a CCLI song number; it was kept as metadata
+warning: import-warning-invalid-key {value=Hello} | <fixtures>/be-still-0.8.xml (Be Still, My Soul) /core/key: `Hello` is not a key Opal understands; it was kept as metadata

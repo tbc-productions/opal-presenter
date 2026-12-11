@@ -1,0 +1,782 @@
+// The song editor's Translations page: the song's languages as pills, and
+// for the one chosen, the original and the translation side by side,
+// slide by slide, with the slide the keyboard is in as the audience sees
+// it.
+
+import { Button, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { SectionColours } from "theme.slint";
+import { EmptyState, Flyout, FocusRing, IconButton } from "@opal-fluent/widgets.slint";
+import { Segmented } from "theme-editor.slint";
+import { Icons } from "icons.slint";
+import { EditorModel } from "editor-model.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// A language the song is translated into.
+export struct LanguagePill {
+    name: string,
+    // How far it is: "3 of 9".
+    count: string,
+}
+
+// A line of the page: a section's heading, or one of its slides.
+export struct TranslationRow {
+    heading: bool,
+    // The section's name (headings).
+    name: string,
+    // How much of the section is translated, and how that reads: 0 none,
+    // 1 some, 2 all (headings).
+    state: string,
+    state-kind: int,
+    // The section's colour (see SectionColours).
+    colour: int,
+    // The slide's words in the original, and in the translation.
+    original: string,
+    text: string,
+    // The translation's name for screen readers: language, section, slide.
+    label: string,
+    section: int,
+    slide: int,
+}
+
+export global TranslationModel {
+    in property <[LanguagePill]> languages;
+    in property <int> language;
+    in property <string> language-name;
+    // The original's language, over its column.
+    in property <string> original-name;
+    in property <[TranslationRow]> rows;
+    // The row the keyboard was last in: its slide is shown.
+    in-out property <int> current: -1;
+    in property <image> preview;
+    in property <bool> has-preview;
+    in property <string> caption;
+    in property <string> preview-label;
+    // The slide shown has no words in the translation yet.
+    in property <bool> current-empty;
+    in property <bool> alone;
+
+    // Adding a language (or, with `changing`, moving the translation to
+    // another): the languages that match what is typed.
+    in-out property <bool> picker-open;
+    in property <Point> picker-at;
+    in property <bool> changing;
+    in-out property <bool> custom-form;
+    in property <[string]> yours;
+    in property <[string]> all;
+    in property <[string]> spell-choices;
+    in property <string> no-match;
+
+    in property <string> list-label;
+    in property <string> add-text;
+    in property <string> search-label;
+    in property <string> yours-heading;
+    in property <string> custom-text;
+    in property <string> custom-title;
+    in property <string> custom-name-label;
+    in property <string> custom-spell-label;
+    in property <string> cancel-text;
+    in property <string> custom-add-text;
+    in property <string> change-title;
+    in property <string> more-text;
+    in property <string> change-text;
+    in property <string> delete-text;
+    in property <string> empty-text;
+    in property <string> not-yet-text;
+    in property <string> show-label;
+    in property <[string]> show-choices;
+
+    callback chosen(int);
+    // Opens the picker under the button at this place in the window.
+    callback picker(Point, bool);
+    callback searched(string);
+    // A language picked: one of the library's own, or from all of them.
+    callback picked(bool, int);
+    callback custom-added(string, int);
+    callback delete();
+    callback slide-edited(int, int, string);
+    callback slide-focused(int);
+    callback shown(bool);
+}
+
+// A language's pill: its name and how far it is.
+component Pill inherits Rectangle {
+    in property <LanguagePill> entry;
+    in property <int> index;
+    property <bool> on: TranslationModel.language == root.index;
+    callback picked();
+
+    height: 32px;
+    width: row.preferred-width;
+    border-radius: 16px;
+    border-width: root.on ? 0 : 1px;
+    border-color: FluentTheme.divider;
+    background: root.on ? FluentTheme.selected : touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: tab;
+    accessible-label: root.entry.name;
+    accessible-description: root.entry.count;
+    accessible-item-selected: root.on;
+    accessible-action-default => {
+        root.picked();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.picked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if focus.has-focus: FocusRing {
+        border-radius: root.border-radius + 2px;
+    }
+
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: root.entry.name;
+            color: root.on ? FluentTheme.accent : FluentTheme.text;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        Text {
+            text: root.entry.count;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+// A language in the picker.
+component PickRow inherits Rectangle {
+    in property <string> text;
+    callback picked();
+
+    height: 32px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed ? FluentTheme.pressed : touch.has-hover || focus.has-focus ? FluentTheme.tab-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.picked();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.picked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if focus.has-focus: FocusRing { }
+
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.text;
+        color: FluentTheme.text;
+        font-size: TypeScale.body;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+component PickHeading inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.caption;
+    vertical-alignment: center;
+    height: 26px;
+    x: 10px;
+    accessible-role: none;
+}
+
+component Divider inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        y: 4px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// What the picker shows: the search box, the library's own languages,
+// every other language, and a language of the library's own to add.
+component LanguagePicker inherits VerticalLayout {
+    padding: 8px;
+    spacing: 4px;
+
+    if !TranslationModel.custom-form: search := LineEdit {
+        placeholder-text: TranslationModel.search-label;
+        accessible-label: TranslationModel.search-label;
+        edited(text) => {
+            TranslationModel.searched(text);
+        }
+        accepted => {
+            if TranslationModel.yours.length > 0 {
+                TranslationModel.picked(true, 0);
+            } else if TranslationModel.all.length > 0 {
+                TranslationModel.picked(false, 0);
+            }
+        }
+        init => {
+            self.focus();
+        }
+    }
+
+    if !TranslationModel.custom-form: choice-scroll := ScrollView {
+        height: min(300px, choices.preferred-height);
+        choices := VerticalLayout {
+            width: choice-scroll.visible-width;
+            accessible-role: list;
+            if TranslationModel.yours.length > 0: PickHeading {
+                text: TranslationModel.yours-heading;
+            }
+            for name[i] in TranslationModel.yours: PickRow {
+                text: name;
+                picked => {
+                    TranslationModel.picked(true, i);
+                }
+            }
+
+            if TranslationModel.yours.length > 0 && TranslationModel.all.length > 0: Divider { }
+
+            for name[i] in TranslationModel.all: PickRow {
+                text: name;
+                picked => {
+                    TranslationModel.picked(false, i);
+                }
+            }
+
+            if TranslationModel.yours.length == 0 && TranslationModel.all.length == 0: HorizontalLayout {
+                padding: 10px;
+                Text {
+                    text: TranslationModel.no-match;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    if !TranslationModel.custom-form && !TranslationModel.changing: Divider { }
+
+    if !TranslationModel.custom-form && !TranslationModel.changing: Rectangle {
+        height: 32px;
+        border-radius: FluentTheme.control-radius;
+        background: custom-touch.pressed ? FluentTheme.pressed : custom-touch.has-hover || custom-focus.has-focus ? FluentTheme.tab-hover : transparent;
+        accessible-role: button;
+        accessible-label: TranslationModel.custom-text;
+        accessible-action-default => {
+            TranslationModel.custom-form = true;
+        }
+        custom-touch := TouchArea {
+            clicked => {
+                TranslationModel.custom-form = true;
+            }
+        }
+
+        custom-focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if event.text == " " || event.text == "\n" {
+                    TranslationModel.custom-form = true;
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        if custom-focus.has-focus: FocusRing { }
+
+        HorizontalLayout {
+            padding-left: 10px;
+            spacing: 8px;
+            Image {
+                source: Icons.add;
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                colorize: FluentTheme.text;
+            }
+
+            Text {
+                text: TranslationModel.custom-text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    // A language of the library's own: its name, and how it is spelt.
+    if TranslationModel.custom-form: VerticalLayout {
+        padding: 6px;
+        spacing: 10px;
+        Text {
+            text: TranslationModel.custom-title;
+            color: FluentTheme.text;
+            font-size: TypeScale.subtitle;
+            font-weight: 600;
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: TranslationModel.custom-name-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                accessible-role: none;
+            }
+
+            name := LineEdit {
+                accessible-label: TranslationModel.custom-name-label;
+                init => {
+                    self.focus();
+                }
+                accepted => {
+                    if self.text != "" {
+                        TranslationModel.custom-added(self.text, spell.current-index);
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: TranslationModel.custom-spell-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                accessible-role: none;
+            }
+
+            spell := ComboBox {
+                model: TranslationModel.spell-choices;
+                current-index: 0;
+                accessible-label: TranslationModel.custom-spell-label;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: TranslationModel.cancel-text;
+                clicked => {
+                    TranslationModel.custom-form = false;
+                }
+            }
+
+            Button {
+                text: TranslationModel.custom-add-text;
+                primary: true;
+                enabled: name.text != "";
+                clicked => {
+                    TranslationModel.custom-added(name.text, spell.current-index);
+                }
+            }
+        }
+    }
+}
+
+// The pills, the button that adds a language and the chosen one's menu.
+component LanguageBar inherits Rectangle {
+    property <bool> editable: !EditorModel.read-only;
+    property <bool> has: TranslationModel.languages.length > 0;
+    // Under the ⋯ button, in the window: where Change language opens.
+    property <Point> more-at;
+    height: 56px;
+
+    more-menu := ChoiceMenu {
+        choices: [
+            { id: "change", text: TranslationModel.change-text, disabled: !root.editable },
+            { separator: true },
+            { id: "delete", text: TranslationModel.delete-text, disabled: !root.editable },
+        ];
+        chosen(id) => {
+            if id == "change" {
+                TranslationModel.picker(root.more-at, true);
+            } else if id == "delete" {
+                TranslationModel.delete();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            accessible-role: tab-list;
+            accessible-label: TranslationModel.list-label;
+            for pill[i] in TranslationModel.languages: VerticalLayout {
+                alignment: center;
+                Pill {
+                    entry: pill;
+                    index: i;
+                    picked => {
+                        TranslationModel.chosen(i);
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            add := IconButton {
+                icon: Icons.add;
+                icon-size: 16px;
+                label: TranslationModel.add-text;
+                text: TranslationModel.add-text;
+                enabled: root.editable;
+                checked: TranslationModel.picker-open && !TranslationModel.changing;
+                clicked => {
+                    TranslationModel.picker({ x: self.absolute-position.x, y: self.absolute-position.y + self.height + 4px }, false);
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        if root.has: VerticalLayout {
+            alignment: center;
+            more := IconButton {
+                icon: Icons.more;
+                icon-size: 16px;
+                text: TranslationModel.more-text;
+                enabled: root.editable;
+                clicked => {
+                    root.more-at = { x: self.absolute-position.x + self.width - 320px, y: self.absolute-position.y + self.height + 4px };
+                    more-menu.open({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height + 4px });
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// A slide: the original's words beside the translation's, typed in place.
+component SlideRow inherits Rectangle {
+    in property <TranslationRow> entry;
+    in property <int> index;
+    property <bool> current: TranslationModel.current == root.index;
+    property <length> column: (self.width - 24px - 24px) / 2;
+    property <length> box-height: max(input.preferred-height, 24px) + 10px;
+
+    height: max(original.preferred-height + 10px, root.box-height) + 13px;
+
+    background: root.current ? FluentTheme.tab-hover : transparent;
+
+    original := Text {
+        x: 12px + 9px;
+        y: 6px + 5px;
+        width: root.column - 9px;
+        text: root.entry.original;
+        color: FluentTheme.text;
+        font-size: TypeScale.body;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+
+    box := Rectangle {
+        x: 12px + root.column + 24px;
+        y: 6px;
+        width: root.column;
+        // A text box as tall as the row, so the words have the room the
+        // original's do.
+        height: root.height - 13px;
+        border-radius: FluentTheme.control-radius;
+        border-width: 1px;
+        border-color: input.has-focus ? FluentTheme.accent : hover.has-hover ? FluentTheme.text-faint : FluentTheme.divider;
+        background: FluentTheme.control;
+
+        hover := TouchArea {
+            mouse-cursor: text;
+            clicked => {
+                input.focus();
+            }
+        }
+
+        input := TextInput {
+            x: 8px;
+            y: 5px;
+            width: parent.width - 16px;
+            text: root.entry.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+            single-line: false;
+            read-only: EditorModel.read-only;
+            selection-background-color: FluentTheme.accent.transparentize(0.6);
+            accessible-label: root.entry.label;
+            edited => {
+                TranslationModel.slide-edited(root.entry.section, root.entry.slide, self.text);
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    TranslationModel.slide-focused(root.index);
+                }
+            }
+        }
+
+        // Where the keys are, a line under the words.
+        if input.has-focus: Rectangle {
+            y: parent.height - 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: FluentTheme.accent;
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// A section's heading, in its colour, with how much of it is translated.
+component HeadingRow inherits Rectangle {
+    in property <TranslationRow> entry;
+    height: 40px;
+
+    Rectangle {
+        y: 8px;
+        height: 32px;
+        background: SectionColours.of(max(0, root.entry.colour)).with-alpha(FluentTheme.dark ? 0.3 : 0.2);
+        accessible-role: text;
+        accessible-label: root.entry.name;
+        accessible-description: root.entry.state;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            Text {
+                text: root.entry.name;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            // Fluent's info badge: green once every slide is translated,
+            // neutral until then.
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    property <bool> done: root.entry.state-kind == 2;
+                    height: 20px;
+                    width: badge.preferred-width + 16px;
+                    border-radius: 10px;
+                    background: self.done ? FluentTheme.success.with-alpha(0.16) : FluentTheme.control;
+                    border-width: self.done ? 0 : 1px;
+                    border-color: FluentTheme.divider;
+                    badge := Text {
+                        text: root.entry.state;
+                        color: parent.done ? FluentTheme.success : FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                        accessible-role: none;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The slide the keyboard is in, as the audience sees it.
+component SlidePreview inherits VerticalLayout {
+    spacing: 10px;
+    alignment: start;
+
+    Rectangle {
+        height: self.width * 9 / 16;
+        border-radius: 4px;
+        background: black;
+        clip: true;
+        accessible-role: image;
+        accessible-label: TranslationModel.preview-label;
+        if TranslationModel.has-preview: Image {
+            width: 100%;
+            height: 100%;
+            source: TranslationModel.preview;
+            image-fit: contain;
+        }
+
+        if TranslationModel.current-empty: Rectangle {
+            width: note.preferred-width + 20px;
+            height: note.preferred-height + 8px;
+            y: TranslationModel.alone ? (parent.height - self.height) / 2 : parent.height - self.height - 12px;
+            border-radius: 4px;
+            background: #00000099;
+            note := Text {
+                text: TranslationModel.not-yet-text;
+                color: white;
+                font-size: TypeScale.body;
+            }
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+        }
+    }
+
+    Segmented {
+        items: TranslationModel.show-choices;
+        current: TranslationModel.alone ? 1 : 0;
+        label: TranslationModel.show-label;
+        chosen(i) => {
+            TranslationModel.shown(i == 1);
+        }
+    }
+
+    Text {
+        text: TranslationModel.caption;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        wrap: word-wrap;
+    }
+}
+
+// The translations page.
+export component TranslationsTab inherits Rectangle {
+    property <bool> has: TranslationModel.languages.length > 0;
+    property <bool> wide: self.width >= 900px;
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        if root.has: LanguageBar { }
+
+        if !root.has: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.translations;
+            title: TranslationModel.empty-text;
+            if !EditorModel.read-only: Button {
+                text: TranslationModel.add-text;
+                icon: Icons.add;
+                colorize-icon: true;
+                clicked => {
+                    TranslationModel.picker({ x: self.absolute-position.x, y: self.absolute-position.y + self.height + 4px }, false);
+                }
+            }
+        }
+
+        if root.has: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                // The two columns' languages, over their words.
+                Rectangle {
+                    property <length> column: (self.width - 24px - 24px) / 2;
+                    height: 38px;
+                    Text {
+                        x: 12px + 9px;
+                        width: parent.column - 9px;
+                        text: TranslationModel.original-name;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        x: 12px + parent.column + 24px + 8px;
+                        width: parent.column - 8px;
+                        text: TranslationModel.language-name;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                rows := ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        width: rows.visible-width;
+                        padding-right: FluentTheme.scroll-gutter;
+                        padding-bottom: 16px;
+                        for entry[i] in TranslationModel.rows: VerticalLayout {
+                            if entry.heading: HeadingRow {
+                                entry: entry;
+                            }
+                            if !entry.heading: SlideRow {
+                                entry: entry;
+                                index: i;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.wide: VerticalLayout {
+                width: min(440px, max(320px, root.width * 0.32));
+                padding-top: 16px;
+                SlidePreview { }
+            }
+        }
+    }
+
+    // Adding a language, or moving the translation to another.
+    if TranslationModel.picker-open: Flyout {
+        anchor: { x: TranslationModel.picker-at.x - root.absolute-position.x, y: TranslationModel.picker-at.y - root.absolute-position.y };
+        card-width: 320px;
+        label: TranslationModel.changing ? TranslationModel.change-title : TranslationModel.add-text;
+        dismissed => {
+            TranslationModel.picker-open = false;
+        }
+        LanguagePicker { }
+    }
+}

@@ -1,0 +1,2100 @@
+// The editor window: changes a song, slides, a style or a theme from the
+// library, in a window of its own beside the operator window.
+//
+// The words are the interface. Each song is one lyric sheet: a heading line
+// ("Verse 1", "Chorus") starts a section and an empty line starts a new
+// slide. The editing toolbar is always above the words; beside them is
+// the slide the cursor is in, as the audience will see it, with the
+// properties of what the cursor is in. Less common actions are in ⋯ menus.
+//
+// Rust holds the item being edited (a draft) and fills `EditorModel` from
+// it. Every change goes to Rust as a callback; Rust changes the draft and
+// checks it. Saving sends the whole item with `library.save_item`.
+//
+// `where` says which sheet: 0 the words, 1 the selected arrangement's
+// words.
+
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Switch, TextEdit } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { SectionColours } from "theme.slint";
+import { ColourPicker, ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { AnchorGrid, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FieldMessage, Flyout, FocusRing, HelpButton, HelpTips, IconButton, InfoBar, InfoSeverity, Link, NavItem, NavPill, NumberField, SplitView, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { EditorSplits } from "splits.slint";
+import { OrderField, OrderPill } from "order-field.slint";
+import { RibbonFlyouts } from "@opal-fluent/ribbon.slint";
+import { MediaPicker, MediaPickerModel } from "media-picker.slint";
+import { SpellLine, SpellMenu, SpellReplace, SpellText, SpellWord, Spelling, Squiggle } from "spelling.slint";
+import { WordsBox } from "words-box.slint";
+import { Sheet } from "sheet.slint";
+import { Icons, MenuIcons } from "icons.slint";
+import { ClockFormat } from "clock-format.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
+import { BoxEditor } from "box-editor.slint";
+import { EditorAuthor, EditorBook, EditorIssue, EditorModel, EditorTab, KeyRow, RibbonLabels, SlideBox, SlideEffects, SlideLabels, SlideModel } from "editor-model.slint";
+import { ArrangementsTab } from "arrangements.slint";
+import { VerseOrder } from "verse-order.slint";
+import { TranslationsTab } from "translations.slint";
+import { EditorRibbon, RibbonFlyoutHost } from "editor-ribbon.slint";
+import { ThemeFlyoutHost, ThemeRibbon } from "theme-ribbon.slint";
+import { StyleRibbon } from "style-ribbon.slint";
+import { LoopFlyoutHost, LoopModel, LoopPage, LoopRibbon } from "loop-editor.slint";
+import { HistoryPage } from "history.slint";
+export { EditorAuthor, EditorBook, EditorIssue, EditorModel, EditorTab, KeyRow, RibbonLabels, SlideBox, SlideEffects, SlideLabels, SlideModel }
+import { Amount, BackgroundControls, VideoNote, ChangeMarks, GroupTitle, Row, Segmented, ThemeEditorModel, ThemeStop, ThemeTab, ThemeText, TypographyControls } from "theme-editor.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// A label above a field.
+component Label inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body;
+    overflow: elide;
+}
+
+
+
+// A button showing a character rather than an icon, such as ©.
+component SymbolButton inherits Rectangle {
+    in property <string> symbol;
+    // What it does: its tooltip and accessible name.
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed && root.enabled ? FluentTheme.pressed : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+    border-width: focus.has-focus ? 2px : 0;
+    border-color: FluentTheme.text;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    Text {
+        text: root.symbol;
+        color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+        font-size: 17px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// A mark for the selected words in the bar over them.
+component MiniMark inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> change;
+    in property <int> mark;
+    property <bool> on: EditorModel.marks-on[root.mark];
+    width: 28px;
+    height: 28px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed ? FluentTheme.pressed : root.on ? FluentTheme.accent.with-alpha(0.16) : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-checkable: true;
+    accessible-action-default => {
+        EditorModel.format(0, root.change);
+    }
+    Image {
+        source: root.icon;
+        colorize: root.on ? FluentTheme.accent : FluentTheme.text;
+        width: 16px;
+        height: 16px;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            EditorModel.format(0, root.change);
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// The bar over selected words: their font, size, bold, italic and
+// underline. It never takes the keyboard from the words.
+component MiniBar inherits Rectangle {
+    width: row.preferred-width;
+    height: 36px;
+    border-radius: FluentTheme.radius;
+    background: FluentTheme.flyout;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: FluentTheme.card-shadow-near;
+    accessible-role: groupbox;
+    accessible-label: EditorModel.format-label;
+
+    // Clicks on the bar stay on it.
+    TouchArea { }
+
+    row := HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        FontPicker {
+            width: 130px;
+            fonts: SlideModel.fonts;
+            current: EditorModel.run-font;
+            current-index: SlideModel.text.font-index;
+            label: EditorModel.font-label;
+            chosen(index, name) => {
+                EditorModel.format-value(0, "font", name);
+            }
+        }
+
+        NumberField {
+            value: EditorModel.run-size.is-float() ? EditorModel.run-size.to-float() : EditorModel.words-points;
+            minimum: 4;
+            maximum: 400;
+            step: 1;
+            field-width: 36px;
+            label: EditorModel.size-label;
+            edited(v) => {
+                EditorModel.format-value(0, "size", round(v));
+            }
+        }
+
+        MiniMark {
+            icon: Icons.bold;
+            text: EditorModel.bold-text;
+            change: "bold";
+            mark: 0;
+        }
+
+        MiniMark {
+            icon: Icons.italic;
+            text: EditorModel.italic-text;
+            change: "italic";
+            mark: 1;
+        }
+
+        MiniMark {
+            icon: Icons.underline;
+            text: EditorModel.underline-text;
+            change: "underline";
+            mark: 2;
+        }
+
+    }
+}
+
+// The slide the cursor is in, drawn as the audience will see it, in the
+// shape of the screens.
+component SlideFrame inherits Rectangle {
+    border-radius: 4px;
+    background: black;
+    clip: true;
+    accessible-role: image;
+    accessible-label: EditorModel.slide-picture-label;
+    if EditorModel.has-slide-picture: Image {
+        width: 100%;
+        height: 100%;
+        source: SlideModel.frame >= 0 && SlideModel.frame < SlideModel.frames.length ? SlideModel.frames[SlideModel.frame] : EditorModel.slide-picture;
+        image-fit: contain;
+    }
+
+    // Plays the transition into the slide, then shows the slide again.
+    Timer {
+        interval: SlideModel.frame-time;
+        running: SlideModel.frame >= 0;
+        triggered => {
+            if SlideModel.frame + 1 >= SlideModel.frames.length {
+                SlideModel.frame = -1;
+            } else {
+                SlideModel.frame += 1;
+            }
+        }
+    }
+
+    // Why the item's background video can't be shown.
+    if ThemeEditorModel.video-note != "": VideoNote {
+        text: ThemeEditorModel.video-note;
+        room: parent.width;
+    }
+
+    // A custom slide's text boxes: click to choose, drag to move or
+    // resize (songs keep the theme's place for their words).
+    if SlideModel.placeable && EditorModel.has-slide-picture && SlideModel.frame < 0: BoxEditor {
+        width: parent.width;
+        height: parent.height;
+        box: SlideModel.place;
+        box-shown: SlideModel.place-shown;
+        movable: true;
+        others: SlideModel.place-others;
+        guides-x: SlideModel.place-guides-x;
+        guides-y: SlideModel.place-guides-y;
+        readout: SlideModel.place-readout;
+        label: SlideModel.labels.boxes;
+        grab-at(box, x, y, w, h) => {
+            return SlideModel.place-grab-at(box, x, y, w, h);
+        }
+        press(x, y, w, h) => {
+            return SlideModel.place-press(x, y, w, h);
+        }
+        drag(grab, dx, dy, shift, alt, command, final) => {
+            SlideModel.place-drag(grab, dx, dy, shift, alt, command, final);
+        }
+        nudge(dx, dy) => {
+            SlideModel.place-nudge(dx, dy);
+        }
+        choose-next(forward) => {
+            return SlideModel.place-next(forward);
+        }
+    }
+
+    // The words flow onto more than one slide: which part this is, quietly
+    // in a corner, as on a photo's page count.
+    if EditorModel.slide-part != "": Rectangle {
+        x: parent.width - self.width - 8px;
+        y: parent.height - self.height - 8px;
+        width: part.preferred-width + 16px;
+        height: 22px;
+        border-radius: 11px;
+        background: #000000a0;
+        accessible-role: AccessibleRole.text;
+        accessible-label: EditorModel.slide-part-label;
+        part := Text {
+            text: EditorModel.slide-part;
+            color: #ffffff;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    // A hairline edge, so a light slide still stands apart from the panel.
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+    }
+}
+
+// The words page: under the ribbon, the words on the left (with, for a
+// song, its verse order under them) and, beside them, the slide the
+// cursor is in, as the audience will see it, with a line saying which
+// slide it is. A divider between them sets the words' width; the slide
+// keeps its shape in the rest. Only the words scroll.
+component WordsTab inherits Rectangle {
+    property <length> words-default: 520px;
+    property <length> words-min: 300px;
+    property <length> slide-min: 240px;
+    property <length> gap: 16px;
+    // The slide's shape, width over height: the picture's own, so it keeps
+    // the screens' shape.
+    property <float> aspect: EditorModel.has-slide-picture && EditorModel.slide-picture.height > 0 ? EditorModel.slide-picture.width / EditorModel.slide-picture.height : 16 / 9;
+    min-width: root.words-min + root.gap + root.slide-min;
+
+    // The words, on the left.
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: words-split.start-width;
+        height: parent.height;
+        spacing: 8px;
+
+        sheet := Sheet {
+            vertical-stretch: 1;
+            min-height: 160px;
+            text <=> EditorModel.words-text;
+            where: 0;
+            spell-field: 0;
+            read-only: EditorModel.read-only;
+            label: EditorModel.words-label;
+            jump-offset: EditorModel.jump-offset;
+            jump-request: EditorModel.jump-request;
+            requests: true;
+            edited(text) => {
+                EditorModel.sheet-edited(0, text);
+            }
+            cursor-moved(anchor, cursor) => {
+                EditorModel.sheet-cursor(0, anchor, cursor);
+            }
+            undo => {
+                EditorModel.undo();
+            }
+            redo => {
+                EditorModel.redo();
+            }
+        }
+
+        // The default arrangement's order, typed as tags.
+        if EditorModel.kind == "song": VerseOrder {
+            pills: EditorModel.verse-order-pills;
+            spoken: EditorModel.verse-order-spoken;
+            message: EditorModel.verse-order-message;
+            level: EditorModel.verse-order-level;
+        }
+    }
+
+    // Over selected words, above them (below when there is no room).
+    if sheet.bar-shown: MiniBar {
+        property <length> left: sheet.absolute-position.x - root.absolute-position.x;
+        property <length> top: sheet.absolute-position.y - root.absolute-position.y;
+        x: clamp(self.left + sheet.bar-x, self.left + 6px, max(self.left + 6px, self.left + sheet.width - self.width - 6px));
+        y: sheet.bar-top - self.height - 6px >= 4px ? self.top + sheet.bar-top - self.height - 6px : self.top + min(sheet.height - self.height - 4px, sheet.bar-bottom + 6px);
+    }
+
+    words-split := SplitView {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        sized-start: true;
+        size <=> EditorSplits.words;
+        default-size: root.words-default;
+        min-size: root.words-min;
+        max-size: 1200px;
+        other-min: root.slide-min;
+        gap: root.gap;
+        label: EditorModel.words-width-label;
+        resized(size) => {
+            EditorSplits.resized("words", size);
+        }
+    }
+
+    // The slide, on the right: as large as the column allows, keeping its
+    // shape, at the top, with its caption under it.
+    Rectangle {
+        x: words-split.end-x;
+        y: 0;
+        width: words-split.end-width;
+        height: parent.height;
+        property <length> slide-width: min(self.width, (self.height - 28px) * root.aspect);
+        SlideFrame {
+            x: (parent.width - self.width) / 2;
+            y: 0;
+            width: parent.slide-width;
+            height: self.width / root.aspect;
+        }
+
+        Text {
+            x: (parent.width - parent.slide-width) / 2;
+            y: parent.slide-width / root.aspect + 6px;
+            width: parent.slide-width;
+            height: 20px;
+            text: EditorModel.slide-caption;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+    }
+}
+
+// The box a song's list is added to from: a name (or several, separated by
+// commas or semicolons) and the "+" button; Return does the same. Names
+// the library already has are suggested as they are typed. Authors also
+// take what they wrote, and songbooks the song's number in the book.
+component NameBox inherits VerticalLayout {
+    in property <string> list;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> roles;
+    in property <bool> entry;
+    property <bool> mine: EditorModel.suggest-list == root.list;
+    property <int> chosen: -1;
+    // What an author wrote (words, at first), and a songbook's number.
+    property <int> role: 1;
+    property <string> number;
+    property <int> request: EditorModel.suggest-request;
+    function show-typed() {
+        if root.mine {
+            box.text = EditorModel.suggest-typed;
+            box.focus();
+            root.chosen = 0;
+            suggest.show();
+        }
+    }
+    changed request => {
+        root.show-typed();
+    }
+    init => {
+        if root.request != 0 {
+            root.show-typed();
+        }
+    }
+    spacing: 2px;
+
+    function add() {
+        if root.chosen >= 0 && root.mine && root.chosen < EditorModel.suggestions.length {
+            box.text = EditorModel.suggestions[root.chosen];
+        }
+        EditorModel.list-add(root.list, box.text, root.role, root.number);
+        box.text = "";
+        root.number = "";
+        root.chosen = -1;
+        suggest.close();
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        box := LineEdit {
+            horizontal-stretch: 1;
+            min-width: 120px;
+            read-only: EditorModel.read-only;
+            placeholder-text: root.placeholder;
+            accessible-label: root.label;
+            edited(text) => {
+                root.chosen = -1;
+                EditorModel.list-typed(root.list, text);
+                if root.mine && EditorModel.suggestions.length > 0 && text != "" {
+                    suggest.show();
+                } else {
+                    suggest.close();
+                }
+            }
+            accepted(text) => {
+                root.add();
+            }
+            key-pressed(event) => {
+                if root.mine && EditorModel.suggestions.length > 0 {
+                    if event.text == Key.DownArrow {
+                        root.chosen = min(root.chosen + 1, EditorModel.suggestions.length - 1);
+                        suggest.show();
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        root.chosen = max(root.chosen - 1, -1);
+                        return accept;
+                    }
+                }
+                if event.text == Key.Escape && root.chosen >= -1 {
+                    root.chosen = -1;
+                    suggest.close();
+                }
+                reject
+            }
+        }
+
+        if root.roles: ComboBox {
+            width: 170px;
+            model: EditorModel.roles;
+            current-index: root.role;
+            enabled: !EditorModel.read-only;
+            accessible-label: EditorModel.author-role-label;
+            selected(value) => {
+                root.role = self.current-index;
+            }
+        }
+
+        if root.entry: LineEdit {
+            width: 90px;
+            text: root.number;
+            read-only: EditorModel.read-only;
+            accessible-label: EditorModel.songbook-entry-label;
+            placeholder-text: EditorModel.songbook-entry-label;
+            edited(text) => {
+                root.number = text;
+            }
+            accepted(text) => {
+                root.add();
+            }
+        }
+
+        IconButton {
+            icon: Icons.add;
+            text: EditorModel.add-text;
+            enabled: !EditorModel.read-only && box.text != "";
+            clicked => {
+                root.add();
+            }
+        }
+    }
+
+    // Only while there is something to say, so a card's list sits close
+    // under its box.
+    if EditorModel.list-message-list == root.list && EditorModel.list-message != "": FieldMessage {
+        text: EditorModel.list-message;
+    }
+
+    // The names that might be meant, under the box. The box keeps the
+    // keyboard: Down and Up choose one, Return adds it.
+    suggest := PopupWindow {
+        x: 0;
+        y: box.height + 2px;
+        width: box.width;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000040;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for name[i] in (root.mine ? EditorModel.suggestions : []): Rectangle {
+                    height: 30px;
+                    border-radius: 4px;
+                    background: root.chosen == i ? FluentTheme.accent.transparentize(0.8) : pick.has-hover ? FluentTheme.tab-hover : transparent;
+                    pick := TouchArea {
+                        clicked => {
+                            root.chosen = i;
+                            root.add();
+                        }
+                    }
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: name;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.body;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A group of details on a card, with its heading and, after it, a note
+// such as who sees them.
+component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    border-radius: 8px;
+    background: FluentTheme.strip;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.note;
+
+    VerticalLayout {
+        padding-top: 14px;
+        padding-bottom: 16px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.subtitle;
+                font-weight: 600;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            if root.note != "": Text {
+                text: root.note;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+
+            if root.note == "": Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        @children
+    }
+}
+
+// A field on a card: its name on the left, what it holds on the right.
+component CardRow inherits HorizontalLayout {
+    in property <string> label;
+    // A help tip after the label, when there is one.
+    in property <string> help;
+    spacing: 12px;
+    HorizontalLayout {
+        width: 132px;
+        height: 32px;
+        spacing: 4px;
+        Text {
+            horizontal-stretch: root.help == "" ? 1 : 0;
+            text: root.label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+
+        if root.help != "": HelpButton {
+            text: root.help;
+        }
+
+        if root.help != "": Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 6px;
+        @children
+    }
+}
+
+// A name added to a list, with a button that takes it off.
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback removed();
+    property <bool> editable: !EditorModel.read-only;
+
+    height: 28px;
+    width: row.preferred-width;
+    border-radius: 14px;
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+
+    row := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: root.editable ? 3px : 10px;
+        spacing: 2px;
+        Text {
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            max-width: 260px;
+            overflow: elide;
+        }
+
+        if root.editable: VerticalLayout {
+            alignment: center;
+            remove := Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: touch.pressed ? FluentTheme.pressed : touch.has-hover || focus.has-focus ? FluentTheme.tab-hover : transparent;
+                accessible-role: button;
+                accessible-label: EditorModel.remove-text;
+                accessible-description: root.text;
+                accessible-action-default => {
+                    root.removed();
+                }
+                touch := TouchArea {
+                    clicked => {
+                        root.removed();
+                    }
+                }
+
+                focus := FocusScope {
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == " " || event.text == "\n" {
+                            root.removed();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                if focus.has-focus: FocusRing {
+                    border-radius: 13px;
+                }
+
+                Image {
+                    source: Icons.dismiss;
+                    width: 10px;
+                    height: 10px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    colorize: FluentTheme.text-muted;
+                }
+            }
+        }
+    }
+}
+
+// A list of short names: the box to add one, then each as a chip.
+component ChipList inherits VerticalLayout {
+    in property <string> list;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <[string]> names;
+    spacing: 6px;
+
+    NameBox {
+        list: root.list;
+        label: root.label;
+        placeholder: root.placeholder;
+    }
+
+    if root.names.length > 0: FlexboxLayout {
+        spacing: 6px;
+        for name[index] in root.names: Chip {
+            text: name;
+            removed => {
+                EditorModel.list-remove(root.list, index);
+            }
+        }
+    }
+}
+
+// A line in a card's list.
+component CardLine inherits Rectangle {
+    height: 40px;
+    border-radius: 6px;
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        spacing: 8px;
+        @children
+    }
+}
+
+component LineRemove inherits VerticalLayout {
+    in property <string> text;
+    callback clicked();
+    alignment: center;
+    if !EditorModel.read-only: IconButton {
+        icon: Icons.dismiss;
+        icon-size: 12px;
+        text: root.text;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Who wrote the song, and what each wrote.
+component AuthorsCard inherits Card {
+    title: EditorModel.authors-label;
+
+    NameBox {
+        list: "authors";
+        label: EditorModel.authors-label;
+        placeholder: EditorModel.add-author-text;
+        roles: true;
+    }
+
+    for author[index] in EditorModel.authors: CardLine {
+        Text {
+            horizontal-stretch: 1;
+            text: author.name;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            ComboBox {
+                width: 170px;
+                model: EditorModel.roles;
+                current-index: author.role;
+                enabled: !EditorModel.read-only;
+                accessible-label: EditorModel.author-role-label;
+                accessible-description: author.name;
+                selected(value) => {
+                    EditorModel.author-role-chosen(index, self.current-index);
+                }
+            }
+        }
+
+        LineRemove {
+            text: EditorModel.remove-text;
+            clicked => {
+                EditorModel.list-remove("authors", index);
+            }
+        }
+    }
+
+    if EditorModel.authors.length == 0: Rectangle {
+        height: caution.preferred-height + 16px;
+        border-radius: 6px;
+        background: FluentTheme.caution-fill;
+        border-width: 1px;
+        border-color: FluentTheme.caution-stroke;
+        caution := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            y: 8px;
+            height: self.preferred-height;
+            spacing: 8px;
+            Image {
+                source: Icons.alert;
+                width: 16px;
+                height: 16px;
+                y: 2px;
+                colorize: FluentTheme.caution;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: EditorModel.no-authors-text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// The row a key and tempo are added with, above the list.
+component AddKeyRow inherits HorizontalLayout {
+    spacing: 8px;
+    add-key := ComboBox {
+        width: 100px;
+        model: EditorModel.keys;
+        current-index: 0;
+        accessible-label: EditorModel.key-label;
+    }
+
+    add-tempo := LineEdit {
+        width: 124px;
+        input-type: number;
+        placeholder-text: EditorModel.tempo-label;
+        accessible-label: EditorModel.tempo-label;
+    }
+
+    add-note := LineEdit {
+        horizontal-stretch: 1;
+        min-width: 80px;
+        placeholder-text: EditorModel.note-placeholder;
+        accessible-label: EditorModel.note-placeholder;
+        accepted => {
+            root.add();
+        }
+    }
+
+    IconButton {
+        icon: Icons.add;
+        text: EditorModel.add-key-text;
+        enabled: add-key.current-index > 0 || add-tempo.text != "";
+        clicked => {
+            root.add();
+        }
+    }
+
+    function add() {
+        if add-key.current-index > 0 || add-tempo.text != "" {
+            EditorModel.other-key-added(add-key.current-index, add-tempo.text, add-note.text);
+            add-key.current-index = 0;
+            add-tempo.text = "";
+            add-note.text = "";
+        }
+    }
+}
+
+// The keys and tempos the song is played in: its own first, then others,
+// each with what it is for.
+component KeysCard inherits Card {
+    title: EditorModel.keys-tempos-label;
+    property <bool> editable: !EditorModel.read-only;
+
+    if root.editable: AddKeyRow { }
+
+    // The song's own, which its chords are written in: changed here.
+    if EditorModel.has-main-key: CardLine {
+        VerticalLayout {
+            alignment: center;
+            ComboBox {
+                width: 100px;
+                model: EditorModel.keys;
+                current-index: EditorModel.key-index;
+                enabled: root.editable;
+                accessible-label: EditorModel.key-label;
+                selected(value) => {
+                    EditorModel.key-chosen(self.current-index);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            NumberField {
+                width: 110px;
+                value: EditorModel.tempo.is-float() ? EditorModel.tempo.to-float() : 0;
+                empty: !EditorModel.tempo.is-float();
+                can-clear: true;
+                minimum: 1;
+                maximum: 400;
+                read-only: !root.editable;
+                label: EditorModel.tempo-label;
+                edited(v) => {
+                    EditorModel.text-edited("tempo", round(v));
+                }
+                cleared => {
+                    EditorModel.text-edited("tempo", "");
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 20px;
+                width: chip.preferred-width + 16px;
+                border-radius: 10px;
+                background: FluentTheme.selected;
+                chip := Text {
+                    text: EditorModel.song-key-chip;
+                    color: FluentTheme.accent;
+                    font-size: TypeScale.caption;
+                }
+            }
+        }
+
+        LineRemove {
+            text: EditorModel.remove-key-text;
+            clicked => {
+                EditorModel.other-key-removed(-1);
+            }
+        }
+    }
+
+    for other[index] in EditorModel.other-keys: CardLine {
+        Text {
+            width: 84px;
+            text: other.key;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        Text {
+            width: 84px;
+            text: other.tempo;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: other.note;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        LineRemove {
+            text: other.remove-label;
+            clicked => {
+                EditorModel.other-key-removed(index);
+            }
+        }
+    }
+}
+
+// The copyright, the CCLI number, and the footer they make.
+component CopyrightCard inherits Card {
+    title: EditorModel.copyright-label;
+
+    CardRow {
+        label: EditorModel.copyright-label;
+        HorizontalLayout {
+            spacing: 4px;
+            copyright := SpellText {
+                field: 2;
+                height: 64px;
+                text: EditorModel.copyright;
+                read-only: EditorModel.read-only;
+                accessible-label: EditorModel.copyright-label;
+                edited(text) => {
+                    EditorModel.text-edited("copyright", text);
+                }
+            }
+
+            // The ©: where the cursor is while the field has it, else at
+            // the start.
+            if !EditorModel.read-only: VerticalLayout {
+                alignment: start;
+                SymbolButton {
+                    symbol: "©";
+                    text: EditorModel.copyright-symbol-text;
+                    clicked => {
+                        if copyright.has-focus {
+                            Spelling.type-text("©");
+                        } else {
+                            EditorModel.insert-copyright();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The © was put in at the start: carry on typing after it.
+    property <int> copyright-focus: EditorModel.copyright-focus;
+    changed copyright-focus => {
+        copyright.focus();
+        copyright.set-selection-offsets(EditorModel.copyright-cursor, EditorModel.copyright-cursor);
+    }
+
+    CardRow {
+        label: EditorModel.ccli-label;
+        HorizontalLayout {
+            alignment: start;
+            LineEdit {
+                width: 160px;
+                text: EditorModel.ccli;
+                read-only: EditorModel.read-only;
+                input-type: number;
+                accessible-label: EditorModel.ccli-label;
+                edited(text) => {
+                    EditorModel.text-edited("ccli", text);
+                }
+            }
+        }
+    }
+
+    if EditorModel.footer-preview != "": Rectangle {
+        height: footer.preferred-height + 20px;
+        border-radius: 6px;
+        background: FluentTheme.panel;
+        accessible-role: text;
+        accessible-label: EditorModel.footer-label;
+        accessible-description: EditorModel.footer-preview;
+        footer := HorizontalLayout {
+            y: 10px;
+            height: self.preferred-height;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text {
+                text: EditorModel.footer-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                accessible-role: none;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: EditorModel.footer-preview;
+                color: FluentTheme.text;
+                font-size: TypeScale.caption;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+    }
+}
+
+// Notes for the people running the service or playing it.
+component NotesCard inherits Card {
+    title: EditorModel.notes-label;
+    SpellText {
+        field: 3;
+        height: 96px;
+        text: EditorModel.notes;
+        read-only: EditorModel.read-only;
+        accessible-label: EditorModel.notes-label;
+        edited(text) => {
+            EditorModel.text-edited("notes", text);
+        }
+    }
+}
+
+// What a countdown counts, and its words.
+component CountdownCard inherits Card {
+    title: EditorModel.countdown-mode-label;
+
+    // A length that can't count (none, or over a day) isn't kept, so it
+    // stays as typed, with what is wrong, until a good one arrives.
+    property <int> length-typed: -1;
+    property <bool> length-invalid;
+    property <int> length-shown: root.length-invalid ? root.length-typed : EditorModel.countdown-length-seconds;
+    property <int> length-kept: EditorModel.countdown-length-seconds;
+    changed length-kept => {
+        root.length-invalid = false;
+    }
+
+    ComboBox {
+        model: EditorModel.countdown-modes;
+        current-index: EditorModel.countdown-mode;
+        enabled: !EditorModel.read-only;
+        accessible-label: EditorModel.countdown-mode-label;
+        selected(value) => {
+            EditorModel.countdown-mode-chosen(self.current-index);
+        }
+    }
+
+    if EditorModel.countdown-mode == 0: CardRow {
+        label: EditorModel.countdown-until-label;
+        TimeField {
+            time-of-day: true;
+            value: max(0, EditorModel.countdown-until-seconds);
+            empty: EditorModel.countdown-until-seconds < 0;
+            enabled: !EditorModel.read-only;
+            label: EditorModel.countdown-until-label;
+            edited(v) => {
+                EditorModel.text-edited("countdown-until", ClockFormat.time-of-day(v));
+            }
+        }
+    }
+
+    if EditorModel.countdown-mode == 1: CardRow {
+        label: EditorModel.countdown-length-label;
+        TimeField {
+            seconds: true;
+            value: max(0, root.length-shown);
+            empty: root.length-shown < 0;
+            enabled: !EditorModel.read-only;
+            label: EditorModel.countdown-length-label;
+            error: root.length-invalid ? EditorModel.countdown-length-problem : "";
+            edited(v) => {
+                root.length-typed = v;
+                root.length-invalid = v <= 0 || v > 86400;
+                EditorModel.text-edited("countdown-length", ClockFormat.length(v));
+            }
+        }
+    }
+
+    CardRow {
+        label: EditorModel.countdown-heading-label;
+        LineEdit {
+            text: EditorModel.countdown-heading;
+            read-only: EditorModel.read-only;
+            accessible-label: EditorModel.countdown-heading-label;
+            edited(text) => {
+                EditorModel.text-edited("countdown-heading", text);
+            }
+        }
+    }
+
+    if EditorModel.countdown-mode != 2: CardRow {
+        label: EditorModel.countdown-finished-label;
+        help: EditorModel.countdown-finished-help;
+        LineEdit {
+            text: EditorModel.countdown-finished;
+            read-only: EditorModel.read-only;
+            accessible-label: EditorModel.countdown-finished-label;
+            edited(text) => {
+                EditorModel.text-edited("countdown-finished", text);
+            }
+        }
+    }
+}
+
+// The cards on the left: who and what.
+component DetailsLeft inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+
+    if EditorModel.kind == "song": AuthorsCard { }
+
+    if EditorModel.kind == "song": Card {
+        title: EditorModel.titles-topics-label;
+        CardRow {
+            label: EditorModel.alternative-titles-label;
+            ChipList {
+                list: "alternative-titles";
+                label: EditorModel.alternative-titles-label;
+                placeholder: EditorModel.add-title-text;
+                names: EditorModel.alternative-titles;
+            }
+        }
+
+        CardRow {
+            label: EditorModel.topics-label;
+            ChipList {
+                list: "topics";
+                label: EditorModel.topics-label;
+                placeholder: EditorModel.add-topic-text;
+                names: EditorModel.topics;
+            }
+        }
+    }
+
+    if EditorModel.kind == "song": KeysCard { }
+
+    // Custom slides: where they are in the Presentations tab.
+    if EditorModel.kind == "slides": Card {
+        title: EditorModel.organise-label;
+        CardRow {
+            label: EditorModel.folder-label;
+            ComboBox {
+                model: EditorModel.folders;
+                current-index: EditorModel.folder-index;
+                enabled: !EditorModel.read-only;
+                accessible-label: EditorModel.folder-label;
+                selected(value) => {
+                    EditorModel.folder-chosen(self.current-index);
+                }
+            }
+        }
+
+        CardRow {
+            label: EditorModel.tags-label;
+            ChipList {
+                list: "tags";
+                label: EditorModel.tags-label;
+                placeholder: EditorModel.add-tag-text;
+                names: EditorModel.tags;
+            }
+        }
+    }
+
+    // A theme: what the library uses it for when nothing chooses another.
+    if EditorModel.kind == "theme": Card {
+        title: EditorModel.default-for-label;
+        for choice[index] in EditorModel.default-for-choices: CheckBox {
+            text: choice;
+            checked: EditorModel.default-for[index];
+            enabled: !EditorModel.read-only;
+            toggled => {
+                EditorModel.default-for-toggled(index, self.checked);
+            }
+        }
+    }
+
+    if EditorModel.kind == "countdown": CountdownCard { }
+}
+
+// The cards on the right: copyright, the title slide and notes.
+component DetailsRight inherits VerticalLayout {
+    spacing: 16px;
+    alignment: start;
+
+    if EditorModel.kind == "song": CopyrightCard { }
+
+    if EditorModel.kind == "song": Card {
+        title: EditorModel.cover-label;
+        Segmented {
+            items: EditorModel.covers;
+            current: EditorModel.cover-index;
+            enabled: !EditorModel.read-only;
+            label: EditorModel.cover-label;
+            chosen(index) => {
+                EditorModel.cover-chosen(index);
+            }
+        }
+    }
+
+    NotesCard { }
+}
+
+// The details page: cards in two columns where there is room, one under
+// the other where there isn't.
+component DetailsTab inherits VerticalLayout {
+    property <bool> two-columns: root.width >= 760px;
+    property <bool> has-left: EditorModel.kind == "song" || EditorModel.kind == "slides" || EditorModel.kind == "theme" || EditorModel.kind == "countdown";
+    alignment: start;
+    padding-top: 4px;
+    padding-left: max(0px, (root.width - 1180px) / 2);
+    padding-right: max(0px, (root.width - 1180px) / 2);
+
+    if root.two-columns: HorizontalLayout {
+        spacing: 16px;
+        if root.has-left: DetailsLeft {
+            width: (parent.width - 16px) / 2;
+        }
+
+        DetailsRight {
+            horizontal-stretch: 1;
+        }
+    }
+
+    if !root.two-columns: VerticalLayout {
+        spacing: 16px;
+        if root.has-left: DetailsLeft { }
+        DetailsRight { }
+    }
+}
+
+// Several names typed at once: listed one per line, with whether to add
+// them all.
+component MultipleDialog inherits DialogFrame {
+    label: EditorModel.multiple-heading;
+    max-card-width: 460px;
+    fit: true;
+    return-accepts: true;
+    dismissed => {
+        EditorModel.multiple-chosen(false);
+    }
+    accepted => {
+        EditorModel.multiple-chosen(true);
+    }
+
+    DialogHeader {
+        title: EditorModel.multiple-heading;
+    }
+
+    DialogBody {
+        VerticalLayout {
+            spacing: 2px;
+            for name in EditorModel.multiple-names: Text {
+                text: name;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: EditorModel.cancel-text;
+            clicked => {
+                EditorModel.multiple-chosen(false);
+            }
+        }
+
+        DialogButton {
+            text: EditorModel.add-all-text;
+            primary: true;
+            clicked => {
+                EditorModel.multiple-chosen(true);
+            }
+        }
+    }
+}
+
+
+// A style: what it looks like, large, on a slide's black. Its formatting
+// is on the ribbon above.
+component StyleTab inherits HorizontalLayout {
+    spacing: 0;
+
+    // The preview, on a slide’s black, filling the page.
+    Rectangle {
+        horizontal-stretch: 1;
+        Rectangle {
+            property <length> room-width: parent.width - 48px;
+            property <length> room-height: parent.height - 48px;
+            width: min(self.room-width, self.room-height * 16 / 9);
+            height: self.width * 9 / 16;
+            border-radius: FluentTheme.radius;
+            background: black;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            clip: true;
+            accessible-role: image;
+            accessible-label: EditorModel.style-preview-label;
+
+            property <length> sample-size: max(20px, self.height / 12) * (EditorModel.size.is-float() ? EditorModel.size.to-float() : 1);
+            property <ParsedColour> highlight: ColourTools.parse(EditorModel.highlight);
+
+            // The highlight, behind the words.
+            if EditorModel.highlight != "" && self.highlight.ok: Rectangle {
+                width: min(parent.width - 32px, sample.preferred-width + 0.3 * parent.sample-size);
+                height: sample.preferred-height + 0.1 * parent.sample-size;
+                background: parent.highlight.colour;
+            }
+
+            sample := StyledText {
+                x: max(24px, (parent.width - self.preferred-width) / 2);
+                width: min(parent.width - 48px, self.preferred-width);
+                y: (parent.height - self.preferred-height) / 2;
+                text: EditorModel.style-preview;
+                default-color: white;
+                default-font-family: EditorModel.font;
+                default-font-size: parent.sample-size;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+
+// The editor's status bar, like Word's: full width under the pages, quiet,
+// with small items at the left. The issues item shows only while
+// something is wrong; it opens the list of issues above it, and each one
+// goes to its place.
+component StatusBar inherits Rectangle {
+    height: 28px;
+    background: FluentTheme.backdrop-strip;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: start;
+        if EditorModel.issues.length > 0: issues := IconButton {
+            property <bool> errors: EditorModel.status-is-error;
+            y: 2px;
+            height: 24px;
+            icon: Icons.alert;
+            icon-size: 16px;
+            label: EditorModel.issues.length;
+            tint: self.errors ? FluentTheme.critical : FluentTheme.caution;
+            text: EditorModel.issues-text;
+            checked: RibbonFlyouts.open == "issues";
+            clicked => {
+                if RibbonFlyouts.open == "issues" {
+                    RibbonFlyouts.close();
+                } else {
+                    RibbonFlyouts.anchor = { x: self.absolute-position.x, y: self.absolute-position.y };
+                    RibbonFlyouts.anchor-width = 0;
+                    RibbonFlyouts.anchor-height = self.height;
+                    RibbonFlyouts.open = "issues";
+                }
+            }
+        }
+    }
+}
+
+// Asked when the window closes with changes: save them, discard them, or
+// keep editing.
+component CloseGuard inherits DialogFrame {
+    label: EditorModel.guard-heading;
+    max-card-width: 460px;
+    fit: true;
+    dismiss-on-scrim: false;
+    return-accepts: EditorModel.can-save;
+    dismissed => {
+        EditorModel.guard-chosen(2);
+    }
+    accepted => {
+        EditorModel.guard-chosen(0);
+    }
+
+    DialogHeader {
+        title: EditorModel.guard-heading;
+    }
+
+    DialogBody {
+        Text {
+            text: EditorModel.guard-text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            wrap: word-wrap;
+        }
+    }
+
+    // Discarding sits apart, on the left; keeping on editing and saving
+    // on the right, saving last.
+    DialogFooter {
+        DialogButton {
+            text: EditorModel.discard-text;
+            clicked => {
+                EditorModel.guard-chosen(1);
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: EditorModel.cancel-text;
+            clicked => {
+                EditorModel.guard-chosen(2);
+            }
+        }
+
+        DialogButton {
+            text: EditorModel.save-text;
+            primary: true;
+            enabled: EditorModel.can-save;
+            clicked => {
+                EditorModel.guard-chosen(0);
+            }
+        }
+    }
+}
+
+// The window's contents: a header with the title (and other titles) and
+// What the editor says about the item as a whole: why it can't be
+// changed, or that it changed elsewhere, with what to do.
+component EditorBanner inherits Rectangle {
+    min-height: banner-row.preferred-height;
+    border-radius: 6px;
+    background: FluentTheme.caution-fill;
+    banner-row := HorizontalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        spacing: 8px;
+        Text {
+            text: EditorModel.banner;
+            color: FluentTheme.text;
+            font-size: TypeScale.caption;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+
+        if EditorModel.banner-first != "": Link {
+            text: EditorModel.banner-first;
+            clicked => {
+                EditorModel.banner-clicked(0);
+            }
+        }
+
+        if EditorModel.banner-second != "": Link {
+            text: EditorModel.banner-second;
+            clicked => {
+                EditorModel.banner-clicked(1);
+            }
+        }
+    }
+}
+
+// Save and Cancel; a narrow strip of pages on the left; the page; and the
+// status bar, at the foot.
+export component EditorPanel inherits Rectangle {
+    // Clear over a backdrop: the page brings its own panel colour.
+    background: FluentTheme.backdrop ? transparent : FluentTheme.panel;
+
+    if !EditorModel.open: Text {
+        x: 32px;
+        width: parent.width - 64px;
+        text: EditorModel.empty-text;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    item-menu := ChoiceMenu {
+        // Import first, then the ways to export.
+        choices: [
+            { id: "import", text: EditorModel.kind == "song" ? EditorModel.import-song-text : EditorModel.import-theme-text, disabled: EditorModel.read-only, hidden: EditorModel.kind != "song" && EditorModel.kind != "theme" },
+            { id: "import-copied", text: EditorModel.import-copied-text, icon: EditorModel.language-model-ready ? MenuIcons.sparkle : @image-url(""), disabled: EditorModel.read-only, hidden: EditorModel.kind != "song" },
+            { separator: true, hidden: EditorModel.kind != "song" && EditorModel.kind != "theme" },
+            { id: "export-package", text: EditorModel.export-package-text, hidden: EditorModel.kind != "song" },
+            { id: "export-openlyrics", text: EditorModel.export-openlyrics-text, hidden: EditorModel.kind != "song" },
+            { id: "export-package", text: EditorModel.export-theme-text, hidden: EditorModel.kind != "theme" },
+        ];
+        chosen(id) => {
+            EditorModel.menu-chosen(id);
+        }
+    }
+
+    if EditorModel.open: VerticalLayout {
+        // The header.
+        Rectangle {
+            background: FluentTheme.backdrop-strip;
+            height: header.preferred-height;
+            header := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 10px;
+                padding-bottom: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    width: min(480px, max(200px, root.width * 0.36));
+                    alignment: end;
+                    spacing: 2px;
+                    Label {
+                        text: EditorModel.title-label;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 4px;
+                        LineEdit {
+                            text: EditorModel.title;
+                            read-only: EditorModel.read-only;
+                            accessible-label: EditorModel.title-label;
+                            edited(text) => {
+                                EditorModel.title-edited(text);
+                            }
+                        }
+
+                        // A favourite is easy to find in the library.
+                        IconButton {
+                            icon: EditorModel.favourite ? Icons.star-filled : Icons.star;
+                            tint: EditorModel.favourite ? FluentTheme.accent : transparent;
+                            text: EditorModel.favourite-text;
+                            checked: EditorModel.favourite;
+                            enabled: !EditorModel.read-only;
+                            clicked => {
+                                EditorModel.favourite-toggled(!EditorModel.favourite);
+                            }
+                        }
+                    }
+                }
+
+                // A theme's use, beside its name: the items that may
+                // choose it.
+                if EditorModel.kind == "theme": VerticalLayout {
+                    width: 210px;
+                    alignment: end;
+                    spacing: 2px;
+                    Label {
+                        text: EditorModel.theme-use-label;
+                    }
+
+                    ComboBox {
+                        model: EditorModel.theme-uses;
+                        current-index: EditorModel.theme-use;
+                        enabled: !EditorModel.read-only;
+                        accessible-label: EditorModel.theme-use-label;
+                        selected => {
+                            EditorModel.theme-use-chosen(self.current-index);
+                        }
+                    }
+                }
+
+                // A loop, in brief, and how many of its items are chosen.
+                if EditorModel.kind == "loop": VerticalLayout {
+                    alignment: end;
+                    spacing: 0;
+                    Text {
+                        text: LoopModel.summary;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        height: 32px;
+                        text: LoopModel.chosen-text;
+                        color: FluentTheme.accent;
+                        font-size: TypeScale.caption;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                }
+
+                // How the item stands: saved, unsaved, or why it can't be.
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: end;
+                    Text {
+                        height: 32px;
+                        text: EditorModel.status;
+                        color: EditorModel.status-is-error ? FluentTheme.critical : FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        // Import and export, for what has them.
+                        if EditorModel.kind == "song" || EditorModel.kind == "theme": IconButton {
+                            icon: Icons.more;
+                            text: EditorModel.more-text;
+                            clicked => {
+                                item-menu.open({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height });
+                            }
+                        }
+
+                        // A loop only in this service can be kept in the
+                        // library, to use again.
+                        if EditorModel.kind == "loop" && LoopModel.service-only: Button {
+                            text: LoopModel.save-to-library-text;
+                            enabled: !EditorModel.read-only;
+                            clicked => {
+                                LoopModel.save-to-library();
+                            }
+                        }
+
+                        Button {
+                            text: EditorModel.cancel-text;
+                            clicked => {
+                                EditorModel.cancel();
+                            }
+                        }
+
+                        if !EditorModel.read-only: Button {
+                            text: EditorModel.save-text;
+                            primary: true;
+                            enabled: EditorModel.can-save;
+                            clicked => {
+                                EditorModel.save();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            // The pages, with the accent pill beside the showing one; it
+            // travels to the page chosen.
+            pages := Rectangle {
+                // Where the showing page is in the list.
+                property <int> showing;
+
+                width: 52px;
+                background: FluentTheme.backdrop-strip;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 4px;
+                    accessible-role: tab-list;
+                    accessible-label: EditorModel.pages-label;
+                    for entry[i] in EditorModel.tabs: NavItem {
+                        width: 40px;
+                        height: 40px;
+                        compact: true;
+                        icon: entry.index == 0 ? Icons.info : entry.index == 1 ? (EditorModel.kind == "style" ? Icons.formatting : EditorModel.kind == "loop" ? Icons.repeat : Icons.words) : entry.index == 2 ? Icons.arrangements : entry.index == 3 ? Icons.translations : Icons.themes;
+                        tint: FluentTheme.text;
+                        text: entry.title;
+                        selected: EditorModel.tab == entry.index;
+                        init => {
+                            if self.selected {
+                                pages.showing = i;
+                            }
+                        }
+                        changed selected => {
+                            if self.selected {
+                                pages.showing = i;
+                            }
+                        }
+                        clicked => {
+                            EditorModel.tab-chosen(entry.index);
+                        }
+
+                        // Something on the page needs attention.
+                        if entry.attention != "": Rectangle {
+                            x: parent.width - 11px;
+                            y: 5px;
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: FluentTheme.caution;
+                            accessible-role: text;
+                            accessible-label: entry.attention;
+                        }
+                    }
+
+                    // History sits at the foot, apart from the pages that
+                    // change the item.
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    if EditorModel.history-shown: NavItem {
+                        width: 40px;
+                        height: 40px;
+                        compact: true;
+                        icon: Icons.history;
+                        tint: FluentTheme.text;
+                        text: EditorModel.history-text;
+                        selected: EditorModel.tab == 6;
+                        clicked => {
+                            EditorModel.tab-chosen(6);
+                        }
+                    }
+                }
+
+                NavPill {
+                    x: 6px;
+                    item-y: EditorModel.tab == 6 ? pages.height - 6px - 40px : 6px + pages.showing * 44px;
+                    item-height: 40px;
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                background: FluentTheme.divider;
+            }
+
+            // The page, on the panel colour (the window behind it may be
+            // clear, for the system backdrop to show at its edges).
+            Rectangle {
+                horizontal-stretch: 1;
+                background: FluentTheme.panel;
+                page-column := VerticalLayout {
+                    // The words page's ribbon, edge to edge above the page.
+                    if EditorModel.tab == 1 && EditorModel.kind != "style" && EditorModel.kind != "loop": EditorRibbon { }
+                    // A loop's, above its items.
+                    if EditorModel.tab == 1 && EditorModel.kind == "loop": LoopRibbon { }
+                    // The theme's, above its canvas.
+                    if EditorModel.tab == 5: ThemeRibbon { }
+                    // A text style's, above its preview.
+                    if EditorModel.tab == 1 && EditorModel.kind == "style": StyleRibbon { }
+
+                // A loop's page reaches the window's edges; what it says about
+                // the loop as a whole sits above it, as an info bar.
+                property <bool> loop-page: EditorModel.kind == "loop" && EditorModel.tab == 1;
+                if page-column.loop-page && EditorModel.banner != "": VerticalLayout {
+                    padding: 12px;
+                    padding-bottom: 0;
+                    InfoBar {
+                        severity: EditorModel.banner-info ? InfoSeverity.informational : InfoSeverity.warning;
+                        text: EditorModel.banner;
+                        action-text: EditorModel.banner-first;
+                        action => {
+                            EditorModel.banner-clicked(0);
+                        }
+                    }
+                }
+
+                if page-column.loop-page: LoopPage {
+                    vertical-stretch: 1;
+                }
+
+                // History reaches the page's edges too, under the banner
+                // when there is one.
+                if EditorModel.tab == 6 && EditorModel.banner != "": VerticalLayout {
+                    padding: 12px;
+                    padding-bottom: 0;
+                    EditorBanner { }
+                }
+
+                if EditorModel.tab == 6: HistoryPage {
+                    vertical-stretch: 1;
+                }
+
+                if !page-column.loop-page && EditorModel.tab != 6: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 16px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+
+                    if EditorModel.banner != "": EditorBanner { }
+
+                    if EditorModel.tab == 5: ThemeTab {
+                        vertical-stretch: 1;
+                        min-height: 240px;
+                    }
+
+                    // The words page fills the space and scrolls only its words;
+                    // the other pages scroll as a whole.
+                    if EditorModel.tab == 1 && EditorModel.kind != "style" && EditorModel.kind != "loop": WordsTab {
+                        vertical-stretch: 1;
+                    }
+
+                    // The arrangements page fills the space; its list and its
+                    // order scroll on their own.
+                    if EditorModel.tab == 2: ArrangementsTab {
+                        vertical-stretch: 1;
+                        min-height: 240px;
+                    }
+
+                    // A style's page fills the space with its preview.
+                    if EditorModel.tab == 1 && EditorModel.kind == "style": StyleTab {
+                        vertical-stretch: 1;
+                        min-height: 240px;
+                    }
+
+                    // So does the translations page; its rows scroll on their own.
+                    if EditorModel.tab == 3: TranslationsTab {
+                        vertical-stretch: 1;
+                        min-height: 240px;
+                    }
+
+                    if EditorModel.tab == 0: scroll := ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 120px;
+                        content := VerticalLayout {
+                            width: scroll.visible-width;
+                            padding-right: 10px;
+                            padding-bottom: 8px;
+                            if EditorModel.tab == 0: DetailsTab { }
+                            // Takes the spare height, so short tabs keep their shape.
+                            Rectangle {
+                                vertical-stretch: 1;
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        }
+
+        StatusBar { }
+    }
+
+    // The ribbon's flyout, by the button that opened it.
+    if RibbonFlyouts.open != "" && EditorModel.tab == 5: ThemeFlyoutHost {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    if RibbonFlyouts.open != "" && EditorModel.kind == "loop": LoopFlyoutHost {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    if RibbonFlyouts.open != "" && EditorModel.tab != 5 && EditorModel.kind != "loop": RibbonFlyoutHost {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    // The issues, above the status bar item that opened them.
+    if RibbonFlyouts.open == "issues": Flyout {
+        above: true;
+        anchor-height: RibbonFlyouts.anchor-height;
+        anchor: RibbonFlyouts.anchor;
+                card-width: 380px;
+        label: EditorModel.issues-label;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        VerticalLayout {
+            padding: 8px;
+            spacing: 2px;
+            for issue[index] in EditorModel.issues: Rectangle {
+                min-height: issue-row.preferred-height;
+                border-radius: 3px;
+                background: issue-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                accessible-role: list-item;
+                accessible-label: issue.place + ": " + issue.message;
+                accessible-action-default => {
+                    RibbonFlyouts.close();
+                    EditorModel.issue-clicked(index);
+                }
+                issue-touch := TouchArea {
+                    clicked => {
+                        RibbonFlyouts.close();
+                        EditorModel.issue-clicked(index);
+                    }
+                }
+
+                issue-row := HorizontalLayout {
+                    padding: 6px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: 8px;
+                        border-radius: 4px;
+                        background: issue.error ? FluentTheme.critical : FluentTheme.caution;
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text {
+                            text: issue.place;
+                            color: FluentTheme.text;
+                            font-size: TypeScale.caption;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: issue.message;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if MediaPickerModel.open: MediaPicker { }
+    if EditorModel.guard-open: CloseGuard { }
+    if EditorModel.multiple-open: MultipleDialog { }
+}
+
+// The editor's own window, beside the operator window. Its title is the
+// item's; closing it runs `EditorModel.cancel`, which asks first when
+// there are changes.
+export component EditorWindow inherits Window {
+    title: EditorModel.window-title;
+    // The app icon in the title bar (Windows and Linux; macOS takes the
+    // app bundle's icon): in one colour, which reads better that small,
+    // matching the title bar's text. Windows' taskbar shows it in colour
+    // (set from Rust).
+    icon: FluentTheme.dark ? @image-url("../../../packaging/icons/opal-presenter-mono-on-dark.png") : @image-url("../../../packaging/icons/opal-presenter-mono-on-light.png");
+    // As the operator window: the standard controls' text at 14px.
+    default-font-family: TypeScale.family;
+    default-font-size: TypeScale.body;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    // The Theme page needs room for the canvas and the inspector at their
+    // smallest (360 and 340 px, 16 px apart), beside the pages (53 px) and
+    // inside the page's 16 px margins.
+    min-width: 760px;
+    min-height: 420px;
+    background: FluentTheme.backdrop-gap;
+    forward-focus: keys;
+    // Whether a text field here has the keyboard, so Edit › Undo undoes its
+    // typing.
+    out property <bool> text-focused: TextInputInterface.text-input-focused;
+
+    // Help tips and menus stay inside the window.
+    init => {
+        HelpTips.window-width = self.width;
+        HelpTips.window-height = self.height;
+        Menus.window-width = self.width;
+        Menus.window-height = self.height;
+    }
+    changed width => {
+        HelpTips.window-width = self.width;
+        Menus.window-width = self.width;
+    }
+    changed height => {
+        HelpTips.window-height = self.height;
+        Menus.window-height = self.height;
+    }
+
+    // Keys the fields don't use go to the editor's commands (transpose,
+    // show chords), as Settings › Shortcuts sets them.
+    keys := FocusScope {
+        key-pressed(event) => {
+            if EditorModel.key-pressed(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
+                return accept;
+            }
+            reject
+        }
+
+        EditorPanel { }
+    }
+}

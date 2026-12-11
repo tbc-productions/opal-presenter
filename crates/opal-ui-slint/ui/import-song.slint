@@ -1,0 +1,315 @@
+// File › Import › Song… (and the song editor's Import song…): a song
+// copied from a web page or document, or read from a TXT, RTF, DOCX or PDF
+// file, put into Opal's fields for checking before it is added. On the
+// left is the original text, which can be pasted into and changed (the
+// song is read again as it changes); on the right the song's details and
+// its words, drawn as the song editor draws them: each section's heading
+// on a band of its colour. Rust (`import_song.rs`) fills the model.
+
+import { Button, LineEdit, Spinner, TextEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogButton, DialogFooter, DialogSpacer, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+import { Sheet } from "sheet.slint";
+
+export global ImportSongModel {
+    in property <string> window-title;
+    // 0 nothing read yet, 1 reading, 2 read.
+    in property <int> stage;
+    in-out property <string> pasted;
+    in property <string> original-heading;
+    in property <string> paste-placeholder;
+    in property <string> choose-file-text;
+    // How many lines of the original text weren't used, in words.
+    in property <string> unused-text;
+    // What the right side says before anything is read.
+    in property <string> empty-text;
+    // While reading: what is happening, and whether Stop is offered (only
+    // while the language model works).
+    in property <string> busy-text;
+    in property <bool> can-stop;
+    in property <string> stop-text;
+    // The song's details.
+    in property <string> title-label;
+    in property <string> authors-label;
+    in property <string> ccli-label;
+    in property <string> key-label;
+    in property <string> copyright-label;
+    in property <string> publisher-label;
+    in property <string> topics-label;
+    in property <string> verse-order-label;
+    in property <string> words-heading;
+    in-out property <string> title;
+    in-out property <string> authors;
+    in-out property <string> ccli;
+    in-out property <string> key;
+    in-out property <string> copyright;
+    in-out property <string> publisher;
+    in-out property <string> topics;
+    in-out property <string> verse-order;
+    // The words, as the song editor's sheet has them.
+    in-out property <string> words;
+    // Each change puts the keyboard in the words.
+    in property <int> words-focus;
+    in property <string> label-guessed-text;
+    // How many changes there are, in words; and why the language model's
+    // changes weren't used, if they weren't.
+    in property <string> problem;
+    in-out property <bool> has-words;
+    in property <string> no-words-text;
+    in property <string> cancel-text;
+    in property <string> add-text;
+
+    callback choose-file();
+    callback pasted-changed();
+    callback stop();
+    callback words-edited(text: string);
+    callback cancel();
+    callback add();
+}
+
+// A detail: its label above its field.
+component Detail inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text;
+    spacing: 4px;
+    Text {
+        text: root.label;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+    }
+
+    LineEdit {
+        text <=> root.text;
+        accessible-label: root.label;
+    }
+}
+
+export component ImportSongWindow inherits Window {
+    title: ImportSongModel.window-title;
+    icon: Icons.songs;
+    default-font-size: TypeScale.body;
+    preferred-width: 1100px;
+    preferred-height: 760px;
+    min-width: 640px;
+    min-height: 440px;
+    background: FluentTheme.panel;
+
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // The original text: pasted, or read from a file.
+            Rectangle {
+                width: 340px;
+                background: FluentTheme.strip;
+                VerticalLayout {
+                    padding: 16px;
+                    padding-top: 12px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: ImportSongModel.original-heading;
+                                color: FluentTheme.text;
+                                font-size: TypeScale.body;
+                                font-weight: 600;
+                            }
+                        }
+                    }
+
+                    TextEdit {
+                        vertical-stretch: 1;
+                        wrap: word-wrap;
+                        font-size: TypeScale.body-compact;
+                        placeholder-text: ImportSongModel.paste-placeholder;
+                        text <=> ImportSongModel.pasted;
+                        accessible-label: ImportSongModel.original-heading;
+                        edited => {
+                            ImportSongModel.pasted-changed();
+                        }
+                        init => {
+                            self.focus();
+                        }
+                    }
+
+                    if ImportSongModel.stage == 2 && ImportSongModel.unused-text != "": Text {
+                        text: ImportSongModel.unused-text;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                    }
+                }
+
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: FluentTheme.divider;
+                }
+            }
+
+            // Nothing read yet.
+            if ImportSongModel.stage == 0: Rectangle {
+                horizontal-stretch: 1;
+                Text {
+                    x: 32px;
+                    width: parent.width - 64px;
+                    text: ImportSongModel.empty-text;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            // Reading it.
+            if ImportSongModel.stage == 1: VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    Spinner {
+                        width: 32px;
+                        height: 32px;
+                        indeterminate: true;
+                    }
+                }
+
+                Text {
+                    horizontal-alignment: center;
+                    text: ImportSongModel.busy-text;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                }
+
+                if ImportSongModel.can-stop: HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: ImportSongModel.stop-text;
+                        clicked => {
+                            ImportSongModel.stop();
+                        }
+                    }
+                }
+            }
+
+            // What was read: the details, then the words to type in, which
+            // take the room left.
+            if ImportSongModel.stage == 2: VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 20px;
+                padding-top: 12px;
+                spacing: 12px;
+                if ImportSongModel.problem != "": InfoBar {
+                    severity: InfoSeverity.warning;
+                    text: ImportSongModel.problem;
+                }
+
+                Detail {
+                    label: ImportSongModel.title-label;
+                    text <=> ImportSongModel.title;
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Detail {
+                        horizontal-stretch: 2;
+                        label: ImportSongModel.authors-label;
+                        text <=> ImportSongModel.authors;
+                    }
+
+                    Detail {
+                        horizontal-stretch: 1;
+                        label: ImportSongModel.ccli-label;
+                        text <=> ImportSongModel.ccli;
+                    }
+
+                    Detail {
+                        horizontal-stretch: 1;
+                        label: ImportSongModel.key-label;
+                        text <=> ImportSongModel.key;
+                    }
+                }
+
+                Detail {
+                    label: ImportSongModel.copyright-label;
+                    text <=> ImportSongModel.copyright;
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Detail {
+                        label: ImportSongModel.publisher-label;
+                        text <=> ImportSongModel.publisher;
+                    }
+
+                    Detail {
+                        label: ImportSongModel.topics-label;
+                        text <=> ImportSongModel.topics;
+                    }
+                }
+
+                Detail {
+                    label: ImportSongModel.verse-order-label;
+                    text <=> ImportSongModel.verse-order;
+                }
+
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: ImportSongModel.words-heading;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                    }
+
+                    Sheet {
+                        vertical-stretch: 1;
+                        min-height: 160px;
+                        text <=> ImportSongModel.words;
+                        where: 10;
+                        spell-field: 6;
+                        own-history: true;
+                        focus-request: ImportSongModel.words-focus;
+                        label: ImportSongModel.words-heading;
+                        placeholder: ImportSongModel.no-words-text;
+                        guessed-text: ImportSongModel.label-guessed-text;
+                        edited(text) => {
+                            ImportSongModel.words-edited(text);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Choose file… on the left, then Cancel and Add song.
+        DialogFooter {
+            DialogButton {
+                text: ImportSongModel.choose-file-text;
+                clicked => {
+                    ImportSongModel.choose-file();
+                }
+            }
+
+            DialogSpacer { }
+
+            DialogButton {
+                text: ImportSongModel.cancel-text;
+                clicked => {
+                    ImportSongModel.cancel();
+                }
+            }
+
+            DialogButton {
+                text: ImportSongModel.add-text;
+                primary: true;
+                enabled: ImportSongModel.stage == 2 && ImportSongModel.has-words;
+                clicked => {
+                    ImportSongModel.add();
+                }
+            }
+        }
+    }
+}

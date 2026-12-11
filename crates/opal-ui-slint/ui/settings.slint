@@ -1,0 +1,2637 @@
+// Opal Presenter › Settings…: a list of sections on the left and
+// the chosen section's settings on the right, in cards. Nothing applies
+// until OK; Cancel forgets the changes. Rust fills `SettingsModel`, and on
+// OK runs a command for each setting that changed.
+
+import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ProgressIndicator, ScrollView, TextEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { ActionCard, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FocusRing, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NavItem, NavPill, NumberField, ToggleRow, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { Icons } from "icons.slint";
+import { ClockFormat } from "clock-format.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
+import { ScreenArrangement, ScreenRole, ScreensModel } from "screens.slint";
+import { LibrariesTable } from "libraries.slint";
+import { AccessModel, AccessPanel } from "dialogs.slint";
+import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
+import { AlertPreview, AlertStyleModel } from "alerts.slint";
+
+// An integration, as Settings › Integrations lists it.
+export struct IntegrationEntry {
+    // Its own page.
+    page: int,
+    name: string,
+    description: string,
+    on: bool,
+    // Comes with Opal: it can't be removed, and has no folder of its own.
+    built-in: bool,
+    // An added plugin's id; empty for a built-in integration.
+    plugin: string,
+}
+
+// One setting on a plugin's page, from its settings schema.
+export struct PluginSetting {
+    key: string,
+    // "toggle", "text", "choice" or "number".
+    kind: string,
+    title: string,
+    help: string,
+    on: bool,
+    text: string,
+    choices: [string],
+    chosen: int,
+    number: float,
+    minimum: float,
+    maximum: float,
+    decimals: int,
+}
+
+// A plugin's page, indented under Integrations: page 12 is the first.
+export struct PluginPage {
+    id: string,
+    name: string,
+    description: string,
+    icon: image,
+    // It has its own icon; otherwise a puzzle piece shows.
+    has-icon: bool,
+    on: bool,
+    // Its version, who made it, its licence and whether it is signed.
+    details: string,
+    website: string,
+    // “Version 1.2.0 is available.”, or empty.
+    update: string,
+    settings: [PluginSetting],
+}
+
+// A row in Settings' page list.
+export struct SettingsNav {
+    page: int,
+    indent: bool,
+}
+
+export global SettingsModel {
+    in-out property <bool> open;
+    in-out property <int> page;
+    // Settings search: what is typed, and which cards and pages match it
+    // (Rust matches, since the words are Fluent's).
+    in-out property <string> query;
+    in property <[bool]> card-matches;
+    in property <[bool]> page-matches;
+    in property <bool> any-match: true;
+    in property <string> search-placeholder;
+    in property <string> no-match-text;
+    callback query-edited(text: string);
+    // Whether card `card` (counted down the pages) is shown: every card
+    // when nothing is searched for.
+    public pure function shows(card: int) -> bool {
+        return self.query == "" || self.card-matches[card];
+    }
+    // How far the page is scrolled (0 at the top, negative below).
+    in-out property <length> scroll-y;
+
+    // Words.
+    in property <string> heading;
+    in property <[string]> pages;
+    // The page list as shown: each page's number, in order, and whether it
+    // is indented as a sub-page (each integration under Integrations, in
+    // alphabetical order). `nav-position[page]` is where page `page` is in
+    // `nav`.
+    in property <[SettingsNav]> nav;
+    in property <[int]> nav-position;
+    in property <string> reset-text;
+    in property <string> cancel-text;
+    in property <string> ok-text;
+    // Each page's cards' headings and its fields' labels, by name.
+    in property <string> startup-heading;
+    in property <string> reopen-text;
+    in property <string> logo-heading;
+    in property <string> logo-hint;
+    in property <string> choose-text;
+    in property <string> remove-text;
+    in property <string> no-logo-text;
+    in property <string> ccli-heading;
+    in property <string> licence-label;
+    in property <string> licence-hint;
+    in property <string> screen-heading;
+    in property <string> identify-text;
+    in property <string> safe-heading;
+    in property <string> safe-hint;
+    in property <[string]> edges;
+    in property <string> slides-heading;
+    in property <string> advance-label;
+    in property <string> seconds-unit;
+    in property <string> minutes-unit;
+    in property <string> countdown-label;
+    // What new services are called: the card's words.
+    in property <string> service-name-heading;
+    in property <string> service-day-label;
+    // Monday to Sunday, then "The day it's made".
+    in property <[string]> service-days;
+    in property <string> service-at-text;
+    in property <string> service-name-label;
+    in property <string> service-name-hint;
+    in property <string> theme-heading;
+    in property <string> song-theme-label;
+    in property <string> theme-level-label;
+    in property <[string]> theme-levels;
+    // What each level does, by level.
+    in property <[string]> theme-level-hints;
+    in property <string> chords-heading;
+    in property <string> chord-notation-label;
+    in property <[string]> chord-notations;
+    in property <string> chord-notation-hint;
+    in property <string> editor-chords-text;
+    // Songs › Words: capitals on screen, and the service following edits.
+    in property <string> words-heading;
+    in property <string> song-capitals-text;
+    in property <string> update-service-text;
+    in-out property <bool> song-capitals;
+    in-out property <bool> update-service;
+    // Songs › a title slide before the words.
+    in property <string> song-cover-text;
+    in property <string> song-cover-hint;
+    in-out property <bool> song-cover;
+    // Songs › Footer: what the copyright line says, as a template.
+    in property <string> footer-heading;
+    in property <string> footer-hint;
+    in property <string> footer-label;
+    in property <string> footer-standard;
+    in property <string> footer-example-label;
+    in property <string> footer-insert-label;
+    in property <string> footer-reset-text;
+    // The fields offered: their names and what they insert.
+    in property <[string]> footer-fields;
+    in property <[string]> footer-tokens;
+    in-out property <string> footer;
+    // Bible passages' footer template, its standard one, its field pills
+    // (words and what they type) and what it gives for a sample passage.
+    in-out property <string> bible-footer;
+    in-out property <string> bible-reference;
+    in property <string> bible-reference-standard;
+    in property <string> reference-heading;
+    in property <string> reference-label;
+    pure callback bible-reference-example(string) -> string;
+    in property <string> bible-footer-standard;
+    in property <[string]> bible-footer-fields;
+    in property <[string]> bible-footer-tokens;
+    pure callback bible-footer-example(string) -> string;
+    // The footer the template gives for a sample song, with the licence
+    // number as typed.
+    pure callback footer-example(string, string) -> string;
+    // Whether the template is Opal's standard one, written out.
+    pure callback footer-is-standard(string) -> bool;
+    // A field dragged from its pill: what it carries, and the field's
+    // code a drag carries (empty for anything else).
+    pure callback footer-field-data(int) -> data-transfer;
+    pure callback footer-field-of(data-transfer) -> string;
+    // Types `text` into the footer field, which has the keyboard, so it
+    // goes in at the cursor and Undo takes it out again; `at-end` when it
+    // goes after what is there (with a space before it).
+    callback footer-type(string, bool);
+    // A field dropped on the footer at this point in the window: the
+    // cursor goes there, then the field is typed.
+    callback footer-dropped(string, length, length);
+    in property <string> section-colours-heading;
+    in property <string> restore-defaults-text;
+    in property <string> colour-label;
+    in property <string> colour-hint;
+    // Each section type's name, its colour in the draft, and that colour
+    // written as #rrggbb; the colours offered.
+    in property <[string]> section-names;
+    in property <[color]> section-colours;
+    in property <[string]> section-hexes;
+    in property <string> bible-theme-label;
+    in property <string> manage-bibles-label;
+    in property <string> manage-bibles-text;
+    callback manage-bibles();
+    in property <string> verses-heading;
+    in property <string> verse-numbers-text;
+    in property <string> sound-heading;
+    in property <string> sound-label;
+    in property <string> preview-sound-label;
+    // Settings › Media › Presentations: the apps Opal uses (each name
+    // says when it is not installed), then how PowerPoint runs a show.
+    // Keynote is only on macOS; the last two settings only on Windows.
+    in property <string> presentations-heading;
+    in property <string> apps-label;
+    in property <string> powerpoint-text;
+    in property <string> keynote-text;
+    in property <string> libreoffice-text;
+    in property <string> apps-hint;
+    in property <string> powerpoint-label;
+    in property <string> timings-text;
+    in property <string> presenter-text;
+    in property <string> builds-text;
+    in property <string> audience-screen-text;
+    in property <bool> keynote-offered;
+    in property <bool> windows;
+    in-out property <bool> use-powerpoint;
+    in-out property <bool> use-keynote;
+    in-out property <bool> use-libreoffice;
+    in-out property <bool> slide-timings;
+    in-out property <bool> presenter-view;
+    in-out property <bool> click-builds;
+    in-out property <bool> audience-screen;
+    in property <string> obs-heading;
+    in property <string> obs-address-label;
+    in property <string> obs-address-hint;
+    in property <string> obs-password-label;
+    in property <string> obs-password-hint;
+    in property <string> obs-source-label;
+    in property <string> remote-heading;
+    in property <string> remote-hint;
+    in property <string> obs-help;
+    in property <string> obs-on-detail;
+    in property <string> obs-source-help;
+    // The scene for each moment (ObsMoment's order), as typed.
+    in property <string> obs-scenes-heading;
+    in property <string> obs-scenes-help;
+    in property <[string]> obs-scene-labels;
+    in property <[string]> obs-scenes;
+    callback obs-scene-edited(moment: int, scene: string);
+    in-out property <bool> obs-on;
+    callback set-obs-on(on: bool);
+    // Settings › Integrations: the table, sorted by name.
+    in property <[IntegrationEntry]> integrations;
+    in property <[TableColumn]> integration-columns;
+    in property <[TableRow]> integration-rows;
+    in-out property <[length]> integration-widths;
+    in-out property <int> integration-selected: 0;
+    in property <string> integrations-heading;
+    in property <string> configure-text;
+    in property <string> show-folder-text;
+    in property <string> built-in-folder-text;
+    in property <string> remove-integration-text;
+    in property <string> add-plugin-text;
+    in property <string> check-plugin-updates-label;
+    in property <string> plugin-update-action-text;
+    callback check-plugin-updates-now();
+    callback plugin-update(page: int);
+    in property <string> turn-on-text;
+    in property <string> turn-off-text;
+    in property <string> built-in-remove-text;
+    callback integration-toggled(row: int, on: bool);
+    callback show-integration-folder(row: int);
+    callback remove-integration(row: int);
+    // Added plugins' pages, from page 12 on, and their words.
+    in property <[PluginPage]> plugin-pages;
+    in property <string> plugin-settings-heading;
+    in property <string> plugin-website-text;
+    callback plugin-toggled(page: int, on: bool);
+    callback plugin-website(page: int);
+    callback plugin-setting-on(page: int, row: int, on: bool);
+    callback plugin-setting-text(page: int, row: int, text: string);
+    callback plugin-setting-choice(page: int, row: int, index: int);
+    callback plugin-setting-number(page: int, row: int, value: float);
+    callback add-plugin();
+    in property <string> library-heading;
+
+    in property <string> working-heading;
+    in property <string> recent-services-label;
+    in property <string> message-seconds-label;
+    in property <string> message-seconds-hint;
+    in property <string> search-as-you-type-text;
+    in property <string> confirm-quit-text;
+    in property <string> check-updates-text;
+    in property <string> check-updates-hint;
+
+    // The draft: what OK applies.
+    in-out property <bool> reopen;
+    in-out property <int> recent-services;
+    in-out property <int> message-seconds;
+    in-out property <bool> search-as-you-type;
+    in-out property <bool> confirm-quit;
+    in-out property <bool> check-updates;
+    // Spell checking: on, and its language (0 for the computer's own, then
+    // `spelling-languages`' others); off without a checker.
+    in property <string> spelling-text;
+    in property <string> spelling-hint;
+    in property <string> spelling-language-label;
+    in property <bool> spelling-available;
+    in property <[string]> spelling-languages;
+    in-out property <bool> spelling;
+    in-out property <int> spelling-language;
+    in property <string> appearance-label;
+    in property <[string]> appearances;
+    // 0 follows the computer, 1 light, 2 dark.
+    in-out property <int> appearance;
+    // Windows 11's Mica backdrop behind the windows' chrome, offered only
+    // where the system can draw it.
+    in property <string> check-plugin-updates-text;
+    in property <string> check-plugin-updates-hint;
+    in-out property <bool> check-plugin-updates;
+    in property <string> developer-mode-text;
+    in property <string> developer-mode-hint;
+    in-out property <bool> developer-mode;
+    in property <string> window-backdrop-text;
+    in property <string> window-backdrop-hint;
+    in property <bool> window-backdrop-available;
+    in-out property <bool> window-backdrop;
+    in-out property <string> logo;
+    // The logo's name: the media item it was chosen from (empty: the file's).
+    in-out property <string> logo-name;
+    // How the logo fills the screen: 0 stretch, 1 cover, 2 contain (with
+    // the background colour around it).
+    in-out property <int> logo-fit: 1;
+    in property <string> logo-fit-label;
+    in property <[string]> logo-fits;
+    in-out property <string> logo-background;
+    in property <string> logo-background-label;
+    // A file's name, without its folders.
+    pure callback file-name(path: string) -> string;
+    // Settings as a file: export this computer's, or import a file's.
+    in property <string> export-text;
+    in property <string> import-text;
+    callback export-settings();
+    callback import-settings();
+    // The footer template changed: the pills left are those not in it.
+    callback footer-changed(text: string);
+    in-out property <string> licence;
+    // Insets from each edge, in percent: top, right, bottom, left.
+    in-out property <[int]> safe;
+    in-out property <string> advance;
+    in-out property <int> countdown-minutes;
+    in-out property <string> service-name;
+    in-out property <int> service-day;
+    // The time a service usually starts, in seconds after midnight; -1
+    // for none yet.
+    in-out property <int> service-time-seconds: -1;
+    // The folder services are saved in to begin with: as chosen (empty for
+    // Documents), and as shown.
+    in-out property <string> service-folder;
+    in property <string> service-folder-shown;
+    in property <string> service-folder-label;
+    in property <string> choose-folder-text;
+    callback choose-service-folder();
+    // The transition when one item replaces another live: the theme's own
+    // first; and its length in seconds, empty for the default.
+    in property <string> transitions-heading;
+    in property <string> item-transition-label;
+    in property <[string]> item-transitions;
+    in-out property <int> item-transition;
+    in-out property <string> item-transition-seconds;
+    // What a service made now would be called: pattern, day, time.
+    pure callback service-name-example(string, int, string) -> string;
+    in property <[string]> themes;
+    in-out property <int> song-theme;
+    // 0 item, 1 service, 2 global.
+    in-out property <int> theme-level;
+    // 0 English, 1 German, 2 neo-Latin.
+    in-out property <int> chord-notation;
+    in-out property <bool> editor-chords;
+    in-out property <int> bible-theme;
+    in-out property <bool> verse-numbers;
+    in property <string> verse-layout-label;
+    in property <[string]> verse-layouts;
+    in-out property <int> verse-layout;
+    in property <string> verse-brackets-label;
+    in property <[string]> bracket-styles;
+    in-out property <int> verse-brackets;
+    // "As many as fit", then 1 to 10: the index is the number.
+    in property <string> new-chapters-text;
+    in-out property <bool> new-chapters;
+    in property <string> references-heading;
+    in property <string> book-names-label;
+    in property <[string]> book-name-choices;
+    // 0 the Bible's own, 1 the application's language, 2 English.
+    in-out property <int> book-names;
+    in property <string> separators-hint;
+    in property <string> verse-separator-label;
+    in property <string> range-separator-label;
+    in property <string> list-separator-label;
+    in property <string> end-separator-label;
+    in-out property <string> verse-separator;
+    in-out property <string> range-separator;
+    in-out property <string> list-separator;
+    in-out property <string> end-separator;
+    // What each reads when left empty, shown as its placeholder.
+    in property <string> verse-separator-default;
+    in property <string> range-separator-default;
+    in property <string> list-separator-default;
+    in property <string> end-separator-default;
+    in property <[string]> sounds;
+    in-out property <int> sound-index;
+    in-out property <int> preview-sound-index;
+    in-out property <string> obs-address;
+    in-out property <string> obs-password;
+    in-out property <string> obs-source;
+    // How Preview and Live behave: the words, then the draft. `at-end` is
+    // 0 stay, 1 go round, 2 the next item.
+    in property <string> live-heading;
+    in property <string> at-end-label;
+    in property <[string]> at-end-choices;
+    in property <string> unblank-go-live-text;
+    in property <string> unblank-click-text;
+    in property <string> preview-next-text;
+    // How the slide lists scroll as slides change: 0 not at all, 1 the
+    // current slide in view, 2 and the next, 3 at the top, 4 in the middle.
+    in property <string> follow-label;
+    in property <[string]> follow-choices;
+    in-out property <int> follow;
+    in property <string> clicking-heading;
+    in property <string> click-previews-text;
+    in property <string> double-click-live-text;
+    in property <string> double-click-hint;
+    in-out property <int> at-end;
+    in-out property <bool> unblank-go-live;
+    in-out property <bool> unblank-click;
+    in-out property <bool> preview-next;
+    in-out property <bool> click-previews;
+    in-out property <bool> double-click-live;
+
+    // Settings › Language model. Off by default; while off, the page's
+    // other settings are shown but can't be changed.
+    in property <string> lm-heading;
+    in property <string> lm-use-text;
+    in property <string> lm-use-help;
+    in property <string> lm-model-label;
+    // The built-in models, then "Custom model…".
+    in property <[string]> lm-models;
+    in property <string> lm-choose-text;
+    in property <string> lm-download-text;
+    in property <string> lm-cancel-text;
+    in property <string> lm-remove-text;
+    in property <string> lm-import-heading;
+    in property <string> lm-instructions-label;
+    in property <string> lm-reset-text;
+    in property <string> lm-spelling-label;
+    in property <string> lm-spelling-help;
+    in property <string> lm-separator-label;
+    in property <[string]> lm-separators;
+    in-out property <bool> lm-on;
+    // 0 the built-in model, 1 a model file of their own.
+    in-out property <int> lm-model;
+    // The model file chosen, as a full path; and its name.
+    in-out property <string> lm-custom-file;
+    in property <string> lm-custom-name;
+    // What is known of the model chosen: ready, its size, what it is the
+    // same as, or what is wrong with it (`lm-problem`).
+    in property <string> lm-status;
+    in property <bool> lm-problem;
+    // What can be done: download what is missing, or remove the download.
+    in property <bool> lm-can-download;
+    in property <bool> lm-can-remove;
+    // A download under way: how far (0 to 1) and how much, in words.
+    in property <bool> lm-downloading;
+    in property <float> lm-progress;
+    in property <string> lm-progress-text;
+    in-out property <string> lm-instructions;
+    in property <string> lm-default-instructions;
+    // The language spelling follows: Opal's own.
+    in property <string> lm-language;
+    // 0 as written, 1 a vertical bar.
+    in-out property <int> lm-separator;
+    callback lm-model-chosen(int);
+    callback lm-choose-file();
+    callback lm-download();
+    callback lm-cancel();
+    callback lm-remove();
+
+    callback choose-logo();
+    // A section type's colour chosen (`typed`: in its #rrggbb field), or
+    // every type's put back.
+    callback section-colour-chosen(index: int, colour: string, typed: bool);
+    callback identify();
+    // A reset button pressed: asks first, naming what will be reset.
+    // `what` is "all", "footer", "bible-footer", "bible-reference",
+    // "section-colours" or
+    // "lm-instructions".
+    callback ask-reset(what: string);
+    // Bumped once a footer's reset is confirmed; the footer field then
+    // types its standard template over itself.
+    in-out property <int> footer-reset-request;
+    in-out property <int> bible-footer-reset-request;
+    in-out property <int> bible-reference-reset-request;
+    callback cancel();
+    callback accept();
+}
+
+// One page's card: a heading, then its settings.
+component Card inherits Rectangle {
+    in property <string> heading;
+    // Help about the card as a whole, in a tip after its heading.
+    in property <string> help;
+    background: FluentTheme.control;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: groupbox;
+    accessible-label: root.heading;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Text {
+                text: root.heading;
+                color: FluentTheme.text;
+                font-size: TypeScale.subtitle;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            if root.help != "": HelpButton {
+                text: root.help;
+            }
+        }
+
+        @children
+    }
+}
+
+// A label to the left of its field, with a help button after it when
+// there's `help`.
+//
+// The label sits at the top, level with the field's first line (a field
+// is 32 px tall), so it lines up with the first of several controls
+// stacked beside it too.
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <length> label-width: 170px;
+    spacing: 12px;
+    VerticalLayout {
+        width: root.label-width;
+        alignment: start;
+        HorizontalLayout {
+            height: 32px;
+            spacing: 4px;
+            Text {
+                text: root.label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.help != "": VerticalLayout {
+                alignment: center;
+                HelpButton {
+                    text: root.help;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    @children
+}
+
+// A check box with a help button after its text.
+component Check inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> help;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    spacing: 4px;
+    CheckBox {
+        horizontal-stretch: 0;
+        text: root.text;
+        enabled: root.enabled;
+        checked <=> root.checked;
+    }
+
+    if root.help != "": HelpButton {
+        text: root.help;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
+// A section type's colour, in the colour picker.
+component ColourRow inherits HorizontalLayout {
+    in property <int> index;
+    in property <string> name;
+    in property <string> hex;
+
+    spacing: 12px;
+    Text {
+        width: 120px;
+        text: root.name;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    ColourPicker {
+        width: 150px;
+        label: root.name;
+        hex: root.hex;
+        picked(hex) => {
+            SettingsModel.section-colour-chosen(root.index, hex, false);
+        }
+        changed(hex) => {
+            SettingsModel.section-colour-chosen(root.index, hex, false);
+        }
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
+// A field a template can use: a small pill that adds it where the cursor
+// is (or at the end), or can be dragged into the text.
+component FieldChip inherits Rectangle {
+    in property <string> text;
+    in property <data-transfer> data;
+    callback clicked();
+    height: 24px;
+    width: label.preferred-width + 20px;
+    border-radius: 12px;
+    background: touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    animate background { duration: 150ms; easing: ease; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    forward-focus: focus;
+
+    label := Text {
+        text: root.text;
+        color: FluentTheme.text;
+        font-size: TypeScale.caption;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    DragArea {
+        allow-copy: true;
+        data: root.data;
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        // A click leaves the keyboard in the footer, so the field goes in
+        // at its cursor.
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        radius: 12px;
+    }
+}
+
+// The footer template: text typed as in any field, with Undo, that the
+// field pills type into and drop into.
+component FooterBox inherits Rectangle {
+    in property <string> label;
+    in-out property <string> text;
+    // Changing this resets the field to `standard`.
+    in property <int> reset-request;
+    in property <string> standard;
+
+    changed reset-request => {
+        root.reset(root.standard);
+    }
+
+    // Reset types the standard template over the whole field: two steps in
+    // the field's own history (the old text out, the new in), which Undo
+    // and Redo take together while nothing else has been typed since.
+    property <bool> reset-on-top;
+    property <bool> reset-undone;
+
+    // Replaces the whole template with `template`, as one step to undo.
+    public function reset(template: string) {
+        input.focus();
+        input.set-selection-offsets(0, 1000000);
+        SettingsModel.footer-type(template, false);
+        root.reset-on-top = true;
+        root.reset-undone = false;
+    }
+
+    // Types `field` at the cursor, or at the end when the keyboard is
+    // elsewhere.
+    public function insert(field: string) {
+        let at-end = !input.has-focus;
+        if at-end {
+            input.focus();
+            // Past the end: the cursor goes to the end.
+            input.set-selection-offsets(1000000, 1000000);
+        }
+        SettingsModel.footer-type(field, at-end);
+    }
+
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: input.has-focus || drop.has-drag ? FluentTheme.accent : FluentTheme.divider;
+
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if !event.modifiers.control || (event.text != "z" && event.text != "Z" && event.text != "y") {
+                return reject;
+            }
+            let redo = event.modifiers.shift || event.text == "y";
+            if !redo && root.reset-on-top {
+                input.undo();
+                input.undo();
+                root.reset-on-top = false;
+                root.reset-undone = true;
+                return accept;
+            }
+            if redo && root.reset-undone {
+                input.redo();
+                input.redo();
+                root.reset-undone = false;
+                root.reset-on-top = true;
+                return accept;
+            }
+            reject
+        }
+
+    scroll := Flickable {
+        // A drag selects text rather than scrolling.
+        mouse-drag-pan-enabled: false;
+        x: 10px;
+        y: 6px;
+        width: parent.width - 20px;
+        height: parent.height - 12px;
+        content-width: max(self.width, input.preferred-width);
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: max(scroll.width, self.preferred-width);
+            height: max(scroll.height, self.preferred-height);
+            text <=> root.text;
+            single-line: false;
+            wrap: no-wrap;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            selection-background-color: FluentTheme.selected;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            edited => {
+                // Typing (or Undo inside the field's own steps) leaves the
+                // reset behind.
+                root.reset-on-top = false;
+                root.reset-undone = false;
+            }
+        }
+    }
+    }
+
+    drop := DropArea {
+        can-drop(event) => {
+            SettingsModel.footer-field-of(event.data) != "" ? DragAction.copy : DragAction.none
+        }
+        dropped(event) => {
+            SettingsModel.footer-dropped(SettingsModel.footer-field-of(event.data), self.absolute-position.x + event.position.x, self.absolute-position.y + event.position.y);
+            DragAction.copy
+        }
+    }
+}
+
+export component SettingsDialog inherits DialogFrame {
+    // The same size on every page.
+    fit: false;
+    label: SettingsModel.heading;
+    max-card-width: 980px;
+    max-card-height: 700px;
+    // A stray click beside the dialog keeps the changes being made.
+    dismiss-on-scrim: false;
+    return-accepts: true;
+    dismissed => {
+        SettingsModel.cancel();
+    }
+    accepted => {
+        SettingsModel.accept();
+    }
+
+    // Each page starts at its top.
+    property <int> page: SettingsModel.page;
+    changed page => {
+        SettingsModel.scroll-y = 0;
+    }
+
+    DialogHeader {
+        title: SettingsModel.heading;
+    }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 16px;
+                padding: 24px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+
+                VerticalLayout {
+                    width: 210px;
+                    spacing: 12px;
+                    LineEdit {
+                        text <=> SettingsModel.query;
+                        placeholder-text: SettingsModel.search-placeholder;
+                        accessible-label: SettingsModel.search-placeholder;
+                        edited(text) => {
+                            SettingsModel.query-edited(text);
+                        }
+                        // Down moves to the pages.
+                        key-pressed(event) => {
+                            if event.text == Key.DownArrow {
+                                pages.focus();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                // The sections: one tab stop, moved through with the arrow
+                // keys (Up, Down, Home, End), as a list of tabs is. The
+                // list scrolls on its own when the window is short, so the
+                // dialog's buttons stay in view.
+                pages := FocusScope {
+                    vertical-stretch: 1;
+                    min-height: 76px;
+                    focus-on-click: false;
+                    accessible-role: tab-list;
+                    accessible-label: SettingsModel.heading;
+                    property <int> at: SettingsModel.nav-position[SettingsModel.page];
+                    function go(position: int) {
+                        SettingsModel.page = SettingsModel.nav[clamp(position, 0, SettingsModel.nav.length - 1)].page;
+                        // Keep the chosen page in view.
+                        if position * 38px + nav-scroll.content-y < 0 {
+                            nav-scroll.content-y = -position * 38px;
+                        } else if position * 38px + 36px + nav-scroll.content-y > nav-scroll.visible-height {
+                            nav-scroll.content-y = nav-scroll.visible-height - position * 38px - 36px;
+                        }
+                    }
+                    key-pressed(event) => {
+                        if event.text == Key.UpArrow {
+                            self.go(self.at - 1);
+                            return accept;
+                        }
+                        if event.text == Key.DownArrow {
+                            self.go(self.at + 1);
+                            return accept;
+                        }
+                        if event.text == Key.Home {
+                            self.go(0);
+                            return accept;
+                        }
+                        if event.text == Key.End {
+                            self.go(SettingsModel.nav.length - 1);
+                            return accept;
+                        }
+                        reject
+                    }
+
+                    nav-scroll := ScrollView {
+                        mouse-drag-pan-enabled: false;
+                        VerticalLayout {
+                            spacing: 2px;
+                            alignment: start;
+                            for entry[i] in SettingsModel.nav: NavItem {
+                                height: 36px;
+                                text: SettingsModel.pages[entry.page];
+                                indent: entry.indent ? 20px : 0px;
+                                icon: entry.page >= 12 ? (SettingsModel.plugin-pages[entry.page - 12].has-icon ? SettingsModel.plugin-pages[entry.page - 12].icon : Icons.puzzle) : [Icons.settings, Icons.screen, Icons.service, Icons.songs, Icons.bible, Icons.media, Icons.megaphone, Icons.web, Icons.sparkle, Icons.library, Icons.record, Icons.remote][entry.page];
+                                icon-size: entry.indent ? 16px : 18px;
+                                tint: entry.page >= 12 ? #8a5ad0 : [#60cdff, #4f8fd6, #2a978a, #d6409f, #5f9a37, #d98a2b, #d0514c, #8a5ad0, #c08a1e, #767a85, #8a5ad0, #8a5ad0][entry.page];
+                                selected: SettingsModel.page == entry.page;
+                                // Pages with nothing that matches the search
+                                // step back.
+                                opacity: SettingsModel.query == "" || SettingsModel.page-matches[entry.page] ? 1 : 0.4;
+                                focusable: false;
+                                ring: pages.has-focus && SettingsModel.page == entry.page;
+                                clicked => {
+                                    SettingsModel.page = entry.page;
+                                }
+                            }
+                        }
+
+                        NavPill {
+                            x: 0;
+                            item-y: pages.at * 38px;
+                            item-height: 36px;
+                        }
+                    }
+                }
+                }
+
+                page-scroll := ScrollView {
+                    horizontal-stretch: 1;
+                    content-y <=> SettingsModel.scroll-y;
+                    VerticalLayout {
+                        spacing: 12px;
+                        padding-right: FluentTheme.scroll-gutter;
+                        alignment: start;
+
+                        if !SettingsModel.any-match: Text {
+                            text: SettingsModel.no-match-text;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body;
+                            wrap: word-wrap;
+                        }
+
+                        // General.
+                        if SettingsModel.page == 0 && SettingsModel.shows(0): Card {
+                            heading: SettingsModel.ccli-heading;
+                            Row {
+                                label: SettingsModel.licence-label;
+                                help: SettingsModel.licence-hint;
+                                LineEdit {
+                                    text <=> SettingsModel.licence;
+                                    accessible-label: SettingsModel.licence-label;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 0 && SettingsModel.shows(1): Card {
+                            heading: SettingsModel.startup-heading;
+                            CheckBox {
+                                text: SettingsModel.reopen-text;
+                                checked <=> SettingsModel.reopen;
+                            }
+
+                            Check {
+                                text: SettingsModel.check-updates-text;
+                                help: SettingsModel.check-updates-hint;
+                                checked <=> SettingsModel.check-updates;
+                            }
+
+                            Check {
+                                text: SettingsModel.check-plugin-updates-text;
+                                help: SettingsModel.check-plugin-updates-hint;
+                                checked <=> SettingsModel.check-plugin-updates;
+                            }
+
+                            Check {
+                                text: SettingsModel.confirm-quit-text;
+                                checked <=> SettingsModel.confirm-quit;
+                            }
+                        }
+
+                        if SettingsModel.page == 0 && SettingsModel.shows(2): Card {
+                            heading: SettingsModel.working-heading;
+                            Row {
+                                label: SettingsModel.appearance-label;
+                                ComboBox {
+                                    width: 220px;
+                                    model: SettingsModel.appearances;
+                                    current-index <=> SettingsModel.appearance;
+                                    accessible-label: SettingsModel.appearance-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            if SettingsModel.window-backdrop-available: Check {
+                                text: SettingsModel.window-backdrop-text;
+                                help: SettingsModel.window-backdrop-hint;
+                                checked <=> SettingsModel.window-backdrop;
+                            }
+
+                            Row {
+                                label: SettingsModel.recent-services-label;
+                                NumberField {
+                                    minimum: 0;
+                                    maximum: 20;
+                                    value: SettingsModel.recent-services;
+                                    label: SettingsModel.recent-services-label;
+                                    edited(v) => {
+                                        SettingsModel.recent-services = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.message-seconds-label;
+                                help: SettingsModel.message-seconds-hint;
+                                NumberField {
+                                    minimum: 2;
+                                    maximum: 60;
+                                    value: SettingsModel.message-seconds;
+                                    unit: SettingsModel.seconds-unit;
+                                    label: SettingsModel.message-seconds-label;
+                                    edited(v) => {
+                                        SettingsModel.message-seconds = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Check {
+                                text: SettingsModel.search-as-you-type-text;
+                                checked <=> SettingsModel.search-as-you-type;
+                            }
+
+                            Check {
+                                text: SettingsModel.spelling-text;
+                                help: SettingsModel.spelling-hint;
+                                enabled: SettingsModel.spelling-available;
+                                checked <=> SettingsModel.spelling;
+                            }
+
+                            Row {
+                                label: SettingsModel.spelling-language-label;
+                                ComboBox {
+                                    width: 220px;
+                                    model: SettingsModel.spelling-languages;
+                                    current-index <=> SettingsModel.spelling-language;
+                                    enabled: SettingsModel.spelling-available && SettingsModel.spelling;
+                                    accessible-label: SettingsModel.spelling-language-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Check {
+                                text: SettingsModel.developer-mode-text;
+                                help: SettingsModel.developer-mode-hint;
+                                checked <=> SettingsModel.developer-mode;
+                            }
+                        }
+
+                        // Screens: where they are, and what each is for.
+                        if SettingsModel.page == 1 && SettingsModel.shows(3): ScreenArrangement { }
+
+                        if SettingsModel.page == 1 && SettingsModel.shows(3): Card {
+                            heading: ScreensModel.cards.length > 0 ? ScreensModel.cards[ScreensModel.selected].name : SettingsModel.screen-heading;
+                            ScreenRole { }
+
+                            HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: SettingsModel.identify-text;
+                                    clicked => {
+                                        SettingsModel.identify();
+                                    }
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 1 && SettingsModel.shows(4): Card {
+                            heading: SettingsModel.safe-heading;
+                            help: SettingsModel.safe-hint;
+                            // Two to a line where there is room.
+                            safe-grid := FlexboxLayout {
+                                spacing-horizontal: 24px;
+                                spacing-vertical: 10px;
+                                for edge[i] in SettingsModel.edges: Row {
+                                    label: edge;
+                                    label-width: 96px;
+                                    width: 240px;
+                                    NumberField {
+                                        minimum: 0;
+                                        maximum: 40;
+                                        value: SettingsModel.safe[i];
+                                        unit: "%";
+                                        label: edge;
+                                        edited(v) => {
+                                            SettingsModel.safe[i] = round(v);
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 1 && SettingsModel.shows(5): Card {
+                            heading: SettingsModel.logo-heading;
+                            help: SettingsModel.logo-hint;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SettingsModel.logo == "" ? SettingsModel.no-logo-text : SettingsModel.logo-name != "" ? SettingsModel.logo-name : SettingsModel.file-name(SettingsModel.logo);
+                                    color: SettingsModel.logo != "" ? FluentTheme.text : FluentTheme.text-faint;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Button {
+                                    text: SettingsModel.choose-text;
+                                    clicked => {
+                                        SettingsModel.choose-logo();
+                                    }
+                                }
+
+                                if SettingsModel.logo != "": Button {
+                                    text: SettingsModel.remove-text;
+                                    clicked => {
+                                        SettingsModel.logo = "";
+                                        SettingsModel.logo-name = "";
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.logo-fit-label;
+                                ComboBox {
+                                    width: 220px;
+                                    model: SettingsModel.logo-fits;
+                                    current-index <=> SettingsModel.logo-fit;
+                                    accessible-label: SettingsModel.logo-fit-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            // The colour around a logo shown whole.
+                            if SettingsModel.logo-fit == 2: Row {
+                                label: SettingsModel.logo-background-label;
+                                ColourPicker {
+                                    width: 220px;
+                                    label: SettingsModel.logo-background-label;
+                                    hex: SettingsModel.logo-background != "" ? SettingsModel.logo-background : "#ffffff";
+                                    picked(hex) => {
+                                        SettingsModel.logo-background = hex;
+                                    }
+                                    changed(hex) => {
+                                        SettingsModel.logo-background = hex;
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // Service.
+                        if SettingsModel.page == 2 && SettingsModel.shows(6): Card {
+                            heading: SettingsModel.service-name-heading;
+                            Row {
+                                label: SettingsModel.service-day-label;
+                                ComboBox {
+                                    width: 160px;
+                                    model: SettingsModel.service-days;
+                                    current-index <=> SettingsModel.service-day;
+                                    accessible-label: SettingsModel.service-day-label;
+                                }
+
+                                // The day it's made: at the time it's made.
+                                if SettingsModel.service-day < 7: Text {
+                                    text: SettingsModel.service-at-text;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                }
+
+                                if SettingsModel.service-day < 7: TimeField {
+                                    time-of-day: true;
+                                    value: max(0, SettingsModel.service-time-seconds);
+                                    empty: SettingsModel.service-time-seconds < 0;
+                                    clearable: true;
+                                    label: SettingsModel.service-day-label + " " + SettingsModel.service-at-text;
+                                    edited(v) => {
+                                        SettingsModel.service-time-seconds = v;
+                                    }
+                                    cleared => {
+                                        SettingsModel.service-time-seconds = -1;
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.service-name-label;
+                                help: SettingsModel.service-name-hint;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text <=> SettingsModel.service-name;
+                                    accessible-label: SettingsModel.service-name-label;
+                                }
+                            }
+
+                            // The name a service made now gets, as it is
+                            // typed.
+                            HorizontalLayout {
+                                padding-left: 182px;
+                                Text {
+                                    text: SettingsModel.service-name-example(SettingsModel.service-name, SettingsModel.service-day, ClockFormat.time-of-day(max(0, SettingsModel.service-time-seconds)));
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.caption;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                }
+                            }
+
+                            // Where Save service as… and Open service…
+                            // start.
+                            Row {
+                                label: SettingsModel.service-folder-label;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SettingsModel.service-folder-shown;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    accessible-role: text;
+                                }
+
+                                Button {
+                                    text: SettingsModel.choose-folder-text;
+                                    clicked => {
+                                        SettingsModel.choose-service-folder();
+                                    }
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 2 && SettingsModel.shows(7): Card {
+                            heading: SettingsModel.transitions-heading;
+                            Row {
+                                label: SettingsModel.item-transition-label;
+                                ComboBox {
+                                    width: 200px;
+                                    model: SettingsModel.item-transitions;
+                                    current-index <=> SettingsModel.item-transition;
+                                    accessible-label: SettingsModel.item-transition-label;
+                                }
+
+                                // Empty for the default length.
+                                NumberField {
+                                    enabled: SettingsModel.item-transition > 1;
+                                    value: SettingsModel.item-transition-seconds.is-float() ? SettingsModel.item-transition-seconds.to-float() : 0;
+                                    empty: !SettingsModel.item-transition-seconds.is-float();
+                                    can-clear: true;
+                                    minimum: 0.1;
+                                    maximum: 10;
+                                    step: 0.1;
+                                    decimals: 1;
+                                    unit: SettingsModel.seconds-unit;
+                                    label: SettingsModel.item-transition-label;
+                                    edited(v) => {
+                                        SettingsModel.item-transition-seconds = v.to-fixed(1);
+                                    }
+                                    cleared => {
+                                        SettingsModel.item-transition-seconds = "";
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 2 && SettingsModel.shows(8): Card {
+                            heading: SettingsModel.slides-heading;
+                            Row {
+                                label: SettingsModel.advance-label;
+                                // Empty for not moving on by itself.
+                                NumberField {
+                                    value: SettingsModel.advance.is-float() ? SettingsModel.advance.to-float() : 0;
+                                    empty: !SettingsModel.advance.is-float();
+                                    can-clear: true;
+                                    minimum: 0.5;
+                                    maximum: 3600;
+                                    step: 0.1;
+                                    decimals: 1;
+                                    unit: SettingsModel.seconds-unit;
+                                    label: SettingsModel.advance-label;
+                                    edited(v) => {
+                                        SettingsModel.advance = v.to-fixed(1);
+                                    }
+                                    cleared => {
+                                        SettingsModel.advance = "";
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.countdown-label;
+                                NumberField {
+                                    minimum: 1;
+                                    maximum: 180;
+                                    value: SettingsModel.countdown-minutes;
+                                    unit: SettingsModel.minutes-unit;
+                                    label: SettingsModel.countdown-label;
+                                    edited(v) => {
+                                        SettingsModel.countdown-minutes = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 2 && SettingsModel.shows(9): Card {
+                            heading: SettingsModel.live-heading;
+                            Row {
+                                label: SettingsModel.at-end-label;
+                                ComboBox {
+                                    width: 300px;
+                                    model: SettingsModel.at-end-choices;
+                                    current-index <=> SettingsModel.at-end;
+                                    accessible-label: SettingsModel.at-end-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            CheckBox {
+                                text: SettingsModel.unblank-go-live-text;
+                                checked <=> SettingsModel.unblank-go-live;
+                            }
+
+                            CheckBox {
+                                text: SettingsModel.unblank-click-text;
+                                checked <=> SettingsModel.unblank-click;
+                            }
+
+                            CheckBox {
+                                text: SettingsModel.preview-next-text;
+                                checked <=> SettingsModel.preview-next;
+                            }
+
+                            Row {
+                                label: SettingsModel.follow-label;
+                                ComboBox {
+                                    width: 300px;
+                                    model: SettingsModel.follow-choices;
+                                    current-index <=> SettingsModel.follow;
+                                    accessible-label: SettingsModel.follow-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 2 && SettingsModel.shows(10): Card {
+                            heading: SettingsModel.clicking-heading;
+                            CheckBox {
+                                text: SettingsModel.click-previews-text;
+                                checked <=> SettingsModel.click-previews;
+                            }
+
+                            Check {
+                                text: SettingsModel.double-click-live-text;
+                                help: SettingsModel.double-click-hint;
+                                checked <=> SettingsModel.double-click-live;
+                            }
+                        }
+
+                        // Songs.
+                        if SettingsModel.page == 3 && SettingsModel.shows(11): Card {
+                            heading: SettingsModel.theme-heading;
+                            Row {
+                                label: SettingsModel.theme-level-label;
+                                help: SettingsModel.theme-level-hints[SettingsModel.theme-level];
+                                ComboBox {
+                                    width: 160px;
+                                    model: SettingsModel.theme-levels;
+                                    current-index <=> SettingsModel.theme-level;
+                                    accessible-label: SettingsModel.theme-level-label;
+                                    accessible-description: SettingsModel.theme-level-hints[SettingsModel.theme-level];
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 3 && SettingsModel.shows(12): Card {
+                            heading: SettingsModel.words-heading;
+                            Check {
+                                text: SettingsModel.song-capitals-text;
+                                checked <=> SettingsModel.song-capitals;
+                            }
+
+                            Check {
+                                text: SettingsModel.update-service-text;
+                                checked <=> SettingsModel.update-service;
+                            }
+
+                            Check {
+                                text: SettingsModel.song-cover-text;
+                                help: SettingsModel.song-cover-hint;
+                                checked <=> SettingsModel.song-cover;
+                            }
+                        }
+
+                        if SettingsModel.page == 3 && SettingsModel.shows(13): Card {
+                            heading: SettingsModel.footer-heading;
+                            help: SettingsModel.footer-hint;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                footer-edit := FooterBox {
+                                    horizontal-stretch: 1;
+                                    height: 112px;
+                                    text <=> SettingsModel.footer;
+                                    label: SettingsModel.footer-label;
+                                    reset-request: SettingsModel.footer-reset-request;
+                                    standard: SettingsModel.footer-standard;
+                                    changed text => {
+                                        SettingsModel.footer-changed(self.text);
+                                    }
+                                    init => {
+                                        SettingsModel.footer-changed(self.text);
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    IconButton {
+                                        icon: Icons.reset;
+                                        text: SettingsModel.footer-reset-text;
+                                        enabled: !SettingsModel.footer-is-standard(SettingsModel.footer);
+                                        clicked => {
+                                            SettingsModel.ask-reset("footer");
+                                        }
+                                    }
+                                }
+                            }
+
+                            // The fields not yet in the template, which
+                            // add themselves to it.
+                            if SettingsModel.footer-fields.length > 0: FlexboxLayout {
+                                spacing: 6px;
+                                for field[i] in SettingsModel.footer-fields: FieldChip {
+                                    text: field;
+                                    data: SettingsModel.footer-field-data(i);
+                                    clicked => {
+                                        footer-edit.insert(SettingsModel.footer-tokens[i]);
+                                    }
+                                }
+                            }
+
+                            // The footer as a sample song shows it.
+                            Row {
+                                label: SettingsModel.footer-example-label;
+                                label-width: 80px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SettingsModel.footer-example(SettingsModel.footer, SettingsModel.licence);
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 3 && SettingsModel.shows(14): Card {
+                            heading: SettingsModel.chords-heading;
+                            Row {
+                                label: SettingsModel.chord-notation-label;
+                                help: SettingsModel.chord-notation-hint;
+                                ComboBox {
+                                    width: 220px;
+                                    model: SettingsModel.chord-notations;
+                                    current-index <=> SettingsModel.chord-notation;
+                                    accessible-label: SettingsModel.chord-notation-label;
+                                    accessible-description: SettingsModel.chord-notation-hint;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            CheckBox {
+                                text: SettingsModel.editor-chords-text;
+                                checked <=> SettingsModel.editor-chords;
+                            }
+                        }
+
+                        if SettingsModel.page == 3 && SettingsModel.shows(15): Card {
+                            heading: SettingsModel.section-colours-heading;
+
+                            FlexboxLayout {
+                                spacing-horizontal: 24px;
+                                spacing-vertical: 10px;
+                                for name[i] in SettingsModel.section-names: ColourRow {
+                                    width: 290px;
+                                    index: i;
+                                    name: name;
+                                    hex: SettingsModel.section-hexes[i];
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: SettingsModel.restore-defaults-text;
+                                    clicked => {
+                                        SettingsModel.ask-reset("section-colours");
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bibles.
+                        if SettingsModel.page == 4 && SettingsModel.shows(16): Card {
+                            heading: SettingsModel.verses-heading;
+                            Row {
+                                label: SettingsModel.manage-bibles-label;
+                                Button {
+                                    text: SettingsModel.manage-bibles-text;
+                                    clicked => {
+                                        SettingsModel.manage-bibles();
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.verse-layout-label;
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: SettingsModel.verse-layouts;
+                                    current-index <=> SettingsModel.verse-layout;
+                                    accessible-label: SettingsModel.verse-layout-label;
+                                }
+                            }
+
+                            CheckBox {
+                                text: SettingsModel.verse-numbers-text;
+                                checked <=> SettingsModel.verse-numbers;
+                            }
+
+                            // Shown, but off, without verse numbers, so
+                            // nothing below moves when they're switched.
+                            Row {
+                                label: SettingsModel.verse-brackets-label;
+                                ComboBox {
+                                    width: 120px;
+                                    enabled: SettingsModel.verse-numbers;
+                                    model: SettingsModel.bracket-styles;
+                                    current-index <=> SettingsModel.verse-brackets;
+                                    accessible-label: SettingsModel.verse-brackets-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            CheckBox {
+                                enabled: SettingsModel.verse-numbers;
+                                text: SettingsModel.new-chapters-text;
+                                checked <=> SettingsModel.new-chapters;
+                            }
+                        }
+
+                        // How references are written and read.
+                        if SettingsModel.page == 4 && SettingsModel.shows(17): Card {
+                            heading: SettingsModel.references-heading;
+                            help: SettingsModel.separators-hint;
+                            Row {
+                                label: SettingsModel.book-names-label;
+                                ComboBox {
+                                    width: 260px;
+                                    model: SettingsModel.book-name-choices;
+                                    current-index <=> SettingsModel.book-names;
+                                    accessible-label: SettingsModel.book-names-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.verse-separator-label;
+                                LineEdit {
+                                    width: 260px;
+                                    text <=> SettingsModel.verse-separator;
+                                    placeholder-text: SettingsModel.verse-separator-default;
+                                    accessible-label: SettingsModel.verse-separator-label;
+                                    accessible-description: SettingsModel.separators-hint;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.range-separator-label;
+                                LineEdit {
+                                    width: 260px;
+                                    text <=> SettingsModel.range-separator;
+                                    placeholder-text: SettingsModel.range-separator-default;
+                                    accessible-label: SettingsModel.range-separator-label;
+                                    accessible-description: SettingsModel.separators-hint;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.list-separator-label;
+                                LineEdit {
+                                    width: 260px;
+                                    text <=> SettingsModel.list-separator;
+                                    placeholder-text: SettingsModel.list-separator-default;
+                                    accessible-label: SettingsModel.list-separator-label;
+                                    accessible-description: SettingsModel.separators-hint;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.end-separator-label;
+                                LineEdit {
+                                    width: 260px;
+                                    text <=> SettingsModel.end-separator;
+                                    placeholder-text: SettingsModel.end-separator-default;
+                                    accessible-label: SettingsModel.end-separator-label;
+                                    accessible-description: SettingsModel.separators-hint;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // The reference line on Bible passages.
+                        if SettingsModel.page == 4 && SettingsModel.shows(18): Card {
+                            heading: SettingsModel.reference-heading;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                bible-reference-edit := FooterBox {
+                                    horizontal-stretch: 1;
+                                    height: 72px;
+                                    text <=> SettingsModel.bible-reference;
+                                    label: SettingsModel.reference-label;
+                                    reset-request: SettingsModel.bible-reference-reset-request;
+                                    standard: SettingsModel.bible-reference-standard;
+                                }
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    IconButton {
+                                        icon: Icons.reset;
+                                        text: SettingsModel.footer-reset-text;
+                                        enabled: SettingsModel.bible-reference != SettingsModel.bible-reference-standard;
+                                        clicked => {
+                                            SettingsModel.ask-reset("bible-reference");
+                                        }
+                                    }
+                                }
+                            }
+
+                            FlexboxLayout {
+                                spacing: 6px;
+                                for field[i] in SettingsModel.bible-footer-fields: FieldChip {
+                                    text: field;
+                                    clicked => {
+                                        bible-reference-edit.insert(SettingsModel.bible-footer-tokens[i]);
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.footer-example-label;
+                                label-width: 80px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SettingsModel.bible-reference-example(SettingsModel.bible-reference);
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                }
+                            }
+                        }
+
+                        // The footer on Bible passages.
+                        if SettingsModel.page == 4 && SettingsModel.shows(19): Card {
+                            heading: SettingsModel.footer-heading;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                bible-footer-edit := FooterBox {
+                                    horizontal-stretch: 1;
+                                    height: 72px;
+                                    text <=> SettingsModel.bible-footer;
+                                    label: SettingsModel.footer-label;
+                                    reset-request: SettingsModel.bible-footer-reset-request;
+                                    standard: SettingsModel.bible-footer-standard;
+                                }
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    IconButton {
+                                        icon: Icons.reset;
+                                        text: SettingsModel.footer-reset-text;
+                                        enabled: SettingsModel.bible-footer != SettingsModel.bible-footer-standard;
+                                        clicked => {
+                                            SettingsModel.ask-reset("bible-footer");
+                                        }
+                                    }
+                                }
+                            }
+
+                            FlexboxLayout {
+                                spacing: 6px;
+                                for field[i] in SettingsModel.bible-footer-fields: FieldChip {
+                                    text: field;
+                                    clicked => {
+                                        bible-footer-edit.insert(SettingsModel.bible-footer-tokens[i]);
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.footer-example-label;
+                                label-width: 80px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SettingsModel.bible-footer-example(SettingsModel.bible-footer);
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                }
+                            }
+                        }
+
+                        // Media.
+                        if SettingsModel.page == 5 && SettingsModel.shows(20): Card {
+                            heading: SettingsModel.sound-heading;
+                            Row {
+                                label: SettingsModel.sound-label;
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: SettingsModel.sounds;
+                                    current-index <=> SettingsModel.sound-index;
+                                    accessible-label: SettingsModel.sound-label;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.preview-sound-label;
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: SettingsModel.sounds;
+                                    current-index <=> SettingsModel.preview-sound-index;
+                                    accessible-label: SettingsModel.preview-sound-label;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 5 && SettingsModel.shows(21): Card {
+                            heading: SettingsModel.presentations-heading;
+                            Row {
+                                label: SettingsModel.apps-label;
+                                help: SettingsModel.apps-hint;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    CheckBox {
+                                        text: SettingsModel.powerpoint-text;
+                                        checked <=> SettingsModel.use-powerpoint;
+                                    }
+
+                                    if SettingsModel.keynote-offered: CheckBox {
+                                        text: SettingsModel.keynote-text;
+                                        checked <=> SettingsModel.use-keynote;
+                                    }
+
+                                    CheckBox {
+                                        text: SettingsModel.libreoffice-text;
+                                        checked <=> SettingsModel.use-libreoffice;
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.powerpoint-label;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 6px;
+                                    CheckBox {
+                                        text: SettingsModel.timings-text;
+                                        checked <=> SettingsModel.slide-timings;
+                                    }
+
+                                    CheckBox {
+                                        text: SettingsModel.presenter-text;
+                                        checked <=> SettingsModel.presenter-view;
+                                    }
+
+                                    if SettingsModel.windows: CheckBox {
+                                        text: SettingsModel.builds-text;
+                                        checked <=> SettingsModel.click-builds;
+                                    }
+
+                                    if SettingsModel.windows: CheckBox {
+                                        text: SettingsModel.audience-screen-text;
+                                        checked <=> SettingsModel.audience-screen;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Alerts.
+                        if SettingsModel.page == 6 && SettingsModel.shows(22): Card {
+                            heading: AlertStyleModel.look-heading;
+                            HorizontalLayout {
+                                alignment: start;
+                                AlertPreview { }
+                            }
+
+                            Row {
+                                label: AlertStyleModel.position-label;
+                                ComboBox {
+                                    width: 160px;
+                                    model: AlertStyleModel.positions;
+                                    current-index <=> AlertStyleModel.position;
+                                    accessible-label: AlertStyleModel.position-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: AlertStyleModel.text-colour-label;
+                                ColourPicker {
+                                    width: 220px;
+                                    label: AlertStyleModel.text-colour-label;
+                                    hex: AlertStyleModel.text-colour;
+                                    picked(hex) => {
+                                        AlertStyleModel.text-colour = hex;
+                                        AlertStyleModel.text-colour-edited(hex);
+                                    }
+                                    changed(hex) => {
+                                        AlertStyleModel.text-colour = hex;
+                                        AlertStyleModel.text-colour-edited(hex);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: AlertStyleModel.background-label;
+                                help: AlertStyleModel.background-hint;
+                                ColourPicker {
+                                    width: 220px;
+                                    label: AlertStyleModel.background-label;
+                                    hex: AlertStyleModel.background;
+                                    picked(hex) => {
+                                        AlertStyleModel.background = hex;
+                                        AlertStyleModel.background-edited(hex);
+                                    }
+                                    changed(hex) => {
+                                        AlertStyleModel.background = hex;
+                                        AlertStyleModel.background-edited(hex);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: AlertStyleModel.font-label;
+                                FontPicker {
+                                    width: 260px;
+                                    label: AlertStyleModel.font-label;
+                                    fonts: AlertStyleModel.fonts;
+                                    current: AlertStyleModel.font;
+                                    current-index: AlertStyleModel.font-index;
+                                    chosen(index, name) => {
+                                        AlertStyleModel.font = name;
+                                        AlertStyleModel.font-index = index;
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
+                                label: AlertStyleModel.size-label;
+                                NumberField {
+                                    minimum: 2;
+                                    maximum: 20;
+                                    value: AlertStyleModel.size;
+                                    unit: "%";
+                                    label: AlertStyleModel.size-label;
+                                    edited(v) => {
+                                        AlertStyleModel.size = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 6 && SettingsModel.shows(23): Card {
+                            heading: AlertStyleModel.timing-heading;
+                            CheckBox {
+                                text: AlertStyleModel.scroll-text;
+                                checked <=> AlertStyleModel.scroll;
+                            }
+
+                            if AlertStyleModel.scroll: Row {
+                                label: AlertStyleModel.repeat-label;
+                                NumberField {
+                                    minimum: 1;
+                                    maximum: 10;
+                                    value: AlertStyleModel.repeat;
+                                    label: AlertStyleModel.repeat-label;
+                                    edited(v) => {
+                                        AlertStyleModel.repeat = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            if !AlertStyleModel.scroll: Row {
+                                label: AlertStyleModel.seconds-label;
+                                help: AlertStyleModel.seconds-hint;
+                                NumberField {
+                                    minimum: 0;
+                                    maximum: 3600;
+                                    value: AlertStyleModel.seconds;
+                                    unit: SettingsModel.seconds-unit;
+                                    label: AlertStyleModel.seconds-label;
+                                    edited(v) => {
+                                        AlertStyleModel.seconds = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // Integrations.
+                        // Integrations: every integration, built in or added.
+                        if SettingsModel.page == 7 && SettingsModel.shows(29): integrations := VerticalLayout {
+                            property <bool> has-choice: SettingsModel.integration-selected >= 0 && SettingsModel.integration-selected < SettingsModel.integrations.length;
+                            property <IntegrationEntry> chosen: SettingsModel.integrations[SettingsModel.integration-selected];
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                spacing: 2px;
+                                alignment: start;
+                                IconButton {
+                                    icon: Icons.add;
+                                    label: SettingsModel.add-plugin-text;
+                                    text: self.label;
+                                    clicked => {
+                                        SettingsModel.add-plugin();
+                                    }
+                                }
+
+                                IconButton {
+                                    icon: Icons.refresh;
+                                    label: SettingsModel.check-plugin-updates-label;
+                                    text: self.label;
+                                    clicked => {
+                                        SettingsModel.check-plugin-updates-now();
+                                    }
+                                }
+
+                                ToolbarSeparator { }
+
+                                IconButton {
+                                    icon: Icons.power;
+                                    label: integrations.has-choice && integrations.chosen.on ? SettingsModel.turn-off-text : SettingsModel.turn-on-text;
+                                    text: self.label;
+                                    enabled: integrations.has-choice;
+                                    clicked => {
+                                        SettingsModel.integration-toggled(SettingsModel.integration-selected, !integrations.chosen.on);
+                                    }
+                                }
+
+                                IconButton {
+                                    icon: Icons.settings;
+                                    text: SettingsModel.configure-text;
+                                    enabled: integrations.has-choice && integrations.chosen.page >= 0;
+                                    clicked => {
+                                        SettingsModel.page = integrations.chosen.page;
+                                    }
+                                }
+
+                                IconButton {
+                                    icon: Icons.folder;
+                                    text: integrations.chosen.built-in ? SettingsModel.built-in-folder-text : SettingsModel.show-folder-text;
+                                    enabled: integrations.has-choice && !integrations.chosen.built-in;
+                                    clicked => {
+                                        SettingsModel.show-integration-folder(SettingsModel.integration-selected);
+                                    }
+                                }
+
+                                IconButton {
+                                    icon: Icons.remove;
+                                    text: integrations.chosen.built-in ? SettingsModel.built-in-remove-text : SettingsModel.remove-integration-text;
+                                    enabled: integrations.has-choice && !integrations.chosen.built-in;
+                                    clicked => {
+                                        SettingsModel.remove-integration(SettingsModel.integration-selected);
+                                    }
+                                }
+                            }
+
+                            DataTable {
+                                height: 160px;
+                                columns: SettingsModel.integration-columns;
+                                rows: SettingsModel.integration-rows;
+                                widths <=> SettingsModel.integration-widths;
+                                selected <=> SettingsModel.integration-selected;
+                                selectable: true;
+                                label: SettingsModel.integrations-heading;
+                                row-activated(row) => {
+                                    if row >= 0 && row < SettingsModel.integrations.length && SettingsModel.integrations[row].page >= 0 {
+                                        SettingsModel.page = SettingsModel.integrations[row].page;
+                                    }
+                                }
+                            }
+                        }
+
+                        // An added plugin's page.
+                        if SettingsModel.page >= 12 && SettingsModel.page - 12 < SettingsModel.plugin-pages.length: plugin-page := VerticalLayout {
+                            property <int> at: SettingsModel.page - 12;
+                            property <PluginPage> shown: SettingsModel.plugin-pages[self.at];
+                            spacing: 12px;
+
+                            if plugin-page.shown.update != "": InfoBar {
+                                text: plugin-page.shown.update;
+                                action-text: SettingsModel.plugin-update-action-text;
+                                action => {
+                                    SettingsModel.plugin-update(plugin-page.at);
+                                }
+                            }
+
+                            ActionCard {
+                                ToggleRow {
+                                    icon: plugin-page.shown.has-icon ? plugin-page.shown.icon : Icons.puzzle;
+                                    title: plugin-page.shown.name;
+                                    detail: plugin-page.shown.description;
+                                    checked: plugin-page.shown.on;
+                                    toggled(on) => {
+                                        SettingsModel.plugin-toggled(plugin-page.at, on);
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                Text {
+                                    text: plugin-page.shown.details;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                if plugin-page.shown.website != "": Link {
+                                    text: SettingsModel.plugin-website-text;
+                                    clicked => {
+                                        SettingsModel.plugin-website(plugin-page.at);
+                                    }
+                                }
+                            }
+
+                            if plugin-page.shown.settings.length > 0: Card {
+                                heading: SettingsModel.plugin-settings-heading;
+                                for setting[i] in plugin-page.shown.settings: VerticalLayout {
+                                    if setting.kind == "toggle": Check {
+                                        text: setting.title;
+                                        help: setting.help;
+                                        enabled: plugin-page.shown.on;
+                                        checked: setting.on;
+                                        changed checked => {
+                                            SettingsModel.plugin-setting-on(plugin-page.at, i, self.checked);
+                                        }
+                                    }
+                                    if setting.kind == "text": Row {
+                                        label: setting.title;
+                                        help: setting.help;
+                                        LineEdit {
+                                            enabled: plugin-page.shown.on;
+                                            text: setting.text;
+                                            accessible-label: setting.title;
+                                            edited(text) => {
+                                                SettingsModel.plugin-setting-text(plugin-page.at, i, text);
+                                            }
+                                        }
+                                    }
+                                    if setting.kind == "choice": Row {
+                                        label: setting.title;
+                                        help: setting.help;
+                                        ComboBox {
+                                            width: 220px;
+                                            enabled: plugin-page.shown.on;
+                                            model: setting.choices;
+                                            current-index: setting.chosen;
+                                            accessible-label: setting.title;
+                                            selected => {
+                                                SettingsModel.plugin-setting-choice(plugin-page.at, i, self.current-index);
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    if setting.kind == "number": Row {
+                                        label: setting.title;
+                                        help: setting.help;
+                                        NumberField {
+                                            enabled: plugin-page.shown.on;
+                                            value: setting.number;
+                                            minimum: setting.minimum;
+                                            maximum: setting.maximum;
+                                            decimals: setting.decimals;
+                                            label: setting.title;
+                                            edited(value) => {
+                                                SettingsModel.plugin-setting-number(plugin-page.at, i, value);
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // OBS.
+                        if SettingsModel.page == 10 && SettingsModel.shows(24): Card {
+                            heading: SettingsModel.obs-heading;
+                            help: SettingsModel.obs-help;
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.record;
+                                    title: SettingsModel.obs-heading;
+                                    detail: SettingsModel.obs-on-detail;
+                                    checked: SettingsModel.obs-on;
+                                    toggled(on) => {
+                                        SettingsModel.set-obs-on(on);
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.obs-address-label;
+                                LineEdit {
+                                    enabled: SettingsModel.obs-on;
+                                    text <=> SettingsModel.obs-address;
+                                    placeholder-text: SettingsModel.obs-address-hint;
+                                    accessible-label: SettingsModel.obs-address-label;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.obs-password-label;
+                                LineEdit {
+                                    enabled: SettingsModel.obs-on;
+                                    input-type: password;
+                                    text <=> SettingsModel.obs-password;
+                                    placeholder-text: SettingsModel.obs-password-hint;
+                                    accessible-label: SettingsModel.obs-password-label;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.obs-source-label;
+                                help: SettingsModel.obs-source-help;
+                                LineEdit {
+                                    enabled: SettingsModel.obs-on;
+                                    text <=> SettingsModel.obs-source;
+                                    accessible-label: SettingsModel.obs-source-label;
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 10 && SettingsModel.shows(30): Card {
+                            heading: SettingsModel.obs-scenes-heading;
+                            help: SettingsModel.obs-scenes-help;
+                            for label[i] in SettingsModel.obs-scene-labels: Row {
+                                label: label;
+                                LineEdit {
+                                    enabled: SettingsModel.obs-on;
+                                    text: SettingsModel.obs-scenes[i];
+                                    accessible-label: label;
+                                    edited(text) => {
+                                        SettingsModel.obs-scene-edited(i, text);
+                                    }
+                                }
+                            }
+                        }
+
+                        // Remote access.
+                        if SettingsModel.page == 11 && SettingsModel.shows(25): Card {
+                            heading: SettingsModel.remote-heading;
+                            help: AccessModel.intro;
+                            AccessPanel { }
+                        }
+
+                        // Language model.
+                        if SettingsModel.page == 8 && SettingsModel.shows(27): Card {
+                            heading: SettingsModel.lm-heading;
+                            ActionCard {
+                                ToggleRow {
+                                    title: SettingsModel.lm-use-text;
+                                    checked: SettingsModel.lm-on;
+                                    toggled(on) => {
+                                        SettingsModel.lm-on = on;
+                                    }
+                                    HelpButton {
+                                        y: (parent.height - self.height) / 2;
+                                        height: self.preferred-height;
+                                        text: SettingsModel.lm-use-help;
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.lm-model-label;
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        ComboBox {
+                                            width: 220px;
+                                            enabled: SettingsModel.lm-on && !SettingsModel.lm-downloading;
+                                            model: SettingsModel.lm-models;
+                                            current-index <=> SettingsModel.lm-model;
+                                            accessible-label: SettingsModel.lm-model-label;
+                                            selected => {
+                                                SettingsModel.lm-model-chosen(self.current-index);
+                                            }
+                                        }
+
+                                        if SettingsModel.lm-model == 1: Button {
+                                            text: SettingsModel.lm-choose-text;
+                                            enabled: SettingsModel.lm-on && !SettingsModel.lm-downloading;
+                                            clicked => {
+                                                SettingsModel.lm-choose-file();
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+
+                                    if SettingsModel.lm-model == 1 && SettingsModel.lm-custom-file != "": Text {
+                                        text: SettingsModel.lm-custom-name;
+                                        color: SettingsModel.lm-on ? FluentTheme.text : FluentTheme.text-muted;
+                                        font-size: TypeScale.body;
+                                        overflow: elide;
+                                        accessible-label: SettingsModel.lm-custom-file;
+                                    }
+
+                                    if !SettingsModel.lm-downloading && SettingsModel.lm-status != "": Text {
+                                        text: SettingsModel.lm-status;
+                                        color: SettingsModel.lm-problem && SettingsModel.lm-on ? FluentTheme.critical : FluentTheme.text-muted;
+                                        font-size: TypeScale.caption;
+                                        wrap: word-wrap;
+                                    }
+
+                                    if SettingsModel.lm-downloading: VerticalLayout {
+                                        spacing: 4px;
+                                        ProgressIndicator {
+                                            height: 4px;
+                                            progress: SettingsModel.lm-progress;
+                                        }
+
+                                        Text {
+                                            text: SettingsModel.lm-progress-text;
+                                            color: FluentTheme.text-muted;
+                                            font-size: TypeScale.caption;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        if SettingsModel.lm-downloading: Button {
+                                            text: SettingsModel.lm-cancel-text;
+                                            clicked => {
+                                                SettingsModel.lm-cancel();
+                                            }
+                                        }
+
+                                        if !SettingsModel.lm-downloading && SettingsModel.lm-can-download: Button {
+                                            text: SettingsModel.lm-download-text;
+                                            primary: true;
+                                            enabled: SettingsModel.lm-on;
+                                            clicked => {
+                                                SettingsModel.lm-download();
+                                            }
+                                        }
+
+                                        if !SettingsModel.lm-downloading && SettingsModel.lm-can-remove: Button {
+                                            text: SettingsModel.lm-remove-text;
+                                            clicked => {
+                                                SettingsModel.lm-remove();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if SettingsModel.page == 8 && SettingsModel.shows(28): Card {
+                            heading: SettingsModel.lm-import-heading;
+                            Row {
+                                label: SettingsModel.lm-instructions-label;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    TextEdit {
+                                        height: 168px;
+                                        enabled: SettingsModel.lm-on;
+                                        wrap: word-wrap;
+                                        font-size: TypeScale.body-compact;
+                                        text <=> SettingsModel.lm-instructions;
+                                        accessible-label: SettingsModel.lm-instructions-label;
+                                    }
+
+                                    if SettingsModel.lm-instructions != SettingsModel.lm-default-instructions: HorizontalLayout {
+                                        alignment: start;
+                                        Link {
+                                            text: SettingsModel.lm-reset-text;
+                                            enabled: SettingsModel.lm-on;
+                                            clicked => {
+                                                SettingsModel.ask-reset("lm-instructions");
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.lm-spelling-label;
+                                help: SettingsModel.lm-spelling-help;
+                                Text {
+                                    height: 32px;
+                                    text: SettingsModel.lm-language;
+                                    color: SettingsModel.lm-on ? FluentTheme.text : FluentTheme.text-muted;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Row {
+                                label: SettingsModel.lm-separator-label;
+                                HorizontalLayout {
+                                    alignment: start;
+                                    ComboBox {
+                                        width: 220px;
+                                        enabled: SettingsModel.lm-on;
+                                        model: SettingsModel.lm-separators;
+                                        current-index <=> SettingsModel.lm-separator;
+                                        accessible-label: SettingsModel.lm-separator-label;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Libraries.
+                        if SettingsModel.page == 9 && SettingsModel.shows(26): Card {
+                            heading: SettingsModel.library-heading;
+                            // The table grows to fill the page; on a short
+                            // window the page scrolls to the library's
+                            // settings below it.
+                            min-height: max(page-scroll.visible-height - 12px, 380px, libraries-table.min-height + 72px);
+                            libraries-table := LibrariesTable { }
+                        }
+                    }
+                }
+            }
+
+    DialogFooter {
+        DialogButton {
+            text: SettingsModel.reset-text;
+            clicked => {
+                SettingsModel.ask-reset("all");
+            }
+        }
+
+        DialogButton {
+            text: SettingsModel.export-text;
+            clicked => {
+                SettingsModel.export-settings();
+            }
+        }
+
+        DialogButton {
+            text: SettingsModel.import-text;
+            clicked => {
+                SettingsModel.import-settings();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: SettingsModel.cancel-text;
+            clicked => {
+                SettingsModel.cancel();
+            }
+        }
+
+        DialogButton {
+            text: SettingsModel.ok-text;
+            primary: true;
+            clicked => {
+                SettingsModel.accept();
+            }
+        }
+    }
+}
+
+// Opal Presenter › About Opal Presenter, which also checks for a newer
+// version (Help › Check for updates… opens it checking). The result shows
+// in an InfoBar under the licence: checking, up to date, a newer version
+// with a link to its download page, or why it couldn't check.
+export global AboutModel {
+    in-out property <bool> open;
+    // The window's title ("About Opal Presenter").
+    in property <string> heading;
+    in property <string> name;
+    in property <string> version;
+    in property <string> summary;
+    in property <string> licence;
+    in property <string> close-text;
+    in property <string> check-text;
+    // The check is under way: the button waits until it answers.
+    in property <bool> checking;
+    // What the check found, or empty before one.
+    in property <string> update-text;
+    in property <InfoSeverity> update-severity;
+    // "Open the download page" when there is a newer version.
+    in property <string> update-action;
+    callback check();
+    callback download();
+}
+
+export component AboutDialog inherits DialogFrame {
+    label: AboutModel.heading;
+    max-card-width: 480px;
+    fit: true;
+    return-accepts: true;
+    dismissed => {
+        AboutModel.open = false;
+    }
+    accepted => {
+        AboutModel.open = false;
+    }
+
+    DialogHeader {
+        title: AboutModel.heading;
+    }
+
+    DialogBody {
+        // The app's icon is drawn plain, beside its name and version.
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            Image {
+                source: @image-url("../../../packaging/icons/opal-presenter-256.png");
+                width: 56px;
+                height: 56px;
+                accessible-role: none;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: AboutModel.name;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.subtitle;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: AboutModel.version;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body-compact;
+                }
+            }
+        }
+
+        Text {
+            text: AboutModel.summary;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: AboutModel.licence;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            wrap: word-wrap;
+        }
+
+        // Slint's own attribution: Opal uses Slint under its royalty-free
+        // licence, which asks for this in the About dialog.
+        AboutSlint {
+            height: self.min-height;
+        }
+
+        InfoBar {
+            text: AboutModel.update-text;
+            severity: AboutModel.update-severity;
+            action-text: AboutModel.update-action;
+            action => {
+                AboutModel.download();
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: AboutModel.check-text;
+            enabled: !AboutModel.checking;
+            clicked => {
+                AboutModel.check();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: AboutModel.close-text;
+            primary: true;
+            clicked => {
+                AboutModel.open = false;
+            }
+        }
+    }
+}

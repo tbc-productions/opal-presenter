@@ -1,0 +1,95 @@
+// The user guide's window (Help › User guide, F1): the guide's pages in a
+// web view, under a strip of Opal's own with Back and Forward. The web view
+// is a native view laid over the window below the strip, so nothing here
+// may reach into the page's area.
+
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { Icons } from "icons.slint";
+import { HelpTips, IconButton, Toolbar } from "@opal-fluent/widgets.slint";
+
+export global GuideModel {
+    in property <string> window-title;
+    in property <string> back-label;
+    in property <string> forward-label;
+    in property <string> browser-label;
+    // Whether there is a page to go back or forward to.
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    callback back();
+    callback forward();
+    // The page shown, in the computer's web browser.
+    callback open-in-browser();
+    // The window was resized: the page is laid under the strip again.
+    callback layout-changed();
+}
+
+export component GuideWindow inherits Window {
+    title: GuideModel.window-title;
+    // The app icon, as the operator window has it (see `DockWindow`).
+    icon: FluentTheme.dark ? @image-url("../../../packaging/icons/opal-presenter-mono-on-dark.png") : @image-url("../../../packaging/icons/opal-presenter-mono-on-light.png");
+    default-font-family: TypeScale.family;
+    default-font-size: TypeScale.body;
+    preferred-width: 960px;
+    preferred-height: 720px;
+    min-width: 400px;
+    min-height: 300px;
+    background: FluentTheme.panel;
+
+    // Where the page starts: under the strip and its divider.
+    out property <length> page-top: strip.height + 1px;
+    init => {
+        HelpTips.window-width = self.width;
+    }
+    changed width => {
+        HelpTips.window-width = self.width;
+        GuideModel.layout-changed();
+    }
+    changed height => {
+        GuideModel.layout-changed();
+    }
+
+    // The page covers everything under the strip, Slint's tooltips
+    // included, so the buttons' tips show beside them.
+    strip := Toolbar {
+        y: 0;
+        width: root.width;
+        background: FluentTheme.strip;
+        IconButton {
+            icon: Icons.back;
+            text: GuideModel.back-label;
+            enabled: GuideModel.can-go-back;
+            tip-beside: true;
+            clicked => {
+                GuideModel.back();
+            }
+        }
+
+        IconButton {
+            icon: Icons.forward;
+            text: GuideModel.forward-label;
+            enabled: GuideModel.can-go-forward;
+            tip-beside: true;
+            clicked => {
+                GuideModel.forward();
+            }
+        }
+
+        Rectangle { }
+
+        IconButton {
+            icon: Icons.web;
+            text: GuideModel.browser-label;
+            tip-beside: true;
+            clicked => {
+                GuideModel.open-in-browser();
+            }
+        }
+    }
+
+    Rectangle {
+        y: strip.height;
+        width: root.width;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}

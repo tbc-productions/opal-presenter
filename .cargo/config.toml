@@ -1,0 +1,11 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+# Link with the LLD linker that ships with Rust, rather than Microsoft's
+# link.exe: it is several times faster with large debug builds, which matters
+# most for the test programs. It still uses the Visual Studio libraries.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+
+[target.aarch64-pc-windows-msvc]
+linker = "rust-lld"

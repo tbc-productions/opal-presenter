@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<title>Opal Presenter</title>
+<defs>
+<linearGradient id="tile" x1="0" y1="1" x2="1" y2="0">
+  <stop offset="0" stop-color="#0B6FD6"/>
+  <stop offset=".55" stop-color="#3E4BE8"/>
+  <stop offset="1" stop-color="#7B3FEE"/>
+</linearGradient>
+</defs>
+<rect x="1" y="1" width="30" height="30" rx="7" fill="url(#tile)"/>
+<path d="M7.01 24.94L7.92 4.88A3.88 1.63 13 0 1 15.47 6.63L7.49 25.06Z" fill="#FFFFFF"/>
+<path d="M7.07 24.82L18.48 8.29A3.88 1.63 45 0 1 23.96 13.77L7.43 25.18Z" fill="#FFFFFF"/>
+<path d="M7.19 24.76L25.62 16.78A3.88 1.63 77 0 1 27.37 24.33L7.31 25.24Z" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,14 @@
+Icons bundled with the shared Fluent controls
+=============================================
+
+These icons are Microsoft's Fluent UI System Icons, a separate work
+distributed under the MIT License, which allows it to be bundled with any
+software, as long as the copyright notice and licence travel with it. The
+licence text is in LICENSE-MIT.txt.
+
+Fluent UI System Icons
+  Copyright (c) 2020 Microsoft Corporation
+  Licence: MIT. See LICENSE-MIT.txt.
+  Source: https://github.com/microsoft/fluentui-system-icons (main branch,
+  fetched 2026-11-30), the 24-pixel SVGs under assets/<Icon Name>/SVG/,
+  unchanged. Only the icons the controls draw are bundled.

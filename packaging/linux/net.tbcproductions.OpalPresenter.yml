@@ -1,0 +1,70 @@
+# Opal Presenter's Flatpak. `cargo xtask dist` builds it with
+# flatpak-builder and writes a single-file bundle (.flatpak).
+#
+# GStreamer, its plugins and the extra codecs (H.264 and the like, in the
+# runtime's codecs-extra extension, installed with the runtime) all come
+# from the Freedesktop runtime. pdfium is the one library Opal brings.
+#
+# The Rust build fetches its crates and the pinned toolchain over the
+# network, so this manifest suits our own releases, not Flathub (which builds
+# offline from a list of every crate).
+app-id: net.tbcproductions.OpalPresenter
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: opal-presenter
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all # the GPU, cameras and capture devices
+  - --socket=pulseaudio
+  # OBS, SongSelect, Bible downloads, the update check, and remotes and
+  # assistants on the network.
+  - --share=network
+  # Libraries are ordinary folders, often in Dropbox or OneDrive folders.
+  - --filesystem=home
+
+modules:
+  - name: pdfium
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 lib/libpdfium.so /app/lib/libpdfium.so
+      - install -Dm644 LICENSE /app/share/licenses/net.tbcproductions.OpalPresenter/pdfium/LICENSE
+    sources:
+      - type: archive
+        url: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8125/pdfium-linux-x64.tgz
+        sha256: e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659
+        strip-components: 0
+
+  - name: opal-presenter
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/opal-presenter/.cargo-home
+        RUSTUP_HOME: /run/build/opal-presenter/.rustup-home
+    build-commands:
+      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+      # Installs the toolchain pinned in rust-toolchain.toml.
+      - .cargo-home/bin/rustup toolchain install
+      - .cargo-home/bin/cargo build --release --locked -p opal-presenter -p opal-mcp-stdio --features opal-presenter/video
+      - install -Dm755 target/release/opal-presenter /app/bin/opal-presenter
+      - install -Dm755 target/release/opal-mcp-stdio /app/bin/opal-mcp-stdio
+      - install -Dm644 packaging/linux/net.tbcproductions.OpalPresenter.desktop /app/share/applications/net.tbcproductions.OpalPresenter.desktop
+      - install -Dm644 packaging/linux/net.tbcproductions.OpalPresenter.metainfo.xml /app/share/metainfo/net.tbcproductions.OpalPresenter.metainfo.xml
+      - install -Dm644 packaging/linux/net.tbcproductions.OpalPresenter.mime.xml /app/share/mime/packages/net.tbcproductions.OpalPresenter.xml
+      - install -Dm644 packaging/icons/opal-presenter-128.png /app/share/icons/hicolor/128x128/apps/net.tbcproductions.OpalPresenter.png
+      - install -Dm644 packaging/icons/opal-presenter-256.png /app/share/icons/hicolor/256x256/apps/net.tbcproductions.OpalPresenter.png
+      - install -Dm644 packaging/icons/opal-presenter-512.png /app/share/icons/hicolor/512x512/apps/net.tbcproductions.OpalPresenter.png
+      - install -Dm644 LICENSE /app/share/licenses/net.tbcproductions.OpalPresenter/LICENSE
+      - .cargo-home/bin/cargo xtask notices "/app/share/licenses/net.tbcproductions.OpalPresenter/Third-party licences.txt"
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - dist
+          - .git
+          - .claude

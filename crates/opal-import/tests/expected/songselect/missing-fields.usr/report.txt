@@ -1,0 +1,4 @@
+format: songselect-usr
+item: 01-only-words-no-title.opal from <fixtures>/missing-fields.usr
+warning: import-warning-invalid-ccli {value=00x} | <fixtures>/missing-fields.usr (Only words, no title) /core/ccli: `00x` is not a CCLI song number; it was kept as metadata
+warning: import-warning-invalid-key {value=H} | <fixtures>/missing-fields.usr (Only words, no title) /core/key: `H` is not a key Opal understands; it was kept as metadata

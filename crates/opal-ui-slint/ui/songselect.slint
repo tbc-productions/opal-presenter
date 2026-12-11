@@ -1,0 +1,78 @@
+// The SongSelect window (Songs › New › From SongSelect…): CCLI's site in a
+// web view, under a bar of Opal's own. The bar tells the user how to
+// download the song on a song's page, and how the last download's import
+// went. The web view is a native view laid over the window below the bar,
+// so nothing here may reach into the page's area.
+
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+
+export global SongSelectModel {
+    in property <string> window-title;
+    // How to download the song on the page shown. Empty for none.
+    in property <string> hint;
+    // How the last download's import went, in place of the hint until it
+    // goes. Empty for none.
+    in property <string> result;
+    in property <bool> result-is-error;
+    // The window was resized, or the bar came, went or changed height:
+    // the page is laid under the bar again.
+    callback layout-changed();
+    callback dismiss-result();
+}
+
+export component SongSelectWindow inherits Window {
+    title: SongSelectModel.window-title;
+    // The app icon, as the operator window has it (see `DockWindow`).
+    icon: FluentTheme.dark ? @image-url("../../../packaging/icons/opal-presenter-mono-on-dark.png") : @image-url("../../../packaging/icons/opal-presenter-mono-on-light.png");
+    default-font-family: TypeScale.family;
+    default-font-size: TypeScale.body;
+    preferred-width: 1100px;
+    preferred-height: 800px;
+    min-width: 480px;
+    min-height: 360px;
+    background: FluentTheme.panel;
+
+    property <bool> has-result: SongSelectModel.result != "";
+    property <bool> bar-shown: root.has-result || SongSelectModel.hint != "";
+    // Where the page starts: under the bar and its divider, or at the top.
+    out property <length> page-top: root.bar-shown ? strip.preferred-height + 1px : 0px;
+    changed page-top => {
+        SongSelectModel.layout-changed();
+    }
+    changed width => {
+        SongSelectModel.layout-changed();
+    }
+    changed height => {
+        SongSelectModel.layout-changed();
+    }
+
+    if root.bar-shown: Rectangle {
+        y: 0;
+        width: root.width;
+        height: root.page-top;
+        background: FluentTheme.strip;
+
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+    }
+
+    strip := VerticalLayout {
+        y: 0;
+        width: root.width;
+        height: root.bar-shown ? self.preferred-height : 0px;
+        visible: root.bar-shown;
+        padding: 8px;
+        InfoBar {
+            severity: !root.has-result ? InfoSeverity.informational : SongSelectModel.result-is-error ? InfoSeverity.error : InfoSeverity.success;
+            text: root.has-result ? SongSelectModel.result : SongSelectModel.hint;
+            dismissible: root.has-result;
+            dismissed => {
+                SongSelectModel.dismiss-result();
+            }
+        }
+    }
+}

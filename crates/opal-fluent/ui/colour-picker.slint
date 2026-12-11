@@ -1,0 +1,672 @@
+// The colour picker, used wherever a colour is chosen: a wide swatch
+// filled with the colour and showing it as #rrggbb, with a picker button
+// at its right. Either opens a flyout under it: a row of named colours
+// when the app gives some, a square of the hue's shades (saturation
+// across, brightness up), a hue bar, the colour as hex and as red, green
+// and blue, and OK and Cancel. The colour applies as it changes
+// (`changed`), so what it colours follows the drag; OK, Return or a click
+// elsewhere keeps it (`picked` on OK and Return), and Cancel or Escape
+// puts back the colour it had when the flyout opened.
+//
+// The square and the bar take the keyboard too: the arrow keys move
+// their marks (ten times as far with Shift).
+//
+// Rust fills `ColourTools`: it reads typed hex, and holds the words.
+
+import { Button, LineEdit } from "std-widgets.slint";
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { FocusRing, NumberField } from "widgets.slint";
+
+// A colour read from text: `ok` is false when the text isn't a colour.
+export struct ParsedColour {
+    ok: bool,
+    colour: color,
+}
+
+// A colour with a name, offered at the top of the flyout.
+export struct NamedSwatch {
+    name: string,
+    hex: string,
+}
+
+export global ColourTools {
+    // Reads "#rrggbb" (or "rrggbb", "#rgb").
+    pure callback parse(text: string) -> ParsedColour;
+    in property <string> choose-label;
+    in property <string> shade-label;
+    in property <string> hue-label;
+    in property <string> hex-label;
+    in property <string> red-label;
+    in property <string> green-label;
+    in property <string> blue-label;
+    in property <string> select-text;
+    in property <string> cancel-text;
+    // What an empty colour reads as, such as "None".
+    in property <string> none-text;
+    // The heading over the named colours.
+    in property <string> swatches-label;
+}
+
+// A short label before a field in the flyout.
+component Caption inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body-compact;
+    vertical-alignment: center;
+}
+
+export component ColourPicker inherits Rectangle {
+    // The colour as "#rrggbb"; empty for none.
+    in property <string> hex;
+    // What the colour is for, for screen readers.
+    in property <string> label;
+    in property <bool> enabled: true;
+    // Opens the flyout above the field, for one near the window's foot.
+    in property <bool> above;
+    // Offers None in the flyout, which gives back an empty colour (the
+    // theme's own, say).
+    in property <bool> can-clear;
+    // A toolbar button instead of a swatch: `icon`, with the colour as a
+    // bar under it, and its own tooltip.
+    in property <image> icon;
+    in property <bool> compact;
+    // Named colours to offer first; choosing one sends `picked-swatch`
+    // and closes the flyout.
+    in property <[NamedSwatch]> swatches;
+    // The name of the colour shown, when it is one of the swatches: the
+    // field reads "name · #rrggbb".
+    in property <string> name;
+    // The colour as it changes in the flyout, and when Cancel or Escape
+    // puts back the one it opened with.
+    callback changed(hex: string);
+    // The colour kept, on OK or Return.
+    callback picked(hex: string);
+    callback picked-swatch(index: int);
+
+    // The colour when the flyout opened, for Cancel and Escape.
+    property <string> opened-hex;
+    // Whether the flyout is open and sending changes.
+    property <bool> live;
+
+    property <ParsedColour> current: ColourTools.parse(root.hex);
+    property <color> colour: root.current.ok ? root.current.colour : transparent;
+    // Dark ink on light colours, light on dark.
+    property <bool> light: !root.current.ok ? !FluentTheme.dark : 0.299 * root.colour.red + 0.587 * root.colour.green + 0.114 * root.colour.blue > 150;
+
+    // The colour being chosen in the flyout: hue 0 to 360, the others 0
+    // to 1.
+    property <float> hue;
+    property <float> saturation;
+    property <float> brightness;
+    property <color> draft: hsv(root.hue, root.saturation, root.brightness);
+    property <string> draft-hex: root.to-hex(root.draft);
+    // What the hex field shows: the draft, or what is being typed.
+    property <string> hex-text;
+    property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+
+    pure function two(n: int) -> string {
+        root.digits[floor(n / 16)] + root.digits[mod(n, 16)]
+    }
+    pure function to-hex(c: color) -> string {
+        "#" + root.two(c.red) + root.two(c.green) + root.two(c.blue)
+    }
+
+    // Takes `c` as the draft. A grey has no hue of its own, so it keeps
+    // the hue the bar is on.
+    function take(c: color) {
+        let parts = c.to-hsv();
+        if parts.saturation > 0 && parts.value > 0 {
+            root.hue = parts.hue;
+        }
+        root.saturation = parts.saturation;
+        root.brightness = parts.value;
+        root.hex-text = root.to-hex(c);
+    }
+
+    function open() {
+        if !root.enabled {
+            return;
+        }
+        root.live = false;
+        root.take(root.current.ok ? root.current.colour : #ffffff);
+        root.opened-hex = root.hex;
+        root.live = true;
+        popup.show();
+    }
+
+    function select() {
+        root.live = false;
+        popup.close();
+        if root.draft-hex != root.opened-hex.to-lowercase() {
+            root.picked(root.draft-hex);
+        }
+    }
+
+    function cancel() {
+        root.live = false;
+        popup.close();
+        if root.hex.to-lowercase() != root.opened-hex.to-lowercase() {
+            root.changed(root.opened-hex);
+        }
+    }
+
+    // Applies as it goes.
+    changed draft-hex => {
+        if root.live && root.draft-hex != root.hex.to-lowercase() {
+            root.changed(root.draft-hex);
+        }
+    }
+
+    min-width: root.compact ? 32px : 120px;
+    preferred-width: root.compact ? 32px : 160px;
+    height: 32px;
+    horizontal-stretch: 0;
+    border-radius: FluentTheme.control-radius;
+    accessible-role: button;
+    accessible-label: root.label + ": " + (root.current.ok ? root.hex : ColourTools.none-text);
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.open();
+    }
+
+    // The toolbar button: the icon over a bar of the colour (a hollow
+    // bar for none).
+    if root.compact: Rectangle {
+        border-radius: FluentTheme.control-radius;
+        background: button-touch.pressed ? FluentTheme.pressed : button-touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+        animate background { duration: Motion.hover; easing: ease; }
+
+        Image {
+            y: 4px;
+            width: 20px;
+            height: 20px;
+            source: root.icon;
+            colorize: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+            accessible-role: none;
+        }
+
+        // Fills the icon's bar.
+        Rectangle {
+            x: (parent.width - 15px) / 2;
+            y: 4px + 20px * 16.5 / 24 + 0.5px;
+            width: 15px;
+            height: 3px;
+            border-radius: 1px;
+            background: root.current.ok ? root.colour : transparent;
+            opacity: root.enabled ? 1 : 0.5;
+        }
+
+        button-touch := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                root.open();
+            }
+        }
+
+        Tooltip {
+            text: @markdown("\{root.label}");
+        }
+    }
+
+    // The swatch: the colour, with its hex in the middle.
+    if !root.compact: Rectangle {
+        border-radius: FluentTheme.control-radius;
+        background: root.current.ok ? root.colour : FluentTheme.control;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+        opacity: root.enabled ? 1 : 0.5;
+        clip: true;
+
+        // The code, to read or copy: it can be selected, not changed.
+        // Only the button opens the picker.
+        TextInput {
+            x: 8px;
+            width: parent.width - 16px - 32px;
+            text: !root.current.ok ? ColourTools.none-text : root.name != "" ? root.name + " · " + root.hex : root.hex;
+            read-only: true;
+            single-line: true;
+            color: root.light ? #000000e6 : #ffffff;
+            selection-background-color: root.light ? #00000033 : #ffffff55;
+            selection-foreground-color: root.light ? #000000e6 : #ffffff;
+            font-size: TypeScale.body-compact;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        // The picker button, on the panel's own colour so its icon reads
+        // on any swatch.
+        Rectangle {
+            x: parent.width - 32px;
+            width: 32px;
+            background: FluentTheme.flyout;
+            Rectangle {
+                x: 0;
+                width: 1px;
+                background: FluentTheme.divider;
+            }
+
+            Rectangle {
+                background: touch.pressed ? FluentTheme.pressed : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+                animate background { duration: Motion.hover; easing: ease; }
+            }
+
+            Image {
+                source: FluentIcons.eyedropper;
+                colorize: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                width: 16px;
+                height: 16px;
+                accessible-role: none;
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    root.open();
+                }
+            }
+
+            Tooltip {
+                text: @markdown("\{ColourTools.choose-label}");
+            }
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.open();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.above ? -self.height - 4px : root.height + 4px;
+        width: 280px;
+        // The named colours' heading and row, when there are some.
+        property <length> swatch-room: root.swatches.length > 0 ? 18px + 28px + 12px : 0px;
+        height: 12px + self.swatch-room + 160px + 10px + 16px + 12px + 32px + 8px + 32px + 12px + 32px + 12px;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: FluentTheme.card-shadow-near;
+
+            // Escape, wherever the focus is in the flyout, puts back the
+            // colour it opened with.
+            FocusScope {
+                focus-on-click: false;
+                // The keys go to the flyout as it opens.
+                init => {
+                    square-keys.focus();
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.cancel();
+                        return accept;
+                    }
+                    reject
+                }
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 0;
+
+                    // The named colours: choosing one keeps it at once.
+                    if root.swatches.length > 0: VerticalLayout {
+                        spacing: 0;
+                        Caption {
+                            height: 18px;
+                            text: ColourTools.swatches-label;
+                            vertical-alignment: top;
+                        }
+
+                        HorizontalLayout {
+                            height: 28px;
+                            spacing: 6px;
+                            alignment: start;
+                            for swatch[index] in root.swatches: Rectangle {
+                                width: 28px;
+                                border-radius: FluentTheme.control-radius;
+                                border-width: 1px;
+                                border-color: swatch-touch.has-hover ? FluentTheme.text : FluentTheme.divider;
+                                background: ColourTools.parse(swatch.hex).colour;
+                                accessible-role: button;
+                                accessible-label: swatch.name + " " + swatch.hex;
+                                accessible-action-default => {
+                                    root.live = false;
+                                    popup.close();
+                                    root.picked-swatch(index);
+                                }
+                                swatch-touch := TouchArea {
+                                    clicked => {
+                                        root.live = false;
+                                        popup.close();
+                                        root.picked-swatch(index);
+                                    }
+                                }
+
+                                Tooltip {
+                                    text: @markdown("\{swatch.name} · \{swatch.hex}");
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 12px;
+                        }
+                    }
+
+                    // Saturation across, brightness up, in the bar's hue.
+                    square := Rectangle {
+                        height: 160px;
+                        border-radius: FluentTheme.control-radius;
+                        clip: true;
+                        background: hsv(root.hue, 1, 1);
+                        accessible-role: slider;
+                        accessible-label: ColourTools.shade-label;
+                        accessible-value: root.draft-hex;
+
+                        Rectangle {
+                            background: @linear-gradient(90deg, #ffffffff 0%, #ffffff00 100%);
+                        }
+
+                        Rectangle {
+                            background: @linear-gradient(180deg, #00000000 0%, #000000ff 100%);
+                        }
+
+                        // The mark: a ring that reads on any colour.
+                        Rectangle {
+                            x: root.saturation * parent.width - 7px;
+                            y: (1 - root.brightness) * parent.height - 7px;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 7px;
+                            border-width: 2px;
+                            border-color: white;
+                            drop-shadow-blur: 3px;
+                            drop-shadow-color: #00000099;
+                            background: root.draft;
+                        }
+
+                        square-touch := TouchArea {
+                            function follow() {
+                                root.saturation = clamp(self.mouse-x / self.width, 0, 1);
+                                root.brightness = 1 - clamp(self.mouse-y / self.height, 0, 1);
+                                root.hex-text = root.draft-hex;
+                            }
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down {
+                                    square-keys.focus();
+                                    self.follow();
+                                }
+                            }
+                            moved => {
+                                if self.pressed {
+                                    self.follow();
+                                }
+                            }
+                        }
+
+                        square-keys := FocusScope {
+                            focus-on-click: false;
+                            key-pressed(event) => {
+                                let by = event.modifiers.shift ? 0.1 : 0.01;
+                                if event.text == Key.LeftArrow {
+                                    root.saturation = max(0, root.saturation - by);
+                                } else if event.text == Key.RightArrow {
+                                    root.saturation = min(1, root.saturation + by);
+                                } else if event.text == Key.UpArrow {
+                                    root.brightness = min(1, root.brightness + by);
+                                } else if event.text == Key.DownArrow {
+                                    root.brightness = max(0, root.brightness - by);
+                                } else if event.text == Key.Return {
+                                    root.select();
+                                    return accept;
+                                } else {
+                                    return reject;
+                                }
+                                root.hex-text = root.draft-hex;
+                                accept
+                            }
+                        }
+
+                        FocusRing {
+                            shown: square-keys.has-focus;
+                            outset: 0px;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 10px;
+                    }
+
+                    // The hue, red round to red.
+                    bar := Rectangle {
+                        height: 16px;
+                        border-radius: 8px;
+                        background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.67%, #ff00ff 83.33%, #ff0000 100%);
+                        accessible-role: slider;
+                        accessible-label: ColourTools.hue-label;
+                        accessible-value: round(root.hue);
+                        accessible-value-minimum: 0;
+                        accessible-value-maximum: 360;
+
+                        Rectangle {
+                            x: clamp(root.hue / 360 * parent.width - 8px, 0, parent.width - 16px);
+                            width: 16px;
+                            height: 16px;
+                            border-radius: 8px;
+                            border-width: 2px;
+                            border-color: white;
+                            drop-shadow-blur: 3px;
+                            drop-shadow-color: #00000099;
+                            background: hsv(root.hue, 1, 1);
+                        }
+
+                        bar-touch := TouchArea {
+                            function follow() {
+                                root.hue = clamp(self.mouse-x / self.width, 0, 1) * 360;
+                                root.hex-text = root.draft-hex;
+                            }
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down {
+                                    bar-keys.focus();
+                                    self.follow();
+                                }
+                            }
+                            moved => {
+                                if self.pressed {
+                                    self.follow();
+                                }
+                            }
+                        }
+
+                        bar-keys := FocusScope {
+                            focus-on-click: false;
+                            key-pressed(event) => {
+                                let by = event.modifiers.shift ? 30 : 3;
+                                if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                                    root.hue = max(0, root.hue - by);
+                                } else if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                                    root.hue = min(360, root.hue + by);
+                                } else if event.text == Key.Return {
+                                    root.select();
+                                    return accept;
+                                } else {
+                                    return reject;
+                                }
+                                root.hex-text = root.draft-hex;
+                                accept
+                            }
+                        }
+
+                        FocusRing {
+                            shown: bar-keys.has-focus;
+                            radius: 8px;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 12px;
+                    }
+
+                    // The colour being chosen, and its hex.
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 32px;
+                            border-radius: FluentTheme.control-radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.divider;
+                            background: root.draft;
+                        }
+
+                        Caption {
+                            text: ColourTools.hex-label;
+                        }
+
+                        hex-field := LineEdit {
+                            text <=> root.hex-text;
+                            horizontal-stretch: 1;
+                            min-width: 0;
+                            accessible-label: ColourTools.hex-label;
+                            // A colour typed in full moves the marks at once;
+                            // Return then selects it.
+                            edited(text) => {
+                                let typed = ColourTools.parse(text);
+                                if typed.ok {
+                                    let parts = typed.colour.to-hsv();
+                                    if parts.saturation > 0 && parts.value > 0 {
+                                        root.hue = parts.hue;
+                                    }
+                                    root.saturation = parts.saturation;
+                                    root.brightness = parts.value;
+                                }
+                            }
+                            accepted(text) => {
+                                if ColourTools.parse(text).ok {
+                                    root.select();
+                                } else {
+                                    self.text = root.draft-hex;
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 8px;
+                    }
+
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 6px;
+                        Caption {
+                            text: ColourTools.red-label;
+                        }
+
+                        NumberField {
+                            field-width: 34px;
+                            maximum: 255;
+                            value: root.draft.red;
+                            label: ColourTools.red-label;
+                            edited(v) => {
+                                root.take(rgb(round(v), root.draft.green, root.draft.blue));
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        Caption {
+                            text: ColourTools.green-label;
+                        }
+
+                        NumberField {
+                            field-width: 34px;
+                            maximum: 255;
+                            value: root.draft.green;
+                            label: ColourTools.green-label;
+                            edited(v) => {
+                                root.take(rgb(root.draft.red, round(v), root.draft.blue));
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        Caption {
+                            text: ColourTools.blue-label;
+                        }
+
+                        NumberField {
+                            field-width: 34px;
+                            maximum: 255;
+                            value: root.draft.blue;
+                            label: ColourTools.blue-label;
+                            edited(v) => {
+                                root.take(rgb(root.draft.red, root.draft.green, round(v)));
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 12px;
+                    }
+
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 8px;
+                        if root.can-clear: Button {
+                            text: ColourTools.none-text;
+                            enabled: root.opened-hex != "";
+                            clicked => {
+                                root.live = false;
+                                popup.close();
+                                root.picked("");
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        Button {
+                            min-width: 72px;
+                            text: ColourTools.cancel-text;
+                            clicked => {
+                                root.cancel();
+                            }
+                        }
+
+                        Button {
+                            min-width: 72px;
+                            text: ColourTools.select-text;
+                            primary: true;
+                            clicked => {
+                                root.select();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

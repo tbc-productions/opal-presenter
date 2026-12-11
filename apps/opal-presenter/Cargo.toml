@@ -1,0 +1,43 @@
+[package]
+name = "opal-presenter"
+description = "The Opal Presenter desktop application."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Plays video and sound through GStreamer (installed separately; bundled in
+# the installers). Off by default so CI runners without GStreamer still build.
+video = ["opal-output/video"]
+# Reloads the interface's `.slint` files as they are saved, without
+# rebuilding (see CONTRIBUTING.md). For development only.
+live-preview = ["opal-ui/live-preview"]
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-api.workspace = true
+opal-core.workspace = true
+opal-dirs.workspace = true
+opal-crash.workspace = true
+opal-mcp.workspace = true
+opal-plugin-host.workspace = true
+opal-output = { path = "../../crates/opal-output" }
+opal-present.workspace = true
+opal-spell.workspace = true
+opal-integrations.workspace = true
+opal-render.workspace = true
+opal-ui.workspace = true
+getrandom.workspace = true
+png.workspace = true
+slint.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "signal", "macros"] }
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros"] }

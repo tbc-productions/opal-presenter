@@ -1,0 +1,96 @@
+// What the words box of the song and slides editor shows, worked out in
+// Rust (`src/words/`, `src/operator/words_box.rs`) for the sheet on show.
+//
+// The box draws the words itself, each stretch in its formatting, from a
+// parley layout of its own; a hidden `TextInput` does the typing. So every
+// position here (pieces of text, highlights, the selection, the caret,
+// spelling marks, section bands) is from that one layout, in logical
+// pixels from the top left of the text.
+
+import { FluentTheme } from "@opal-fluent/theme.slint";
+
+// A piece of text: one `Text`, placed so its glyphs are where the layout
+// has them.
+export struct WordsPiece {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    text: string,
+    size: length,
+    weight: int,
+    italic: bool,
+    colour: color,
+}
+
+// A rectangle: a highlight, an underline, a line through, part of the
+// selection or a misspelt word.
+export struct WordsRect {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    colour: color,
+}
+
+// A section heading's band: its line, its section type (see
+// `SectionColours`) and the section's number less one.
+export struct WordsBand {
+    y: length,
+    height: length,
+    colour: int,
+    step: int,
+    // The section's label was guessed.
+    guessed: bool,
+}
+
+// Where a key or the pointer puts the selection, when the box worked it
+// out: `delete` leaves the `TextInput` to delete what is now selected.
+export struct WordsPlace {
+    handled: bool,
+    anchor: int,
+    cursor: int,
+    delete: bool,
+}
+
+export global WordsBox {
+    // The box's background.
+    out property <color> background: FluentTheme.dark ? #1b1c21 : #fbfbfc;
+    // The sheet laid out (as `Sheet.where` numbers them), or -1.
+    in property <int> where: -1;
+    // The text's height.
+    in property <length> height;
+    in property <[WordsPiece]> pieces;
+    in property <[WordsRect]> highlights;
+    in property <[WordsRect]> lines;
+    in property <[WordsRect]> selection;
+    in property <[WordsRect]> misspelt;
+    in property <[WordsBand]> bands;
+    // The caret: where it is drawn, and where the hidden `TextInput` is
+    // placed so that its own caret (and the input method's window) is
+    // there too.
+    in property <length> caret-x;
+    in property <length> caret-y;
+    in property <length> caret-height: 19px;
+    // The box draws the caret itself (the `TextInput`'s own can't be
+    // seen), blinking every `blink` (0 for not at all).
+    in property <bool> own-caret;
+    in property <duration> blink: 500ms;
+
+    // The sheet `where` is shown at this width and size (the
+    // interface's) and appearance: lay it out.
+    callback shown(where: int, width: length, size: length, dark: bool);
+    // The text being composed with an input method.
+    callback composing(where: int, text: string);
+    // The selection moved.
+    callback moved(where: int, anchor: int, cursor: int);
+    // A key, before the `TextInput` has it, with the selection: the moves
+    // that depend on what is on screen are the box's. `page` is the height
+    // a page moves.
+    callback key(where: int, text: string, shift: bool, control: bool, alt: bool, meta: bool, anchor: int, cursor: int, page: length) -> WordsPlace;
+    // The pointer pressed (0), moved while pressed (1) or let go (2) at a
+    // point in the text, with the selection.
+    callback pointer(where: int, kind: int, x: length, y: length, shift: bool, anchor: int, cursor: int) -> WordsPlace;
+    // The byte at a point in the text.
+    pure callback hit(where: int, x: length, y: length) -> int;
+}

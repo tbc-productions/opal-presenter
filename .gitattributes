@@ -1,0 +1,15 @@
+# Opal files are canonical with `\n` line endings. Keep them that
+# way on Windows checkouts, so tests comparing bytes see what Opal writes.
+*.opal          text eol=lf
+*.opal-library  text eol=lf
+*.schema.json   text eol=lf
+# Importer fixtures are compared byte for byte, and some test line endings
+# and encodings on purpose, so git must never convert them.
+crates/opal-import/tests/fixtures/**/*.xml       -text
+crates/opal-import/tests/fixtures/**/*.cho       -text
+crates/opal-import/tests/fixtures/**/*.chopro    -text
+crates/opal-import/tests/fixtures/**/*.txt       -text
+crates/opal-import/tests/fixtures/**/*.usr       -text
+crates/opal-import/tests/fixtures/**/*.sql       text eol=lf
+crates/opal-import/tests/fixtures/**/*.report    text eol=lf
+crates/opal-import/tests/expected/**/*.txt     text eol=lf

@@ -1,0 +1,2 @@
+format: songshowplus
+item: 01-amazing-grace-demonstration.opal from <fixtures>/amazing-grace.sbsong

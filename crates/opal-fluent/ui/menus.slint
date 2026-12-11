@@ -1,0 +1,1705 @@
+// Menus written once, as lists of `MenuChoice`, and drawn two ways from
+// the same list: as Windows 11 draws WinUI's MenuBar and MenuFlyout, or by
+// Slint's own `MenuBar` and `ContextMenuArea` (the system's menus on
+// macOS, Slint's elsewhere). `Menus.own` picks the first; the app sets it
+// for each window (Opal on Windows).
+//
+// A list is the menu from top to bottom. `level` puts a line in a
+// submenu: the lines at level 1 under a line at level 0 are its submenu.
+// `hidden` leaves a line out for now; dividers at either end or straight
+// after another are left out, as Slint and Windows leave them out. A
+// submenu whose lines are all hidden is left out too.
+//
+// The Windows look copies WinUI 3 as Windows 11 draws it, measured from
+// Notepad: 33 px rows with a 29 px highlight inset 4 px from the edge,
+// 11 px either side of the words, shortcuts in 12 px secondary text on
+// the right, 1 px dividers across the whole menu, a hairline edge outside
+// the fill and the flyout shadow. Windows' acrylic can't show through
+// (Slint draws pop-ups inside the window), so the fill is acrylic's solid
+// fallback, as Windows itself uses when transparency is off.
+//
+// Keyboard use is Windows': Alt or F10 (passed on by the app through
+// `Menus`) puts key tips on the menu bar; Alt with a menu's letter opens
+// it. The arrow keys move along the bar and through menus and submenus,
+// Home and End go to the ends, Return or Space chooses, a letter goes to
+// the item it starts, Escape steps back and Alt closes. With the pointer,
+// pressing a title opens its menu and moving along the bar switches
+// menus; resting on a submenu opens it.
+
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { FocusRing } from "widgets.slint";
+
+// One line of a menu. Give `id` (what `chosen` is called with) and
+// `text`, and the rest as needed. `shortcut` is shown on the right and,
+// in a menu bar, works from the keyboard. `submenu` and `at` are filled
+// in by the menus.
+export struct MenuChoice {
+    id: string,
+    text: string,
+    icon: image,
+    shortcut: keys,
+    checkable: bool,
+    checked: bool,
+    disabled: bool,
+    hidden: bool,
+    separator: bool,
+    level: int,
+    // In a menu bar on macOS: the application menu's About, Settings… and
+    // Quit, which the system places.
+    role: MenuItemRole,
+    // It opens a submenu, and its place in the list it came from.
+    submenu: bool,
+    at: int,
+}
+
+// Windows 11's menu colours (WinUI 3's tokens), in light and dark.
+global MenuLook {
+    out property <bool> dark: FluentTheme.dark;
+    // AcrylicInAppFillColorDefault's solid fallback.
+    out property <color> fill: dark ? #2c2c2c : #f9f9f9;
+    // SurfaceStrokeColorFlyout, drawn outside the fill.
+    out property <color> stroke: dark ? #00000033 : #0000000f;
+    // DividerStrokeColorDefault.
+    out property <color> divider: dark ? #ffffff15 : #0000000f;
+    // SubtleFillColorSecondary and Tertiary: under the pointer, pressed.
+    out property <color> hover: dark ? #ffffff0f : #00000009;
+    out property <color> press: dark ? #ffffff0a : #00000006;
+    // TextFillColorPrimary, Secondary and Disabled.
+    out property <color> text: dark ? #ffffff : #000000e4;
+    out property <color> secondary: dark ? #ffffffc5 : #0000009e;
+    out property <color> disabled: dark ? #ffffff5d : #0000005c;
+    // The flyout's shadow: a soft one below and a tight one all round.
+    out property <color> shadow-key: dark ? #00000047 : #00000024;
+    out property <color> shadow-ambient: dark ? #0000003d : #0000001f;
+    // Key tips, as WinUI draws them in both themes.
+    out property <color> key-tip: #767676;
+    out property <color> key-tip-text: #ffffff;
+    out property <length> row: 33px;
+    out property <length> divider-row: 3px;
+    // Edge and padding inside the card, above the first row and below the last.
+    out property <length> inset: 2px;
+    out property <length> bar-height: 40px;
+}
+
+// The menus' settings and helpers for one window: which way they draw,
+// the keys the app passes on, and the Rust behind them (filled by
+// `opal_fluent::install!`).
+//
+// In the window's top `FocusScope`:
+//     capture-key-pressed(event) => { Menus.pressed(event) ? accept : reject }
+//     capture-key-released(event) => { Menus.released(event) ? accept : reject }
+// and in the window, in `init` and when its size changes:
+//     Menus.window-width = self.width; Menus.window-height = self.height;
+export global Menus {
+    // Draw the menus as Windows 11 does, rather than with Slint's own.
+    in property <bool> own;
+    // The right and left buttons are down (the app tells the menus, for
+    // `own`, so a menu opened by a right-click can catch it before what is
+    // under it, and a press that closes a menu can go on).
+    in property <bool> right-down;
+    in property <bool> left-down;
+    // A press that closed a menu is going on to what is under it, until
+    // its button is let go.
+    in-out property <bool> passing;
+    // Hands a press that closed a menu on to what is under it, at `x`,
+    // `y` in the window: as in Windows, the click that closes a menu also
+    // reaches what it lands on.
+    callback pass-press(x: length, y: length, right: bool);
+    // The window's size, so a menu stays inside it.
+    in property <length> window-width;
+    in property <length> window-height;
+
+    // The lines shown directly in the menu that the line at `parent`
+    // opens (-1 for the top), with `submenu` and `at` filled in.
+    pure callback entries(choices: [MenuChoice], parent: int) -> [MenuChoice];
+    // For Slint's own menus, which can't mix items and submenus in one
+    // list: the `slot`th run of items between submenus in the menu that
+    // `parent` opens, and the `slot`th submenu's place (-1 for none).
+    pure callback run(choices: [MenuChoice], parent: int, slot: int) -> [MenuChoice];
+    pure callback head(choices: [MenuChoice], parent: int, slot: int) -> int;
+    // The same submenu as a list of its line alone (empty for none), so a
+    // menu inside it can name it.
+    pure callback submenu(choices: [MenuChoice], parent: int, slot: int) -> [MenuChoice];
+    // Lists joined into one, for a menu with parts that come and go.
+    pure callback join(parts: [[MenuChoice]]) -> [MenuChoice];
+    // An item for each of `texts`, at `level`, each chosen as `id` with
+    // its place after it ("recent:0", "recent:1"…).
+    pure callback list(texts: [string], level: int, id: string) -> [MenuChoice];
+    // The same, each with a tick, on the one at `ticked`.
+    pure callback ticked-list(texts: [string], ticked: int, level: int, id: string) -> [MenuChoice];
+    // The letter an item is chosen by, in capitals, as its key tip shows
+    // it ("" for none).
+    pure callback access-key(title: string) -> string;
+    // The next item after `after` (wrapping round) chosen by `letter`,
+    // as its place plus one; 0 for none.
+    pure callback find(entries: [MenuChoice], letter: string, after: int) -> int;
+    // How many items are chosen by `letter`.
+    pure callback count(entries: [MenuChoice], letter: string) -> int;
+
+    // The menu bar's titles, kept by the bar.
+    in-out property <[MenuChoice]> bar;
+    // Each request to the bar: which (`open` a menu, or put the key tips
+    // up), and the menu, counted so the same one twice still arrives.
+    out property <int> requests;
+    out property <bool> request-open;
+    out property <int> request-menu;
+
+    property <bool> alt-alone;
+
+    public function pressed(event: KeyEvent) -> bool {
+        if event.text == Key.Alt {
+            alt-alone = !event.repeat;
+            return false;
+        }
+        alt-alone = false;
+        if !own || bar.length == 0 {
+            return false;
+        }
+        if event.text == Key.F10 && !event.modifiers.shift && !event.modifiers.control && !event.modifiers.alt {
+            ask(false, 0);
+            return true;
+        }
+        if event.modifiers.alt && !event.modifiers.control && !event.modifiers.meta {
+            let at = find(bar, event.text, -1);
+            if at > 0 {
+                ask(true, at - 1);
+                return true;
+            }
+        }
+        false
+    }
+
+    public function released(event: KeyEvent) -> bool {
+        if event.text == Key.Alt && alt-alone {
+            alt-alone = false;
+            if own && bar.length > 0 {
+                ask(false, 0);
+                return true;
+            }
+        }
+        false
+    }
+
+    function ask(open: bool, menu: int) {
+        request-open = open;
+        request-menu = menu;
+        requests += 1;
+    }
+}
+
+// Whether `entry` can be chosen.
+component Choosable {
+    pure public function at(list: [MenuChoice], i: int) -> bool {
+        i >= 0 && i < list.length && !list[i].separator && !list[i].disabled
+    }
+
+    // `i` brought back into 0..n, for `i` within one `n` of it.
+    pure public function wrap(i: int, n: int) -> int {
+        i < 0 ? i + n : i >= n ? i - n : i
+    }
+
+    // The next item that can be chosen from `from`, going `step` (1 or
+    // -1) and wrapping round, looking at up to 12 (Slint functions have
+    // no loops); `from` itself when there is none.
+    pure public function next(list: [MenuChoice], from: int, step: int) -> int {
+        let n = list.length;
+        if n == 0 {
+            return -1;
+        }
+        let a = root.wrap(from + step, n);
+        if root.at(list, a) { return a; }
+        let b = root.wrap(a + step, n);
+        if root.at(list, b) { return b; }
+        let c = root.wrap(b + step, n);
+        if root.at(list, c) { return c; }
+        let d = root.wrap(c + step, n);
+        if root.at(list, d) { return d; }
+        let e = root.wrap(d + step, n);
+        if root.at(list, e) { return e; }
+        let f = root.wrap(e + step, n);
+        if root.at(list, f) { return f; }
+        let g = root.wrap(f + step, n);
+        if root.at(list, g) { return g; }
+        let h = root.wrap(g + step, n);
+        if root.at(list, h) { return h; }
+        let i = root.wrap(h + step, n);
+        if root.at(list, i) { return i; }
+        let j = root.wrap(i + step, n);
+        if root.at(list, j) { return j; }
+        let k = root.wrap(j + step, n);
+        if root.at(list, k) { return k; }
+        let l = root.wrap(k + step, n);
+        if root.at(list, l) { return l; }
+        from
+    }
+}
+
+// One menu as a card: its rows, the keys that move through them, the
+// highlight and the shadow. The owner places it and decides what a row
+// does; the card says what happened to it.
+component MenuCard inherits Rectangle {
+    in property <[MenuChoice]> entries;
+    // What the menu is, for screen readers.
+    in property <string> label;
+    // The row under the pointer or the keyboard (-1 for none).
+    in-out property <int> highlight: -1;
+    // The keyboard moved the highlight: show it as a focus ring.
+    in-out property <bool> keyboard;
+    // The row whose submenu is open, kept highlighted.
+    in property <int> expanded: -1;
+    // The most the card may be tall (a long menu scrolls).
+    in property <length> tallest: 100000px;
+    // Whether the card shows; it grows in each time it does.
+    in property <bool> shown: true;
+    // The card takes the keyboard when this changes while `wants-focus`.
+    in property <int> focus-serial;
+    in property <bool> wants-focus;
+
+    // The size the card takes, and the top of the highlighted row in it.
+    out property <length> card-width: clamp(probe.preferred-width, 120px, 456px);
+    out property <length> card-height: min(root.tallest, root.full-height);
+    // How tall the card would be with no limit.
+    out property <length> full-height: rows.preferred-height + 2 * MenuLook.inset;
+    out property <length> highlight-y;
+    // The highlighted row's top, from the card's top, as scrolled.
+    out property <length> highlight-top: root.highlight-y + MenuLook.inset + scroller.content-y;
+
+    callback key(event: KeyEvent) -> EventResult;
+    // The pointer came to a row, or left the card.
+    callback hovered(index: int);
+    callback unhovered(index: int);
+    // A row was pressed (submenus open on press) or chosen.
+    callback pressed-row(index: int);
+    callback chosen(index: int);
+
+    property <bool> indent: icons.preferred-width > 0;
+    property <duration> opened-at;
+    property <bool> entered;
+    property <bool> had-press;
+
+    width: root.card-width;
+    height: root.entered || Motion.reduce ? root.card-height : root.card-height * 0.6;
+    animate height { duration: Motion.reduce || !root.entered ? 0ms : 250ms; easing: cubic-bezier(0, 0, 0, 1); }
+    opacity: root.entered ? 1 : 0;
+    animate opacity { duration: root.entered ? Motion.faster : 0ms; easing: ease; }
+    visible: root.shown;
+
+    changed shown => {
+        root.entered = root.shown;
+        root.had-press = false;
+        root.opened-at = animation-tick();
+        scroller.content-y = 0;
+    }
+    changed focus-serial => {
+        if root.wants-focus {
+            keys.focus();
+        }
+    }
+
+    public function take-focus() {
+        keys.focus();
+    }
+
+    // Brings the highlighted row into view, for a long menu.
+    public function show-highlight() {
+        if root.highlight-y < -scroller.content-y {
+            scroller.content-y = -root.highlight-y + MenuLook.inset;
+        } else if root.highlight-y + MenuLook.row > -scroller.content-y + scroller.height {
+            scroller.content-y = -(root.highlight-y + MenuLook.row - scroller.height + MenuLook.inset);
+        }
+    }
+
+    init => {
+        root.opened-at = animation-tick();
+        root.entered = root.shown;
+        if root.wants-focus {
+            keys.focus();
+        }
+    }
+
+    // The flyout's shadow, under the fill.
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: 7px;
+        background: MenuLook.fill;
+        drop-shadow-blur: 2px;
+        drop-shadow-color: MenuLook.shadow-ambient;
+    }
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: 7px;
+        background: MenuLook.fill;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: MenuLook.shadow-key;
+    }
+
+    // The hairline edge, outside the fill as WinUI draws it.
+    Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: MenuLook.stroke;
+    }
+
+    // Measures what each row needs: the widest row, and whether any has
+    // an icon or a tick (then every row leaves room for one).
+    probe := VerticalLayout {
+        visible: false;
+        for entry in root.entries: Rectangle {
+            preferred-width: entry.separator ? 0 : 1px + 4px + 11px + (root.indent ? 28px : 0) + measure.preferred-width + (shortcut-measure.text != "" ? 24px + shortcut-measure.preferred-width : 0) + (entry.submenu ? 24px + 12px : 0) + 11px + 4px + 1px;
+            measure := Text {
+                text: entry.text;
+                font-size: TypeScale.body;
+            }
+
+            shortcut-measure := Text {
+                text: entry.submenu ? "" : entry.shortcut.to-string();
+                font-size: 12px;
+            }
+        }
+    }
+
+    icons := VerticalLayout {
+        visible: false;
+        for entry in root.entries: Rectangle {
+            preferred-width: entry.checkable || entry.icon.width > 0 ? 1px : 0;
+        }
+    }
+
+    keys := FocusScope {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        accessible-role: list;
+        accessible-label: root.label;
+        accessible-delegate-focus: root.highlight;
+        key-pressed(event) => {
+            root.key(event)
+        }
+
+        scroller := Flickable {
+            content-height: rows.preferred-height + 2 * MenuLook.inset - 2px;
+            interactive: false;
+
+            rows := VerticalLayout {
+                y: MenuLook.inset - 1px;
+                height: self.preferred-height;
+                for entry[index] in root.entries: row := Rectangle {
+                    property <bool> current: index == root.highlight || index == root.expanded;
+                    property <bool> choosable: !entry.separator && !entry.disabled;
+                    property <color> ink: !entry.disabled ? MenuLook.text : MenuLook.disabled;
+                    height: entry.separator ? MenuLook.divider-row : MenuLook.row;
+                    // Every row is one (the role can't change), so the
+                    // highlight's place is the row's; dividers are off.
+                    accessible-role: list-item;
+                    accessible-label: entry.separator ? "" : entry.text;
+                    accessible-description: entry.shortcut.to-string();
+                    accessible-enabled: row.choosable;
+                    accessible-checkable: entry.checkable;
+                    accessible-checked: entry.checked;
+                    accessible-expandable: entry.submenu;
+                    accessible-expanded: index == root.expanded;
+                    accessible-item-index: index;
+                    accessible-item-count: root.entries.length;
+                    accessible-item-selected: index == root.highlight;
+                    accessible-action-default => {
+                        root.chosen(index);
+                    }
+
+                    changed current => {
+                        if self.current && index == root.highlight {
+                            root.highlight-y = self.y;
+                        }
+                    }
+
+                    if entry.separator: Rectangle {
+                        y: 1px;
+                        height: 1px;
+                        background: MenuLook.divider;
+                    }
+
+                    if !entry.separator: Rectangle {
+                        x: 4px;
+                        y: 2px;
+                        width: parent.width - 8px;
+                        height: parent.height - 4px;
+                        border-radius: FluentTheme.control-radius;
+                        background: touch.pressed && row.choosable ? MenuLook.press : row.current && row.choosable && !(root.keyboard && index == root.highlight) ? MenuLook.hover : transparent;
+
+                        FocusRing {
+                            shown: root.keyboard && index == root.highlight && keys.has-focus;
+                            outset: 0;
+                        }
+
+                        if root.indent && entry.checked: Image {
+                            x: 11px;
+                            width: 16px;
+                            height: 16px;
+                            source: FluentIcons.checkmark;
+                            colorize: row.ink;
+                            accessible-role: none;
+                        }
+
+                        if root.indent && !entry.checked && entry.icon.width > 0: Image {
+                            x: 11px;
+                            width: 16px;
+                            height: 16px;
+                            source: entry.icon;
+                            opacity: !entry.disabled ? 1 : 0.36;
+                            image-rendering: smooth;
+                            accessible-role: none;
+                        }
+
+                        Text {
+                            x: 11px + (root.indent ? 28px : 0);
+                            width: parent.width - self.x - 11px - (shortcut.text != "" ? shortcut.preferred-width + 24px : 0) - (entry.submenu ? 36px : 0);
+                            text: entry.text;
+                            color: row.ink;
+                            font-size: TypeScale.body;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+
+                        shortcut := Text {
+                            x: parent.width - 11px - self.width;
+                            width: self.preferred-width;
+                            text: entry.submenu ? "" : entry.shortcut.to-string();
+                            color: !entry.disabled ? MenuLook.secondary : MenuLook.disabled;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
+
+                        if entry.submenu: Image {
+                            x: parent.width - 11px - 12px;
+                            width: 12px;
+                            height: 12px;
+                            source: FluentIcons.chevron-right;
+                            colorize: !entry.disabled ? MenuLook.secondary : MenuLook.disabled;
+                            accessible-role: none;
+                        }
+                    }
+
+                    touch := TouchArea {
+                        enabled: !entry.separator;
+                        changed has-hover => {
+                            if self.has-hover {
+                                root.keyboard = false;
+                                root.hovered(index);
+                            } else {
+                                root.unhovered(index);
+                            }
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                root.had-press = true;
+                                if row.choosable {
+                                    root.pressed-row(index);
+                                }
+                            } else if event.kind == PointerEventKind.up && event.button != PointerEventButton.middle && row.choosable && !entry.submenu && (root.had-press || animation-tick() - root.opened-at > 300ms) && self.has-hover {
+                                // Not in `clicked`: choosing closes the menu.
+                                root.chosen(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The menu bar's titles, as both the bar and the layer over the window
+// draw them, so they line up exactly.
+component BarTitle inherits Rectangle {
+    in property <MenuChoice> entry;
+    in property <bool> open;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    in property <bool> focused;
+    in property <bool> key-tip;
+    in property <string> key;
+
+    height: 32px;
+    y: 4px;
+    min-width: words.preferred-width + 22px;
+    border-radius: FluentTheme.control-radius;
+    background: root.open || root.pressed ? MenuLook.press : root.hovered ? MenuLook.hover : transparent;
+
+    words := Text {
+        x: 11px;
+        text: root.entry.text;
+        color: !root.entry.disabled ? MenuLook.text : MenuLook.disabled;
+        font-size: TypeScale.body;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    FocusRing {
+        shown: root.focused;
+        outset: 1px;
+    }
+
+    if root.key-tip && root.key != "": Rectangle {
+        y: parent.height + 1px;
+        x: (parent.width - self.width) / 2;
+        width: max(16px, tip.preferred-width + 8px);
+        height: 24px;
+        background: MenuLook.key-tip;
+        accessible-role: none;
+
+        tip := Text {
+            text: root.key;
+            color: MenuLook.key-tip-text;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A menu bar drawn as Windows 11 draws WinUI's: put it at the top of the
+// window, under the title bar. It draws three levels: each menu, its
+// submenus, and theirs.
+export component ChoiceMenuBar {
+    // The menus: each title at level 0, with its items under it.
+    in property <[MenuChoice]> choices;
+    // An item was chosen.
+    callback chosen(id: string);
+    // The bar had the keyboard (after Alt, F10 or Escape from a menu) and
+    // is done with it: the app takes it back.
+    callback keyboard-returned();
+
+    property <[MenuChoice]> entries: Menus.entries(root.choices, -1);
+
+    // The menu open (-1 for none), its items and where it sits.
+    property <int> open: -1;
+    property <[MenuChoice]> items;
+    property <length> open-x;
+    // The open menu's highlighted row, and whether the keyboard put it there.
+    property <int> hl: -1;
+    property <bool> kb;
+    property <length> hl-top;
+    // The bar has the keyboard with no menu open (after Alt or F10).
+    property <bool> bar-keys;
+    property <int> bar-focus;
+    property <bool> key-tips;
+    // The open submenu (its row in `items`; -1 for none), its items, its
+    // top and its highlight.
+    property <int> sub: -1;
+    property <[MenuChoice]> sub-items;
+    property <length> sub-y;
+    property <int> sub-hl: -1;
+    property <bool> sub-kb;
+    property <length> sub-hl-top;
+    // The submenu's own open submenu (its row in `sub-items`), the same way.
+    property <int> deep: -1;
+    property <[MenuChoice]> deep-items;
+    property <length> deep-y;
+    property <int> deep-hl: -1;
+    property <bool> deep-kb;
+    // The row a resting pointer will open or close a submenu for, in the
+    // menu and in the submenu.
+    property <int> pending: -1;
+    property <int> sub-pending: -1;
+    // Which part has the keyboard (0 the bar, 1 the menu, 2 the submenu,
+    // 3 its submenu), and a count that moves it there.
+    property <int> focus-level;
+    property <int> focus-serial;
+    // Room below the bar, when the app gives the window's height.
+    property <length> room: Menus.window-height > 0 ? Menus.window-height - root.absolute-position.y : 100000px;
+
+    preferred-width: 100%;
+    height: MenuLook.bar-height;
+
+    init => {
+        Menus.bar = root.entries;
+    }
+    changed entries => {
+        Menus.bar = root.entries;
+    }
+
+    property <int> requests: Menus.requests;
+    changed requests => {
+        if Menus.request-open {
+            root.show-menu(Menus.request-menu, true);
+        } else if layer.is-open || root.bar-keys {
+            root.close-all();
+        } else {
+            root.show-bar();
+        }
+    }
+
+    function focus-on(level: int) {
+        root.focus-level = level;
+        root.focus-serial += 1;
+    }
+
+    // The bar takes the keyboard itself, with no layer over the window:
+    // as in WinUI, a press anywhere else goes where it was pressed and
+    // ends the bar's turn.
+    function show-bar() {
+        root.close-menu();
+        layer.close();
+        root.bar-keys = true;
+        root.key-tips = true;
+        root.bar-focus = choose.next(root.entries, -1, 1);
+        bar-keys-scope.focus();
+    }
+
+    function show-menu(index: int, by-key: bool) {
+        if !choose.at(root.entries, index) {
+            return;
+        }
+        root.close-menu();
+        root.key-tips = false;
+        root.bar-keys = false;
+        root.bar-focus = index;
+        root.items = Menus.entries(root.choices, root.entries[index].at);
+        root.open = index;
+        root.hl = by-key ? choose.next(root.items, -1, 1) : -1;
+        root.kb = by-key;
+        layer.show();
+        root.focus-on(1);
+    }
+
+    function close-menu() {
+        rest.running = false;
+        sub-rest.running = false;
+        root.open = -1;
+        root.sub = -1;
+        root.deep = -1;
+        root.pending = -1;
+        root.sub-pending = -1;
+        root.hl = -1;
+        root.items = [];
+        root.sub-items = [];
+        root.deep-items = [];
+    }
+
+    function close-all() {
+        root.close-menu();
+        root.bar-keys = false;
+        root.key-tips = false;
+        layer.close();
+        if bar-keys-scope.has-focus {
+            bar-keys-scope.clear-focus();
+            root.keyboard-returned();
+        }
+    }
+
+    // Escape in a menu: back to its title on the bar.
+    function back-to-bar() {
+        let at = root.open;
+        root.close-menu();
+        layer.close();
+        root.bar-keys = true;
+        root.bar-focus = at;
+        bar-keys-scope.focus();
+    }
+
+    function open-sub(index: int, by-key: bool) {
+        if !choose.at(root.items, index) || !root.items[index].submenu {
+            return;
+        }
+        rest.running = false;
+        root.pending = -1;
+        root.hl = index;
+        root.close-deep();
+        root.sub-items = Menus.entries(root.choices, root.items[index].at);
+        root.sub-y = root.hl-top;
+        root.sub = index;
+        root.sub-hl = by-key ? choose.next(root.sub-items, -1, 1) : -1;
+        root.sub-kb = by-key;
+        if by-key {
+            root.focus-on(2);
+        }
+    }
+
+    function close-sub() {
+        root.close-deep();
+        root.sub = -1;
+        root.sub-items = [];
+        root.sub-hl = -1;
+        root.focus-on(1);
+    }
+
+    function open-deep(index: int, by-key: bool) {
+        if !choose.at(root.sub-items, index) || !root.sub-items[index].submenu {
+            return;
+        }
+        sub-rest.running = false;
+        root.sub-pending = -1;
+        root.sub-hl = index;
+        root.deep-items = Menus.entries(root.choices, root.sub-items[index].at);
+        root.deep-y = root.sub-hl-top;
+        root.deep = index;
+        root.deep-hl = by-key ? choose.next(root.deep-items, -1, 1) : -1;
+        root.deep-kb = by-key;
+        if by-key {
+            root.focus-on(3);
+        }
+    }
+
+    function close-deep() {
+        sub-rest.running = false;
+        root.sub-pending = -1;
+        root.deep = -1;
+        root.deep-items = [];
+        root.deep-hl = -1;
+        if root.focus-level == 3 {
+            root.focus-on(2);
+        }
+    }
+
+    function run(entry: MenuChoice) {
+        root.close-all();
+        root.chosen(entry.id);
+    }
+
+    // A row of the submenu chosen: runs it, or opens its submenu.
+    function choose-sub-item(index: int, by-key: bool) {
+        if !choose.at(root.sub-items, index) {
+            return;
+        }
+        if root.sub-items[index].submenu {
+            root.open-deep(index, by-key);
+        } else {
+            root.run(root.sub-items[index]);
+        }
+    }
+
+    function choose-item(index: int, by-key: bool) {
+        if !choose.at(root.items, index) {
+            return;
+        }
+        if root.items[index].submenu {
+            root.open-sub(index, by-key);
+        } else {
+            root.run(root.items[index]);
+        }
+    }
+
+    function next-menu(step: int) {
+        let at = choose.next(root.entries, root.open >= 0 ? root.open : root.bar-focus, step);
+        if root.open >= 0 {
+            root.show-menu(at, true);
+        } else {
+            root.bar-focus = at;
+        }
+    }
+
+    // Keys in the bar, the menu (`level` 1), the submenu (2) or its
+    // submenu (3).
+    function key(event: KeyEvent, level: int) -> EventResult {
+        rest.running = false;
+        sub-rest.running = false;
+        // Alt opens and closes the bar when it is let go (`Menus.released`).
+        if event.text == Key.Alt {
+            return accept;
+        }
+        if event.text == Key.F10 {
+            root.close-all();
+            return accept;
+        }
+        if level == 0 {
+            if event.text == Key.Escape {
+                root.close-all();
+            } else if event.text == Key.RightArrow {
+                root.next-menu(1);
+            } else if event.text == Key.LeftArrow {
+                root.next-menu(-1);
+            } else if event.text == Key.Home {
+                root.bar-focus = choose.next(root.entries, -1, 1);
+            } else if event.text == Key.End {
+                root.bar-focus = choose.next(root.entries, root.entries.length, -1);
+            } else if event.text == Key.DownArrow || event.text == Key.Return || event.text == " " {
+                root.show-menu(root.bar-focus, true);
+            } else if event.text == Key.UpArrow {
+                root.show-menu(root.bar-focus, true);
+                root.hl = choose.next(root.items, root.items.length, -1);
+            } else {
+                let at = Menus.find(root.entries, event.text, -1) - 1;
+                if at >= 0 {
+                    root.show-menu(at, true);
+                }
+            }
+            // Other keys do nothing while the bar has the keyboard.
+            return accept;
+        }
+        let list = level == 1 ? root.items : level == 2 ? root.sub-items : root.deep-items;
+        let now = level == 1 ? root.hl : level == 2 ? root.sub-hl : root.deep-hl;
+        let n = list.length;
+        let to = event.text == Key.DownArrow ? choose.next(list, now, 1)
+            : event.text == Key.UpArrow ? choose.next(list, now < 0 ? n : now, -1)
+            : event.text == Key.Home ? choose.next(list, -1, 1)
+            : event.text == Key.End ? choose.next(list, n, -1)
+            : -2;
+        if to > -2 {
+            root.highlight(level, to);
+            return accept;
+        }
+        if event.text == Key.Escape || (level >= 2 && event.text == Key.LeftArrow) {
+            if level == 1 {
+                root.back-to-bar();
+            } else if level == 2 {
+                root.close-sub();
+            } else {
+                root.close-deep();
+            }
+            return accept;
+        }
+        if event.text == Key.Return || event.text == " " {
+            root.choose-at(level, now);
+            return accept;
+        }
+        if event.text == Key.RightArrow {
+            if level < 3 && choose.at(list, now) && list[now].submenu {
+                root.choose-at(level, now);
+            } else {
+                root.next-menu(1);
+            }
+            return accept;
+        }
+        if event.text == Key.LeftArrow {
+            root.next-menu(-1);
+            return accept;
+        }
+        // A letter: the next item it starts, or that item itself when only
+        // one does.
+        let at = Menus.find(list, event.text, now) - 1;
+        if at < 0 {
+            return reject;
+        }
+        if Menus.count(list, event.text) == 1 {
+            root.choose-at(level, at);
+        } else {
+            root.highlight(level, at);
+        }
+        accept
+    }
+
+    // Highlights a row by the keyboard, in the menu at `level`.
+    function highlight(level: int, index: int) {
+        if level == 1 {
+            root.hl = index;
+            root.kb = true;
+        } else if level == 2 {
+            root.sub-hl = index;
+            root.sub-kb = true;
+        } else {
+            root.deep-hl = index;
+            root.deep-kb = true;
+        }
+    }
+
+    // Chooses a row by the keyboard, in the menu at `level`: runs it, or
+    // opens its submenu (there are none below the third level).
+    function choose-at(level: int, index: int) {
+        if level == 1 {
+            root.choose-item(index, true);
+        } else if level == 2 {
+            root.choose-sub-item(index, true);
+        } else if choose.at(root.deep-items, index) && !root.deep-items[index].submenu {
+            root.run(root.deep-items[index]);
+        }
+    }
+
+    choose := Choosable { }
+
+    // Waits before opening or closing a submenu under a resting pointer:
+    // briefly to open one, a little longer to swap an open one, so the
+    // pointer can cross another row on its way into it.
+    rest := Timer {
+        interval: root.sub >= 0 ? 250ms : 100ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.pending >= 0 && root.pending != root.sub && root.pending < root.items.length {
+                if root.items[root.pending].submenu {
+                    root.open-sub(root.pending, false);
+                } else {
+                    root.close-deep();
+                    root.sub = -1;
+                    root.sub-items = [];
+                }
+            }
+        }
+    }
+
+    // The same, for a submenu's own submenus.
+    sub-rest := Timer {
+        interval: root.deep >= 0 ? 250ms : 100ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.sub-pending >= 0 && root.sub-pending != root.deep && root.sub-pending < root.sub-items.length {
+                if root.sub-items[root.sub-pending].submenu {
+                    root.open-deep(root.sub-pending, false);
+                } else {
+                    root.close-deep();
+                }
+            }
+        }
+    }
+
+    // The bar, which has the keyboard itself with no menu open.
+    bar-keys-scope := FocusScope {
+        enabled: root.bar-keys;
+        accessible-role: list;
+        accessible-delegate-focus: root.bar-keys ? root.bar-focus : -1;
+        key-pressed(event) => {
+            root.key(event, 0)
+        }
+        changed has-focus => {
+            if !self.has-focus && root.bar-keys && root.open < 0 {
+                root.bar-keys = false;
+                root.key-tips = false;
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 4px;
+            spacing: 8px;
+            alignment: start;
+            for entry[index] in root.entries: title := BarTitle {
+                entry: entry;
+                hovered: touch.has-hover;
+                pressed: touch.pressed;
+                focused: root.bar-keys && root.open < 0 && index == root.bar-focus && bar-keys-scope.has-focus;
+                key-tip: root.key-tips && root.open < 0;
+                key: Menus.access-key(entry.text);
+                accessible-role: list-item;
+                accessible-label: entry.text;
+                accessible-expandable: true;
+                accessible-expanded: index == root.open;
+                accessible-enabled: !entry.disabled;
+                accessible-item-index: index;
+                accessible-item-count: root.entries.length;
+                accessible-action-default => {
+                    root.show-menu(index, true);
+                }
+
+                touch := TouchArea {
+                    enabled: !entry.disabled;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                            root.open-x = title.x;
+                            root.show-menu(index, false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Over the whole window while a menu is open: it takes presses beside the menus (closing them), lets the
+    // pointer move along the bar, and holds the menus themselves. Slint
+    // 1.19 draws pop-ups inside the window, so it is bigger than any
+    // window and Slint keeps it to the window.
+    layer := PopupWindow {
+        x: 0;
+        y: 0;
+        width: 100000px;
+        height: 100000px;
+        close-policy: no-auto-close;
+
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.close-all();
+                    if event.button == PointerEventButton.left || event.button == PointerEventButton.right {
+                        Menus.pass-press(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y, event.button == PointerEventButton.right);
+                    }
+                }
+            }
+        }
+
+        bar-scope := FocusScope {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: MenuLook.bar-height;
+            accessible-role: list;
+            // The keyboard is in the open menu; the bar has it only with no
+            // menu open (`bar-keys-scope`).
+            enabled: false;
+
+            HorizontalLayout {
+                padding-left: 4px;
+                spacing: 8px;
+                alignment: start;
+                for entry[index] in root.entries: layer-title := BarTitle {
+                    property <bool> is-open: index == root.open;
+                    entry: entry;
+                    open: self.is-open;
+                    hovered: layer-touch.has-hover && root.open < 0 && !root.bar-keys;
+                    focused: root.bar-keys && index == root.bar-focus && bar-scope.has-focus;
+                    key-tip: root.key-tips;
+                    key: Menus.access-key(entry.text);
+                    accessible-role: list-item;
+                    accessible-label: entry.text;
+                    accessible-expandable: true;
+                    accessible-expanded: self.is-open;
+                    accessible-enabled: !entry.disabled;
+                    accessible-item-index: index;
+                    accessible-item-count: root.entries.length;
+                    accessible-action-default => {
+                        root.show-menu(index, true);
+                    }
+
+                    changed is-open => {
+                        if self.is-open {
+                            root.open-x = self.x;
+                        }
+                    }
+                    init => {
+                        if self.is-open {
+                            root.open-x = self.x;
+                        }
+                    }
+
+                    layer-touch := TouchArea {
+                        enabled: !entry.disabled;
+                        changed has-hover => {
+                            if self.has-hover && root.open >= 0 && index != root.open {
+                                root.show-menu(index, false);
+                            }
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                if index == root.open {
+                                    root.close-all();
+                                } else {
+                                    root.show-menu(index, false);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        dropdown := MenuCard {
+            x: max(0px, min(root.open-x, root.width - self.card-width));
+            y: 36px;
+            shown: root.open >= 0;
+            entries: root.items;
+            label: root.open >= 0 && root.open < root.entries.length ? root.entries[root.open].text : "";
+            highlight <=> root.hl;
+            keyboard <=> root.kb;
+            expanded: root.sub;
+            tallest: root.room - 36px;
+            focus-serial: root.focus-serial;
+            wants-focus: root.focus-level == 1;
+            changed highlight-top => {
+                root.hl-top = self.highlight-top;
+            }
+            changed highlight => {
+                self.show-highlight();
+            }
+            hovered(index) => {
+                root.hl = index;
+                root.pending = index;
+                rest.running = false;
+                rest.running = index != root.sub;
+            }
+            unhovered(index) => {
+                if root.hl == index && !root.kb && root.sub < 0 {
+                    root.hl = -1;
+                    rest.running = false;
+                }
+            }
+            pressed-row(index) => {
+                if root.items[index].submenu {
+                    root.open-sub(index, false);
+                }
+            }
+            chosen(index) => {
+                root.choose-item(index, false);
+            }
+            key(event) => {
+                root.key(event, 1)
+            }
+        }
+
+        // The open submenu, beside its row (to the left when the window
+        // has no room on the right).
+        submenu := MenuCard {
+            property <length> beside: dropdown.x + dropdown.width - 4px;
+            x: self.beside + self.card-width <= root.width ? self.beside : max(0px, dropdown.x + 4px - self.card-width);
+            y: max(4px, min(36px + root.sub-y - MenuLook.inset, root.room - self.card-height));
+            shown: root.sub >= 0;
+            entries: root.sub-items;
+            label: root.sub >= 0 && root.sub < root.items.length ? root.items[root.sub].text : "";
+            highlight <=> root.sub-hl;
+            keyboard <=> root.sub-kb;
+            expanded: root.deep;
+            tallest: root.room - 8px;
+            focus-serial: root.focus-serial;
+            wants-focus: root.focus-level == 2;
+            changed highlight-top => {
+                root.sub-hl-top = self.highlight-top;
+            }
+            changed highlight => {
+                self.show-highlight();
+            }
+            hovered(index) => {
+                root.sub-hl = index;
+                root.hl = root.sub;
+                root.pending = root.sub;
+                rest.running = false;
+                root.sub-pending = index;
+                sub-rest.running = false;
+                sub-rest.running = index != root.deep;
+            }
+            unhovered(index) => {
+                if root.sub-hl == index && !root.sub-kb && root.deep < 0 {
+                    root.sub-hl = -1;
+                    sub-rest.running = false;
+                }
+            }
+            pressed-row(index) => {
+                if root.sub-items[index].submenu {
+                    root.open-deep(index, false);
+                }
+            }
+            chosen(index) => {
+                root.choose-sub-item(index, false);
+            }
+            key(event) => {
+                root.key(event, 2)
+            }
+        }
+
+        // The submenu's own open submenu, beside its row in the same way.
+        deep-menu := MenuCard {
+            property <length> beside: submenu.x + submenu.width - 4px;
+            x: self.beside + self.card-width <= root.width ? self.beside : max(0px, submenu.x + 4px - self.card-width);
+            y: max(4px, min(submenu.y + root.deep-y - MenuLook.inset, root.room - self.card-height));
+            shown: root.deep >= 0;
+            entries: root.deep-items;
+            label: root.deep >= 0 && root.deep < root.sub-items.length ? root.sub-items[root.deep].text : "";
+            highlight <=> root.deep-hl;
+            keyboard <=> root.deep-kb;
+            tallest: root.room - 8px;
+            focus-serial: root.focus-serial;
+            wants-focus: root.focus-level == 3;
+            changed highlight => {
+                self.show-highlight();
+            }
+            hovered(index) => {
+                root.deep-hl = index;
+                root.hl = root.sub;
+                root.pending = root.sub;
+                rest.running = false;
+                root.sub-hl = root.deep;
+                root.sub-pending = root.deep;
+                sub-rest.running = false;
+            }
+            unhovered(index) => {
+                if root.deep-hl == index && !root.deep-kb {
+                    root.deep-hl = -1;
+                }
+            }
+            chosen(index) => {
+                if choose.at(root.deep-items, index) && !root.deep-items[index].submenu {
+                    root.run(root.deep-items[index]);
+                }
+            }
+            key(event) => {
+                root.key(event, 3)
+            }
+        }
+    }
+}
+
+// A context menu, or the menu of a button, from a list of choices:
+// put it where the menu belongs and call `open` with where to open it,
+// in its own coordinates. Like `ContextMenuArea` (which it is, for
+// Slint's own menus), it also opens on a right-click or the Menu key over
+// itself and the elements inside it, unless `right-click` is false.
+//
+// Slint's own menus draw submenus of submenus as plain items, and up to
+// 4 submenus in one menu.
+export component ChoiceMenu inherits ContextMenuArea {
+    in property <[MenuChoice]> choices;
+    // What the menu is, for screen readers.
+    in property <string> label;
+    in property <bool> right-click: true;
+    callback chosen(id: string);
+
+    enabled: root.right-click && !Menus.own;
+
+    // Windows: the menu shown, its highlight, the open submenu and where.
+    property <bool> showing;
+    property <[MenuChoice]> items;
+    property <Point> at;
+    property <int> hl: -1;
+    property <bool> kb;
+    property <int> sub: -1;
+    property <[MenuChoice]> sub-items;
+    property <int> sub-hl: -1;
+    property <bool> sub-kb;
+    property <length> sub-y;
+    property <length> hl-top;
+    property <int> pending: -1;
+    property <int> focus-level;
+    property <int> focus-serial;
+    property <length> room-x: Menus.window-width > 0 ? Menus.window-width : 100000px;
+    property <length> room-y: Menus.window-height > 0 ? Menus.window-height : 100000px;
+    // Closed by the press still going on: the click that closes a menu on
+    // the button that opened it doesn't open it again.
+    property <bool> dismissed;
+    property <bool> passing: Menus.passing;
+    changed passing => {
+        if !self.passing {
+            root.dismissed = false;
+        }
+    }
+
+    public function open(at: Point) {
+        if Menus.own {
+            if root.dismissed && Menus.passing && !Menus.right-down {
+                root.dismissed = false;
+                return;
+            }
+            root.show-own(at, false);
+        } else {
+            root.show(at);
+        }
+    }
+
+    // Opens it as the keyboard does, with its first item highlighted.
+    public function open-by-key(at: Point) {
+        if Menus.own {
+            root.show-own(at, true);
+        } else {
+            root.show(at);
+        }
+    }
+
+    function show-own(at: Point, by-key: bool) {
+        root.close-own();
+        root.items = Menus.entries(root.choices, -1);
+        if root.items.length == 0 {
+            return;
+        }
+        root.at = { x: root.absolute-position.x + at.x, y: root.absolute-position.y + at.y };
+        root.hl = by-key ? choose.next(root.items, -1, 1) : -1;
+        root.kb = by-key;
+        root.showing = true;
+        layer.show();
+        root.focus-on(1);
+    }
+
+    function focus-on(level: int) {
+        root.focus-level = level;
+        root.focus-serial += 1;
+    }
+
+    function close-own() {
+        rest.running = false;
+        root.showing = false;
+        root.sub = -1;
+        root.sub-items = [];
+        root.pending = -1;
+        root.hl = -1;
+        layer.close();
+    }
+
+    function open-sub(index: int, by-key: bool) {
+        if !choose.at(root.items, index) || !root.items[index].submenu {
+            return;
+        }
+        rest.running = false;
+        root.pending = -1;
+        root.hl = index;
+        root.sub-items = Menus.entries(root.choices, root.items[index].at);
+        root.sub-y = root.hl-top;
+        root.sub = index;
+        root.sub-hl = by-key ? choose.next(root.sub-items, -1, 1) : -1;
+        root.sub-kb = by-key;
+        if by-key {
+            root.focus-on(2);
+        }
+    }
+
+    function close-sub() {
+        root.sub = -1;
+        root.sub-items = [];
+        root.sub-hl = -1;
+        root.focus-on(1);
+    }
+
+    function run(entry: MenuChoice) {
+        root.close-own();
+        root.chosen(entry.id);
+    }
+
+    function choose-item(list: [MenuChoice], index: int, by-key: bool) {
+        if !choose.at(list, index) {
+            return;
+        }
+        if list[index].submenu {
+            root.open-sub(index, by-key);
+        } else {
+            root.run(list[index]);
+        }
+    }
+
+    function key(event: KeyEvent, level: int) -> EventResult {
+        rest.running = false;
+        let list = level == 1 ? root.items : root.sub-items;
+        let now = level == 1 ? root.hl : root.sub-hl;
+        let n = list.length;
+        let to = event.text == Key.DownArrow ? choose.next(list, now, 1)
+            : event.text == Key.UpArrow ? choose.next(list, now < 0 ? n : now, -1)
+            : event.text == Key.Home ? choose.next(list, -1, 1)
+            : event.text == Key.End ? choose.next(list, n, -1)
+            : -2;
+        if to > -2 {
+            if level == 1 {
+                root.hl = to;
+                root.kb = true;
+            } else {
+                root.sub-hl = to;
+                root.sub-kb = true;
+            }
+            return accept;
+        }
+        if event.text == Key.Escape || event.text == Key.Alt || event.text == Key.F10 {
+            if level == 2 && event.text == Key.Escape {
+                root.close-sub();
+            } else {
+                root.close-own();
+            }
+            return accept;
+        }
+        if level == 2 && event.text == Key.LeftArrow {
+            root.close-sub();
+            return accept;
+        }
+        if event.text == Key.Return || event.text == " " {
+            if level == 1 {
+                root.choose-item(list, now, true);
+            } else if choose.at(list, now) && !list[now].submenu {
+                root.run(list[now]);
+            }
+            return accept;
+        }
+        if event.text == Key.RightArrow {
+            if level == 1 && choose.at(list, now) && list[now].submenu {
+                root.open-sub(now, true);
+            }
+            return accept;
+        }
+        // A letter: the next item it starts, or that item itself when only
+        // one does.
+        let found = Menus.find(list, event.text, now) - 1;
+        if found < 0 {
+            // Keys stay with the menu while it is open.
+            return accept;
+        }
+        if Menus.count(list, event.text) == 1 {
+            if level == 1 {
+                root.choose-item(list, found, true);
+            } else if !list[found].submenu {
+                root.run(list[found]);
+            }
+        } else if level == 1 {
+            root.hl = found;
+            root.kb = true;
+        } else {
+            root.sub-hl = found;
+            root.sub-kb = true;
+        }
+        accept
+    }
+
+    Menu {
+        for choice in Menus.run(root.choices, -1, 0): MenuItem {
+            // A divider: Slint's own menus know one by this title.
+            title: choice.separator ? "\u{E001}⸺" : choice.text;
+            icon: choice.icon;
+            enabled: !choice.disabled;
+            checkable: choice.checkable;
+            checked: choice.checked;
+            activated => {
+                root.chosen(choice.id);
+            }
+        }
+
+        if Menus.head(root.choices, -1, 0) >= 0: Menu {
+            title: root.choices[Menus.head(root.choices, -1, 0)].text;
+            icon: root.choices[Menus.head(root.choices, -1, 0)].icon;
+            enabled: !root.choices[Menus.head(root.choices, -1, 0)].disabled;
+            for choice in Menus.entries(root.choices, Menus.head(root.choices, -1, 0)): MenuItem {
+                // A divider: Slint's own menus know one by this title.
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                activated => {
+                    root.chosen(choice.id);
+                }
+            }
+        }
+
+        for choice in Menus.run(root.choices, -1, 1): MenuItem {
+            // A divider: Slint's own menus know one by this title.
+            title: choice.separator ? "\u{E001}⸺" : choice.text;
+            icon: choice.icon;
+            enabled: !choice.disabled;
+            checkable: choice.checkable;
+            checked: choice.checked;
+            activated => {
+                root.chosen(choice.id);
+            }
+        }
+
+        if Menus.head(root.choices, -1, 1) >= 0: Menu {
+            title: root.choices[Menus.head(root.choices, -1, 1)].text;
+            icon: root.choices[Menus.head(root.choices, -1, 1)].icon;
+            enabled: !root.choices[Menus.head(root.choices, -1, 1)].disabled;
+            for choice in Menus.entries(root.choices, Menus.head(root.choices, -1, 1)): MenuItem {
+                // A divider: Slint's own menus know one by this title.
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                activated => {
+                    root.chosen(choice.id);
+                }
+            }
+        }
+
+        for choice in Menus.run(root.choices, -1, 2): MenuItem {
+            // A divider: Slint's own menus know one by this title.
+            title: choice.separator ? "\u{E001}⸺" : choice.text;
+            icon: choice.icon;
+            enabled: !choice.disabled;
+            checkable: choice.checkable;
+            checked: choice.checked;
+            activated => {
+                root.chosen(choice.id);
+            }
+        }
+
+        if Menus.head(root.choices, -1, 2) >= 0: Menu {
+            title: root.choices[Menus.head(root.choices, -1, 2)].text;
+            icon: root.choices[Menus.head(root.choices, -1, 2)].icon;
+            enabled: !root.choices[Menus.head(root.choices, -1, 2)].disabled;
+            for choice in Menus.entries(root.choices, Menus.head(root.choices, -1, 2)): MenuItem {
+                // A divider: Slint's own menus know one by this title.
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                activated => {
+                    root.chosen(choice.id);
+                }
+            }
+        }
+
+        for choice in Menus.run(root.choices, -1, 3): MenuItem {
+            // A divider: Slint's own menus know one by this title.
+            title: choice.separator ? "\u{E001}⸺" : choice.text;
+            icon: choice.icon;
+            enabled: !choice.disabled;
+            checkable: choice.checkable;
+            checked: choice.checked;
+            activated => {
+                root.chosen(choice.id);
+            }
+        }
+
+        if Menus.head(root.choices, -1, 3) >= 0: Menu {
+            title: root.choices[Menus.head(root.choices, -1, 3)].text;
+            icon: root.choices[Menus.head(root.choices, -1, 3)].icon;
+            enabled: !root.choices[Menus.head(root.choices, -1, 3)].disabled;
+            for choice in Menus.entries(root.choices, Menus.head(root.choices, -1, 3)): MenuItem {
+                // A divider: Slint's own menus know one by this title.
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                activated => {
+                    root.chosen(choice.id);
+                }
+            }
+        }
+
+        for choice in Menus.run(root.choices, -1, 4): MenuItem {
+            // A divider: Slint's own menus know one by this title.
+            title: choice.separator ? "\u{E001}⸺" : choice.text;
+            icon: choice.icon;
+            enabled: !choice.disabled;
+            checkable: choice.checkable;
+            checked: choice.checked;
+            activated => {
+                root.chosen(choice.id);
+            }
+        }
+    }
+
+    @children
+
+    // Windows: a right-click over the menu's area, caught before what is
+    // inside it, as `ContextMenuArea` catches it. Only while the right
+    // button is down, so it takes nothing else, and only with something to
+    // show, so an empty menu leaves the click to what is under it.
+    TouchArea {
+        enabled: Menus.own && Menus.right-down && root.right-click && root.choices.length > 0;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.open({ x: self.mouse-x, y: self.mouse-y });
+            }
+        }
+    }
+
+    choose := Choosable { }
+
+    // Waits before opening or closing a submenu under a resting pointer:
+    // briefly to open one, a little longer to swap an open one, so the
+    // pointer can cross another row on its way into it.
+    rest := Timer {
+        interval: root.sub >= 0 ? 250ms : 100ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.pending >= 0 && root.pending != root.sub && root.pending < root.items.length {
+                if root.items[root.pending].submenu {
+                    root.open-sub(root.pending, false);
+                } else {
+                    root.sub = -1;
+                    root.sub-items = [];
+                }
+            }
+        }
+    }
+
+    // Over the whole window while the menu is open: a press beside the
+    // menu closes it. Slint 1.19 draws pop-ups inside the window.
+    layer := PopupWindow {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.room-x;
+        height: root.room-y;
+        close-policy: no-auto-close;
+
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.close-own();
+                    if event.button == PointerEventButton.left || event.button == PointerEventButton.right {
+                        root.dismissed = true;
+                        // The layer covers the window from its top left.
+                        Menus.pass-press(self.mouse-x, self.mouse-y, event.button == PointerEventButton.right);
+                    }
+                }
+            }
+        }
+
+        // Below and to the right of where it opens, as Windows opens it;
+        // above or to the left when the window has no room. A menu too
+        // tall for either side still starts where it opens, on the side
+        // with more room, and scrolls.
+        card := MenuCard {
+            property <length> below: max(0px, root.room-y - root.at.y);
+            property <length> above: max(0px, root.at.y);
+            property <bool> upward: self.full-height > self.below && (self.full-height <= self.above || self.above > self.below);
+            x: root.at.x + self.card-width <= root.room-x ? root.at.x : max(0px, root.at.x - self.card-width);
+            y: self.upward ? root.at.y - self.card-height : root.at.y;
+            shown: root.showing;
+            entries: root.items;
+            label: root.label;
+            highlight <=> root.hl;
+            keyboard <=> root.kb;
+            expanded: root.sub;
+            tallest: self.upward ? self.above : self.below;
+            focus-serial: root.focus-serial;
+            wants-focus: root.focus-level == 1;
+            changed highlight-top => {
+                root.hl-top = self.highlight-top;
+            }
+            changed highlight => {
+                self.show-highlight();
+            }
+            hovered(index) => {
+                root.hl = index;
+                root.pending = index;
+                rest.running = false;
+                rest.running = index != root.sub;
+            }
+            unhovered(index) => {
+                if root.hl == index && !root.kb && root.sub < 0 {
+                    root.hl = -1;
+                    rest.running = false;
+                }
+            }
+            pressed-row(index) => {
+                if root.items[index].submenu {
+                    root.open-sub(index, false);
+                }
+            }
+            chosen(index) => {
+                root.choose-item(root.items, index, false);
+            }
+            key(event) => {
+                root.key(event, 1)
+            }
+        }
+
+        // The open submenu, beside its row (to the left when the window
+        // has no room on the right).
+        submenu := MenuCard {
+            property <length> beside: card.x + card.width - 4px;
+            x: self.beside + self.card-width <= root.room-x ? self.beside : max(0px, card.x + 4px - self.card-width);
+            y: max(0px, min(card.y + root.sub-y - MenuLook.inset, root.room-y - self.card-height));
+            shown: root.sub >= 0;
+            entries: root.sub-items;
+            label: root.sub >= 0 && root.sub < root.items.length ? root.items[root.sub].text : "";
+            highlight <=> root.sub-hl;
+            keyboard <=> root.sub-kb;
+            tallest: root.room-y;
+            focus-serial: root.focus-serial;
+            wants-focus: root.focus-level == 2;
+            changed highlight => {
+                self.show-highlight();
+            }
+            hovered(index) => {
+                root.sub-hl = index;
+                root.hl = root.sub;
+                root.pending = root.sub;
+                rest.running = false;
+            }
+            unhovered(index) => {
+                if root.sub-hl == index && !root.sub-kb {
+                    root.sub-hl = -1;
+                }
+            }
+            chosen(index) => {
+                if choose.at(root.sub-items, index) && !root.sub-items[index].submenu {
+                    root.run(root.sub-items[index]);
+                }
+            }
+            key(event) => {
+                root.key(event, 2)
+            }
+        }
+    }
+}

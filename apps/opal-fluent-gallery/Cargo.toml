@@ -1,0 +1,21 @@
+[package]
+name = "opal-fluent-gallery"
+description = "Every shared Fluent control on one page, in light and dark, for checking them by eye."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-fluent.workspace = true
+png.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+opal-fluent.workspace = true
+slint-build.workspace = true

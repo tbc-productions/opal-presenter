@@ -1,0 +1,17 @@
+[package]
+name = "opal-example-service-notes"
+description = "An example Opal plugin with code, built with the opal-plugin SDK."
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-plugin.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "opal-plugin"
+description = "Make Opal Presenter plugins in Rust: the plugin interface, with helpers for commands, settings, state and the network."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Plugins may use any licence, so the SDK they build in is permissive.
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+wit-bindgen.workspace = true

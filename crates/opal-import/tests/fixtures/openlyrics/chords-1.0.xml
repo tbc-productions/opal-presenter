@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="1.0">
+  <properties>
+    <titles><title>Test Song for Chords</title></titles>
+    <verseOrder>V1A v1b c c1 missing v1a</verseOrder>
+  </properties>
+  <lyrics>
+    <verse name="v1a">
+      <lines><chord root="C" structure="min7" bass="Eb">Wrap</chord>ped text and <chord root="F#" upbeat="true">a</chord> pickup<br/><chord root="Bb" structure="sus4"/>Last word</lines>
+    </verse>
+    <verse name="v1b">
+      <lines>First part<br/><p style="page-break-after: always;"/><br/>After the forced split</lines>
+    </verse>
+    <verse name="c1">
+      <lines part="men">Men sing <tag name="st"><tag name="it">nested</tag> marks</tag> here</lines>
+      <lines part="women" repeat="2">Women answer</lines>
+    </verse>
+    <verse name="empty"><lines>   </lines></verse>
+  </lyrics>
+</song>

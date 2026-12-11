@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.8" chordNotation="german" createdIn="Test Writer 0.8">
+  <properties>
+    <titles><title>Be Still, My Soul</title><title>Stille, mein Wille</title></titles>
+    <authors>
+      <author type="words">Katharina von Schlegel</author>
+      <author type="translation" lang="en">Jane Borthwick</author>
+      <author type="music">Jean Sibelius</author>
+    </authors>
+    <tempo type="text">Slowly</tempo>
+    <key>Hello</key>
+    <ccliNo>no number</ccliNo>
+    <variant>Finlandia</variant>
+  </properties>
+  <lyrics>
+    <verse name="i">
+      <lines><line><chord name="Fis"/> <chord name="Hm"/> <chord name="B"/></line></lines>
+    </verse>
+    <verse name="v1">
+      <lines>
+        <line><chord name="Fis"/>Be still, my soul: the <chord name="Hm/Fis"/>Lord is on thy side;</line>
+        <line>Bear patiently the cross of grief or pain;<comment>hold the last note</comment></line>
+      </lines>
+    </verse>
+    <verse name="v1" lang="de" translit="la">
+      <lines><line>Transliterated test text</line></lines>
+    </verse>
+    <instrument name="s1">
+      <lines><beat><chord root="D" structure="maj7"/></beat><beat><chord root="A" structure="3-5-7-9"/></beat></lines>
+    </instrument>
+    <verse name="x1">
+      <lines><line>A section with a name no format defines</line></lines>
+    </verse>
+  </lyrics>
+</song>

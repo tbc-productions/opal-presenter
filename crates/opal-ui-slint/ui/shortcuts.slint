@@ -1,0 +1,359 @@
+// Settings › Shortcuts…: every command with its primary and alternate
+// keys, grouped by category. Choose a row, then press a "Press shortcut…"
+// button and the keys. Nothing changes until Save changes. Rust fills
+// `ShortcutsModel` and runs `settings.set_shortcuts` for each change.
+
+import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+
+export struct ShortcutRow {
+    category: string,
+    title: string,
+    // The keys, the platform's way; empty for none.
+    primary: string,
+    alternate: string,
+    // Changed from the defaults.
+    changed: bool,
+}
+
+export global ShortcutsModel {
+    in-out property <bool> open;
+    in property <[ShortcutRow]> rows;
+    in-out property <int> selected: -1;
+    // Which key is being recorded: 0 none, 1 primary, 2 alternate.
+    in-out property <int> capturing;
+    // A note under the choice, such as a key moving from another command.
+    in property <string> note;
+
+    in property <string> heading;
+    in property <string> search-hint;
+    in property <string> category-label;
+    in property <string> action-label;
+    in property <string> primary-label;
+    in property <string> alternate-label;
+    in property <string> none-selected;
+    in property <string> press-text;
+    in property <string> clear-text;
+    in property <string> clear-primary-label;
+    in property <string> clear-alternate-label;
+    in property <string> restore-text;
+    in property <string> restore-all-text;
+    in property <string> cancel-text;
+    in property <string> save-text;
+
+    callback search(text: string);
+    // A key pressed while capturing. Returns whether it was used.
+    callback key-recorded(text: string, control: bool, alt: bool, shift: bool, meta: bool) -> bool;
+    callback clear(which: int);
+    callback restore();
+    callback restore-all();
+    callback cancel();
+    callback save();
+}
+
+// One column's header.
+component Heading inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.caption;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Records keys for the chosen row's primary (1) or alternate (2) shortcut.
+component KeyButton inherits Button {
+    in property <int> which;
+    in property <string> keys;
+    in property <string> label;
+    text: ShortcutsModel.capturing == root.which ? ShortcutsModel.press-text : root.keys != "" ? root.keys : ShortcutsModel.press-text;
+    checkable: true;
+    checked: ShortcutsModel.capturing == root.which;
+    enabled: ShortcutsModel.selected >= 0;
+    accessible-label: root.label;
+    clicked => {
+        ShortcutsModel.capturing = ShortcutsModel.capturing == root.which ? 0 : root.which;
+    }
+}
+
+export component ShortcutsDialog inherits DialogFrame {
+    // A long list, as tall as the window allows.
+    fit: false;
+    property <ShortcutRow> chosen: ShortcutsModel.selected >= 0 && ShortcutsModel.selected < ShortcutsModel.rows.length ? ShortcutsModel.rows[ShortcutsModel.selected] : { };
+
+    label: ShortcutsModel.heading;
+    max-card-width: 1100px;
+    max-card-height: 760px;
+    dismiss-on-scrim: false;
+    dismissed => {
+        ShortcutsModel.cancel();
+    }
+
+    // While a key is being recorded, every press comes here first.
+    changed capturing => {
+        if self.capturing > 0 {
+            capture.focus();
+        }
+    }
+    property <int> capturing: ShortcutsModel.capturing;
+
+    DialogHeader {
+        title: ShortcutsModel.heading;
+    }
+
+    capture := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if ShortcutsModel.capturing > 0 {
+                if event.text == Key.Escape {
+                    ShortcutsModel.capturing = 0;
+                    return accept;
+                }
+                if ShortcutsModel.key-recorded(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
+                    return accept;
+                }
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 16px;
+            spacing: 12px;
+
+            LineEdit {
+                placeholder-text: ShortcutsModel.search-hint;
+                accessible-label: ShortcutsModel.search-hint;
+                edited(text) => {
+                    ShortcutsModel.search(text);
+                }
+            }
+
+            // The table: category, action, primary and alternate keys.
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: FluentTheme.control-radius;
+                border-width: 1px;
+                border-color: FluentTheme.divider;
+                clip: true;
+
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 30px;
+                        padding-left: 12px;
+                        padding-right: 12px + FluentTheme.scroll-gutter;
+                        spacing: 12px;
+                        Heading {
+                            width: 150px;
+                            text: ShortcutsModel.category-label;
+                        }
+
+                        Heading {
+                            horizontal-stretch: 1;
+                            text: ShortcutsModel.action-label;
+                        }
+
+                        Heading {
+                            width: 180px;
+                            text: ShortcutsModel.primary-label;
+                        }
+
+                        Heading {
+                            width: 180px;
+                            text: ShortcutsModel.alternate-label;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: FluentTheme.divider;
+                    }
+
+                    ListView {
+                        accessible-role: table;
+                        accessible-label: ShortcutsModel.heading;
+                        for row[i] in ShortcutsModel.rows: Rectangle {
+                            height: 32px;
+                            background: i == ShortcutsModel.selected ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : mod(i, 2) == 1 ? FluentTheme.zebra : transparent;
+                            accessible-role: list-item;
+                            accessible-label: row.title + ": " + row.primary + (row.alternate != "" ? ", " + row.alternate : "");
+                            accessible-item-selected: i == ShortcutsModel.selected;
+                            accessible-action-default => {
+                                ShortcutsModel.selected = i;
+                            }
+
+                            touch := TouchArea {
+                                clicked => {
+                                    ShortcutsModel.capturing = 0;
+                                    ShortcutsModel.selected = i;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px + FluentTheme.scroll-gutter;
+                                spacing: 12px;
+                                Text {
+                                    width: 150px;
+                                    text: row.category;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.body-compact;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.title;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body-compact;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    width: 180px;
+                                    text: row.primary != "" ? row.primary : "–";
+                                    color: row.primary == "" ? FluentTheme.text-faint : row.changed ? FluentTheme.accent : FluentTheme.text;
+                                    font-size: TypeScale.body-compact;
+                                    font-weight: row.changed ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    width: 180px;
+                                    text: row.alternate != "" ? row.alternate : "–";
+                                    color: row.alternate == "" ? FluentTheme.text-faint : row.changed ? FluentTheme.accent : FluentTheme.text;
+                                    font-size: TypeScale.body-compact;
+                                    font-weight: row.changed ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The chosen action's keys.
+            Rectangle {
+                background: FluentTheme.control;
+                border-radius: FluentTheme.radius;
+                border-width: 1px;
+                border-color: FluentTheme.divider;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: ShortcutsModel.selected >= 0 ? root.chosen.title : ShortcutsModel.none-selected;
+                        color: ShortcutsModel.selected >= 0 ? FluentTheme.text : FluentTheme.text-faint;
+                        font-size: TypeScale.body;
+                        font-weight: 600;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            width: 130px;
+                            text: ShortcutsModel.primary-label;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body;
+                            vertical-alignment: center;
+                        }
+
+                        KeyButton {
+                            width: 220px;
+                            which: 1;
+                            keys: root.chosen.primary;
+                            label: ShortcutsModel.primary-label;
+                        }
+
+                        Button {
+                            text: ShortcutsModel.clear-text;
+                            enabled: ShortcutsModel.selected >= 0 && root.chosen.primary != "";
+                            accessible-label: ShortcutsModel.clear-primary-label;
+                            clicked => {
+                                ShortcutsModel.clear(1);
+                            }
+                        }
+
+                        Rectangle {
+                            width: 20px;
+                        }
+
+                        Text {
+                            width: 130px;
+                            text: ShortcutsModel.alternate-label;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body;
+                            vertical-alignment: center;
+                        }
+
+                        KeyButton {
+                            width: 220px;
+                            which: 2;
+                            keys: root.chosen.alternate;
+                            label: ShortcutsModel.alternate-label;
+                        }
+
+                        Button {
+                            text: ShortcutsModel.clear-text;
+                            enabled: ShortcutsModel.selected >= 0 && root.chosen.alternate != "";
+                            accessible-label: ShortcutsModel.clear-alternate-label;
+                            clicked => {
+                                ShortcutsModel.clear(2);
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        Button {
+                            text: ShortcutsModel.restore-text;
+                            enabled: ShortcutsModel.selected >= 0 && root.chosen.changed;
+                            clicked => {
+                                ShortcutsModel.restore();
+                            }
+                        }
+                    }
+
+                    // Room kept for two lines, so the keys above never move.
+                    InfoBar {
+                        text: ShortcutsModel.note;
+                        severity: InfoSeverity.warning;
+                        keep-lines: 2;
+                    }
+                }
+            }
+
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: ShortcutsModel.restore-all-text;
+            clicked => {
+                ShortcutsModel.restore-all();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: ShortcutsModel.cancel-text;
+            clicked => {
+                ShortcutsModel.cancel();
+            }
+        }
+
+        DialogButton {
+            text: ShortcutsModel.save-text;
+            primary: true;
+            clicked => {
+                ShortcutsModel.save();
+            }
+        }
+    }
+}

@@ -1,0 +1,115 @@
+{
+  "format": "opal.plugin",
+  "formatVersion": 1,
+  "id": "org.opalpresenter.stream-tools",
+  "version": "1.0.0",
+  "name": "@name",
+  "description": "@description",
+  "author": { "name": "Opal Presenter" },
+  "website": "https://github.com/tbc-productions/opal-presenter",
+  "licence": "MPL-2.0",
+  "opal": ">=0.1, <2",
+  "permissions": { "commands": "edit" },
+  "contributes": {
+    "commands": [
+      {
+        "id": "org.opalpresenter.stream-tools.stand-by",
+        "title": "@stand-by",
+        "description": "@stand-by-description",
+        "shortcut": "Ctrl+Alt+B",
+        "run": [
+          { "command": "live.blank", "args": { "mode": "{{settings.blank-to}}" } },
+          {
+            "command": "live.show_alert",
+            "args": { "text": "{{settings.message}}", "seconds": "{{settings.seconds}}" }
+          }
+        ]
+      },
+      {
+        "id": "org.opalpresenter.stream-tools.back-live",
+        "title": "@back-live",
+        "run": [{ "command": "live.hide_alert" }, { "command": "live.unblank" }]
+      },
+      {
+        "id": "org.opalpresenter.stream-tools.add-break",
+        "title": "@add-break",
+        "run": [{ "command": "service.add_heading", "args": { "title": "{{settings.break-title}}" } }]
+      },
+      {
+        "id": "org.opalpresenter.stream-tools.print-order",
+        "title": "@print-order",
+        "run": [{ "command": "service.print_order" }]
+      },
+      {
+        "id": "org.opalpresenter.stream-tools.show-live",
+        "title": "@show-live",
+        "run": [{ "command": "layout.show_panel", "args": { "panel": "live" } }]
+      }
+    ],
+    "menus": [
+      { "place": "tools", "command": "org.opalpresenter.stream-tools.stand-by" },
+      { "place": "tools", "command": "org.opalpresenter.stream-tools.back-live" },
+      { "place": "file.import", "command": "org.opalpresenter.stream-tools.add-break" },
+      { "place": "file.export", "command": "org.opalpresenter.stream-tools.print-order" },
+      { "place": "view", "command": "org.opalpresenter.stream-tools.show-live" }
+    ],
+    "presets": [
+      {
+        "id": "org.opalpresenter.stream-tools.stream-desk",
+        "name": "@stream-desk",
+        "tree": {
+          "root": {
+            "kind": "split",
+            "axis": "horizontal",
+            "weights": [0.3, 0.7],
+            "children": [
+              { "kind": "tabs", "panels": ["service", "songs", "media"] },
+              {
+                "kind": "split",
+                "axis": "vertical",
+                "weights": [0.5, 0.5],
+                "children": [
+                  { "kind": "tabs", "panels": ["live"] },
+                  { "kind": "tabs", "panels": ["preview"] }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "settings": {
+      "type": "object",
+      "order": ["blank-to", "message", "seconds", "break-title"],
+      "properties": {
+        "blank-to": {
+          "type": "string",
+          "title": "@blank-to",
+          "enum": ["black", "logo", "background"],
+          "enumTitles": ["@blank-black", "@blank-logo", "@blank-background"],
+          "default": "black"
+        },
+        "message": {
+          "type": "string",
+          "title": "@message",
+          "description": "@message-description",
+          "default": "We’ll be right back"
+        },
+        "seconds": {
+          "type": "integer",
+          "title": "@seconds",
+          "minimum": 1,
+          "maximum": 600,
+          "default": 30
+        },
+        "break-title": {
+          "type": "string",
+          "title": "@break-title",
+          "enum": ["Stream break", "Announcements", "Offering"],
+          "enumTitles": ["@break-stream", "@break-announcements", "@break-offering"],
+          "default": "Stream break"
+        }
+      }
+    }
+  }
+}

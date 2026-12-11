@@ -1,0 +1,212 @@
+// New › Add a live feed… and Add a web page…: what the item is called, and
+// where it comes from: a camera or capture device on this computer, a
+// network stream's address, or a web page's address. Cancel and Add;
+// Return adds, Escape cancels.
+
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+import { Segmented } from "theme-editor.slint";
+
+export global SourceModel {
+    in-out property <bool> open;
+    // A live feed (true), or a web page.
+    in property <bool> feed;
+    in property <string> heading;
+    in property <string> title-label;
+    in-out property <string> title;
+    // A live feed's source: 0 a camera, 1 a network stream.
+    in property <string> source-label;
+    in property <[string]> sources;
+    in-out property <int> source;
+    in property <string> camera-label;
+    in property <[string]> cameras;
+    in-out property <int> camera;
+    in property <string> no-cameras-text;
+    in property <string> address-label;
+    in property <string> address-placeholder;
+    in-out property <string> address;
+    // What is wrong with what was typed, after Add.
+    in property <string> problem;
+    in property <string> add-text;
+    in property <string> cancel-text;
+    // A live feed's picture, as it will look, while it is set up: 0 none
+    // chosen, 1 opening, 2 showing, 3 couldn't be opened.
+    in property <int> preview-state;
+    in property <image> preview;
+    in property <bool> has-preview;
+    in property <float> preview-aspect: 16 / 9;
+    in property <string> preview-label;
+    in property <string> preview-opening-text;
+    in property <string> preview-failed-camera-text;
+    in property <string> preview-failed-stream-text;
+    callback accepted();
+    callback cancelled();
+    // The camera or the kind of source was changed.
+    callback feed-changed();
+    // The address was typed in.
+    callback address-edited();
+}
+
+component Label inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body;
+}
+
+export component SourceDialog inherits DialogFrame {
+    label: SourceModel.heading;
+    max-card-width: 460px;
+    fit: true;
+    return-accepts: true;
+    dismissed => {
+        SourceModel.cancelled();
+    }
+    accepted => {
+        SourceModel.accepted();
+    }
+
+    property <bool> by-address: !SourceModel.feed || SourceModel.source == 1;
+    property <bool> can-add: SourceModel.title != "" && (root.by-address ? SourceModel.address != "" : SourceModel.cameras.length > 0);
+
+    DialogHeader {
+        title: SourceModel.heading;
+    }
+
+    DialogBody {
+        VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: SourceModel.title-label;
+            }
+
+            LineEdit {
+                text <=> SourceModel.title;
+                accessible-label: SourceModel.title-label;
+                init => {
+                    self.focus();
+                    self.select-all();
+                }
+            }
+        }
+
+        if SourceModel.feed: VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: SourceModel.source-label;
+            }
+
+            Segmented {
+                items: SourceModel.sources;
+                current: SourceModel.source;
+                label: SourceModel.source-label;
+                chosen(index) => {
+                    SourceModel.source = index;
+                    SourceModel.feed-changed();
+                }
+            }
+        }
+
+        if SourceModel.feed && SourceModel.source == 0: VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: SourceModel.camera-label;
+            }
+
+            if SourceModel.cameras.length > 0: ComboBox {
+                model: SourceModel.cameras;
+                current-index <=> SourceModel.camera;
+                accessible-label: SourceModel.camera-label;
+                selected => {
+                    SourceModel.feed-changed();
+                }
+            }
+
+            if SourceModel.cameras.length == 0: Text {
+                height: 32px;
+                text: SourceModel.no-cameras-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.by-address: VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: SourceModel.address-label;
+            }
+
+            LineEdit {
+                text <=> SourceModel.address;
+                placeholder-text: SourceModel.address-placeholder;
+                accessible-label: SourceModel.address-label;
+                edited => {
+                    SourceModel.address-edited();
+                }
+            }
+        }
+
+        // The camera or stream as it will look, so it can be checked
+        // before it is added.
+        if SourceModel.feed && SourceModel.preview-state > 0: Rectangle {
+            height: self.width * 9 / 16;
+            border-radius: FluentTheme.control-radius;
+            clip: true;
+            background: black;
+            accessible-role: image;
+            accessible-label: SourceModel.preview-label;
+
+            property <length> fit-width: min(self.width, self.height * SourceModel.preview-aspect);
+            if SourceModel.has-preview: Image {
+                x: (parent.width - parent.fit-width) / 2;
+                width: parent.fit-width;
+                height: parent.height;
+                source: SourceModel.preview;
+                image-fit: fill;
+            }
+
+            if !SourceModel.has-preview: Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: SourceModel.preview-state == 3 ? (SourceModel.source == 0 ? SourceModel.preview-failed-camera-text : SourceModel.preview-failed-stream-text) : SourceModel.preview-opening-text;
+                color: #ffffffd9;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // A hairline edge.
+            Rectangle {
+                border-radius: FluentTheme.control-radius;
+                border-width: 1px;
+                border-color: FluentTheme.divider;
+            }
+        }
+
+        InfoBar {
+            text: SourceModel.problem;
+            severity: InfoSeverity.error;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: SourceModel.cancel-text;
+            clicked => {
+                SourceModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: SourceModel.add-text;
+            primary: true;
+            enabled: root.can-add;
+            clicked => {
+                SourceModel.accepted();
+            }
+        }
+    }
+}

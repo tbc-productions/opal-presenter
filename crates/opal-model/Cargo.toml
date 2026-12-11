@@ -1,0 +1,31 @@
+[package]
+name = "opal-model"
+description = "Pure data types for library items, variations, themes and services. No IO."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+boon.workspace = true
+fluent-syntax.workspace = true
+proptest.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

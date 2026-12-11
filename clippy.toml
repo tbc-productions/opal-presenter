@@ -1,0 +1,16 @@
+# Product and format names that are not code identifiers in doc comments.
+doc-valid-idents = [
+    "..",
+    "PowerPoint",
+    "LibreOffice",
+    "EasyWorship",
+    "SongSelect",
+    "SongShow",
+    "OpenLyrics",
+    "OpenSong",
+    "OpenLP",
+    "ChordPro",
+    "GStreamer",
+    "WebView2",
+    "YouTube",
+]

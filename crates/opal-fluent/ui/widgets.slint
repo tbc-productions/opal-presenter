@@ -1,0 +1,2793 @@
+// Small controls shared by the panels, and the one shell every dialog
+// sits in.
+
+import { Button, Slider, LineEdit, Switch } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { FluentIcons } from "icons.slint";
+
+// What help tips need from their window: the words for their buttons
+// (Rust sets them) and the window's size (each window keeps it), so a tip
+// near an edge slides or flips to stay inside.
+export global HelpTips {
+    in property <string> button-label;
+    in property <string> close-label;
+    // The close button of a dismissible info bar.
+    in property <string> dialog-close-label;
+    in-out property <length> window-width: 1200px;
+    in-out property <length> window-height: 800px;
+    // Counts tips opened, so opening one closes any other.
+    in-out property <int> opened;
+}
+
+// The keyboard focus ring, as WinUI draws it: a 2 px outer line in
+// `focus-outer` and a 1 px inner line in `focus-inner`, just outside the
+// control, so it shows on any fill and never changes the control's size.
+// Put it last inside the control (it fills its parent) and show it for
+// keyboard focus only. Where the parent clips, set `outset` to 0 to draw
+// it just inside instead.
+export component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius: FluentTheme.control-radius;
+    in property <length> outset: 3px;
+
+    visible: root.shown;
+
+    Rectangle {
+        x: -root.outset;
+        y: -root.outset;
+        width: root.width + 2 * root.outset;
+        height: root.height + 2 * root.outset;
+        border-width: 2px;
+        border-color: FluentTheme.focus-outer;
+        border-radius: root.radius + root.outset;
+
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: parent.height - 4px;
+            border-width: 1px;
+            border-color: FluentTheme.focus-inner;
+            border-radius: max(0px, root.radius + root.outset - 2px);
+        }
+    }
+}
+
+// Where a picture is anchored when it's cropped to fill the screen: one of
+// nine positions in a 3 × 3 grid (top left to bottom right), as in a
+// layout app's anchor control. `px` and `py` are the anchor as fractions
+// (0, 0.5 or 1; anything else shows at the nearest); `chosen` gets the
+// new one. Click a cell, or use the arrow keys.
+export component AnchorGrid inherits Rectangle {
+    in property <float> px: 0.5;
+    in property <float> py: 0.5;
+    in property <bool> enabled: true;
+    in property <string> label;
+    // The nine positions' names, top left first, for screen readers and
+    // tooltips.
+    in property <[string]> names;
+    callback chosen(x: float, y: float);
+
+    property <int> at-col: clamp(round(root.px * 2), 0, 2);
+    property <int> at-row: clamp(round(root.py * 2), 0, 2);
+    in property <length> cell: 26px;
+    in property <length> gap: 4px;
+
+    width: 3 * root.cell + 2 * root.gap + 8px;
+    height: self.width;
+    border-radius: FluentTheme.control-radius + 2px;
+    background: FluentTheme.dark ? #ffffff0b : #0000000a;
+    accessible-role: list;
+    accessible-label: root.label;
+
+    for i in 9: Rectangle {
+        property <int> cx: mod(i, 3);
+        property <int> cy: floor(i / 3);
+        property <bool> on: self.cx == root.at-col && self.cy == root.at-row;
+        x: 4px + self.cx * (root.cell + root.gap);
+        y: 4px + self.cy * (root.cell + root.gap);
+        width: root.cell;
+        height: root.cell;
+        border-radius: FluentTheme.control-radius;
+        background: self.on ? (root.enabled ? FluentTheme.accent : FluentTheme.text-faint) : cell-touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+        accessible-role: list-item;
+        accessible-label: root.names.length > i ? root.names[i] : "";
+        accessible-item-selected: self.on;
+        accessible-action-default => {
+            root.chosen(self.cx / 2, self.cy / 2);
+        }
+        Rectangle {
+            width: parent.on ? 8px : 6px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: parent.on ? FluentTheme.on-accent : root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+        }
+
+        cell-touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                keys.focus();
+                root.chosen(parent.cx / 2, parent.cy / 2);
+            }
+        }
+
+        if root.names.length > i: Tooltip {
+            text: @markdown("\{root.names[i]}");
+        }
+    }
+
+    // The ring shows for the keyboard only, not after a click.
+    property <bool> keyboard;
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            root.keyboard = reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            root.keyboard = true;
+            if event.text == Key.LeftArrow && root.at-col > 0 {
+                root.chosen((root.at-col - 1) / 2, root.at-row / 2);
+                return accept;
+            }
+            if event.text == Key.RightArrow && root.at-col < 2 {
+                root.chosen((root.at-col + 1) / 2, root.at-row / 2);
+                return accept;
+            }
+            if event.text == Key.UpArrow && root.at-row > 0 {
+                root.chosen(root.at-col / 2, (root.at-row - 1) / 2);
+                return accept;
+            }
+            if event.text == Key.DownArrow && root.at-row < 2 {
+                root.chosen(root.at-col / 2, (root.at-row + 1) / 2);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: keys.has-focus && root.keyboard;
+        radius: FluentTheme.control-radius + 2px;
+    }
+}
+
+// A text button for tight spaces, such as "Review" in a banner. It takes
+// keyboard focus and runs on Return or Space.
+export component Link inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <brush> colour: FluentTheme.accent;
+    callback clicked();
+
+    // At least 24 px tall, so it is easy to hit.
+    min-width: label.preferred-width + 8px;
+    preferred-width: label.preferred-width + 8px;
+    min-height: max(24px, label.preferred-height + 4px);
+    border-radius: 3px;
+    background: touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    label := Text {
+        text: root.text;
+        color: root.enabled ? root.colour : FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        font-weight: 600;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        opacity: touch.pressed ? 0.7 : 1;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        // A click goes to the button, not just to focus.
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        radius: 3px;
+    }
+}
+
+// A toolbar button: an icon with a tooltip, and a word beside it only for a
+// panel's main action. `checked` shows it held down, for toggles such as
+// blank modes; `primary` fills it with the accent. Takes keyboard focus and
+// runs on Return or Space. A press shrinks it a little (pointer only); the
+// hover fill fades in.
+export component IconButton inherits Rectangle {
+    // The icon, and what the button does (its tooltip and accessible name).
+    in property <image> icon;
+    in property <string> text;
+    // What a screen reader says, when it says more than the tooltip.
+    in property <string> spoken-text;
+    // A word shown beside the icon. Empty for an icon only.
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    // The colour of a checked button: the accent, or amber for blanking.
+    in property <brush> checked-colour: FluentTheme.accent;
+    in property <bool> primary;
+    // The icon's colour when it isn't the default, such as red for on air.
+    in property <brush> tint: transparent;
+    in property <length> icon-size: 18px;
+    // The tooltip beside the button rather than under the pointer, for a
+    // toolbar with something drawn over the window just below it (such as
+    // a web page), which would hide the lower part of a tooltip. It needs
+    // `HelpTips.window-width` to keep to the window.
+    in property <bool> tip-beside;
+    // The keyboard is on this button.
+    out property <bool> has-focus: focus.has-focus;
+    // The pointer is on this button.
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: !root.enabled ? FluentTheme.text-faint : root.primary ? FluentTheme.on-accent : root.checked && root.tint == transparent ? root.checked-colour : root.tint != transparent ? root.tint : root.pressed ? FluentTheme.text-muted : FluentTheme.text;
+
+    min-width: root.label == "" ? 32px : row.preferred-width;
+    max-width: root.label == "" ? 32px : 100000px;
+    preferred-width: root.label == "" ? 32px : row.preferred-width;
+    height: 32px;
+
+    face := Rectangle {
+        border-radius: FluentTheme.control-radius;
+        background: root.primary ? (root.enabled ? (root.pressed ? FluentTheme.accent.transparentize(0.2) : touch.has-hover ? FluentTheme.accent.transparentize(0.1) : FluentTheme.accent) : FluentTheme.control) : root.pressed ? FluentTheme.pressed : root.checked ? root.checked-colour.transparentize(0.8) : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+        animate background { duration: Motion.hover; easing: ease; }
+        transform-scale: root.pressed ? Motion.press-scale : 1;
+        animate transform-scale {
+            duration: root.pressed ? Motion.faster : Motion.fast;
+            easing: cubic-bezier(0, 0, 0, 1);
+        }
+
+        row := HorizontalLayout {
+            // An icon alone sits in the middle, however wide the button.
+            padding-left: root.label == "" ? 0 : 12px;
+            padding-right: root.label == "" ? 0 : 14px;
+            spacing: 8px;
+            alignment: center;
+            Image {
+                source: root.icon;
+                colorize: root.ink;
+                width: root.icon-size;
+                height: root.icon-size;
+                y: (parent.height - self.height) / 2;
+            }
+
+            if root.label != "": Text {
+                text: root.label;
+                color: root.ink;
+                font-size: TypeScale.body-compact;
+                font-weight: root.primary ? 600 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.spoken-text != "" ? root.spoken-text : root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checked;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    // Hovered even while disabled, so the tooltip can say why.
+    touch := TouchArea {
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        // A click goes to the button, not just to focus.
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+
+    if !root.tip-beside: Tooltip {
+        text: @markdown("\{root.text}");
+    }
+
+    // Shows the tip beside the button after the pointer rests on it, as
+    // long as a tooltip takes.
+    property <bool> resting: root.tip-beside && touch.has-hover && !touch.pressed && root.text != "";
+    changed resting => {
+        if !self.resting {
+            beside.close();
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.resting && !beside.is-open;
+        triggered => {
+            beside.show();
+        }
+    }
+
+    beside := PopupWindow {
+        // On the right, or on the left where the window has no room.
+        x: root.absolute-position.x + root.width + 4px + self.width <= HelpTips.window-width ? root.width + 4px : -4px - self.width;
+        y: (root.height - self.height) / 2;
+        width: tip-text.preferred-width + 18px;
+        height: tip-text.preferred-height + 12px;
+        close-policy: no-auto-close;
+
+        Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+
+            tip-text := Text {
+                text: root.text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// What a HelpButton opens: Fluent's teaching tip, a card with the help
+// and a close button, and a beak pointing at the button. The beak's tip
+// is `beak-x` from the card's left; `above` puts the card above the
+// button with the beak along its foot. It fades in and grows from 96%
+// out of the beak; when motion is reduced it only fades.
+component TeachingTip inherits Rectangle {
+    in property <string> text;
+    in property <length> text-width;
+    in property <length> beak-x;
+    in property <bool> above;
+    callback close();
+
+    property <bool> entered;
+    property <length> beak: 8px;
+
+    opacity: root.entered ? 1 : 0;
+    animate opacity { duration: Motion.fade; easing: cubic-bezier(0, 0, 0, 1); }
+    transform-origin: { x: root.beak-x, y: root.above ? root.height : 0 };
+    transform-scale: root.entered || Motion.reduce ? 1 : 0.96;
+    animate transform-scale { duration: Motion.fast; easing: cubic-bezier(0, 0, 0, 1); }
+
+    card := Rectangle {
+        y: root.above ? 0 : root.beak;
+        height: root.height - root.beak;
+        background: FluentTheme.flyout;
+        border-radius: FluentTheme.radius;
+        border-width: 1px;
+        border-color: FluentTheme.card-stroke;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: FluentTheme.card-shadow-far;
+
+        // Clicks on the card stay on the card.
+        TouchArea { }
+
+        Text {
+            x: 16px;
+            y: 14px;
+            width: root.text-width;
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            wrap: word-wrap;
+        }
+
+        IconButton {
+            x: root.width - 32px - 6px;
+            y: 6px;
+            width: 32px;
+            icon: FluentIcons.dismiss;
+            icon-size: 16px;
+            text: HelpTips.close-label;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+
+    // The beak: a filled triangle whose base covers the card's edge, then
+    // its two sloping sides in the edge's colour.
+    Path {
+        x: root.beak-x - 8px;
+        y: root.above ? root.height - root.beak - 1px : 0;
+        width: 16px;
+        height: root.beak + 1px;
+        viewbox-width: 16;
+        viewbox-height: 9;
+        commands: root.above ? "M 0 0 L 8 9 L 16 0 Z" : "M 0 9 L 8 0 L 16 9 Z";
+        fill: FluentTheme.flyout;
+    }
+
+    Path {
+        x: root.beak-x - 8px;
+        y: root.above ? root.height - root.beak - 1px : 0;
+        width: 16px;
+        height: root.beak + 1px;
+        viewbox-width: 16;
+        viewbox-height: 9;
+        commands: root.above ? "M 0 1 L 8 9 L 16 1" : "M 0 8 L 8 0 L 16 8";
+        stroke: FluentTheme.card-stroke;
+        stroke-width: 1px;
+    }
+
+    init => {
+        root.entered = true;
+    }
+}
+
+// A small question mark after a label, for help the label can't give in
+// a few words. It opens a teaching tip under it (above when there's no
+// room below); a click anywhere else, Escape or its close button closes
+// it, and focus returns to the button. One tip is open at a time. Screen
+// readers hear the help as the button's description.
+export component HelpButton inherits Rectangle {
+    in property <string> text;
+    // What the help is about, as the button's tooltip and accessible name
+    // (such as "How to type words" on a toolbar); "Help" when empty.
+    in property <string> label;
+    // 20 px after a label; 32 px (with an 18 px icon) on a toolbar.
+    in property <length> size: 20px;
+    in property <length> icon-size: 16px;
+
+    // The tip's size: as Fluent's teaching tip, 240 to 420 px wide, and
+    // never wider than the window allows.
+    property <length> card-width: min(420px, max(240px, HelpTips.window-width - 32px));
+    property <length> text-width: root.card-width - 16px - 6px - 32px - 8px;
+    property <length> tip-height: 14px + measure.preferred-height + 16px + 8px;
+    // The button sits in the middle of whatever height it's given, so it
+    // lines up with the label beside it. Where it is in the window:
+    property <length> ax: root.absolute-position.x;
+    property <length> ay: root.absolute-position.y + face.y;
+    // Where the tip goes, in the window: centred on the button and kept
+    // 8 px inside the window's edges; below the button unless only above
+    // has room.
+    property <length> centre: root.ax + face.width / 2;
+    property <length> left: max(8px, min(root.centre - root.card-width / 2, HelpTips.window-width - root.card-width - 8px));
+    property <bool> above: root.ay + face.height + 2px + root.tip-height > HelpTips.window-height - 8px && root.ay - 2px - root.tip-height >= 8px;
+    property <length> top: root.above ? root.ay - 2px - root.tip-height : root.ay + face.height + 2px;
+    property <bool> open: tip.is-open;
+    property <int> mine;
+    property <bool> superseded: root.mine != HelpTips.opened;
+
+    changed superseded => {
+        if root.superseded {
+            tip.close();
+        }
+    }
+
+    function show-tip() {
+        HelpTips.opened += 1;
+        root.mine = HelpTips.opened;
+        tip.show();
+    }
+
+    width: root.size;
+    min-height: root.size;
+    preferred-height: root.size;
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : HelpTips.button-label;
+    accessible-description: root.text;
+    accessible-action-default => {
+        root.show-tip();
+    }
+
+    face := Rectangle {
+        y: (root.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        border-radius: FluentTheme.control-radius;
+        background: touch.pressed ? FluentTheme.pressed : touch.has-hover || root.open ? FluentTheme.tab-hover : transparent;
+        animate background { duration: Motion.hover; easing: ease; }
+
+        Image {
+            source: FluentIcons.help;
+            width: root.icon-size;
+            height: root.icon-size;
+            colorize: root.open ? FluentTheme.accent : touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
+            transform-scale: touch.pressed ? Motion.press-scale : 1;
+            animate transform-scale {
+                duration: touch.pressed ? Motion.faster : Motion.fast;
+                easing: cubic-bezier(0, 0, 0, 1);
+            }
+        }
+
+        // At least 24 px to hit.
+        touch := TouchArea {
+            x: min(0px, (parent.width - 24px) / 2);
+            y: min(0px, (parent.height - 24px) / 2);
+            width: max(24px, parent.width);
+            height: max(24px, parent.height);
+            mouse-cursor: pointer;
+            // While the tip is open, a click here closes it (as any click
+            // outside it does), so the button toggles.
+            clicked => {
+                root.show-tip();
+            }
+        }
+
+        FocusRing {
+            shown: focus.has-focus;
+        }
+    }
+
+    // Measures the help at the tip's width, so the tip knows its height
+    // before it opens.
+    measure := Text {
+        visible: false;
+        width: root.text-width;
+        text: root.text;
+        font-size: TypeScale.body-compact;
+        wrap: word-wrap;
+    }
+
+    focus := FocusScope {
+        // A click opens the tip, not just focuses the button.
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.show-tip();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.label != "": Tooltip {
+        text: @markdown("\{root.label}");
+    }
+
+    tip := PopupWindow {
+        x: root.left - root.ax;
+        y: root.top - root.ay + face.y;
+        width: root.card-width;
+        height: root.tip-height;
+        close-policy: close-on-click-outside;
+
+        TeachingTip {
+            text: root.text;
+            text-width: root.text-width;
+            beak-x: max(16px, min(root.centre - root.left, root.card-width - 16px));
+            above: root.above;
+            close => {
+                tip.close();
+            }
+        }
+    }
+}
+
+// One place to go in a list of places: a mode on the rail, a page of
+// Settings, a page of the editor. Transparent at rest, a soft fill on
+// hover and when selected; the list draws the accent pill beside the
+// selected one (see NavPill), so the pill can travel between them.
+// `compact` shows the icon alone, with the text in its tooltip.
+export component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> compact;
+    // The icon's colour when not selected (Settings gives each page its
+    // own); the selected item's icon takes the accent.
+    in property <brush> tint: FluentTheme.text-muted;
+    in property <length> icon-size: 20px;
+    // How far it sits in from the list's edge: a sub-page under the item
+    // above it.
+    in property <length> indent;
+    // Whether the item takes keyboard focus itself. Off where the list is
+    // one tab stop moved through with the arrow keys (Settings).
+    in property <bool> focusable: true;
+    // Shows the focus ring when the list has keyboard focus on this item.
+    in property <bool> ring;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed;
+
+    border-radius: FluentTheme.control-radius;
+    background: root.pressed ? FluentTheme.pressed : root.selected || touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    content := Rectangle {
+        transform-scale: root.pressed ? Motion.press-scale : 1;
+        animate transform-scale {
+            duration: root.pressed ? Motion.faster : Motion.fast;
+            easing: cubic-bezier(0, 0, 0, 1);
+        }
+
+        if root.compact: Image {
+            source: root.icon;
+            colorize: root.pressed ? FluentTheme.text-muted : root.selected ? FluentTheme.accent : root.tint;
+            width: root.icon-size;
+            height: root.icon-size;
+        }
+
+        if !root.compact: HorizontalLayout {
+            padding-left: 12px + root.indent;
+            padding-right: 8px;
+            spacing: 10px;
+            Image {
+                source: root.icon;
+                colorize: root.pressed ? FluentTheme.text-muted : root.tint;
+                width: root.icon-size;
+                height: root.icon-size;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Text {
+                text: root.text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        // A click goes to the item, not just to focus.
+        focus-on-click: false;
+        enabled: root.focusable;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus || root.ring;
+    }
+
+    if root.compact: Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// The accent pill beside the selected NavItem: 3 by 16 px, centred on the
+// item at `item-y` (its top) with `item-height`. It travels to a newly
+// selected item rather than jumping, unless motion is reduced.
+export component NavPill inherits Rectangle {
+    in property <length> item-y;
+    in property <length> item-height;
+    in property <bool> shown: true;
+
+    width: 3px;
+    height: 16px;
+    y: root.item-y + (root.item-height - 16px) / 2;
+    animate y { duration: Motion.travel; easing: spring(0); }
+    border-radius: 1.5px;
+    background: FluentTheme.accent;
+    visible: root.shown;
+}
+
+// A thin upright line between groups of toolbar buttons.
+export component ToolbarSeparator inherits Rectangle {
+    width: 9px;
+    height: 32px;
+    Rectangle {
+        x: 4px;
+        y: 8px;
+        width: 1px;
+        height: 16px;
+        background: FluentTheme.divider;
+    }
+}
+
+// A row of toolbar buttons along a list's edge.
+export component Toolbar inherits Rectangle {
+    in property <bool> top-line;
+    height: 44px;
+    if root.top-line: Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 2px;
+        @children
+    }
+}
+
+// What an empty panel or list shows: a plain grey outline icon a little
+// above the middle, a short heading (no full stop, no paragraph), and
+// whatever goes below it, such as an `ActionCard` of `ActionRow`s. The
+// icon is drawn plain, never in a tile, since it can't be clicked. With
+// `icon-only` the heading isn't drawn and becomes the accessible name.
+// Too tall for its panel, it scrolls.
+export component EmptyState inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <bool> icon-only;
+    // The widest the heading and the content below it get.
+    in property <length> content-width: 360px;
+    in property <length> icon-size: 40px;
+
+    accessible-role: text;
+    accessible-label: root.title;
+
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, column.preferred-height + 32px);
+        interactive: self.content-height > self.height;
+        mouse-drag-pan-enabled: false;
+
+        column := VerticalLayout {
+            width: min(root.width - 32px, root.content-width);
+            x: (root.width - self.width) / 2;
+            // A little above the middle, as the eye expects.
+            y: max(16px, (root.height - self.preferred-height) * 0.42);
+            height: self.preferred-height;
+            spacing: 12px;
+
+            Image {
+                source: root.icon;
+                colorize: FluentTheme.text-faint;
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                accessible-role: none;
+            }
+
+            if !root.icon-only && root.title != "": Text {
+                text: root.title;
+                // Quiet: it says what's missing without drawing the eye.
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+
+            VerticalLayout {
+                padding-top: 4px;
+                spacing: 12px;
+                @children
+            }
+        }
+    }
+}
+
+// A card holding a list of rows, as WinUI's settings cards group them:
+// a 1 px edge on a faint fill, an optional small heading at its top, and
+// the rows (`ActionRow`s, or anything else) below it.
+export component ActionCard inherits Rectangle {
+    in property <string> heading;
+    // Space around the rows: none for `ActionRow`s, which fill the card.
+    in property <length> inset: 0px;
+
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    border-radius: FluentTheme.radius;
+    clip: true;
+
+    VerticalLayout {
+        padding: root.inset;
+        spacing: 0px;
+        if root.heading != "": Text {
+            text: root.heading;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        @children
+    }
+}
+
+// One row in an `ActionCard`: an icon, a title, a short subtitle and a
+// chevron. The whole row is the button. `compact` drops the subtitle (for
+// a narrow panel); `tooltip` says more where a row needs it. A row after
+// the first (`first: false`) draws a divider above it.
+export component ActionRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> tooltip;
+    in property <bool> compact;
+    in property <bool> first: true;
+    in property <bool> enabled: true;
+    // The row is the one chosen from the card: it shows a tick in place
+    // of the chevron, on a tint.
+    in property <bool> selected;
+    callback clicked();
+
+    property <bool> show-subtitle: !root.compact && root.subtitle != "";
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+
+    min-height: root.show-subtitle ? 56px : 44px;
+    background: root.pressed ? FluentTheme.pressed : root.selected ? FluentTheme.selected : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+
+    if !root.first: Rectangle {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        Image {
+            source: root.icon;
+            colorize: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: root.ink;
+                font-size: TypeScale.body;
+                overflow: elide;
+            }
+
+            if root.show-subtitle: Text {
+                text: root.subtitle;
+                color: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+        }
+
+        Image {
+            source: root.selected ? FluentIcons.checkmark : FluentIcons.chevron-right;
+            colorize: root.selected ? FluentTheme.accent : FluentTheme.text-faint;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-checked: root.selected;
+    accessible-description: root.tooltip != "" ? root.tooltip : root.subtitle;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        outset: 0px;
+        radius: 0px;
+    }
+
+    if root.tooltip != "": Tooltip {
+        text: @markdown("\{root.tooltip}");
+    }
+}
+
+// How much an InfoBar's message matters, as Fluent's InfoBar has it.
+// `error`: what was asked can't be done until it's fixed. `warning`: it
+// can, but something may not be as meant. `success`: it went well.
+// `informational`: worth knowing.
+export enum InfoSeverity { informational, success, warning, error }
+
+// The word each severity is read out with (Rust sets them).
+export global InfoBarText {
+    in property <string> informational;
+    in property <string> success;
+    in property <string> warning;
+    in property <string> error;
+}
+
+// Fluent's InfoBar, inline in a form or a column: a message on a tint of
+// its severity's colour, with the severity's icon, an optional title
+// above it and an optional action link below. It has no close button; it
+// goes when what it says stops being true. The message wraps and is never
+// cut short.
+//
+// It takes no room while `text` is empty, unless `keep-lines` keeps room
+// for that many lines of message, so nothing below it moves as it comes
+// and goes. Screen readers hear it as one element, "Warning: …", a polite
+// live region read out when it changes; the action is a button of its
+// own, reached by Tab.
+export component InfoBar inherits Rectangle {
+    in property <InfoSeverity> severity: InfoSeverity.informational;
+    in property <string> title;
+    in property <string> text;
+    // A link under the message, such as "Refresh", or empty for none.
+    in property <string> action-text;
+    // Lines of message to keep room for while there is none.
+    in property <int> keep-lines;
+    // A close button at the right, for news rather than a standing fact
+    // (a service that was recovered); it runs `dismissed`.
+    in property <bool> dismissible;
+    callback action();
+    callback dismissed();
+
+    property <bool> shown: root.text != "";
+    property <bool> error: root.severity == InfoSeverity.error;
+    property <bool> warning: root.severity == InfoSeverity.warning;
+    property <bool> success: root.severity == InfoSeverity.success;
+    property <color> ink: root.error ? FluentTheme.critical : root.warning ? FluentTheme.caution : root.success ? FluentTheme.success : FluentTheme.accent;
+    property <string> word: root.error ? InfoBarText.error : root.warning ? InfoBarText.warning : root.success ? InfoBarText.success : InfoBarText.informational;
+    property <length> line: measure.preferred-height;
+    // Room above and below the words, inside the 1 px edge.
+    property <length> pad: 7px;
+
+    min-width: 0;
+    // The room kept; the bar itself is only as tall as its words.
+    min-height: max(root.keep-lines > 0 ? root.keep-lines * root.line + 2 * (root.pad + 1px) : 0, bar-column.min-height);
+    preferred-height: max(self.min-height, bar-column.preferred-height);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.shown ? root.word + ": " + (root.title != "" ? root.title + ". " : "") + root.text : "";
+    accessible-live-region: polite;
+
+    measure := Text {
+        visible: false;
+        text: "Ag";
+        font-size: TypeScale.body-compact;
+    }
+
+    bar-column := VerticalLayout {
+        alignment: start;
+        if root.shown: Rectangle {
+            border-radius: FluentTheme.control-radius;
+            border-width: 1px;
+            background: root.error ? FluentTheme.critical-fill : root.warning ? FluentTheme.caution-fill : root.success ? FluentTheme.success-fill : FluentTheme.info-fill;
+            border-color: root.error ? FluentTheme.critical-stroke : root.warning ? FluentTheme.caution-stroke : root.success ? FluentTheme.success-stroke : FluentTheme.info-stroke;
+            min-height: words.min-height;
+            preferred-height: words.preferred-height;
+            words := HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                padding-top: root.pad;
+                padding-bottom: root.pad;
+                spacing: 8px;
+
+                // The icon, on the first line.
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: max(0px, (root.line - 16px) / 2);
+                    Image {
+                        source: root.error ? FluentIcons.error : root.warning ? FluentIcons.alert : root.success ? FluentIcons.ok : FluentIcons.info;
+                        colorize: root.ink;
+                        width: 16px;
+                        height: 16px;
+                        accessible-role: none;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    spacing: 2px;
+                    if root.title != "": Text {
+                        text: root.title;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.body-compact;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        accessible-role: none;
+                    }
+
+                    Text {
+                        text: root.text;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.body-compact;
+                        wrap: word-wrap;
+                        accessible-role: none;
+                    }
+
+                    if root.action-text != "": HorizontalLayout {
+                        alignment: start;
+                        Link {
+                            text: root.action-text;
+                            clicked => {
+                                root.action();
+                            }
+                        }
+                    }
+                }
+
+                if root.dismissible: VerticalLayout {
+                    alignment: start;
+                    // The button is taller than a line: let it hang into
+                    // the padding, so the bar keeps its height.
+                    Rectangle {
+                        width: 24px;
+                        height: root.line;
+                        IconButton {
+                            width: 24px;
+                            height: 24px;
+                            y: (parent.height - self.height) / 2;
+                            icon: FluentIcons.dismiss;
+                            icon-size: 12px;
+                            text: HelpTips.dialog-close-label;
+                            clicked => {
+                                root.dismissed();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A mark after an item's title when something is wrong with it, as in the
+// library and the service: Fluent's warning icon in the caution colour,
+// or its error icon in the critical colour, with the whole message (what
+// is wrong and what to do) in its tooltip, after the usual delay. It is
+// not a tab stop, since the list's rows aren't: the row says the message
+// to screen readers in its description. Clicks go through to the row.
+export component ProblemMark inherits Rectangle {
+    in property <string> text;
+    in property <bool> error;
+
+    width: 16px;
+    height: 16px;
+    accessible-role: none;
+
+    Image {
+        source: root.error ? FluentIcons.error : FluentIcons.alert;
+        colorize: root.error ? FluentTheme.critical : FluentTheme.caution;
+        width: 16px;
+        height: 16px;
+    }
+
+    Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// A plain fact under a field, in the neutral colour with no icon, such
+// as which theme an entry shows with. It sits in room kept for it whether
+// or not there is one, so nothing moves when it comes and goes. `lines`
+// is how many lines it keeps; longer text is cut short (its whole text is
+// in the tooltip and the accessible label). Errors and warnings are
+// InfoBars.
+export component FieldMessage inherits Rectangle {
+    in property <string> text;
+    in property <int> lines: 1;
+
+    property <length> line: measure.preferred-height;
+
+    height: root.lines * root.line;
+    min-width: 0;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    measure := Text {
+        visible: false;
+        text: "Ag";
+        font-size: TypeScale.caption;
+    }
+
+    if root.text != "": Text {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        horizontal-alignment: left;
+        wrap: root.lines > 1 ? word-wrap : no-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+        accessible-role: none;
+    }
+
+    if root.text != "": Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// One of a NumberField's two spin buttons: a small chevron that steps the
+// value once when pressed, then keeps stepping while held (after 400 ms,
+// every 60 ms). Not a tab stop: the field's Up and Down keys do the same.
+component SpinButton inherits Rectangle {
+    in property <bool> up;
+    in property <bool> enabled: true;
+    callback step();
+
+    background: !root.enabled ? transparent : touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: none;
+
+    Image {
+        source: root.up ? FluentIcons.chevron-up : FluentIcons.chevron-down;
+        colorize: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+        width: 10px;
+        height: 10px;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.step();
+                again.interval = 400ms;
+                again.running = true;
+            } else if event.kind != PointerEventKind.move {
+                again.running = false;
+            }
+        }
+    }
+
+    again := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            if !touch.pressed {
+                self.running = false;
+                return;
+            }
+            self.interval = 60ms;
+            root.step();
+        }
+    }
+}
+
+// A number typed in a field, as Fluent's NumberBox: no clear button, room
+// for four digits, spin buttons one above the other at its right edge,
+// and the unit (if any) after it. Up and Down (ten steps with Shift), the
+// spin buttons and the mouse wheel, while it has focus, step the
+// value; a typed value counts on Return or on leaving the field, kept
+// to the range. Escape puts back the value it had. `edited` gets each
+// new value, already in range; the field shows `value` again after it,
+// so a caller that refuses a value just leaves `value` as it was.
+// A running time, such as "1:05" or "−1:02:05", whose digits keep still
+// as it counts. The system fonts draw digits at different widths and Slint
+// can't ask for their fixed-width ones, so each digit gets a cell as wide
+// as the widest digit. The box is as wide as the longest time `longest`
+// can read, so what sits beside it doesn't move either.
+export component ClockText inherits Rectangle {
+    in property <float> seconds;
+    // The most it will count to, such as the media's length.
+    in property <float> longest;
+    // Put before the time, such as "−" for time left.
+    in property <string> prefix;
+    in property <TextHorizontalAlignment> alignment: left;
+    in property <brush> text-color: FluentTheme.text;
+    in property <length> font-size: TypeScale.body;
+    // Read out with the time, such as "Time left".
+    in property <string> label;
+
+    property <int> whole: max(0, floor(root.seconds));
+    property <int> hours: floor(root.whole / 3600);
+    property <int> minutes: root.hours > 0 ? mod(floor(root.whole / 60), 60) : floor(root.whole / 60);
+    property <int> secs: mod(root.whole, 60);
+    property <[string]> cells: root.hours >= 10 ? ["\{floor(root.hours / 10)}", "\{mod(root.hours, 10)}", ":", "\{floor(root.minutes / 10)}", "\{mod(root.minutes, 10)}", ":", "\{floor(root.secs / 10)}", "\{mod(root.secs, 10)}"] : root.hours > 0 ? ["\{root.hours}", ":", "\{floor(root.minutes / 10)}", "\{mod(root.minutes, 10)}", ":", "\{floor(root.secs / 10)}", "\{mod(root.secs, 10)}"] : root.minutes >= 10 ? ["\{floor(root.minutes / 10)}", "\{mod(root.minutes, 10)}", ":", "\{floor(root.secs / 10)}", "\{mod(root.secs, 10)}"] : ["\{root.minutes}", ":", "\{floor(root.secs / 10)}", "\{mod(root.secs, 10)}"];
+    property <string> spoken: root.prefix + (root.hours > 0 ? "\{root.hours}:" : "") + (root.hours > 0 && root.minutes < 10 ? "0" : "") + "\{root.minutes}:" + (root.secs < 10 ? "0" : "") + "\{root.secs}";
+
+    // The longest time's digits and colons, from `longest`.
+    property <int> most-digits: root.longest >= 36000 ? 6 : root.longest >= 3600 ? 5 : root.longest >= 600 ? 4 : 3;
+    property <int> most-colons: root.longest >= 3600 ? 2 : 1;
+    property <length> digit-width: max(d0.preferred-width, d1.preferred-width, d2.preferred-width, d3.preferred-width, d4.preferred-width, d5.preferred-width, d6.preferred-width, d7.preferred-width, d8.preferred-width, d9.preferred-width);
+    property <length> colon-width: colon.preferred-width;
+    property <length> prefix-width: root.prefix == "" ? 0 : prefix-text.preferred-width;
+    property <length> content-width: root.prefix-width + root.cells.length * root.digit-width - (root.cells.length >= 7 ? 2 : 1) * (root.digit-width - root.colon-width);
+
+    preferred-width: root.prefix-width + root.most-digits * root.digit-width + root.most-colons * root.colon-width + 1px;
+    accessible-role: text;
+    accessible-label: root.label == "" ? root.spoken : root.label + ": " + root.spoken;
+
+    d0 := Text { visible: false; text: "0"; font-size: root.font-size; accessible-role: none; }
+    d1 := Text { visible: false; text: "1"; font-size: root.font-size; accessible-role: none; }
+    d2 := Text { visible: false; text: "2"; font-size: root.font-size; accessible-role: none; }
+    d3 := Text { visible: false; text: "3"; font-size: root.font-size; accessible-role: none; }
+    d4 := Text { visible: false; text: "4"; font-size: root.font-size; accessible-role: none; }
+    d5 := Text { visible: false; text: "5"; font-size: root.font-size; accessible-role: none; }
+    d6 := Text { visible: false; text: "6"; font-size: root.font-size; accessible-role: none; }
+    d7 := Text { visible: false; text: "7"; font-size: root.font-size; accessible-role: none; }
+    d8 := Text { visible: false; text: "8"; font-size: root.font-size; accessible-role: none; }
+    d9 := Text { visible: false; text: "9"; font-size: root.font-size; accessible-role: none; }
+    colon := Text { visible: false; text: ":"; font-size: root.font-size; accessible-role: none; }
+
+    HorizontalLayout {
+        x: root.alignment == TextHorizontalAlignment.right ? root.width - root.content-width : root.alignment == TextHorizontalAlignment.center ? (root.width - root.content-width) / 2 : 0;
+        width: root.content-width;
+
+        prefix-text := Text {
+            visible: root.prefix != "";
+            width: root.prefix-width;
+            text: root.prefix;
+            color: root.text-color;
+            font-size: root.font-size;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        for cell in root.cells: Text {
+            width: cell == ":" ? root.colon-width : root.digit-width;
+            text: cell;
+            color: root.text-color;
+            font-size: root.font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component NumberField inherits HorizontalLayout {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    // Digits after the decimal point.
+    in property <int> decimals: 0;
+    // Shown after the field, such as "%" or "seconds".
+    in property <string> unit;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    // What the number is, for screen readers.
+    in property <string> label;
+    // The width of the typed part; 56 px fits four digits and a decimal
+    // point. The spin buttons add `spin-width` to it.
+    in property <length> field-width: 56px;
+    out property <length> spin-width: 24px;
+    // For a number that may be left out (a song's tempo): `empty` shows
+    // the field blank, and clearing it runs `cleared`.
+    in property <bool> empty;
+    in property <bool> can-clear;
+    // Shown faintly in an empty field until it is typed in, such as "–"
+    // for values that differ.
+    in property <string> empty-text;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(value: float);
+    callback cleared();
+
+    property <string> shown: root.empty ? "" : root.value.to-fixed(root.decimals);
+    property <bool> live: root.enabled && !root.read-only;
+    // Set while the text is being typed and not yet kept.
+    property <bool> typing;
+
+    // The typed text as a value in range, or the current value when it
+    // isn't a number.
+    function typed() -> float {
+        return input.text.is-float() ? clamp(input.text.to-float(), root.minimum, root.maximum) : root.value;
+    }
+
+    function commit() {
+        if !root.live || !root.typing {
+            return;
+        }
+        root.typing = false;
+        if root.can-clear && input.text.is-empty {
+            if !root.empty {
+                root.cleared();
+            }
+            return;
+        }
+        if !input.text.is-float() {
+            input.text = root.shown;
+            return;
+        }
+        let v = root.typed();
+        input.text = v.to-fixed(root.decimals);
+        if v != root.value || root.empty {
+            root.edited(v);
+        }
+    }
+
+    function nudge(by: float) {
+        if !root.live {
+            return;
+        }
+        root.typing = false;
+        let v = clamp((root.empty && !input.text.is-float() ? root.minimum : root.typed()) + by, root.minimum, root.maximum);
+        input.text = v.to-fixed(root.decimals);
+        if v != root.value || root.empty {
+            root.edited(v);
+        }
+    }
+
+    // Shows a value set from outside, unless it is being typed over.
+    changed shown => {
+        if !root.typing {
+            input.text = root.shown;
+        }
+    }
+
+    spacing: 6px;
+    alignment: start;
+
+    box := Rectangle {
+        width: root.field-width + root.spin-width;
+        height: 32px;
+        border-radius: FluentTheme.control-radius;
+        background: root.live ? FluentTheme.control : FluentTheme.pressed;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+        clip: true;
+        accessible-role: spinbox;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        accessible-read-only: root.read-only;
+        accessible-value: root.empty && root.empty-text != "" ? root.empty-text : root.shown;
+        accessible-value-minimum: root.minimum;
+        accessible-value-maximum: root.maximum;
+        accessible-value-step: root.step;
+        accessible-action-increment => {
+            root.nudge(root.step);
+        }
+        accessible-action-decrement => {
+            root.nudge(-root.step);
+        }
+        accessible-action-set-value(v) => {
+            input.text = v;
+            root.typing = true;
+            root.commit();
+        }
+
+        // The wheel steps the value while the field has focus; otherwise
+        // it scrolls whatever the field sits in.
+        TouchArea {
+            mouse-cursor: text;
+            clicked => {
+                input.focus();
+            }
+            scroll-event(event) => {
+                if !input.has-focus || !root.live || event.delta-y == 0 {
+                    return reject;
+                }
+                root.nudge(event.delta-y > 0 ? root.step : -root.step);
+                accept
+            }
+        }
+
+        if root.empty && root.empty-text != "" && !input.has-focus && input.text == "": Text {
+            x: 10px;
+            width: parent.width - 16px - root.spin-width;
+            height: parent.height;
+            text: root.empty-text;
+            color: FluentTheme.text-faint;
+            font-size: TypeScale.body;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        input := TextInput {
+            x: 10px;
+            width: parent.width - 16px - root.spin-width;
+            height: parent.height;
+            text: root.shown;
+            enabled: root.enabled;
+            read-only: root.read-only;
+            input-type: root.decimals > 0 || root.minimum < 0 ? InputType.decimal : InputType.number;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: TypeScale.body;
+            color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+            selection-background-color: FluentTheme.accent.transparentize(0.6);
+            selection-foreground-color: FluentTheme.text;
+            single-line: true;
+            accessible-role: none;
+            edited => {
+                root.typing = true;
+            }
+            accepted => {
+                root.commit();
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    self.select-all();
+                } else {
+                    root.commit();
+                }
+            }
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    root.nudge(event.modifiers.shift ? 10 * root.step : root.step);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.nudge(event.modifiers.shift ? -10 * root.step : -root.step);
+                    return accept;
+                }
+                if event.text == Key.Escape && root.typing {
+                    root.typing = false;
+                    self.text = root.shown;
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        // The spin buttons, inside the field's right edge.
+        SpinButton {
+            x: parent.width - root.spin-width - 1px;
+            y: 1px;
+            width: root.spin-width;
+            height: (parent.height - 2px) / 2;
+            up: true;
+            enabled: root.live && (root.empty || root.value < root.maximum);
+            step => {
+                root.nudge(root.step);
+            }
+        }
+
+        SpinButton {
+            x: parent.width - root.spin-width - 1px;
+            y: 1px + (parent.height - 2px) / 2;
+            width: root.spin-width;
+            height: (parent.height - 2px) / 2;
+            enabled: root.live && (root.empty || root.value > root.minimum);
+            step => {
+                root.nudge(-root.step);
+            }
+        }
+
+        // Fluent's focus line along the foot.
+        Rectangle {
+            x: FluentTheme.control-radius;
+            y: parent.height - 2px;
+            width: parent.width - 2 * FluentTheme.control-radius;
+            height: 2px;
+            border-radius: 1px;
+            background: input.has-focus ? FluentTheme.accent : transparent;
+        }
+    }
+
+    if root.unit != "": Text {
+        text: root.unit;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        vertical-alignment: center;
+    }
+}
+
+// A slider and a NumberField for one value, sharing its range and step.
+// Dragging the slider updates the number as it moves (`moved`, for a live
+// look) and sends the value when let go, or a moment after the arrow keys
+// stop (`edited`); a typed value moves the slider on Return or on leaving
+// the field (`edited`).
+export component SliderField inherits HorizontalLayout {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <int> decimals: 0;
+    in property <string> unit;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <length> field-width: 56px;
+    // The value while the slider is dragged, not yet kept.
+    callback moved(value: float);
+    // A value to keep.
+    callback edited(value: float);
+
+    // The slider's value while dragged, so the number follows it.
+    property <float> dragging;
+
+    pure function snap(v: float) -> float {
+        root.step > 0 ? clamp(round((v - root.minimum) / root.step) * root.step + root.minimum, root.minimum, root.maximum) : v
+    }
+    property <bool> is-dragging;
+
+    // Dragging takes the slider off its binding, so a value set from
+    // outside (or typed) is put back on it here.
+    changed value => {
+        if !root.is-dragging {
+            slider.value = root.value;
+        }
+    }
+
+    spacing: 8px;
+
+    slider := Slider {
+        horizontal-stretch: 1;
+        min-width: 80px;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        value: root.value;
+        enabled: root.enabled;
+        accessible-label: root.label;
+        // Dragged values keep to the step, as typed ones do.
+        changed(v) => {
+            root.dragging = root.snap(v);
+            root.is-dragging = true;
+            root.moved(root.dragging);
+            settle.running = false;
+            settle.running = true;
+        }
+        released(v) => {
+            settle.running = false;
+            root.is-dragging = false;
+            root.edited(root.snap(v));
+        }
+    }
+
+    settle := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.is-dragging = false;
+            root.edited(root.dragging);
+        }
+    }
+
+    NumberField {
+        value: root.is-dragging ? root.dragging : root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        decimals: root.decimals;
+        unit: root.unit;
+        enabled: root.enabled;
+        label: root.label;
+        field-width: root.field-width;
+        edited(v) => {
+            root.edited(v);
+        }
+    }
+}
+
+// The shell every dialog sits in: the window dimmed behind it (`smoke`),
+// a card with a hairline edge and two soft shadows, centred. It fades and
+// grows in (from 98%) when it opens, taking input from the first frame;
+// it closes at once. Escape (or a click on the dimmed window) runs
+// `dismissed`; Return runs `accepted` when `return-accepts` is set, from
+// anywhere in the dialog that doesn't use Return itself.
+//
+// Put a DialogHeader, the dialog's own content and a DialogFooter inside;
+// they stack top to bottom. The card is as tall as its content needs, up
+// to `max-card-height` and the window less a margin; without `fit` it is
+// `max-card-height` (for a dialog whose pages or lists would otherwise
+// make it change size).
+//
+// A close button at the top right does what Escape does (a dialog's own
+// header leaves 56 px for it), and the title area drags the card about,
+// always inside the window.
+export component DialogFrame inherits Rectangle {
+    in property <string> label;
+    in property <length> max-card-width: 980px;
+    in property <length> max-card-height: 760px;
+    in property <bool> fit: true;
+    in property <bool> return-accepts;
+    // Whether a click on the dimmed window closes it. Off for dialogs that
+    // hold changes being made, so a stray click doesn’t lose them.
+    in property <bool> dismiss-on-scrim: true;
+    callback dismissed();
+    callback accepted();
+    // A key the dialog itself doesn't use (anything but Escape and
+    // Return), for a dialog's own shortcuts; `reject` lets it go on.
+    callback other-key(event: KeyEvent) -> EventResult;
+
+    // Set as soon as the dialog exists, so the entrance runs once.
+    property <bool> entered;
+    // How far the card has been dragged from the middle, and where the
+    // pointer took hold of it.
+    property <length> moved-x;
+    property <length> moved-y;
+    property <length> grab-x;
+    property <length> grab-y;
+    // The height of the area that drags the card: its title.
+    property <length> title-height: 64px;
+    // The card's place in the middle, and how far it may go from there
+    // and stay 8 px inside the window.
+    property <length> middle-x: (root.width - card.width) / 2;
+    property <length> middle-y: (root.height - card.height) / 2;
+    property <length> room-x: max(0, root.middle-x - 8px);
+    property <length> room-y: max(0, root.middle-y - 8px);
+
+    background: root.entered ? FluentTheme.smoke : transparent;
+    animate background { duration: Motion.fast; easing: ease; }
+    forward-focus: keys;
+
+    keys := FocusScope {
+        // A click on the dimmed window goes no further.
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            if root.return-accepts && event.text == Key.Return {
+                root.accepted();
+                return accept;
+            }
+            root.other-key(event)
+        }
+
+        TouchArea {
+            clicked => {
+                if root.dismiss-on-scrim {
+                    root.dismissed();
+                }
+            }
+        }
+
+        // The far, wide shadow, under the card.
+        Rectangle {
+            x: card.x;
+            y: card.y;
+            width: card.width;
+            height: card.height;
+            border-radius: FluentTheme.radius;
+            background: FluentTheme.panel;
+            drop-shadow-offset-y: 32px;
+            drop-shadow-blur: 64px;
+            drop-shadow-color: FluentTheme.card-shadow-far;
+            opacity: root.entered ? 1 : 0;
+            animate opacity { duration: Motion.dialog; easing: cubic-bezier(0, 0, 0, 1); }
+            transform-scale: root.entered || Motion.reduce ? 1 : 0.98;
+            animate transform-scale { duration: Motion.dialog; easing: cubic-bezier(0, 0, 0, 1); }
+        }
+
+        card := Rectangle {
+            width: min(root.width - 32px, root.max-card-width);
+            height: min(root.height - 48px, root.fit ? min(root.max-card-height, column.preferred-height) : root.max-card-height);
+            x: root.middle-x + clamp(root.moved-x, -root.room-x, root.room-x);
+            y: root.middle-y + clamp(root.moved-y, -root.room-y, root.room-y);
+            background: FluentTheme.panel;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-blur: 21px;
+            drop-shadow-color: FluentTheme.card-shadow-near;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.label;
+
+            opacity: root.entered ? 1 : 0;
+            animate opacity { duration: Motion.dialog; easing: cubic-bezier(0, 0, 0, 1); }
+            transform-scale: root.entered || Motion.reduce ? 1 : 0.98;
+            animate transform-scale { duration: Motion.dialog; easing: cubic-bezier(0, 0, 0, 1); }
+
+            // Clicks on the card stay on the card.
+            TouchArea { }
+
+            // The title area drags the card, following the pointer
+            // exactly; what sits on it (a help button) still takes clicks.
+            TouchArea {
+                y: 0;
+                height: root.title-height;
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        root.grab-x = self.mouse-x;
+                        root.grab-y = self.mouse-y;
+                        // Start from where it shows, so a card already at
+                        // an edge moves at once when dragged back.
+                        root.moved-x = clamp(root.moved-x, -root.room-x, root.room-x);
+                        root.moved-y = clamp(root.moved-y, -root.room-y, root.room-y);
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        root.moved-x = clamp(root.moved-x + self.mouse-x - root.grab-x, -root.room-x, root.room-x);
+                        root.moved-y = clamp(root.moved-y + self.mouse-y - root.grab-y, -root.room-y, root.room-y);
+                    }
+                }
+            }
+
+            // The content fills the card: what can shrink (a scrolling
+            // body) shrinks first, so the title and the buttons stay in
+            // view. Only when even that isn't enough does the whole
+            // content scroll, by the wheel or touch; a mouse drag is left
+            // to what it lands on, such as text being selected.
+            Flickable {
+                content-height: column.height;
+                interactive: column.height > self.height;
+                mouse-drag-pan-enabled: false;
+                column := VerticalLayout {
+                    height: max(card.height, self.min-height);
+                    @children
+                }
+            }
+
+        }
+    }
+
+    init => {
+        keys.focus();
+        root.entered = true;
+    }
+}
+
+// Fluent's flyout: a light card over the window, beside what opened it,
+// with no title bar and nothing dimmed. `anchor` is where its top-left
+// corner wants to be, in the window; it is kept 8 px inside the window. A
+// click anywhere else or Escape runs `dismissed`; Return runs `accepted`
+// when `return-accepts` is set. It fades in (and grows a little from its
+// corner) and closes at once. Put the content inside; it stacks top to
+// bottom, and scrolls when the window is too short for it.
+export component Flyout inherits Rectangle {
+    in property <string> label;
+    in property <Point> anchor;
+    // How wide the button is that opened it, from `anchor.x`: the card is
+    // centred on it. 0 to start the card at `anchor.x` instead.
+    in property <length> anchor-width;
+    in property <length> card-width: 360px;
+    // Where the card's right edge goes when there is no room for it at
+    // `anchor` (a panel's left edge); negative to keep it at the window's
+    // edge instead.
+    in property <length> flip-x: -1px;
+    // Opens upwards, its foot at `anchor` (for something at the foot of
+    // a panel, such as a toolbar button).
+    in property <bool> above;
+    // With `above`: how tall what opened it is, so that, without room
+    // above, the card opens below it instead of over it.
+    in property <length> anchor-height;
+    in property <bool> return-accepts;
+    // With Cancel and OK of its own: Escape cancels (`escaped`) rather
+    // than closing as a click beside it does.
+    in property <bool> cancellable;
+    callback dismissed();
+    callback accepted();
+    callback escaped();
+
+    property <bool> entered;
+    property <bool> centred: root.anchor-width > 0;
+    property <bool> flipped: !root.centred && root.anchor.x + card.width + 8px > root.width && root.flip-x >= 0;
+    // The middle of the button that opened it, where the card scales from.
+    property <length> middle: root.anchor.x + root.anchor-width / 2;
+    // Centred on the button; near an edge of the window, lined up with the
+    // button's edge on that side instead.
+    property <length> centre-x: root.middle - card.width / 2 < 8px ? root.anchor.x : root.middle + card.width / 2 > root.width - 8px ? root.anchor.x + root.anchor-width - card.width : root.middle - card.width / 2;
+    property <bool> upwards: root.above && root.anchor.y - card.height >= 8px;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.cancellable {
+                    root.escaped();
+                } else {
+                    root.dismissed();
+                }
+                return accept;
+            }
+            if root.return-accepts && event.text == Key.Return {
+                root.accepted();
+                return accept;
+            }
+            reject
+        }
+
+        // A click beside the card closes it.
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.dismissed();
+                }
+            }
+        }
+
+        card := Rectangle {
+            width: min(root.width - 16px, root.card-width);
+            height: min(root.height - 16px, column.preferred-height);
+            x: clamp(root.centred ? root.centre-x : root.flipped ? root.flip-x - self.width : root.anchor.x, 8px, max(8px, root.width - self.width - 8px));
+            y: clamp(root.upwards ? root.anchor.y - self.height : root.above ? root.anchor.y + root.anchor-height : root.anchor.y, 8px, max(8px, root.height - self.height - 8px));
+            background: FluentTheme.flyout;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: FluentTheme.card-shadow-near;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.label;
+
+            opacity: root.entered ? 1 : 0;
+            animate opacity { duration: Motion.fade; easing: cubic-bezier(0, 0, 0, 1); }
+            transform-origin: {
+                x: root.centred ? clamp(root.middle - self.x, 0, self.width) : root.flipped ? self.width : 0,
+                y: root.upwards ? self.height : 0,
+            };
+            transform-scale: root.entered || Motion.reduce ? 1 : 0.96;
+            animate transform-scale { duration: Motion.fast; easing: cubic-bezier(0, 0, 0, 1); }
+
+            // Clicks on the card stay on the card.
+            TouchArea { }
+
+            Flickable {
+                content-height: column.height;
+                interactive: column.height > self.height;
+                // A drag selects text rather than scrolling.
+                mouse-drag-pan-enabled: false;
+                column := VerticalLayout {
+                    height: max(card.height, self.preferred-height);
+                    @children
+                }
+            }
+        }
+    }
+
+    init => {
+        keys.focus();
+        root.entered = true;
+    }
+}
+
+// A dialog's title, with a help button after it when there's `help`.
+export component DialogTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> help;
+    // An icon after the title, as part of what it says (such as a sad face
+    // for the crash dialog); none when empty. Screen readers skip it.
+    in property <image> icon;
+
+    spacing: 8px;
+
+    Text {
+        text: root.text;
+        color: FluentTheme.text;
+        font-size: TypeScale.title;
+        font-weight: 600;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+
+    if root.icon.width > 0: VerticalLayout {
+        alignment: center;
+        Image {
+            source: root.icon;
+            colorize: FluentTheme.text;
+            width: 24px;
+            height: 24px;
+            accessible-role: none;
+        }
+    }
+
+    if root.help != "": HelpButton {
+        text: root.help;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
+// A dialog's title, at the top of its card.
+export component DialogHeader inherits VerticalLayout {
+    in property <string> title;
+    // A line under the title, such as what the dialog is about.
+    in property <string> subtitle;
+    // Help about the dialog as a whole, in a tip after the title.
+    in property <string> help;
+    // An icon after the title (see DialogTitle).
+    in property <image> icon;
+
+    padding: 24px;
+    padding-bottom: 0;
+    spacing: 4px;
+
+    DialogTitle {
+        text: root.title;
+        help: root.help;
+        icon: root.icon;
+    }
+
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        wrap: word-wrap;
+    }
+}
+
+// A dialog's content, padded to line up with its header and footer.
+export component DialogBody inherits VerticalLayout {
+    padding: 24px;
+    padding-top: 16px;
+    spacing: 12px;
+    alignment: start;
+    @children
+}
+
+// A dialog's buttons, on a band along the foot of its card: put any
+// reset or destructive action first (it sits bottom-left), then a
+// DialogSpacer, then Cancel and the main action last (bottom-right).
+// With nothing on the left, start with the DialogSpacer.
+export component DialogFooter inherits Rectangle {
+    background: FluentTheme.strip;
+    min-height: row.preferred-height;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    row := HorizontalLayout {
+        padding: 24px;
+        padding-top: 20px;
+        padding-bottom: 20px;
+        spacing: 8px;
+        @children
+    }
+}
+
+// A button in a dialog's footer: never narrower than 96 px, so a row of
+// them lines up.
+export component DialogButton inherits Button {
+    min-width: 96px;
+}
+
+// A confirmation dialog's main button when the answer destroys something
+// (deleting, revoking): a primary button in the critical colour instead of
+// the accent. Only for the button that confirms; the action that opens the
+// dialog stays a standard button.
+export component DangerButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <color> fill: FluentTheme.dark ? #ff99a4 : #c42b1c;
+
+    min-width: max(96px, label.preferred-width + 24px);
+    preferred-width: self.min-width;
+    height: 32px;
+
+    face := Rectangle {
+        border-radius: FluentTheme.control-radius;
+        background: !root.enabled ? FluentTheme.control : root.pressed ? root.fill.transparentize(0.2) : touch.has-hover ? root.fill.transparentize(0.1) : root.fill;
+        animate background { duration: Motion.hover; easing: ease; }
+
+        label := Text {
+            text: root.text;
+            color: !root.enabled ? FluentTheme.text-faint : FluentTheme.dark ? #000000e6 : #ffffff;
+            // The window's text size, as the standard buttons beside it use.
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// A standard button that opens a menu: an optional icon, the label and a
+// chevron. The caller shows its menu under the button on `clicked`, and
+// sets `open` while it shows.
+export component MenuButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> open;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: !root.enabled ? FluentTheme.text-faint : root.pressed ? FluentTheme.text-muted : FluentTheme.text;
+
+    min-width: row.preferred-width;
+    preferred-width: row.preferred-width;
+    height: 32px;
+
+    face := Rectangle {
+        border-radius: FluentTheme.control-radius;
+        border-width: 1px;
+        border-color: FluentTheme.card-stroke;
+        background: !root.enabled ? FluentTheme.control : root.pressed || root.open ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+        animate background { duration: Motion.hover; easing: ease; }
+
+        row := HorizontalLayout {
+            padding-left: 11px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: center;
+            if root.icon.width > 0: Image {
+                source: root.icon;
+                colorize: root.ink;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            label := Text {
+                text: root.text;
+                color: root.ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Image {
+                source: FluentIcons.chevron-down;
+                colorize: root.ink;
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-expanded: root.open;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// The space in a DialogFooter between the left and right buttons.
+export component DialogSpacer inherits Rectangle {
+    horizontal-stretch: 1;
+}
+
+// Two panes side by side with a divider between them that can be dragged,
+// moved with the arrow keys once it has focus, or double-clicked to go back
+// to where it started.
+//
+// One pane keeps its width as the space changes (the end one, such as an
+// inspector on the right, unless `sized-start`); the other takes the rest.
+// Neither goes below its minimum: the split's own minimum width is both of
+// them and the gap, so the window can't be made narrower than that.
+//
+// The panes are the children: place each with `x` and `width` from
+// `start-width`, `end-x` and `end-width`, and give it the split's height.
+// (Side by side only: a split's height can't depend on its panes' widths
+// and the other way round, so a stacked split would be its own component.)
+export component SplitView inherits Rectangle {
+    // The start pane holds the width; otherwise the end pane does.
+    in property <bool> sized-start;
+    // The sized pane: its width when none is set, and its limits.
+    in property <length> default-size: 320px;
+    in property <length> min-size: 200px;
+    in property <length> max-size: 100000px;
+    // The other pane's minimum width.
+    in property <length> other-min: 200px;
+    // The sized pane's width, 0 for `default-size`. Bind it to where it is
+    // remembered; dragging and the keys change it.
+    in-out property <length> size;
+    // The space between the panes; the divider sits in its middle.
+    in property <length> gap: 16px;
+    // Draw a hairline in the gap; without it, only hover, dragging and
+    // focus show the divider.
+    in property <bool> line: true;
+    // Only the start pane, filling the split, and no divider: for a space
+    // too narrow for both.
+    in property <bool> single;
+    in property <bool> enabled: true;
+    // What the divider resizes, for screen readers ("Inspector width").
+    in property <string> label;
+    // The divider was dragged, moved with the keys or reset (0), and the
+    // width should be remembered.
+    callback resized(size: length);
+
+    // How far an arrow key moves the divider; Shift moves it four times
+    // as far.
+    property <length> step: 16px;
+    property <length> grab-width: 8px;
+
+    // The most the sized pane can have while the other keeps its minimum.
+    property <length> room: max(root.min-size, min(root.max-size, root.width - root.gap - root.other-min));
+    // The sized pane's width as shown.
+    out property <length> shown-size: root.single ? 0 : clamp(root.size > 0 ? root.size : root.default-size, root.min-size, root.room);
+    out property <length> start-width: root.single ? root.width : root.sized-start ? root.shown-size : max(0, root.width - root.gap - root.shown-size);
+    out property <length> end-x: root.single ? root.width : root.start-width + root.gap;
+    out property <length> end-width: root.single ? 0 : max(0, root.width - root.end-x);
+
+    min-width: root.single ? 0 : root.min-size + root.gap + root.other-min;
+
+    // The sized pane's width for the gap starting at `at`.
+    function size-at(at: length) -> length {
+        return clamp(root.sized-start ? at : root.width - root.gap - at, root.min-size, root.room);
+    }
+
+    function keep(size: length) {
+        root.size = size;
+        root.resized(size);
+    }
+
+    // Where the pointer took hold, from the start of the gap.
+    property <length> grab;
+    property <bool> moved;
+    // The divider has the keyboard from a press, not a key: no ring.
+    property <bool> pointer-focus;
+    // Lit at once while dragged or focused; on hover only after a moment,
+    // so passing over the divider doesn't flash it.
+    property <bool> lit: root.enabled && (touch.pressed || touch.has-hover || (keys.has-focus && !root.pointer-focus));
+
+    @children
+
+    handle := Rectangle {
+        visible: !root.single;
+        x: root.start-width + (root.gap - root.grab-width) / 2;
+        width: root.grab-width;
+        height: root.height;
+
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        // How much of the split the start pane has.
+        accessible-value: round(root.start-width / max(1px, root.width - root.gap) * 100) + "%";
+        accessible-value-minimum: 0;
+        accessible-value-maximum: 100;
+        accessible-value-step: root.step / max(1px, root.width - root.gap) * 100;
+        accessible-action-increment => {
+            root.keep(root.size-at(root.start-width + root.step));
+        }
+        accessible-action-decrement => {
+            root.keep(root.size-at(root.start-width - root.step));
+        }
+
+        if root.line: Rectangle {
+            x: (parent.width - 1px) / 2;
+            width: 1px;
+            background: FluentTheme.divider;
+        }
+
+        Rectangle {
+            x: (parent.width - 2px) / 2;
+            width: 2px;
+            border-radius: 1px;
+            background: root.lit ? FluentTheme.accent : FluentTheme.accent.transparentize(1);
+            animate background {
+                duration: touch.pressed || keys.has-focus ? 0ms : 100ms;
+                delay: touch.has-hover && !touch.pressed && !keys.has-focus ? 200ms : 0ms;
+                easing: ease;
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled && !root.single;
+            mouse-cursor: MouseCursor.col-resize;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    // The press both takes hold and gives the divider the
+                    // keyboard, so the arrow keys move it straight after;
+                    // the ring stays for focus from the keyboard.
+                    root.grab = handle.x + self.mouse-x - root.start-width;
+                    root.moved = false;
+                    if !keys.has-focus {
+                        keys.focus();
+                    }
+                    root.pointer-focus = true;
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.moved {
+                    root.moved = false;
+                    root.resized(root.size);
+                }
+            }
+            // Follows the pointer exactly, with nothing animated.
+            moved => {
+                if self.pressed {
+                    root.size = root.size-at(handle.x + self.mouse-x - root.grab);
+                    root.moved = true;
+                }
+            }
+            double-clicked => {
+                root.keep(0);
+            }
+        }
+
+        keys := FocusScope {
+            // The press gives focus itself, after taking hold, so it
+            // never waits for a click to land first.
+            focus-on-click: false;
+            enabled: root.enabled && !root.single;
+            focus-changed-event(reason) => {
+                // Tab or a lost focus: the ring is for the keyboard again.
+                root.pointer-focus = false;
+            }
+            key-pressed(event) => {
+                if event.modifiers.control || event.modifiers.meta || event.modifiers.alt {
+                    return reject;
+                }
+                root.pointer-focus = false;
+                let step = event.modifiers.shift ? 4 * root.step : root.step;
+                if event.text == Key.LeftArrow {
+                    root.keep(root.size-at(root.start-width - step));
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    root.keep(root.size-at(root.start-width + step));
+                    return accept;
+                }
+                // As far as each pane's minimum allows.
+                if event.text == Key.Home {
+                    root.keep(root.size-at(0));
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.keep(root.size-at(root.width));
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        FocusRing {
+            shown: keys.has-focus && !root.pointer-focus;
+            radius: root.grab-width / 2;
+            outset: 1px;
+        }
+    }
+}
+
+// Reading and changing a list of tags kept as text with commas between
+// them (Rust fills these in).
+export global TagTools {
+    pure callback split(tags: string) -> [string];
+    // `tags` with what is typed added (several, if it has commas), each
+    // once.
+    pure callback add(tags: string, typed: string) -> string;
+    pure callback remove(tags: string, index: int) -> string;
+    in property <string> add-label;
+    in property <string> remove-label;
+}
+
+// Tags: one field with a + button (Return adds too), and the tags added
+// as pills under it, each with a × that takes it off. `tags` is the list
+// as text with commas between; `edited` gets it after each change.
+export component TagsField inherits VerticalLayout {
+    in-out property <string> tags;
+    in property <string> label;
+    in property <bool> read-only;
+    callback edited(tags: string);
+
+    property <[string]> list: TagTools.split(root.tags);
+
+    public function focus-field() {
+        field.focus();
+    }
+    // What is typed and not yet added, added now (before saving).
+    public function commit() {
+        if field.text != "" {
+            root.add(field.text);
+        }
+    }
+    function add(typed: string) {
+        if typed == "" || root.read-only {
+            return;
+        }
+        root.tags = TagTools.add(root.tags, typed);
+        field.text = "";
+        root.edited(root.tags);
+    }
+
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 4px;
+        field := LineEdit {
+            horizontal-stretch: 1;
+            read-only: root.read-only;
+            accessible-label: root.label;
+            accepted(text) => {
+                root.add(text);
+            }
+        }
+
+        IconButton {
+            icon: FluentIcons.add;
+            text: TagTools.add-label;
+            enabled: !root.read-only && field.text != "";
+            clicked => {
+                root.add(field.text);
+            }
+        }
+    }
+
+    if root.list.length > 0: FlexboxLayout {
+        spacing: 6px;
+        for tag[index] in root.list: Rectangle {
+            height: 26px;
+            preferred-width: words.preferred-width + (root.read-only ? 20px : 38px);
+            border-radius: 13px;
+            background: FluentTheme.control;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+            accessible-role: AccessibleRole.text;
+            accessible-label: tag;
+
+            words := Text {
+                x: 10px;
+                text: tag;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            if !root.read-only: IconButton {
+                x: parent.width - 25px;
+                y: 2px;
+                width: 22px;
+                height: 22px;
+                icon: FluentIcons.dismiss;
+                icon-size: 10px;
+                text: TagTools.remove-label;
+                spoken-text: TagTools.remove-label + ": " + tag;
+                clicked => {
+                    root.tags = TagTools.remove(root.tags, index);
+                    root.edited(root.tags);
+                }
+            }
+        }
+    }
+}
+
+// The words a toggle switch shows beside itself, "On" and "Off", in the
+// app's language.
+export global ToggleText {
+    in property <string> on;
+    in property <string> off;
+}
+
+// Fluent's toggle switch: the switch, then "On" or "Off" after it, so its
+// state reads in words as well as position.
+export component ToggleSwitch inherits Switch {
+    text: self.checked ? ToggleText.on : ToggleText.off;
+}
+
+// A setting that is on or off, as a row of a card (ActionCard): its icon,
+// title and one line saying what it does, anything else it needs (its
+// children, such as a copy button), then the switch at its right edge.
+// Disabled, the whole row greys.
+export component ToggleRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    // Shows the detail in a monospace font (an address, a path).
+    in property <bool> mono-detail;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    // A divider above, for every row but a card's first.
+    in property <bool> divided;
+    callback toggled(on: bool);
+
+    min-height: 60px;
+    opacity: root.enabled ? 1 : 0.45;
+
+    if root.divided: Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 14px;
+
+        if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            source: root.icon;
+            colorize: FluentTheme.text-muted;
+            accessible-role: none;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+
+            if root.detail != "": Text {
+                text: root.detail;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                font-family: root.mono-detail ? (Platform.os == OperatingSystemType.windows ? "Consolas" : Platform.os == OperatingSystemType.macos ? "Menlo" : "monospace") : "";
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+
+        @children
+
+        ToggleSwitch {
+            y: (parent.height - self.height) / 2;
+            height: self.preferred-height;
+            enabled: root.enabled;
+            checked: root.checked;
+            accessible-label: root.title;
+            accessible-description: root.detail;
+            toggled => {
+                root.toggled(self.checked);
+            }
+        }
+    }
+}
+
+// What a ChangeDot marks: nothing, a change made here (which the dot can
+// put back), or one made at a wider level (which it only points out).
+export enum ChangeKind { none, here, wider }
+
+// A small accent dot after a setting's label, marking a value changed
+// from what it would otherwise be. A change made here is a filled dot
+// that puts the value back when clicked; one made at a wider level is a
+// ring that only says so. Its tip says which, in the app's words.
+export component ChangeDot inherits Rectangle {
+    in property <ChangeKind> kind;
+    in property <string> tip;
+    callback reset();
+    width: 16px;
+    height: 16px;
+
+    if root.kind == ChangeKind.here: Rectangle {
+        accessible-role: button;
+        accessible-label: root.tip;
+        accessible-action-default => {
+            root.reset();
+        }
+        Rectangle {
+            width: touch.has-hover ? 8px : 6px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: FluentTheme.accent;
+            animate width { duration: Motion.reduce ? 0ms : Motion.hover; easing: ease; }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.reset();
+            }
+        }
+
+        Tooltip {
+            text: @markdown("\{root.tip}");
+        }
+    }
+
+    if root.kind == ChangeKind.wider: Rectangle {
+        accessible-role: text;
+        accessible-label: root.tip;
+        Rectangle {
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            border-width: 1.5px;
+            border-color: FluentTheme.accent;
+        }
+
+        TouchArea { }
+
+        Tooltip {
+            text: @markdown("\{root.tip}");
+        }
+    }
+}
+
+// The settings of one feature that is on or off as a whole, such as a
+// flyout under a split button: a ToggleRow heading with the feature's
+// switch, its settings (the children), and a button that puts every
+// setting back. Off, the settings stay in view for the owner to disable,
+// so what turning it on brings stays visible.
+export component TogglePanel inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    // A setting differs from its default, so the button can put it back.
+    in property <bool> changed;
+    // The button's words, such as "Reset"; with none, no button.
+    in property <string> reset-label;
+    callback toggled(on: bool);
+    callback reset();
+
+    ToggleRow {
+        icon: root.icon;
+        title: root.title;
+        checked: root.checked;
+        enabled: root.enabled;
+        toggled(on) => {
+            root.toggled(on);
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 12px;
+        @children
+    }
+
+    if root.reset-label != "": Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    if root.reset-label != "": HorizontalLayout {
+        padding: 6px;
+        alignment: start;
+        IconButton {
+            icon: FluentIcons.reset;
+            icon-size: 16px;
+            label: root.reset-label;
+            enabled: root.enabled && root.changed;
+            clicked => {
+                root.reset();
+            }
+        }
+    }
+}
+
+// A Fluent radio button: one choice of several, with muted words after it
+// (such as "8 sec") and room for a field of its own after those (its
+// children), as in "○ [ 8 ] sec". Space or Return chooses it; the group
+// it sits in decides which one is checked.
+export component RadioButton inherits Rectangle {
+    in property <bool> checked;
+    in property <string> text;
+    // Muted words after the choice.
+    in property <string> note;
+    in property <bool> enabled: true;
+    callback chosen();
+
+    min-height: 32px;
+    min-width: row.min-width;
+    accessible-role: radio-button;
+    accessible-label: root.text + (root.note != "" ? " " + root.note : "");
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.chosen();
+    }
+    forward-focus: focus;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.chosen();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.chosen();
+        }
+    }
+
+    row := HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                border-width: root.checked ? 0 : 1px;
+                border-color: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+                background: root.checked ? (root.enabled ? FluentTheme.accent : FluentTheme.text-faint) : FluentTheme.control;
+                // The dot grows under the pointer and shrinks as it presses.
+                Rectangle {
+                    width: root.checked ? (touch.pressed ? 8px : touch.has-hover ? 12px : 10px) : (touch.has-hover ? 10px : 0);
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.checked ? FluentTheme.on-accent : FluentTheme.text-muted;
+                    animate width { duration: Motion.reduce ? 0ms : Motion.faster; easing: ease-out; }
+                }
+
+                FocusRing {
+                    shown: focus.has-focus;
+                    radius: 10px;
+                }
+            }
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+        }
+
+        if root.note != "": Text {
+            text: root.note;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+        }
+
+        @children
+    }
+}
+
+// A Fluent progress bar that shows how far something has got: a thin
+// rail with the accent filling it from the start. `value` runs from 0 to
+// `maximum`.
+export component ProgressBar inherits Rectangle {
+    in property <float> value;
+    in property <float> maximum: 1;
+    // What it measures, for screen readers.
+    in property <string> label;
+
+    property <float> shown: root.maximum > 0 ? max(0, min(root.value, root.maximum)) / root.maximum : 0;
+
+    min-height: 4px;
+    accessible-role: progress-indicator;
+    accessible-label: root.label;
+    accessible-value: "\{round(max(0, min(root.value, root.maximum)))}";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum;
+
+    rail := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: FluentTheme.text-faint;
+    }
+
+    Rectangle {
+        x: 0;
+        y: rail.y;
+        width: parent.width * root.shown;
+        height: 4px;
+        border-radius: 2px;
+        background: FluentTheme.accent;
+    }
+}

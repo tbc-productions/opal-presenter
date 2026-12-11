@@ -1,0 +1,568 @@
+// The lyric sheet the song editor and Import song type words in.
+
+import { ScrollView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { SectionColours } from "theme.slint";
+import { SpellLine, SpellMenu, SpellReplace, SpellWord, Spelling, Squiggle } from "spelling.slint";
+import { WordsBox } from "words-box.slint";
+import { EditorModel } from "editor-model.slint";
+import { RibbonFlyouts } from "@opal-fluent/ribbon.slint";
+
+// A lyric sheet: words, chords inline, headings and empty lines for
+// sections and slides, each stretch of words in its formatting. It scrolls
+// by itself, keeping the cursor in view; each section's heading line has a
+// band of the section's colour behind it, scrolling with the words.
+//
+// The words are drawn from the box's own layout (`WordsBox`, worked out in
+// Rust): pieces of text, highlights, lines, the selection and spelling
+// marks. A hidden `TextInput` takes the typing, input methods, the
+// clipboard and undo; it is placed so that its caret is where the layout's
+// is, which puts the input method's window there too. The moves that
+// depend on what is on screen (lines, pages, the ends of a line, clicks and
+// drags) are worked out on the layout and given to it as a selection.
+export component Sheet inherits Rectangle {
+    in-out property <string> text;
+    in property <int> where;
+    in property <bool> read-only;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <int> jump-offset: -1;
+    in property <int> jump-request;
+    // Each change puts the keyboard in the words.
+    in property <int> focus-request;
+    // Takes the ribbon's requests (`EditorModel.sheet-request`), and shows
+    // the formatting bar over selected words.
+    in property <bool> requests;
+    // The field number its spelling goes by (`Spelling.fields`); -1 for a
+    // sheet not checked (a translation, in another language).
+    in property <int> spell-field: -1;
+    // What a band says when its section's label was guessed.
+    in property <string> guessed-text;
+    // The words changed, by typing or otherwise.
+    callback edited(text: string);
+    // The selection moved.
+    callback cursor-moved(anchor: int, cursor: int);
+    // Undo and Redo are the sheet's own typing's, not a whole item's.
+    in property <bool> own-history;
+    callback undo();
+    callback redo();
+    property <length> pad-x: 16px;
+    property <length> pad-y: 14px;
+    // No room above a section label that starts the words: its band meets
+    // the top of the box.
+    property <length> pad-top: root.laid-out && WordsBox.bands.length > 0 && WordsBox.bands[0].y < 1px ? 0px : root.pad-y;
+    // Whether the box's layout is this sheet's.
+    property <bool> laid-out: WordsBox.where == root.where;
+    // The width the words wrap at.
+    property <length> text-width: scroll.visible-width - 2 * root.pad-x;
+    // Where the hidden `TextInput` has its caret, in its own layout.
+    property <Point> own;
+    // The caret is drawn (it blinks).
+    property <bool> blink-on: true;
+    // The misspelt word the menu was opened on: its line and its place in
+    // the line.
+    property <int> menu-line: -1;
+    property <int> menu-word: -1;
+    property <SpellLine> menu-line-data: Spelling.fields[root.spell-field].lines[root.menu-line];
+    property <SpellWord> menu-word-data: root.menu-line-data.words[root.menu-word];
+
+    property <SpellReplace> placing: Spelling.placing;
+    changed placing => {
+        if root.spell-field >= 0 && root.placing.field == root.spell-field {
+            input.set-selection-offsets(root.placing.start, root.placing.start);
+        }
+    }
+    property <SpellReplace> replacing: Spelling.replacing;
+    changed replacing => {
+        if root.spell-field >= 0 && root.replacing.field == root.spell-field && !root.read-only {
+            root.forget();
+            input.focus();
+            input.set-selection-offsets(root.replacing.start, root.replacing.end);
+            Spelling.type-text(root.replacing.text);
+        }
+    }
+
+    // The selection (or the caret) kept while something else has the
+    // keyboard, as Word keeps it: the ribbon, a flyout or a dialog opened
+    // from the ribbon. It is drawn in an inactive colour, commands act on
+    // it, and it comes back when the words have the keyboard again. -1
+    // when there is none.
+    property <int> kept-anchor: -1;
+    property <int> kept-cursor: -1;
+    property <bool> kept: !input.has-focus && root.kept-anchor >= 0 && root.kept-anchor != root.kept-cursor;
+    // Whether Cut and Copy have something to act on, for the ribbon.
+    property <bool> selected: input.has-selection || root.kept;
+    changed selected => {
+        if root.requests {
+            EditorModel.words-selected = self.selected;
+        }
+    }
+
+    // The kept selection is no longer wanted: something sets its own.
+    function forget() {
+        root.kept-anchor = -1;
+        root.kept-cursor = -1;
+    }
+
+    // Puts the kept selection back in the words.
+    function take-back() {
+        if root.kept-anchor >= 0 && input.anchor-position-byte-offset == input.cursor-position-byte-offset {
+            input.set-selection-offsets(root.kept-anchor, root.kept-cursor);
+        }
+    }
+
+    // A flyout from the ribbon closed: the words have the keyboard again,
+    // with their selection.
+    property <string> flyout: RibbonFlyouts.open;
+    changed flyout => {
+        if root.requests && root.flyout == "" && root.kept-anchor >= 0 && !input.has-focus && !root.read-only {
+            input.focus();
+            root.take-back();
+        }
+    }
+
+    function open-menu(line: int, word: int, point: Point) {
+        root.menu-line = line;
+        root.menu-word = word;
+        spell-menu.open(point);
+    }
+
+    // Lays the words out again for the box as it is now.
+    function lay-out() {
+        WordsBox.shown(root.where, root.text-width, TypeScale.subtitle, FluentTheme.dark);
+    }
+
+    // Keeps the line being typed on in view, with a little room.
+    function reveal() {
+        if !root.laid-out {
+            return;
+        }
+        let top = root.pad-top + WordsBox.caret-y;
+        let line = WordsBox.caret-height;
+        if top + scroll.content-y < line / 2 {
+            scroll.content-y = min(0px, line / 2 - top);
+        } else if top + scroll.content-y + 2 * line > scroll.visible-height {
+            scroll.content-y = max(scroll.visible-height - scroll.content-height, scroll.visible-height - 2 * line - top);
+        }
+    }
+
+    // The `TextInput` just lost the keyboard, which collapses its
+    // selection to the caret: the kept selection stays as it was.
+    pure function losing() -> bool {
+        !input.has-focus && root.kept-anchor >= 0 && root.kept-anchor != root.kept-cursor && input.anchor-position-byte-offset == input.cursor-position-byte-offset && input.cursor-position-byte-offset == root.kept-cursor
+    }
+
+    // The caret shows again whenever it moves.
+    function wake() {
+        root.blink-on = true;
+        if blinker.running {
+            blinker.restart();
+        }
+    }
+
+    // Puts the cursor at `jump-offset`, with its line a third of the way
+    // down.
+    function jump() {
+        root.forget();
+        input.set-selection-offsets(root.jump-offset, root.jump-offset);
+        input.focus();
+        if root.laid-out {
+            scroll.content-y = max(min(0px, scroll.visible-height / 3 - root.pad-top - WordsBox.caret-y), min(0px, scroll.visible-height - scroll.content-height));
+        }
+    }
+
+    changed jump-request => {
+        root.jump();
+    }
+
+    changed focus-request => {
+        input.focus();
+    }
+
+    // Something the ribbon asks of the words.
+    property <int> request: EditorModel.sheet-request;
+    changed request => {
+        if !root.requests {
+            return;
+        }
+        if EditorModel.sheet-action == "copy" {
+            root.take-back();
+            input.copy();
+        } else if EditorModel.sheet-action == "select" {
+            root.forget();
+            input.focus();
+            input.set-selection-offsets(EditorModel.sheet-from, EditorModel.sheet-to);
+        } else if !root.read-only {
+            input.focus();
+            root.take-back();
+            if EditorModel.sheet-action == "cut" {
+                input.cut();
+            } else if EditorModel.sheet-action == "paste" {
+                input.paste();
+            } else if EditorModel.sheet-action == "type" {
+                Spelling.type-text(EditorModel.sheet-text);
+            }
+        }
+    }
+
+    changed text-width => {
+        root.lay-out();
+    }
+
+    // Colours are kept legible for the appearance.
+    property <bool> dark: FluentTheme.dark;
+    changed dark => {
+        root.lay-out();
+    }
+
+    changed text => {
+        root.lay-out();
+    }
+
+    init => {
+        root.lay-out();
+        // A jump asked for before the sheet was shown.
+        if root.jump-request != 0 && root.jump-offset >= 0 {
+            root.jump();
+        }
+    }
+
+    border-radius: 6px;
+    background: WordsBox.background;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? FluentTheme.accent : (FluentTheme.dark ? #34363e : #d4d6dc);
+    clip: true;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-value: root.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-read-only: root.read-only;
+    accessible-action-set-value(value) => {
+        if !root.read-only {
+            root.text = value;
+            root.edited(value);
+        }
+    }
+    accessible-action-set-selection-offsets(anchor, cursor) => {
+        input.set-selection-offsets(anchor, cursor);
+    }
+    forward-focus: input;
+
+    scroll := ScrollView {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        content-height: max(self.visible-height, (root.laid-out ? WordsBox.height : 0) + root.pad-top + root.pad-y);
+        changed visible-height => {
+            root.reveal();
+        }
+
+        // Each heading's band, on its line.
+        for band in root.laid-out ? WordsBox.bands : []: Rectangle {
+            x: 0;
+            y: root.pad-top + band.y;
+            width: scroll.visible-width;
+            height: band.height;
+            // The section's shade, as its row headers have in Preview and
+            // Live.
+            property <color> tone: SectionColours.shade(max(0, band.colour), band.step);
+            background: self.tone.with-alpha(FluentTheme.dark ? 0.42 : 0.34);
+            Rectangle {
+                x: 0;
+                width: 4px;
+                background: parent.tone;
+            }
+
+            if band.guessed: Text {
+                x: parent.width - self.width - root.pad-x;
+                text: root.guessed-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+        }
+
+        for fill in root.laid-out ? WordsBox.highlights : []: Rectangle {
+            x: root.pad-x + fill.x;
+            y: root.pad-top + fill.y;
+            width: fill.width;
+            height: fill.height;
+            background: fill.colour;
+        }
+
+        // The selection; while something else has the keyboard, the kept
+        // selection, in an inactive grey.
+        for part in root.laid-out && (input.has-selection || root.kept) ? WordsBox.selection : []: Rectangle {
+            x: root.pad-x + part.x;
+            y: root.pad-top + part.y;
+            width: part.width;
+            height: part.height;
+            background: input.has-focus ? FluentTheme.drop-fill : FluentTheme.text.with-alpha(0.14);
+        }
+
+        // Misspelt words' underlines, behind the words.
+        for word in root.laid-out && root.spell-field >= 0 && Spelling.on ? WordsBox.misspelt : []: Squiggle {
+            x: root.pad-x + word.x;
+            y: root.pad-top + word.y + word.height - 2px;
+            width: word.width;
+            height: 3px;
+        }
+
+        for piece in root.laid-out ? WordsBox.pieces : []: Text {
+            x: root.pad-x + piece.x;
+            y: root.pad-top + piece.y;
+            width: piece.width;
+            height: piece.height;
+            text: piece.text;
+            font-size: piece.size;
+            font-weight: piece.weight;
+            font-italic: piece.italic;
+            color: piece.colour;
+            wrap: no-wrap;
+            vertical-alignment: top;
+            accessible-role: none;
+        }
+
+        for line in root.laid-out ? WordsBox.lines : []: Rectangle {
+            x: root.pad-x + line.x;
+            y: root.pad-top + line.y;
+            width: line.width;
+            height: line.height;
+            background: line.colour;
+        }
+
+        // The caret, where the box draws its own.
+        Rectangle {
+            x: root.pad-x + WordsBox.caret-x;
+            y: root.pad-top + WordsBox.caret-y;
+            width: 2px;
+            height: WordsBox.caret-height;
+            visible: WordsBox.own-caret && root.laid-out && input.has-focus && !input.has-selection && root.blink-on;
+            background: FluentTheme.text;
+        }
+
+        // Typing, input methods, the clipboard and undo. Its words are
+        // never seen; its caret is placed on the layout's.
+        input := TextInput {
+            x: root.pad-x + WordsBox.caret-x - root.own.x;
+            y: root.pad-top + WordsBox.caret-y - root.own.y;
+            // Big enough to hold its caret, which it draws only inside
+            // itself; not measured from its words (it never wraps, and
+            // they aren't seen), which would take time on every key.
+            width: max(root.text-width, root.own.x + 8px);
+            height: max(scroll.visible-height, root.own.y + 2 * WordsBox.caret-height);
+            text <=> root.text;
+            single-line: false;
+            wrap: no-wrap;
+            read-only: root.read-only;
+            color: transparent;
+            font-size: TypeScale.subtitle;
+            // No selection of its own; on macOS its caret takes this colour,
+            // as the system's does.
+            selection-background-color: FluentTheme.drop-fill.with-alpha(0);
+            selection-foreground-color: transparent;
+            accessible-role: none;
+            edited => {
+                // Composed text just put in is no longer being composed.
+                WordsBox.composing(root.where, self.preedit-text);
+                root.edited(self.text);
+                root.wake();
+                root.reveal();
+            }
+            init => {
+                if root.spell-field >= 0 {
+                    Spelling.edited(root.spell-field, self.text);
+                }
+            }
+            changed text => {
+                if root.spell-field >= 0 {
+                    Spelling.edited(root.spell-field, self.text);
+                }
+            }
+            changed has-focus => {
+                if root.spell-field >= 0 && !self.has-focus {
+                    Spelling.left(root.spell-field);
+                }
+                if self.has-focus {
+                    root.take-back();
+                    // The clipboard may have changed while the words had
+                    // no keyboard (in another app, say).
+                    if root.requests {
+                        EditorModel.check-clipboard();
+                    }
+                }
+                root.wake();
+            }
+            changed preedit-text => {
+                WordsBox.composing(root.where, self.preedit-text);
+            }
+            key-pressed(event) => {
+                // Copied or cut from the keyboard: Paste has something now.
+                if (event.modifiers.control || event.modifiers.meta) && (event.text == "c" || event.text == "x") && self.has-selection {
+                    EditorModel.clipboard-has-text = true;
+                }
+                if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                    let found = Spelling.word-at(root.spell-field, self.cursor-position-byte-offset);
+                    root.open-menu(found.line, found.word, {
+                        x: root.pad-x + WordsBox.caret-x + scroll.content-x,
+                        y: root.pad-top + WordsBox.caret-y + WordsBox.caret-height + scroll.content-y,
+                    });
+                    return accept;
+                }
+                // Shift+Return: a line break inside the line, which never
+                // starts a new slide.
+                if event.text == Key.Return && event.modifiers.shift && !root.read-only {
+                    Spelling.type-text("\u{2028}");
+                    return accept;
+                }
+                let place = WordsBox.key(root.where, event.text, event.modifiers.shift, event.modifiers.control, event.modifiers.alt, event.modifiers.meta, self.anchor-position-byte-offset, self.cursor-position-byte-offset, scroll.visible-height);
+                if place.handled {
+                    self.set-selection-offsets(place.anchor, place.cursor);
+                    if place.delete {
+                        return reject;
+                    }
+                    return accept;
+                }
+                reject
+            }
+            changed cursor-position-byte-offset => {
+                if root.losing() {
+                    return;
+                }
+                if self.has-focus {
+                    root.kept-anchor = self.anchor-position-byte-offset;
+                    root.kept-cursor = self.cursor-position-byte-offset;
+                }
+                if root.spell-field >= 0 {
+                    Spelling.cursor-moved(root.spell-field, self.cursor-position-byte-offset);
+                }
+                root.cursor-moved(self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+            }
+            changed anchor-position-byte-offset => {
+                // Losing the keyboard collapses the `TextInput`'s
+                // selection; the box keeps drawing it.
+                if root.losing() {
+                    return;
+                }
+                if self.has-focus {
+                    root.kept-anchor = self.anchor-position-byte-offset;
+                    root.kept-cursor = self.cursor-position-byte-offset;
+                }
+                WordsBox.moved(root.where, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                root.cursor-moved(self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+            }
+            cursor-position-changed(position) => {
+                root.own = position;
+                WordsBox.moved(root.where, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                root.wake();
+                root.reveal();
+            }
+        }
+
+        // Clicks and drags, worked out on the layout. A right-click opens
+        // the menu, with spellings for a misspelt word under it.
+        drag := TouchArea {
+            x: 0;
+            y: 0;
+            width: scroll.visible-width;
+            height: scroll.content-height;
+            mouse-cursor: MouseCursor.text;
+            function press(kind: int) {
+                let place = WordsBox.pointer(root.where, kind, self.mouse-x - root.pad-x, self.mouse-y - root.pad-top, kind == 0 && self.shift-held, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+                if place.handled {
+                    input.set-selection-offsets(place.anchor, place.cursor);
+                }
+            }
+            property <bool> shift-held;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                    let offset = WordsBox.hit(root.where, self.mouse-x - root.pad-x, self.mouse-y - root.pad-top);
+                    let found = root.spell-field >= 0 ? Spelling.word-at(root.spell-field, offset) : { line: -1, word: -1 };
+                    root.open-menu(found.line, found.word, {
+                        x: self.mouse-x + scroll.content-x,
+                        y: self.mouse-y + scroll.content-y,
+                    });
+                } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    root.forget();
+                    input.focus();
+                    self.shift-held = event.modifiers.shift;
+                    self.press(0);
+                } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                    self.press(2);
+                }
+            }
+            moved => {
+                if self.pressed {
+                    self.press(1);
+                }
+            }
+        }
+
+        if root.text == "": Text {
+            x: root.pad-x;
+            y: root.pad-top;
+            width: root.text-width;
+            text: root.placeholder;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.subtitle;
+            wrap: word-wrap;
+        }
+    }
+
+    // Where the bar over selected words goes (`MiniBar`, placed by the
+    // page so it is outside the words for a screen reader): whether it
+    // shows, and the selection's left edge, top and bottom.
+    out property <bool> bar-shown: root.requests && root.laid-out && input.has-selection && WordsBox.selection.length > 0 && !drag.pressed && EditorModel.can-format && !root.read-only;
+    out property <length> bar-x: root.pad-x + WordsBox.selection[0].x;
+    out property <length> bar-top: root.pad-top + WordsBox.selection[0].y + scroll.content-y;
+    out property <length> bar-bottom: root.pad-top + WordsBox.selection[WordsBox.selection.length - 1].y + WordsBox.selection[WordsBox.selection.length - 1].height + scroll.content-y;
+
+    blinker := Timer {
+        interval: WordsBox.blink;
+        running: WordsBox.own-caret && WordsBox.blink > 0 && input.has-focus;
+        triggered => {
+            root.blink-on = !root.blink-on;
+        }
+    }
+
+    spell-menu := SpellMenu {
+        x: 0;
+        y: 0;
+        word: root.menu-word-data;
+        has-word: root.menu-line >= 0 && root.menu-word >= 0;
+        read-only: root.read-only;
+        has-selection: input.has-selection;
+        has-text: root.text != "";
+        replace(spelling) => {
+            Spelling.choose(root.spell-field, root.menu-line, root.menu-word, spelling);
+        }
+        undo => {
+            if root.own-history {
+                input.undo();
+            } else {
+                root.undo();
+            }
+        }
+        redo => {
+            if root.own-history {
+                input.redo();
+            } else {
+                root.redo();
+            }
+        }
+        cut => {
+            input.cut();
+        }
+        copy => {
+            input.copy();
+        }
+        paste => {
+            input.paste();
+        }
+        select-all => {
+            input.select-all();
+        }
+    }
+}

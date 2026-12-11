@@ -1,0 +1,330 @@
+// Settings › Advanced: the libraries this computer knows, as a table (name
+// and folder, in the shared DataTable) with an icon toolbar: Add, Open,
+// Rename, Move, Show in folder, Remove, then Export and Import, then Rescan library. The
+// open library has a tick. Double-click or Return opens the chosen one. Rust fills `LibrariesModel` from `library.list`
+// and runs the library commands.
+
+import { LineEdit, ProgressIndicator } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
+import { HelpButton, IconButton, InfoBar, InfoSeverity, NumberField, ToggleRow, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+
+export struct LibraryEntry {
+    name: string,
+    // The folder, shortened in the middle to fit; `path` is all of it.
+    folder: string,
+    path: string,
+    open: bool,
+    // The folder can't be read (moved, or on a disk not connected).
+    missing: bool,
+    // Other computers use it too: Opal shows what they change.
+    shared: bool,
+    // How many earlier versions of each item it keeps.
+    versions-to-keep: int,
+    // Changes need a name (Your name).
+    require-name: bool,
+}
+
+export global LibrariesModel {
+    in property <[LibraryEntry]> libraries;
+    in-out property <int> selected;
+    // A move under way: how far it has got (0 to 1), or -1 for none.
+    in property <float> moving: -1;
+    in property <string> message;
+    in property <bool> message-is-error;
+    in property <string> name-heading;
+    in property <string> folder-heading;
+    in property <string> open-text;
+    in property <string> current-text;
+    in property <string> missing-text;
+    in property <string> add-text;
+    in property <string> switch-text;
+    in property <string> rename-text;
+    in property <string> move-text;
+    in property <string> remove-text;
+    // "Show in Finder", "Show in File Explorer" or "Show in folder".
+    in property <string> show-folder-text;
+    in property <string> export-text;
+    in property <string> import-text;
+    in property <string> rescan-text;
+    // Your name: shown with the changes made on this computer.
+    in-out property <string> contributor;
+    in property <string> contributor-label;
+    in property <string> contributor-help;
+    in property <string> shared-text;
+    in property <string> shared-help;
+    in property <string> versions-label;
+    in property <string> versions-help;
+    in property <string> require-name-text;
+    callback set-contributor(string);
+    callback set-history(int, bool, int, bool);
+    // The table: name and folder for each of `libraries`.
+    in property <[TableColumn]> columns;
+    in property <[TableRow]> rows;
+    in-out property <[length]> widths;
+    callback add();
+    callback switch(int);
+    callback rename(int);
+    callback move(int);
+    callback remove(int);
+    callback show-folder(int);
+    callback export();
+    callback import();
+    callback rescan();
+}
+
+
+export component LibrariesTable inherits VerticalLayout {
+    property <LibraryEntry> chosen: LibrariesModel.libraries[LibrariesModel.selected];
+    property <bool> has-choice: LibrariesModel.selected >= 0 && LibrariesModel.selected < LibrariesModel.libraries.length;
+    property <bool> busy: LibrariesModel.moving >= 0;
+    property <bool> chosen-live: root.has-choice && !root.chosen.missing && !root.busy;
+    spacing: 6px;
+
+    // Your name, for every library on this computer.
+    HorizontalLayout {
+        spacing: 12px;
+        padding-bottom: 6px;
+        HorizontalLayout {
+            width: 170px;
+            spacing: 4px;
+            Text {
+                text: LibrariesModel.contributor-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                HelpButton {
+                    text: LibrariesModel.contributor-help;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        name := LineEdit {
+            width: 260px;
+            text: LibrariesModel.contributor;
+            accessible-label: LibrariesModel.contributor-label;
+            accepted(text) => {
+                LibrariesModel.set-contributor(text);
+            }
+            changed has-focus => {
+                if !self.has-focus && self.text != LibrariesModel.contributor {
+                    LibrariesModel.set-contributor(self.text);
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 2px;
+        alignment: start;
+        IconButton {
+            icon: Icons.folder-add;
+            text: LibrariesModel.add-text;
+            enabled: !root.busy;
+            clicked => {
+                LibrariesModel.add();
+            }
+        }
+
+        IconButton {
+            icon: Icons.open;
+            text: LibrariesModel.switch-text;
+            enabled: root.has-choice && !root.chosen.open && !root.chosen.missing && !root.busy;
+            clicked => {
+                LibrariesModel.switch(LibrariesModel.selected);
+            }
+        }
+
+        IconButton {
+            icon: Icons.rename;
+            text: LibrariesModel.rename-text;
+            enabled: root.has-choice && !root.chosen.missing && !root.busy;
+            clicked => {
+                LibrariesModel.rename(LibrariesModel.selected);
+            }
+        }
+
+        IconButton {
+            icon: Icons.move-to-folder;
+            text: LibrariesModel.move-text;
+            enabled: root.has-choice && !root.chosen.missing && !root.busy;
+            clicked => {
+                LibrariesModel.move(LibrariesModel.selected);
+            }
+        }
+
+        IconButton {
+            icon: Icons.folder;
+            text: LibrariesModel.show-folder-text;
+            enabled: root.has-choice && !root.chosen.missing && !root.busy;
+            clicked => {
+                LibrariesModel.show-folder(LibrariesModel.selected);
+            }
+        }
+
+        IconButton {
+            icon: Icons.remove;
+            text: LibrariesModel.remove-text;
+            // There is always one library.
+            enabled: root.has-choice && LibrariesModel.libraries.length > 1 && !root.busy;
+            clicked => {
+                LibrariesModel.remove(LibrariesModel.selected);
+            }
+        }
+
+        ToolbarSeparator { }
+
+        IconButton {
+            icon: Icons.export;
+            text: LibrariesModel.export-text;
+            enabled: !root.busy;
+            clicked => {
+                LibrariesModel.export();
+            }
+        }
+
+        IconButton {
+            icon: Icons.import;
+            text: LibrariesModel.import-text;
+            enabled: !root.busy;
+            clicked => {
+                LibrariesModel.import();
+            }
+        }
+
+        ToolbarSeparator { }
+
+        IconButton {
+            icon: Icons.refresh;
+            text: LibrariesModel.rescan-text;
+            enabled: !root.busy;
+            clicked => {
+                LibrariesModel.rescan();
+            }
+        }
+    }
+
+    DataTable {
+        vertical-stretch: 1;
+        min-height: 180px;
+        columns: LibrariesModel.columns;
+        rows: LibrariesModel.rows;
+        widths <=> LibrariesModel.widths;
+        selected <=> LibrariesModel.selected;
+        selectable: true;
+        label: LibrariesModel.name-heading;
+        row-activated(row) => {
+            if row >= 0 && row < LibrariesModel.libraries.length && !LibrariesModel.libraries[row].open && !LibrariesModel.libraries[row].missing {
+                LibrariesModel.switch(row);
+            }
+        }
+    }
+
+    // The chosen library's history settings.
+    if root.has-choice: VerticalLayout {
+        spacing: 4px;
+        padding-top: 6px;
+        Text {
+            text: root.chosen.name;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        ToggleRow {
+            icon: Icons.people;
+            title: LibrariesModel.shared-text;
+            detail: LibrariesModel.shared-help;
+            enabled: root.chosen-live;
+            checked: root.chosen.shared;
+            toggled(on) => {
+                LibrariesModel.set-history(LibrariesModel.selected, on, root.chosen.versions-to-keep, root.chosen.require-name);
+            }
+        }
+
+        ToggleRow {
+            divided: true;
+            icon: Icons.lock;
+            title: LibrariesModel.require-name-text;
+            enabled: root.chosen-live;
+            checked: root.chosen.require-name;
+            toggled(on) => {
+                LibrariesModel.set-history(LibrariesModel.selected, root.chosen.shared, root.chosen.versions-to-keep, on);
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            HorizontalLayout {
+                width: 170px;
+                spacing: 4px;
+                Text {
+                    text: LibrariesModel.versions-label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    HelpButton {
+                        text: LibrariesModel.versions-help;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            NumberField {
+                minimum: 0;
+                maximum: 50;
+                enabled: root.chosen-live;
+                value: root.chosen.versions-to-keep;
+                label: LibrariesModel.versions-label;
+                edited(v) => {
+                    LibrariesModel.set-history(LibrariesModel.selected, root.chosen.shared, round(v), root.chosen.require-name);
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    // A move's progress, or how an action went, in room kept for a line
+    // of it.
+    Rectangle {
+        min-height: outcome.min-height;
+        preferred-height: outcome.preferred-height;
+        outcome := InfoBar {
+            text: root.busy ? "" : LibrariesModel.message;
+            severity: LibrariesModel.message-is-error ? InfoSeverity.error : InfoSeverity.success;
+            keep-lines: 1;
+        }
+
+        if root.busy: ProgressIndicator {
+            y: (parent.height - self.height) / 2;
+            height: 4px;
+            width: parent.width;
+            progress: LibrariesModel.moving;
+        }
+    }
+}

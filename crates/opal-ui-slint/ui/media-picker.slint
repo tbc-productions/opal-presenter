@@ -1,0 +1,409 @@
+// The media picker: where a picture or video is chosen from the library,
+// for a theme's background or the church logo. It shows the library's
+// media as thumbnails, with a search field, the Media tab's folders and
+// tags, and Add media… to bring a file into the library and choose it.
+//
+// One dialog, put in each window that chooses media (the editor window
+// and the operator window); Rust fills `MediaPickerModel` and says what
+// the chosen item is for.
+
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FocusRing } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+import { Thumbnail } from "thumbnail.slint";
+
+// An item offered: a picture or a video from the library.
+export struct MediaPickerItem {
+    id: string,
+    title: string,
+    // What it is, such as "1920 × 1080" or "0:45".
+    detail: string,
+    // Empty until it arrives (a placeholder shows); `no-picture` when
+    // there is none (a missing or unreadable file), when its icon shows.
+    thumbnail: image,
+    no-picture: bool,
+    video: bool,
+    // A live feed: its icon shows.
+    feed: bool,
+}
+
+// A folder of the Media tab, with how deep it sits.
+export struct MediaPickerFolder {
+    path: string,
+    name: string,
+    depth: int,
+}
+
+export struct MediaPickerLabels {
+    search: string,
+    add: string,
+    choose: string,
+    cancel: string,
+    all: string,
+    folders: string,
+    tags: string,
+    empty: string,
+}
+
+export global MediaPickerModel {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <MediaPickerLabels> labels;
+    in property <[MediaPickerItem]> items;
+    in property <[MediaPickerFolder]> folders;
+    in property <[string]> tags;
+    // The folder shown (-1 for every folder), and the tag (empty for any).
+    in property <int> folder: -1;
+    in property <string> tag;
+    in-out property <int> selected: -1;
+    in-out property <string> query;
+    // Whether it's still reading the library, so the empty line waits.
+    in property <bool> loading;
+    // Whether Add media… is offered (not for live feeds).
+    in property <bool> can-add: true;
+
+    // The tiles the grid shows, first and last, to ask for their
+    // thumbnails.
+    callback tiles-shown(int, int);
+    callback searched(string);
+    callback folder-chosen(int);
+    callback tag-chosen(string);
+    callback add();
+    callback chosen(int);
+    callback cancelled();
+}
+
+component SideRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    in property <int> depth;
+    callback clicked();
+
+    height: 28px;
+    border-radius: FluentTheme.control-radius;
+    background: root.selected ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 8px + root.depth * 14px;
+        padding-right: 8px;
+        spacing: 8px;
+        Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.selected ? FluentTheme.accent : FluentTheme.text-muted;
+        }
+
+        Text {
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+component Heading inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body-compact;
+    font-weight: 600;
+    vertical-alignment: center;
+    height: 30px;
+}
+
+// One item: its thumbnail (or its icon, without one) with its title and
+// what it is under it. Click to choose it; double-click to use it.
+component Tile inherits Rectangle {
+    in property <MediaPickerItem> item;
+    in property <bool> selected;
+    in property <length> picture-height;
+    callback clicked();
+    callback double-clicked();
+
+    border-radius: FluentTheme.radius;
+    background: root.selected ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    border-width: root.selected ? 2px : 0;
+    border-color: FluentTheme.accent;
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.detail;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        Thumbnail {
+            height: root.picture-height;
+            source: root.item.thumbnail;
+            no-picture: root.item.no-picture;
+            icon: root.item.feed ? Icons.live-feed : root.item.video ? Icons.media : Icons.blank-logo;
+            label: root.item.title;
+        }
+
+        Text {
+            text: root.item.title;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.item.detail;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+        double-clicked => {
+            root.double-clicked();
+        }
+    }
+}
+
+export component MediaPicker inherits DialogFrame {
+    label: MediaPickerModel.title;
+    max-card-width: 920px;
+    max-card-height: 640px;
+    fit: false;
+    return-accepts: MediaPickerModel.selected >= 0;
+    dismissed => {
+        MediaPickerModel.cancelled();
+    }
+    accepted => {
+        MediaPickerModel.chosen(MediaPickerModel.selected);
+    }
+
+    DialogHeader {
+        title: MediaPickerModel.title;
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        padding: 24px;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 16px;
+
+        // The Media tab's folders and tags.
+        ScrollView {
+            width: 190px;
+            VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                SideRow {
+                    icon: Icons.library;
+                    text: MediaPickerModel.labels.all;
+                    selected: MediaPickerModel.folder < 0 && MediaPickerModel.tag == "";
+                    clicked => {
+                        MediaPickerModel.folder-chosen(-1);
+                    }
+                }
+
+                if MediaPickerModel.folders.length > 0: Heading {
+                    text: MediaPickerModel.labels.folders;
+                }
+                for folder[i] in MediaPickerModel.folders: SideRow {
+                    icon: Icons.folder;
+                    text: folder.name;
+                    depth: folder.depth;
+                    selected: MediaPickerModel.folder == i;
+                    clicked => {
+                        MediaPickerModel.folder-chosen(i);
+                    }
+                }
+
+                if MediaPickerModel.tags.length > 0: Heading {
+                    text: MediaPickerModel.labels.tags;
+                }
+                for tag in MediaPickerModel.tags: SideRow {
+                    icon: Icons.tag;
+                    text: tag;
+                    selected: MediaPickerModel.tag == tag;
+                    clicked => {
+                        MediaPickerModel.tag-chosen(MediaPickerModel.tag == tag ? "" : tag);
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    horizontal-stretch: 1;
+                    text <=> MediaPickerModel.query;
+                    placeholder-text: MediaPickerModel.labels.search;
+                    accessible-label: MediaPickerModel.labels.search;
+                    edited(text) => {
+                        MediaPickerModel.searched(text);
+                    }
+                }
+
+            }
+
+            grid := Rectangle {
+                vertical-stretch: 1;
+                // As many columns of tiles as fit, at least 150 px each.
+                property <int> columns: max(1, floor((self.width - 12px) / 158px));
+                property <length> tile-width: (self.width - 12px - (self.columns - 1) * 8px) / self.columns;
+                property <length> picture-height: (self.tile-width - 12px) * 9 / 16;
+                property <length> tile-height: self.picture-height + 12px + 4px * 2 + 18px + 16px;
+                property <int> rows: ceil(MediaPickerModel.items.length / self.columns);
+                // The tiles in view, so only theirs ask for thumbnails.
+                property <int> first-shown: max(0, floor(-scroll.content-y / (self.tile-height + 8px))) * self.columns;
+                property <int> last-shown: min(MediaPickerModel.items.length, (floor((-scroll.content-y + scroll.visible-height) / (self.tile-height + 8px)) + 1) * self.columns) - 1;
+                changed first-shown => {
+                    MediaPickerModel.tiles-shown(self.first-shown, self.last-shown);
+                }
+                changed last-shown => {
+                    MediaPickerModel.tiles-shown(self.first-shown, self.last-shown);
+                }
+                // The ring shows for the keyboard only, not after a click.
+                property <bool> keyboard;
+
+                border-radius: FluentTheme.control-radius;
+                border-width: 1px;
+                border-color: FluentTheme.divider;
+                background: FluentTheme.dark ? #00000026 : #00000008;
+
+                scroll := ScrollView {
+                    content-height: max(self.visible-height, grid.rows * (grid.tile-height + 8px) + 4px);
+                    for item[i] in MediaPickerModel.items: Tile {
+                        x: 6px + mod(i, grid.columns) * (grid.tile-width + 8px);
+                        y: 6px + floor(i / grid.columns) * (grid.tile-height + 8px);
+                        width: grid.tile-width;
+                        height: grid.tile-height;
+                        picture-height: grid.picture-height;
+                        item: item;
+                        selected: i == MediaPickerModel.selected;
+                        clicked => {
+                            keys.focus();
+                            MediaPickerModel.selected = i;
+                        }
+                        double-clicked => {
+                            MediaPickerModel.selected = i;
+                            MediaPickerModel.chosen(i);
+                        }
+                    }
+                }
+
+                // One line when there is nothing to show.
+                if MediaPickerModel.items.length == 0 && !MediaPickerModel.loading: Text {
+                    text: MediaPickerModel.labels.empty;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                // The arrow keys move the choice; Return uses it.
+                keys := FocusScope {
+                    width: 0;
+                    height: 0;
+                    focus-gained(reason) => {
+                        grid.keyboard = reason == FocusReason.tab-navigation;
+                    }
+                    key-pressed(event) => {
+                        grid.keyboard = true;
+                        let count = MediaPickerModel.items.length;
+                        let at = MediaPickerModel.selected;
+                        if count == 0 {
+                            return reject;
+                        }
+                        if event.text == Key.RightArrow {
+                            MediaPickerModel.selected = min(count - 1, at + 1);
+                            return accept;
+                        }
+                        if event.text == Key.LeftArrow {
+                            MediaPickerModel.selected = max(0, at - 1);
+                            return accept;
+                        }
+                        if event.text == Key.DownArrow {
+                            MediaPickerModel.selected = at < 0 ? 0 : min(count - 1, at + grid.columns);
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow {
+                            MediaPickerModel.selected = max(0, at - grid.columns);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                FocusRing {
+                    shown: keys.has-focus && grid.keyboard;
+                }
+            }
+        }
+    }
+
+    DialogFooter {
+        if MediaPickerModel.can-add: DialogButton {
+            text: MediaPickerModel.labels.add;
+            clicked => {
+                MediaPickerModel.add();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: MediaPickerModel.labels.cancel;
+            clicked => {
+                MediaPickerModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: MediaPickerModel.labels.choose;
+            primary: true;
+            enabled: MediaPickerModel.selected >= 0;
+            clicked => {
+                MediaPickerModel.chosen(MediaPickerModel.selected);
+            }
+        }
+    }
+}

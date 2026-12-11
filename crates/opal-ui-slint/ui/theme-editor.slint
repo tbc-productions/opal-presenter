@@ -1,0 +1,2336 @@
+// The theme editor: a theme drawn large at the chosen screen shape, with the
+// other shapes in a strip beneath it. The ribbon above it
+// (`theme-ribbon.slint`) changes the theme, an area of the slide at a
+// time. The controls here are shared with the words page's ribbon.
+//
+// Rust fills `ThemeEditorModel` from the theme and draws every picture with
+// the same renderer the outputs use. Each control's change goes back to
+// Rust as a callback, which makes it to the editor's draft: Save writes
+// it, Cancel throws it away, and Undo and Redo step through it. Sliders
+// and dragging the text box show the change live and keep it when let go.
+
+import { WeightPicker } from "@opal-fluent/weight-picker.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { AnchorGrid, ChangeDot, ChangeKind, FocusRing, HelpButton, IconButton, InfoBar, InfoSeverity, NumberField, SliderField, SplitView, TogglePanel, ToggleRow, ToggleSwitch } from "@opal-fluent/widgets.slint";
+import { EditorSplits } from "splits.slint";
+import { ColourPicker, NamedSwatch } from "@opal-fluent/colour-picker.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { GalleryItem } from "@opal-fluent/ribbon.slint";
+import { Icons } from "icons.slint";
+import { BoxEditor, PlacedBox } from "box-editor.slint";
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+export { PlacedBox } from "box-editor.slint";
+
+// A screen shape in the strip under the canvas.
+export struct ThemeThumb {
+    image: image,
+    label: string,
+    aspect: float,
+    warning: bool,
+}
+
+// A common screen shape offered for adding to the strip.
+export struct ThemeShapeOffer {
+    label: string,
+    w: int,
+    h: int,
+}
+
+// The background's effects, as percentages.
+export struct ThemeEffects {
+    blur: float,
+    brightness: float,
+    contrast: float,
+    saturation: float,
+    greyscale: float,
+    noise: float,
+}
+
+// A colour offered in a colour well's palette.
+export struct ThemeSwatch {
+    colour: color,
+    hex: string,
+}
+
+// One colour of a gradient: where it sits (0 to 1) and its colour.
+export struct ThemeStop {
+    colour: color,
+    hex: string,
+    alpha: float,
+    at: float,
+}
+
+// The look of the text layer being changed (the words on the Text page,
+// the copyright line on the Footer page). Sizes are percentages of the
+// screen's height; outlines, shadows and letter spacing percentages of the
+// font size; the position percentages of the layer's area.
+export struct ThemeText {
+    font-index: int,
+    font-note: string,
+    size: float,
+    colour: color,
+    hex: string,
+    alpha: float,
+    weight-index: int,
+    italic: bool,
+    caps-index: int,
+    // 0 none, 1 underline, 2 struck through.
+    lines-index: int,
+    // 0 on the line, 1 superscript, 2 subscript.
+    position-index: int,
+    line-height: float,
+    letter-spacing: float,
+    align-index: int,
+    valign-index: int,
+    outline: bool,
+    outline-width: float,
+    outline-colour: color,
+    outline-hex: string,
+    outline-alpha: float,
+    shadow: bool,
+    shadow-colour: color,
+    shadow-hex: string,
+    shadow-alpha: float,
+    shadow-x: float,
+    shadow-y: float,
+    shadow-blur: float,
+    fit-index: int,
+    fit-min: float,
+    has-max: bool,
+    fit-max: float,
+    consistent: bool,
+    safe: bool,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+// Every word the theme editor shows, from Fluent.
+export struct ThemeLabels {
+    background: string,
+    text: string,
+    footer: string,
+    transition: string,
+    pages: string,
+    shapes: string,
+    guides: string,
+    undo: string,
+    redo: string,
+    kind: string,
+    colour: string,
+    gradient-type: string,
+    angle: string,
+    centre: string,
+    stops: string,
+    add-stop: string,
+    remove-stop: string,
+    gradient-animation: string,
+    gradient-motion: string,
+    gradient-duration: string,
+    file: string,
+    choose-picture: string,
+    choose-video: string,
+    choose-feed: string,
+    live-feed: string,
+    fit: string,
+    focus: string,
+    focus-hint: string,
+    playback: string,
+    play-video: string,
+    pause-video: string,
+    video-start: string,
+    video-end: string,
+    layer: string,
+    font-group: string,
+    font: string,
+    weight: string,
+    italic: string,
+    size: string,
+    caps: string,
+    lines: string,
+    paragraph: string,
+    align: string,
+    valign: string,
+    line-height: string,
+    letter-spacing: string,
+    outline: string,
+    width: string,
+    shadow: string,
+    across: string,
+    down: string,
+    blur: string,
+    fitting: string,
+    fit-mode: string,
+    smallest: string,
+    largest: string,
+    consistent: string,
+    position: string,
+    left: string,
+    top: string,
+    box-width: string,
+    box-height: string,
+    safe: string,
+    // A group's restore button: its tooltip, and what a screen reader says
+    // for each group.
+    restore: string,
+    restore-background: string,
+    restore-font: string,
+    restore-paragraph: string,
+    restore-outline: string,
+    restore-shadow: string,
+    restore-fitting: string,
+    restore-position: string,
+    restore-transition: string,
+    add-shape: string,
+    remove-shape: string,
+    custom-shape: string,
+    shape-width: string,
+    shape-height: string,
+    add: string,
+    no-text: string,
+    effect: string,
+    seconds: string,
+    seconds-unit: string,
+    points: string,
+    size-help: string,
+    direction: string,
+    opacity: string,
+    hex: string,
+    move-box: string,
+    play: string,
+    animate-footer: string,
+    small: string,
+    inspector-width: string,
+}
+
+// The words of the theme and text style editors' ribbons, beyond what the
+// words page's ribbon and the controls already say.
+export struct ThemeRibbonLabels {
+    group-area: string,
+    area: string,
+    remove-area: string,
+    fixed-words: string,
+    spacing: string,
+    fitting-options: string,
+    group-text-areas: string,
+    group-pictures: string,
+    logo: string,
+    picture: string,
+    group-footer: string,
+    footer-tip: string,
+    group-options: string,
+    group-safe-area: string,
+    reset-position: string,
+    picture-note: string,
+    group-text-style: string,
+    clear: string,
+    larger: string,
+    smaller: string,
+    size-same: string,
+    font-same: string,
+    tab-bible: string,
+    tab-song: string,
+    group-words-of-jesus: string,
+    group-headings: string,
+    group-footnotes: string,
+    group-section-label: string,
+    show: string,
+    rule: string,
+    continued: string,
+    colours: string,
+    palettes: string,
+    reset-colours: string,
+}
+
+// A ready-made set of the six theme colours, offered in Design › Colours.
+export struct ThemePalette {
+    name: string,
+    colours: [color],
+}
+
+// How one part of a passage or song looks (`content.bible` and
+// `content.song`), as the Bible and Song tabs show it. Unset values show
+// the body text's.
+export struct ThemePart {
+    show: bool,
+    hex: string,
+    weight-index: int,
+    italic: bool,
+    // Points, on a screen 1080 pixels high.
+    size: float,
+    font-index: int,
+    // 0 as typed, 1 all caps, 2 small caps.
+    caps-index: int,
+    rule: bool,
+    continued: string,
+}
+
+// Why a background video can't be shown, over the picture where it would
+// be: one line on a dark chip at the top left, elided where it doesn't fit,
+// with the whole of it in a tooltip.
+export component VideoNote inherits Rectangle {
+    in property <string> text;
+    // The width of the picture it sits on.
+    in property <length> room;
+
+    x: 12px;
+    y: 12px;
+    width: min(note.preferred-width + 20px, root.room - 24px);
+    height: 28px;
+    border-radius: 14px;
+    background: #000000a0;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    note := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Image {
+            source: Icons.media;
+            colorize: #ffffff;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            accessible-role: none;
+        }
+
+        Text {
+            text: root.text;
+            color: #ffffff;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+
+    TouchArea { }
+
+    Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+export global ThemeEditorModel {
+    // The shapes offered as menu lines, chosen as `id` and their place (Rust).
+    pure callback shape-lines(list: [ThemeShapeOffer], level: int, id: string) -> [MenuChoice];
+    // The theme's six named colours, offered first in every colour
+    // picker, and the keys a choice writes.
+    in property <[NamedSwatch]> theme-colours;
+    in property <[string]> theme-colour-keys;
+    // Ready-made palettes, Default first.
+    in property <[ThemePalette]> palettes;
+    // One of the six colours changed (by its index), a palette chosen,
+    // or the colours put back as the saved theme has them.
+    callback palette-colour(int, string);
+    callback palette-chosen(int);
+    callback palette-reset();
+    in property <ThemeLabels> labels;
+    // The theme is for Bible passages (or everything): the Bible tab shows.
+    in property <bool> bible-parts;
+    // The theme is for songs (or everything): the Song tab shows.
+    in property <bool> song-parts;
+    in property <ThemePart> words-of-jesus;
+    in property <ThemePart> headings;
+    in property <ThemePart> footnotes;
+    in property <ThemePart> section-label;
+    // A change to part `part` (`words-of-jesus`, `headings`, `footnotes`
+    // or `section-label`): a flag (`show`, `italic`, `rule`), a colour, a
+    // choice from a list (`weight`, `font`, `caps`), a number (`size`) or
+    // words (`continued`).
+    callback part-flag(part: string, key: string, on: bool);
+    callback part-colour(part: string, hex: string);
+    callback part-choice(part: string, key: string, index: int);
+    callback part-number(part: string, key: string, value: float);
+    callback part-text(part: string, key: string, text: string);
+    // A ribbon tab was chosen: the Bible and Song tabs show their sample.
+    callback tab-chosen();
+    in property <ThemeRibbonLabels> ribbon;
+    // The screen shape shown large, and every shape in the strip.
+    in property <int> aspect;
+    in property <[ThemeThumb]> thumbs;
+    // Common shapes not in the strip yet, offered for adding.
+    in property <[ThemeShapeOffer]> shape-offers;
+    in property <image> canvas;
+    in property <float> canvas-aspect: 16 / 9;
+    // Why the words are too small at this shape, or empty.
+    in property <string> canvas-warning;
+    // Why the background video can't be shown here (shown over the
+    // picture), or empty.
+    in property <string> video-note;
+    // A caution about the video's start or end (shown under the fields),
+    // or empty.
+    in property <string> video-caution;
+    // The chosen picture's or video's whole name, for the File row's
+    // tooltip.
+    in property <string> media-title;
+    // The background video playing behind the canvas (see
+    // BackgroundControls).
+    in property <bool> video-paused;
+    in property <bool> video-can-play;
+    in property <string> video-time;
+    in property <string> video-start;
+    in property <string> video-end;
+    in property <string> video-length;
+    in property <string> video-problem;
+    callback video-paused-toggled();
+    callback video-time-edited(string, string);
+    in-out property <bool> guides;
+    // The output's safe area, as fractions of the canvas.
+    in property <float> safe-x;
+    in property <float> safe-y;
+    in property <float> safe-w: 1;
+    in property <float> safe-h: 1;
+    // The box of the layer being changed, and its area, as fractions of
+    // the canvas.
+    in property <bool> box-shown;
+    in property <bool> box-movable;
+    in property <float> box-x;
+    in property <float> box-y;
+    in property <float> box-w;
+    in property <float> box-h;
+    in property <float> area-x;
+    in property <float> area-y;
+    in property <float> area-w: 1;
+    in property <float> area-h: 1;
+    // While the box is dragged: the lines it sits on, and where it is.
+    in property <[float]> guides-x;
+    in property <[float]> guides-y;
+    in property <string> box-readout;
+    in property <bool> read-only;
+    // Whether Undo and Redo have a change to step through.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <[ThemeSwatch]> swatches;
+
+    // Background.
+    in property <[string]> kinds;
+    in property <int> kind;
+    in property <color> bg-colour;
+    in property <string> bg-hex;
+    in property <float> bg-alpha: 1;
+    in property <[string]> gradient-types;
+    in property <int> gradient-type;
+    in property <float> gradient-angle;
+    in property <float> gradient-centre-x: 0.5;
+    in property <float> gradient-centre-y: 0.5;
+    in property <[ThemeStop]> stops;
+    in property <[string]> gradient-motions;
+    in property <bool> gradient-animated;
+    in property <int> gradient-motion;
+    in property <float> gradient-duration: 12;
+    in property <string> media-name;
+    in property <image> media-image;
+    in property <[string]> fits;
+    // The nine anchor positions' names, top left first.
+    in property <[string]> anchor-names;
+    in property <int> fit;
+    in property <float> focus-x: 0.5;
+    in property <float> focus-y: 0.5;
+
+    // The areas of the slide the ribbon changes, one at a time: the
+    // words and other text, the footer, and pictures.
+    in property <[string]> areas;
+    in property <int> area;
+    // What the chosen area is: "words", "footer", "picture", or what
+    // fills it ("title", "custom"…).
+    in property <string> area-kind;
+    in property <bool> area-removable;
+    // A Fixed words area's words.
+    in property <string> area-text;
+    callback area-chosen(int);
+    // Adds an area: "title", "secondary", "slide-number", "custom",
+    // "clock", "next", "logo" or "picture".
+    callback insert-area(string);
+    // The text areas Insert offers, named: title, second language, slide
+    // number, fixed words, clock and next slide.
+    in property <[string]> insert-names;
+    // Which of the Insert tab's text kinds (in the order of
+    // `insert-names`) and whether a logo the theme already has, and why
+    // their buttons are off.
+    in property <[bool]> inserts-taken;
+    in property <bool> logo-taken;
+    in property <string> insert-taken-text;
+    callback remove-area();
+    callback area-text-edited(string);
+    // The footer, and whether the slides show it.
+    in property <bool> has-footer;
+    in property <bool> footer-shown;
+    callback footer-toggled(bool);
+    // The effects on a gradient, picture or video background.
+    in property <bool> has-backdrop;
+    in property <ThemeEffects> effects;
+    callback effect-changed(string, float, bool);
+
+    // The chosen area's text.
+    in property <bool> has-text;
+    in property <[string]> fonts;
+    in property <[string]> weights;
+    in property <[string]> caps;
+    in property <[string]> lines;
+    // The chosen font's weights, and the font they are drawn in.
+    in property <[int]> weight-values;
+    in property <string> weight-family;
+    in property <[string]> positions;
+    in property <[string]> fit-modes;
+    in property <[string]> aligns;
+    in property <[string]> valigns;
+    in property <ThemeText> text;
+
+    // Transition.
+    in property <[string]> transitions;
+    in property <int> transition;
+    in property <[GalleryItem]> transition-items;
+    in property <int> transition-shown;
+    callback transitions-searched(string);
+    in property <float> seconds;
+    in property <[string]> directions;
+    // Whether the transition has a direction (a slide, wipe or zoom).
+    in property <bool> has-direction;
+    in property <int> direction;
+    // The footer takes part in the transition.
+    in property <bool> animate-footer;
+    callback animate-footer-toggled(bool);
+    // The transition played on the canvas: its frames, one after another.
+    in property <[image]> frames;
+    in property <duration> frame-time: 40ms;
+    in-out property <int> frame: -1;
+
+    callback aspect-chosen(int);
+    callback guides-toggled(bool);
+    // Adds a shape (width, height) to the strip, or takes one away.
+    callback add-shape(int, int);
+    callback remove-shape(int);
+    callback undo();
+    callback redo();
+
+    callback kind-chosen(int);
+    callback bg-colour-picked(string, float);
+    callback gradient-type-chosen(int);
+    callback gradient-angle-changed(float, bool);
+    callback gradient-centre-set(float, float);
+    callback stop-colour-picked(int, string, float);
+    callback stop-moved(int, float, bool);
+    callback add-stop();
+    callback remove-stop(int);
+    callback gradient-animated-toggled(bool);
+    callback gradient-motion-chosen(int);
+    callback gradient-duration-changed(float, bool);
+    callback choose-media();
+    callback fit-chosen(int);
+    callback focus-set(float, float);
+
+    callback text-number(string, float, bool);
+    callback text-flag(string, bool);
+    callback text-choice(string, int);
+    callback text-colour(string, string, float);
+    // The canvas's box (see `BoxEditor`): what the pointer holds, a
+    // press, a drag and an arrow key.
+    pure callback box-grab-at(PlacedBox, float, float, length, length) -> int;
+    callback box-press(float, float, length, length) -> int;
+    callback box-drag(int, float, float, bool, bool, bool, bool);
+    callback box-nudge(float, float);
+    callback position-typed(int, float);
+    callback safe-toggled(bool);
+    // The groups that differ from a new theme's (for the text layer
+    // shown), as ",name,name,", and restoring one by name.
+    in property <string> changed-groups;
+    callback reset-group(string);
+
+    callback transition-chosen(int);
+    callback seconds-changed(float, bool);
+    callback direction-chosen(int);
+    callback play();
+}
+
+// Room at the right end of a theme editor group's heading (or first row)
+// for the button that puts the group back as a new theme has it. The button
+// comes and goes at once, while the group differs; the room stays, so
+// nothing moves.
+export component RestoreSlot inherits Rectangle {
+    // The group's name, and what a screen reader says for its button.
+    in property <string> group;
+    in property <string> label;
+    property <bool> differs: ThemeEditorModel.changed-groups.replace-all("," + root.group + ",", "") != ThemeEditorModel.changed-groups;
+    width: 32px;
+    preferred-height: 0px;
+
+    if root.differs: IconButton {
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        icon: Icons.reset;
+        icon-size: 16px;
+        tint: FluentTheme.accent;
+        text: ThemeEditorModel.labels.restore;
+        spoken-text: root.label;
+        enabled: !ThemeEditorModel.read-only;
+        clicked => {
+            ThemeEditorModel.reset-group(root.group);
+        }
+    }
+}
+
+// A small heading over a group of controls, with room above it and, for a
+// group the theme editor can restore, its restore button at the right end.
+export component GroupTitle inherits VerticalLayout {
+    in property <string> text;
+    in property <TextVerticalAlignment> vertical-alignment;
+    // Help about the group, in a tip after its title.
+    in property <string> help;
+    // The group's name, for its restore button (empty for none), and what
+    // a screen reader says for the button.
+    in property <string> group;
+    in property <string> restore-label;
+    padding-top: 10px;
+    HorizontalLayout {
+        spacing: 4px;
+        Text {
+            text: root.text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            vertical-alignment: root.help != "" ? center : root.vertical-alignment;
+        }
+
+        if root.help != "": HelpButton {
+            text: root.help;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        if root.group != "": RestoreSlot {
+            group: root.group;
+            label: root.restore-label;
+        }
+    }
+}
+
+// Which values differ from the Theme, for the song and slides editor's
+// slide properties: `shown` keeps room for the marks; `here` lists the
+// keys changed at the chosen scope, `section` and `item` those changed
+// for the section or the whole item, each as ",key,key,".
+export struct ChangeMarks {
+    shown: bool,
+    here: string,
+    section: string,
+    item: string,
+    // The reset button's tooltip, and what the other marks say.
+    reset-text: string,
+    section-text: string,
+    item-text: string,
+}
+
+// After a control whose value differs from the Theme: a reset button where
+// it was changed at the chosen scope, or a ring where a wider one changed
+// it. Its room is always kept, so nothing moves when it shows.
+export component ChangeMark inherits Rectangle {
+    in property <ChangeMarks> marks;
+    in property <string> key;
+    callback reset();
+    property <string> tag: "," + root.key + ",";
+    property <int> mark: root.key == "" ? 0
+        : root.marks.here.replace-all(root.tag, "") != root.marks.here ? 2
+        : root.marks.section.replace-all(root.tag, "") != root.marks.section ? 1
+        : root.marks.item.replace-all(root.tag, "") != root.marks.item ? 3 : 0;
+    width: 32px;
+    height: 32px;
+
+    if root.mark == 2: IconButton {
+        icon: Icons.reset;
+        icon-size: 16px;
+        tint: FluentTheme.accent;
+        text: root.marks.reset-text;
+        clicked => {
+            root.reset();
+        }
+    }
+
+    if root.mark == 1 || root.mark == 3: Rectangle {
+        accessible-role: text;
+        accessible-label: root.mark == 1 ? root.marks.section-text : root.marks.item-text;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: FluentTheme.accent;
+        }
+
+        TouchArea { }
+
+        Tooltip {
+            text: @markdown("\{root.mark == 1 ? root.marks.section-text : root.marks.item-text}");
+        }
+    }
+}
+
+// The quiet form of ChangeMark, after a row's label: a dot where the value
+// was changed at the chosen scope (click it to use the theme's again), or a
+// ring where a wider one changed it.
+component MarkDot inherits ChangeDot {
+    in property <ChangeMarks> marks;
+    in property <string> key;
+    property <string> tag: "," + root.key + ",";
+    property <int> mark: root.key == "" ? 0
+        : root.marks.here.replace-all(root.tag, "") != root.marks.here ? 2
+        : root.marks.section.replace-all(root.tag, "") != root.marks.section ? 1
+        : root.marks.item.replace-all(root.tag, "") != root.marks.item ? 3 : 0;
+    kind: root.mark == 2 ? ChangeKind.here : root.mark == 0 ? ChangeKind.none : ChangeKind.wider;
+    tip: root.mark == 2 ? root.marks.reset-text : root.mark == 1 ? root.marks.section-text : root.marks.item-text;
+}
+
+// A label on the left and its control on the right, with help in a tip
+// after the label where it needs it, and, in the song and slides editor,
+// a mark after the control when its value differs from the Theme (or,
+// `dotted`, a dot after the label).
+export component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <ChangeMarks> marks;
+    in property <string> key;
+    in property <bool> dotted;
+    callback reset(string);
+    spacing: 12px;
+    HorizontalLayout {
+        width: 92px;
+        spacing: 2px;
+        Text {
+            horizontal-stretch: root.dotted ? 0 : 1;
+            text: root.label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.help != "": HelpButton {
+            text: root.help;
+        }
+
+        if root.dotted && root.marks.shown: VerticalLayout {
+            alignment: center;
+            MarkDot {
+                marks: root.marks;
+                key: root.key;
+                reset => {
+                    root.reset(root.key);
+                }
+            }
+        }
+
+        if root.dotted: Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    @children
+
+    if root.marks.shown && !root.dotted: VerticalLayout {
+        alignment: center;
+        ChangeMark {
+            marks: root.marks;
+            key: root.key;
+            reset => {
+                root.reset(root.key);
+            }
+        }
+    }
+}
+
+// A row of choices, one held down: words, or icons with tooltips. The
+// chosen one sits on a raised chip that travels to the next choice.
+// Left and Right move the choice.
+export component Segmented inherits Rectangle {
+    in property <[string]> items;
+    // Icons instead of words (the words become the tooltips).
+    in property <[image]> icons;
+    in property <int> current;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback chosen(int);
+
+    property <int> count: max(1, root.icons.length > 0 ? root.icons.length : root.items.length);
+    property <length> cell: (self.width - 4px) / root.count;
+
+    height: 30px;
+    min-width: root.count * (root.icons.length > 0 ? 34px : 52px);
+    border-radius: FluentTheme.control-radius + 2px;
+    background: FluentTheme.dark ? #ffffff0b : #0000000a;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+
+    chip := Rectangle {
+        x: 2px + root.current * root.cell;
+        y: 2px;
+        width: root.cell;
+        height: parent.height - 4px;
+        visible: root.current >= 0 && root.current < root.count;
+        border-radius: FluentTheme.control-radius;
+        background: FluentTheme.dark ? #ffffff1f : #ffffff;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: FluentTheme.dark ? #00000060 : #00000026;
+        animate x { duration: Motion.travel; easing: cubic-bezier(0.2, 0, 0, 1); }
+    }
+
+    for item[i] in root.icons.length > 0 ? root.icons : [] : Rectangle {
+        x: 2px + i * root.cell;
+        width: root.cell;
+        accessible-role: tab;
+        accessible-label: root.items[i];
+        accessible-item-selected: i == root.current;
+        Image {
+            source: item;
+            width: 16px;
+            height: 16px;
+            colorize: !root.enabled ? FluentTheme.text-faint : i == root.current ? FluentTheme.text : FluentTheme.text-muted;
+        }
+
+        icon-touch := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                focus.focus();
+                root.chosen(i);
+            }
+        }
+
+        Tooltip {
+            text: @markdown("\{root.items[i]}");
+        }
+    }
+
+    for item[i] in root.icons.length > 0 ? [] : root.items : Rectangle {
+        x: 2px + i * root.cell;
+        width: root.cell;
+        accessible-role: tab;
+        accessible-label: item;
+        accessible-item-selected: i == root.current;
+        Text {
+            text: item;
+            font-size: TypeScale.body-compact;
+            color: !root.enabled ? FluentTheme.text-faint : i == root.current ? FluentTheme.text : FluentTheme.text-muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            width: parent.width - 4px;
+        }
+
+        TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                focus.focus();
+                root.chosen(i);
+            }
+        }
+    }
+
+    // The ring shows for the keyboard only, not after a click.
+    property <bool> keyboard;
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        focus-gained(reason) => {
+            root.keyboard = reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            root.keyboard = true;
+            if event.text == Key.LeftArrow && root.current > 0 {
+                root.chosen(root.current - 1);
+                return accept;
+            }
+            if event.text == Key.RightArrow && root.current < root.count - 1 {
+                root.chosen(root.current + 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus && root.keyboard;
+    }
+}
+
+// A number with a slider: the shared SliderField, sending each change
+// with whether it is the one to keep (`final`) or a live look while the
+// slider is dragged.
+export component Amount inherits SliderField {
+    callback changed(float, bool);
+    decimals: root.step < 0.1 ? 2 : root.step < 1 ? 1 : 0;
+    field-width: 56px;
+    moved(v) => {
+        root.changed(v, false);
+    }
+    edited(v) => {
+        root.changed(v, true);
+    }
+}
+
+// A colour: the shared colour picker, and how see-through the colour is.
+export component ColourWell inherits HorizontalLayout {
+    in property <string> label;
+    in property <color> colour;
+    in property <string> hex;
+    in property <float> alpha: 1;
+    in property <bool> enabled: true;
+    // The picker alone, without the opacity.
+    in property <bool> compact;
+    // The picker takes the row's room, so the opacity lines up with the
+    // number fields of the rows under it.
+    in property <bool> stretch;
+    callback picked(string, float);
+
+    spacing: 8px;
+    alignment: root.stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
+    ColourPicker {
+        min-width: root.compact ? 120px : 136px;
+        preferred-width: self.min-width;
+        max-width: root.stretch ? 100000px : self.min-width;
+        horizontal-stretch: root.stretch ? 1 : 0;
+        label: root.label;
+        hex: root.hex;
+        swatches: ThemeEditorModel.theme-colours;
+        picked-swatch(i) => {
+            root.picked(ThemeEditorModel.theme-colour-keys[i], 1);
+        }
+        enabled: root.enabled;
+        picked(hex) => {
+            root.picked(hex, root.alpha);
+        }
+        changed(hex) => {
+            root.picked(hex, root.alpha);
+        }
+    }
+
+    if !root.compact: NumberField {
+        minimum: 0;
+        maximum: 100;
+        step: 5;
+        unit: "%";
+        field-width: root.stretch ? 56px : 40px;
+        enabled: root.enabled;
+        value: round(root.alpha * 100);
+        label: ThemeEditorModel.labels.opacity;
+        edited(v) => {
+            root.picked(root.hex, v / 100);
+        }
+    }
+}
+
+// A square that stands for a picture: click or drag in it to choose the
+// point to keep in view (or a radial gradient's centre).
+export component PointPad inherits Rectangle {
+    in property <image> picture;
+    in property <float> px: 0.5;
+    in property <float> py: 0.5;
+    in property <string> label;
+    in property <bool> enabled: true;
+    // The shape of what the pad stands for, without a picture.
+    in property <float> shape: 16 / 9;
+    callback set(float, float);
+
+    property <float> ratio: root.picture.width > 0 && root.picture.height > 0 ? root.picture.width / root.picture.height : root.shape;
+    property <float> live-x: root.px;
+    property <float> live-y: root.py;
+
+    height: 140px;
+    border-radius: FluentTheme.control-radius;
+    background: FluentTheme.dark ? #ffffff0b : #0000000a;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    // The picture's own shape, as large as fits, so a point on it is a
+    // point on the picture.
+    pic := Rectangle {
+        width: min(parent.width, parent.height * root.ratio);
+        height: self.width / root.ratio;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        clip: true;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+
+        Image {
+            source: root.picture;
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+        }
+
+        // A thirds grid, to aim by.
+        for i in 2: Rectangle {
+            x: parent.width * (i + 1) / 3;
+            width: 1px;
+            background: #ffffff30;
+        }
+        for i in 2: Rectangle {
+            y: parent.height * (i + 1) / 3;
+            height: 1px;
+            background: #ffffff30;
+        }
+
+        Rectangle {
+            x: parent.width * (touch.pressed ? root.live-x : root.px) - 9px;
+            y: parent.height * (touch.pressed ? root.live-y : root.py) - 9px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 2px;
+            border-color: #ffffff;
+            drop-shadow-blur: 3px;
+            drop-shadow-color: #000000a0;
+            Rectangle {
+                width: 4px;
+                height: 4px;
+                border-radius: 2px;
+                background: #ffffff;
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: crosshair;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.live-x = clamp(self.mouse-x / self.width, 0, 1);
+                    root.live-y = clamp(self.mouse-y / self.height, 0, 1);
+                }
+            }
+            moved => {
+                root.live-x = clamp(self.mouse-x / self.width, 0, 1);
+                root.live-y = clamp(self.mouse-y / self.height, 0, 1);
+            }
+            clicked => {
+                root.set(clamp(self.mouse-x / self.width, 0, 1), clamp(self.mouse-y / self.height, 0, 1));
+            }
+        }
+    }
+
+    // The arrow keys move the point a little.
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.set(max(0, root.px - 0.05), root.py);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.set(min(1, root.px + 0.05), root.py);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.set(root.px, max(0, root.py - 0.05));
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.set(root.px, min(1, root.py + 0.05));
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: keys.has-focus;
+    }
+}
+
+// The canvas: the theme drawn as the outputs draw it, with the safe-area
+// guides and the box of the text being changed (the shared `BoxEditor`).
+// Drag the box to move it, its handles to resize it; it snaps to the
+// middle of its area and to the safe area.
+component Stage inherits Rectangle {
+    in property <length> cw;
+    in property <length> ch;
+    clip: true;
+    property <length> left: (self.width - root.cw) / 2;
+    property <length> top: (self.height - root.ch) / 2;
+
+    canvas := Rectangle {
+        x: root.left;
+        y: root.top;
+        width: root.cw;
+        height: root.ch;
+        background: #000;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: FluentTheme.dark ? #00000080 : #00000033;
+
+        Image {
+            source: ThemeEditorModel.frame >= 0 && ThemeEditorModel.frame < ThemeEditorModel.frames.length ? ThemeEditorModel.frames[ThemeEditorModel.frame] : ThemeEditorModel.canvas;
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+            accessible-role: image;
+            accessible-label: ThemeEditorModel.thumbs.length > ThemeEditorModel.aspect ? ThemeEditorModel.thumbs[ThemeEditorModel.aspect].label : "";
+        }
+
+        // Why there is no video to show, where it would be.
+        if ThemeEditorModel.video-note != "": VideoNote {
+            text: ThemeEditorModel.video-note;
+            room: parent.width;
+        }
+
+        if ThemeEditorModel.guides: Rectangle {
+            x: parent.width * ThemeEditorModel.safe-x;
+            y: parent.height * ThemeEditorModel.safe-y;
+            width: parent.width * ThemeEditorModel.safe-w;
+            height: parent.height * ThemeEditorModel.safe-h;
+            border-width: 1px;
+            border-color: #ffffff70;
+        }
+
+        BoxEditor {
+            width: parent.width;
+            height: parent.height;
+            always: true;
+            box: {
+                x: ThemeEditorModel.box-x,
+                y: ThemeEditorModel.box-y,
+                w: ThemeEditorModel.box-w,
+                h: ThemeEditorModel.box-h,
+            };
+            box-shown: ThemeEditorModel.box-shown;
+            movable: ThemeEditorModel.box-movable && !ThemeEditorModel.read-only;
+            guides-x: ThemeEditorModel.guides-x;
+            guides-y: ThemeEditorModel.guides-y;
+            readout: ThemeEditorModel.box-readout;
+            label: ThemeEditorModel.labels.move-box;
+            // The arrow keys move the box by a pixel (ten with Shift).
+            step-x: 1px / max(1px, root.cw);
+            step-y: 1px / max(1px, root.ch);
+            big-step-x: 10px / max(1px, root.cw);
+            big-step-y: 10px / max(1px, root.ch);
+            grab-at(box, x, y, w, h) => {
+                return ThemeEditorModel.box-grab-at(box, x, y, w, h);
+            }
+            press(x, y, w, h) => {
+                return ThemeEditorModel.box-press(x, y, w, h);
+            }
+            drag(grab, dx, dy, shift, alt, command, final) => {
+                ThemeEditorModel.box-drag(grab, dx, dy, shift, alt, command, final);
+            }
+            nudge(dx, dy) => {
+                ThemeEditorModel.box-nudge(dx, dy);
+            }
+            choose-next(forward) => {
+                return false;
+            }
+        }
+    }
+}
+
+// The background controls, shared by the theme editor's Background page
+// and the song and slides editor's Background group: what the background
+// is (`code`: "theme", "colour", "gradient", "picture", "video", "feed" or
+// "transparent"; `kinds` and `kind` are the choices offered and the one
+// chosen), then its colour, its gradient, or its picture or video with
+// how it fills the screen.
+export component BackgroundControls inherits VerticalLayout {
+    in property <[string]> kinds;
+    in property <int> kind;
+    in property <string> code;
+    in property <bool> off;
+    in property <color> bg-colour;
+    in property <string> bg-hex;
+    in property <float> bg-alpha: 1;
+    in property <int> gradient-type;
+    in property <float> gradient-angle;
+    in property <float> gradient-centre-x: 0.5;
+    in property <float> gradient-centre-y: 0.5;
+    in property <[ThemeStop]> stops;
+    in property <bool> gradient-animated;
+    in property <int> gradient-motion;
+    in property <float> gradient-duration: 12;
+    in property <string> media-name;
+    // The whole name, when `media-name` is shortened.
+    in property <string> media-title;
+    in property <int> fit;
+    in property <float> focus-x: 0.5;
+    in property <float> focus-y: 0.5;
+    in property <float> canvas-aspect: 16 / 9;
+    // Which values differ from the Theme (the song and slides editor
+    // only).
+    in property <ChangeMarks> marks;
+    // Whether it has a restore button (the theme editor's).
+    in property <bool> restorable;
+    // A video: whether it is paused here (it plays behind the picture), and
+    // where it is ("0:07.2 / 0:30.0"); the part of it that plays, as typed
+    // times, the clip's length for an empty end, and what is wrong.
+    in property <bool> video-paused;
+    in property <bool> video-can-play;
+    in property <string> video-time;
+    in property <string> video-start;
+    in property <string> video-end;
+    in property <string> video-length;
+    in property <string> video-problem;
+    // Why the video doesn't play here, if it doesn't.
+    in property <string> video-note;
+    callback video-paused-toggled();
+    callback video-time-edited(string, string);
+    callback kind-chosen(int);
+    callback bg-colour-picked(string, float);
+    callback gradient-type-chosen(int);
+    callback gradient-angle-changed(float, bool);
+    callback gradient-centre-set(float, float);
+    callback stop-colour-picked(int, string, float);
+    callback stop-moved(int, float, bool);
+    callback add-stop();
+    callback remove-stop(int);
+    callback gradient-animated-toggled(bool);
+    callback gradient-motion-chosen(int);
+    callback gradient-duration-changed(float, bool);
+    callback choose-media();
+    callback fit-chosen(int);
+    callback focus-set(float, float);
+    callback reset(string);
+
+    alignment: start;
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 0;
+        Segmented {
+            horizontal-stretch: 1;
+            items: root.kinds;
+            current: root.kind;
+            label: ThemeEditorModel.labels.kind;
+            enabled: !root.off;
+            chosen(i) => {
+                root.kind-chosen(i);
+            }
+        }
+
+        if root.marks.shown: ChangeMark {
+            marks: root.marks;
+            key: "background";
+            reset => {
+                root.reset("background");
+            }
+        }
+
+        // The page is one group, with no heading of its own.
+        if root.restorable: RestoreSlot {
+            group: "background";
+            label: ThemeEditorModel.labels.restore-background;
+        }
+    }
+
+    // Colour (and what shows around a picture or video that fits inside);
+    // a gradient covers it, so it has none.
+    if root.code == "colour" || root.code == "picture" || root.code == "video" || root.code == "feed": Row {
+        label: ThemeEditorModel.labels.colour;
+        marks: root.marks;
+        key: "background-colour";
+        reset(key) => {
+            root.reset(key);
+        }
+        ColourWell {
+            label: ThemeEditorModel.labels.colour;
+            colour: root.bg-colour;
+            hex: root.bg-hex;
+            alpha: root.bg-alpha;
+            enabled: !root.off;
+            picked(hex, alpha) => {
+                root.bg-colour-picked(hex, alpha);
+            }
+        }
+    }
+
+    if root.code == "gradient": VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+        Row {
+            label: ThemeEditorModel.labels.gradient-type;
+            marks: root.marks;
+            Segmented {
+                horizontal-stretch: 1;
+                items: ThemeEditorModel.gradient-types;
+                current: root.gradient-type;
+                label: ThemeEditorModel.labels.gradient-type;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.gradient-type-chosen(i);
+                }
+            }
+        }
+
+        if root.gradient-type == 0: Row {
+            label: ThemeEditorModel.labels.angle;
+            marks: root.marks;
+            Amount {
+                label: ThemeEditorModel.labels.angle;
+                value: root.gradient-angle;
+                minimum: 0;
+                maximum: 360;
+                step: 5;
+                unit: "°";
+                enabled: !root.off;
+                changed(v, final) => {
+                    root.gradient-angle-changed(v, final);
+                }
+            }
+        }
+
+        if root.gradient-type == 1: Row {
+            label: ThemeEditorModel.labels.centre;
+            marks: root.marks;
+            PointPad {
+                horizontal-stretch: 1;
+                height: 110px;
+                shape: root.canvas-aspect;
+                px: root.gradient-centre-x;
+                py: root.gradient-centre-y;
+                label: ThemeEditorModel.labels.centre;
+                enabled: !root.off;
+                set(x, y) => {
+                    root.gradient-centre-set(x, y);
+                }
+            }
+        }
+
+        GroupTitle {
+            text: ThemeEditorModel.labels.stops;
+        }
+
+        for stop[i] in root.stops: HorizontalLayout {
+            spacing: 8px;
+            ColourWell {
+                compact: true;
+                label: ThemeEditorModel.labels.colour;
+                colour: stop.colour;
+                hex: stop.hex;
+                alpha: stop.alpha;
+                enabled: !root.off;
+                picked(hex, alpha) => {
+                    root.stop-colour-picked(i, hex, alpha);
+                }
+            }
+
+            SliderField {
+                horizontal-stretch: 1;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                unit: "%";
+                field-width: 48px;
+                value: round(stop.at * 100);
+                enabled: !root.off;
+                label: ThemeEditorModel.labels.stops;
+                moved(v) => {
+                    root.stop-moved(i, v / 100, false);
+                }
+                edited(v) => {
+                    root.stop-moved(i, v / 100, true);
+                }
+            }
+
+            IconButton {
+                icon: Icons.remove;
+                text: ThemeEditorModel.labels.remove-stop;
+                enabled: root.stops.length > 2 && !root.off;
+                clicked => {
+                    root.remove-stop(i);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            IconButton {
+                icon: Icons.add;
+                text: ThemeEditorModel.labels.add-stop;
+                label: ThemeEditorModel.labels.add-stop;
+                enabled: !root.off;
+                clicked => {
+                    root.add-stop();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            GroupTitle {
+                text: ThemeEditorModel.labels.gradient-animation;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            ToggleSwitch {
+                checked: root.gradient-animated;
+                enabled: !root.off;
+                accessible-label: ThemeEditorModel.labels.gradient-animation;
+                toggled => {
+                    root.gradient-animated-toggled(self.checked);
+                }
+            }
+        }
+
+        if root.gradient-animated: VerticalLayout {
+            spacing: 12px;
+            Row {
+                label: ThemeEditorModel.labels.gradient-motion;
+                marks: root.marks;
+                Segmented {
+                    horizontal-stretch: 1;
+                    items: ThemeEditorModel.gradient-motions;
+                    current: root.gradient-motion;
+                    label: ThemeEditorModel.labels.gradient-motion;
+                    enabled: !root.off;
+                    chosen(i) => {
+                        root.gradient-motion-chosen(i);
+                    }
+                }
+            }
+
+            Row {
+                label: ThemeEditorModel.labels.gradient-duration;
+                marks: root.marks;
+                Amount {
+                    label: ThemeEditorModel.labels.gradient-duration;
+                    value: root.gradient-duration;
+                    minimum: 2;
+                    maximum: 60;
+                    step: 1;
+                    unit: ThemeEditorModel.labels.seconds-unit;
+                    enabled: !root.off;
+                    changed(v, final) => {
+                        root.gradient-duration-changed(v, final);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.code == "picture" || root.code == "video" || root.code == "feed": VerticalLayout {
+        spacing: 12px;
+        Row {
+            label: root.code == "feed" ? ThemeEditorModel.labels.live-feed : ThemeEditorModel.labels.file;
+            marks: root.marks;
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: root.media-name;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.body-compact;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-label: root.media-title != "" ? root.media-title : root.media-name;
+                    }
+
+                    if root.media-title != "": TouchArea { }
+                    if root.media-title != "": Tooltip {
+                        text: @markdown("\{root.media-title}");
+                    }
+                }
+
+                IconButton {
+                    icon: root.code == "feed" ? Icons.live-feed : Icons.open;
+                    text: root.code == "picture" ? ThemeEditorModel.labels.choose-picture : root.code == "feed" ? ThemeEditorModel.labels.choose-feed : ThemeEditorModel.labels.choose-video;
+                    enabled: !root.off;
+                    clicked => {
+                        root.choose-media();
+                    }
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.fit;
+            marks: root.marks;
+            key: "background-fit";
+            reset(key) => {
+                root.reset(key);
+            }
+            Segmented {
+                horizontal-stretch: 1;
+                items: ThemeEditorModel.fits;
+                current: root.fit;
+                label: ThemeEditorModel.labels.fit;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.fit-chosen(i);
+                }
+            }
+        }
+
+        // Always shown, so nothing moves; only a cropped picture has one.
+        Row {
+            label: ThemeEditorModel.labels.focus;
+            help: ThemeEditorModel.labels.focus-hint;
+            marks: root.marks;
+            key: "background-focus";
+            reset(key) => {
+                root.reset(key);
+            }
+            HorizontalLayout {
+                alignment: start;
+                AnchorGrid {
+                    px: root.focus-x;
+                    py: root.focus-y;
+                    label: ThemeEditorModel.labels.focus;
+                    names: ThemeEditorModel.anchor-names;
+                    enabled: !root.off && root.fit == 0;
+                    chosen(x, y) => {
+                        root.focus-set(x, y);
+                    }
+                }
+            }
+        }
+
+        // A video plays behind the picture: paused or playing here, and
+        // the part of it that plays everywhere.
+        if root.code == "video": VerticalLayout {
+            spacing: 12px;
+            Row {
+                label: ThemeEditorModel.labels.playback;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    IconButton {
+                        icon: root.video-paused ? Icons.play : Icons.pause;
+                        text: root.video-paused ? ThemeEditorModel.labels.play-video : ThemeEditorModel.labels.pause-video;
+                        enabled: root.video-can-play;
+                        clicked => {
+                            root.video-paused-toggled();
+                        }
+                    }
+
+                    // Room kept for the time, so nothing moves.
+                    Text {
+                        width: 120px;
+                        text: root.video-time;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body-compact;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Row {
+                label: ThemeEditorModel.labels.video-start;
+                marks: root.marks;
+                key: "background-part";
+                reset(key) => {
+                    root.reset(key);
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    LineEdit {
+                        min-width: 64px; max-width: 96px; horizontal-stretch: 1;
+                        text: root.video-start;
+                        placeholder-text: "0:00";
+                        read-only: root.off;
+                        accessible-label: ThemeEditorModel.labels.video-start;
+                        accepted(text) => {
+                            root.video-time-edited("start", text);
+                        }
+                        changed has-focus => {
+                            if !self.has-focus {
+                                root.video-time-edited("start", self.text);
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: ThemeEditorModel.labels.video-end;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body;
+                        vertical-alignment: center;
+                    }
+
+                    LineEdit {
+                        min-width: 64px; max-width: 96px; horizontal-stretch: 1;
+                        text: root.video-end;
+                        // An empty end is the end of the clip.
+                        placeholder-text: root.video-length;
+                        read-only: root.off;
+                        accessible-label: ThemeEditorModel.labels.video-end;
+                        accepted(text) => {
+                            root.video-time-edited("end", text);
+                        }
+                        changed has-focus => {
+                            if !self.has-focus {
+                                root.video-time-edited("end", self.text);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // A start or end that can't be read, or that the clip can't
+            // keep. It changes only when a time is taken (Return, or
+            // leaving the field) or another video is chosen, never while
+            // typing, and nothing in the group sits below it.
+            InfoBar {
+                text: root.video-problem != "" ? root.video-problem : root.video-note;
+                severity: root.video-problem != "" ? InfoSeverity.error : InfoSeverity.warning;
+            }
+        }
+    }
+}
+
+// The look of a text layer, shared by the theme editor's Text and Footer
+// pages and the song and slides editor's Typography group: its font,
+// size, colour and capitals, its paragraph, outline and shadow. Changes
+// go out by key ("size", "outline-width"…), with whether they are the
+// one to keep or a live look while a slider moves.
+// All caps and small caps as a pair of toggles: neither on is as typed.
+// `current` and `chosen` count as typed 0, all caps 1, small caps 2.
+export component CapsToggles inherits HorizontalLayout {
+    in property <int> current;
+    in property <bool> enabled: true;
+    callback chosen(int);
+
+    spacing: 2px;
+    alignment: start;
+    for caps[i] in [Icons.all-caps, Icons.small-caps]: IconButton {
+        icon: caps;
+        text: ThemeEditorModel.caps[i + 1];
+        checked: root.current == i + 1;
+        enabled: root.enabled;
+        clicked => {
+            root.chosen(root.current == i + 1 ? 0 : i + 1);
+        }
+    }
+}
+
+// A flyout for an effect that is on or off, such as the words' outline or
+// shadow: its switch at the top, its settings under it (greyed while it is
+// off, so nothing moves when it comes on), and a button that puts the whole
+// effect back.
+export component TypographyControls inherits VerticalLayout {
+    in property <ThemeText> text;
+    in property <[string]> fonts;
+    in property <bool> off;
+    // The footer's smaller range of sizes.
+    in property <bool> footer;
+    in property <ChangeMarks> marks;
+    // Whether the font controls have their own heading (not when the
+    // group around them already says Typography).
+    in property <bool> titled: true;
+    // Whether the groups have restore buttons (the theme editor's).
+    in property <bool> restorable;
+    // Which part to show: "typography", "paragraph", "outline" or
+    // "shadow" (each in its own ribbon flyout); empty for all of them.
+    in property <string> part;
+    // The groups changed at the chosen scope (",outline,shadow,"), and the
+    // words of the button that puts one back.
+    in property <string> changed-groups;
+    in property <string> reset-label;
+    callback number(string, float, bool);
+    callback flag(string, bool);
+    callback choice(string, int);
+    callback colour(string, string, float);
+    callback reset(string);
+    callback reset-group(string);
+
+    alignment: start;
+    spacing: 10px;
+
+    if root.part == "" || root.part == "typography": VerticalLayout {
+        spacing: 10px;
+        if root.titled: GroupTitle {
+            text: ThemeEditorModel.labels.font-group;
+            group: root.restorable ? "font" : "";
+            restore-label: ThemeEditorModel.labels.restore-font;
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.font;
+            marks: root.marks;
+            key: "font";
+            reset(key) => {
+                root.reset(key);
+            }
+            FontPicker {
+                min-width: 0;
+                horizontal-stretch: 1;
+                fonts: root.fonts;
+                current-index: root.text.font-index;
+                enabled: !root.off;
+                label: ThemeEditorModel.labels.font;
+                chosen(index, name) => {
+                    root.choice("font", index);
+                }
+            }
+        }
+
+        // A font this computer doesn't have. It comes and goes only when
+        // another font is chosen, never while typing.
+        InfoBar {
+            text: root.text.font-note;
+            severity: InfoSeverity.warning;
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.weight;
+            marks: root.marks;
+            key: "weight";
+            reset(key) => {
+                root.reset(key);
+            }
+            WeightPicker {
+                min-width: 0;
+                horizontal-stretch: 1;
+                names: ThemeEditorModel.weights;
+                weights: ThemeEditorModel.weight-values;
+                family: ThemeEditorModel.weight-family;
+                current-index: root.text.weight-index;
+                enabled: !root.off;
+                label: ThemeEditorModel.labels.weight;
+                chosen(index) => {
+                    root.choice("weight", index);
+                }
+            }
+
+            IconButton {
+                icon: Icons.italic;
+                text: ThemeEditorModel.labels.italic;
+                checked: root.text.italic;
+                enabled: !root.off;
+                clicked => {
+                    root.flag("italic", !root.text.italic);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.size;
+            help: ThemeEditorModel.labels.size-help;
+            marks: root.marks;
+            key: "size";
+            reset(key) => {
+                root.reset(key);
+            }
+            Amount {
+                label: ThemeEditorModel.labels.size;
+                value: root.text.size;
+                minimum: 4;
+                maximum: root.footer ? 100 : 200;
+                step: 1;
+                unit: ThemeEditorModel.labels.points;
+                enabled: !root.off;
+                changed(v, final) => {
+                    root.number("size", v, final);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.colour;
+            marks: root.marks;
+            key: "colour";
+            reset(key) => {
+                root.reset(key);
+            }
+            ColourWell {
+                label: ThemeEditorModel.labels.colour;
+                colour: root.text.colour;
+                hex: root.text.hex;
+                alpha: root.text.alpha;
+                enabled: !root.off;
+                picked(hex, alpha) => {
+                    root.colour("colour", hex, alpha);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.caps;
+            marks: root.marks;
+            key: "caps";
+            reset(key) => {
+                root.reset(key);
+            }
+            CapsToggles {
+                current: root.text.caps-index;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.choice("caps", i);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.lines;
+            marks: root.marks;
+            key: "lines";
+            reset(key) => {
+                root.reset(key);
+            }
+            Segmented {
+                horizontal-stretch: 1;
+                items: ThemeEditorModel.lines;
+                current: root.text.lines-index;
+                label: ThemeEditorModel.labels.lines;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.choice("lines", i);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.position;
+            marks: root.marks;
+            key: "position";
+            reset(key) => {
+                root.reset(key);
+            }
+            Segmented {
+                horizontal-stretch: 1;
+                items: ThemeEditorModel.positions;
+                current: root.text.position-index;
+                label: ThemeEditorModel.labels.position;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.choice("position", i);
+                }
+            }
+        }
+    }
+
+    if root.part == "" || root.part == "paragraph": VerticalLayout {
+        spacing: 10px;
+        GroupTitle {
+            text: ThemeEditorModel.labels.paragraph;
+            group: root.restorable ? "paragraph" : "";
+            restore-label: ThemeEditorModel.labels.restore-paragraph;
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.align;
+            marks: root.marks;
+            key: "align";
+            reset(key) => {
+                root.reset(key);
+            }
+            Segmented {
+                horizontal-stretch: 1;
+                icons: [Icons.align-left, Icons.align-centre, Icons.align-right, Icons.align-justify];
+                items: ThemeEditorModel.aligns;
+                current: root.text.align-index;
+                label: ThemeEditorModel.labels.align;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.choice("align", i);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.valign;
+            marks: root.marks;
+            key: "valign";
+            reset(key) => {
+                root.reset(key);
+            }
+            Segmented {
+                horizontal-stretch: 1;
+                icons: [Icons.align-top, Icons.align-middle, Icons.align-bottom];
+                items: ThemeEditorModel.valigns;
+                current: root.text.valign-index;
+                label: ThemeEditorModel.labels.valign;
+                enabled: !root.off;
+                chosen(i) => {
+                    root.choice("valign", i);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.line-height;
+            marks: root.marks;
+            key: "line-height";
+            reset(key) => {
+                root.reset(key);
+            }
+            Amount {
+                label: ThemeEditorModel.labels.line-height;
+                value: root.text.line-height;
+                minimum: 0.6;
+                maximum: 3;
+                step: 0.05;
+                unit: "×";
+                enabled: !root.off;
+                changed(v, final) => {
+                    root.number("line-height", v, final);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.letter-spacing;
+            marks: root.marks;
+            key: "letter-spacing";
+            reset(key) => {
+                root.reset(key);
+            }
+            Amount {
+                label: ThemeEditorModel.labels.letter-spacing;
+                value: root.text.letter-spacing;
+                minimum: -20;
+                maximum: 50;
+                step: 0.5;
+                unit: "%";
+                enabled: !root.off;
+                changed(v, final) => {
+                    root.number("letter-spacing", v, final);
+                }
+            }
+        }
+    }
+
+    if root.part == "" || root.part == "outline": TogglePanel {
+        icon: Icons.text-effects;
+        title: ThemeEditorModel.labels.outline;
+        checked: root.text.outline;
+        enabled: !root.off;
+        changed: root.changed-groups.replace-all(",outline,", "") != root.changed-groups;
+        reset-label: root.reset-label;
+        toggled(on) => {
+            root.flag("outline", on);
+        }
+        reset => {
+            root.reset-group("outline");
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.colour;
+            marks: root.marks;
+            key: "outline-colour";
+            dotted: true;
+            reset(key) => {
+                root.reset(key);
+            }
+            ColourWell {
+                stretch: true;
+                label: ThemeEditorModel.labels.outline;
+                colour: root.text.outline-colour;
+                hex: root.text.outline-hex;
+                alpha: root.text.outline-alpha;
+                enabled: !root.off && root.text.outline;
+                picked(hex, alpha) => {
+                    root.colour("outline-colour", hex, alpha);
+                }
+            }
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.width;
+            marks: root.marks;
+            key: "outline-width";
+            dotted: true;
+            reset(key) => {
+                root.reset(key);
+            }
+            Amount {
+                label: ThemeEditorModel.labels.outline + " " + ThemeEditorModel.labels.width;
+                value: root.text.outline-width;
+                minimum: 0.5;
+                maximum: 30;
+                step: 0.5;
+                unit: "%";
+                enabled: !root.off && root.text.outline;
+                changed(v, final) => {
+                    root.number("outline-width", v, final);
+                }
+            }
+        }
+    }
+
+    if root.part == "" || root.part == "shadow": TogglePanel {
+        icon: Icons.shadow;
+        title: ThemeEditorModel.labels.shadow;
+        checked: root.text.shadow;
+        enabled: !root.off;
+        changed: root.changed-groups.replace-all(",shadow,", "") != root.changed-groups;
+        reset-label: root.reset-label;
+        toggled(on) => {
+            root.flag("shadow", on);
+        }
+        reset => {
+            root.reset-group("shadow");
+        }
+
+        Row {
+            label: ThemeEditorModel.labels.colour;
+            marks: root.marks;
+            key: "shadow-colour";
+            dotted: true;
+            reset(key) => {
+                root.reset(key);
+            }
+            ColourWell {
+                stretch: true;
+                label: ThemeEditorModel.labels.shadow;
+                colour: root.text.shadow-colour;
+                hex: root.text.shadow-hex;
+                alpha: root.text.shadow-alpha;
+                enabled: !root.off && root.text.shadow;
+                picked(hex, alpha) => {
+                    root.colour("shadow-colour", hex, alpha);
+                }
+            }
+        }
+
+        for field in [
+            { key: "shadow-x", label: ThemeEditorModel.labels.across, value: root.text.shadow-x, min: -30 },
+            { key: "shadow-y", label: ThemeEditorModel.labels.down, value: root.text.shadow-y, min: -30 },
+            { key: "shadow-blur", label: ThemeEditorModel.labels.blur, value: root.text.shadow-blur, min: 0 },
+        ]: Row {
+            label: field.label;
+            marks: root.marks;
+            key: field.key;
+            dotted: true;
+            reset(key) => {
+                root.reset(key);
+            }
+            Amount {
+                label: ThemeEditorModel.labels.shadow + " " + field.label;
+                value: field.value;
+                minimum: field.min;
+                maximum: field.key == "shadow-blur" ? 40 : 30;
+                step: 0.5;
+                unit: "%";
+                enabled: !root.off && root.text.shadow;
+                changed(v, final) => {
+                    root.number(field.key, v, final);
+                }
+            }
+        }
+    }
+}
+
+export component ThemeTab inherits Rectangle {
+    // Plays the transition's frames on the canvas, then shows the theme
+    // again.
+    Timer {
+        interval: ThemeEditorModel.frame-time;
+        running: ThemeEditorModel.frame >= 0;
+        triggered => {
+            if ThemeEditorModel.frame + 1 >= ThemeEditorModel.frames.length {
+                ThemeEditorModel.frame = -1;
+            } else {
+                ThemeEditorModel.frame += 1;
+            }
+        }
+    }
+
+    // The strip of shapes shrinks to fit the width (its shapes add up to
+    // about 8.8 heights, with 40 px between them).
+    property <length> strip-height: clamp((root.width - 32px - 40px) / 8.9, 28px, 56px);
+    // Undo and redo, from anywhere in the theme editor but a text field.
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control || event.modifiers.meta) && (event.text == "z" || event.text == "Z") {
+                if event.modifiers.shift {
+                    ThemeEditorModel.redo();
+                } else {
+                    ThemeEditorModel.undo();
+                }
+                return accept;
+            }
+            if (event.modifiers.control || event.modifiers.meta) && (event.text == "y" || event.text == "Y") {
+                ThemeEditorModel.redo();
+                return accept;
+            }
+            reject
+        }
+
+            // The stage: the canvas and the strip of shapes.
+            stage-column := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 4px;
+                spacing: 12px;
+
+                // Why the words are too small at this shape: room is kept
+                // for it, so the canvas doesn't move.
+                Text {
+                    height: 16px;
+                    text: ThemeEditorModel.canvas-warning;
+                    color: FluentTheme.caution;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+
+                stage := Stage {
+                    vertical-stretch: 1;
+                    min-height: 160px;
+                    cw: min(self.width, self.height * ThemeEditorModel.canvas-aspect);
+                    ch: min(self.height, self.width / ThemeEditorModel.canvas-aspect);
+                }
+
+                // The shapes: 16:9 and those added on this computer. Choose
+                // one to show it large; + adds another, x (or Delete) takes
+                // one away.
+                strip-keys := FocusScope {
+                    vertical-stretch: 0;
+                    key-pressed(event) => {
+                        if event.text == Key.LeftArrow && ThemeEditorModel.aspect > 0 {
+                            ThemeEditorModel.aspect-chosen(ThemeEditorModel.aspect - 1);
+                            return accept;
+                        }
+                        if event.text == Key.RightArrow && ThemeEditorModel.aspect < ThemeEditorModel.thumbs.length - 1 {
+                            ThemeEditorModel.aspect-chosen(ThemeEditorModel.aspect + 1);
+                            return accept;
+                        }
+                        if (event.text == Key.Delete || event.text == Key.Backspace) && ThemeEditorModel.aspect > 0 {
+                            ThemeEditorModel.remove-shape(ThemeEditorModel.aspect);
+                            return accept;
+                        }
+                        reject
+                    }
+
+                strip := HorizontalLayout {
+                    property <length> strip-height: root.strip-height;
+                    alignment: center;
+                    spacing: 10px;
+                    accessible-role: tab-list;
+                    accessible-label: ThemeEditorModel.labels.shapes;
+                    for thumb[i] in ThemeEditorModel.thumbs: VerticalLayout {
+                        spacing: 4px;
+                        Rectangle {
+                            width: strip.strip-height * thumb.aspect;
+                            height: strip.strip-height;
+                            border-radius: 3px;
+                            background: #000;
+                            border-width: i == ThemeEditorModel.aspect ? 2px : 1px;
+                            border-color: i == ThemeEditorModel.aspect ? FluentTheme.accent : thumb-touch.has-hover ? FluentTheme.text-faint : FluentTheme.divider;
+                            accessible-role: tab;
+                            accessible-label: thumb.warning ? thumb.label + ": " + ThemeEditorModel.labels.small : thumb.label;
+                            accessible-item-selected: i == ThemeEditorModel.aspect;
+                            accessible-action-default => {
+                                ThemeEditorModel.aspect-chosen(i);
+                            }
+                            Image {
+                                x: 2px;
+                                y: 2px;
+                                width: parent.width - 4px;
+                                height: parent.height - 4px;
+                                source: thumb.image;
+                                image-fit: fill;
+                            }
+
+                            if thumb.warning: Rectangle {
+                                x: 4px;
+                                y: 4px;
+                                width: 10px;
+                                height: 10px;
+                                border-radius: 5px;
+                                background: FluentTheme.caution;
+                                border-width: 1px;
+                                border-color: #000000;
+                            }
+
+                            thumb-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    ThemeEditorModel.aspect-chosen(i);
+                                }
+                            }
+
+                            // Over the corner, so nothing moves when it
+                            // shows.
+                            if i > 0 && (thumb-touch.has-hover || remove-touch.has-hover): Rectangle {
+                                x: parent.width - 20px;
+                                y: 2px;
+                                width: 18px;
+                                height: 18px;
+                                border-radius: 9px;
+                                background: remove-touch.has-hover ? #000000e0 : #000000a0;
+                                Image {
+                                    source: Icons.dismiss;
+                                    colorize: #ffffff;
+                                    width: 12px;
+                                    height: 12px;
+                                }
+                            }
+
+                            remove-touch := TouchArea {
+                                x: parent.width - 22px;
+                                y: 0;
+                                width: 22px;
+                                height: 22px;
+                                enabled: i > 0;
+                                clicked => {
+                                    ThemeEditorModel.remove-shape(i);
+                                }
+                            }
+
+                            if i > 0: Tooltip {
+                                text: @markdown("\{ThemeEditorModel.labels.remove-shape}");
+                            }
+                        }
+
+                        Text {
+                            text: thumb.label;
+                            horizontal-alignment: center;
+                            font-size: TypeScale.caption;
+                            color: i == ThemeEditorModel.aspect ? FluentTheme.text : FluentTheme.text-muted;
+                        }
+                    }
+
+                    // Adds a shape: a common one, or any typed.
+                    VerticalLayout {
+                        spacing: 4px;
+                        add-button := Rectangle {
+                            width: strip.strip-height;
+                            height: strip.strip-height;
+                            border-radius: 3px;
+                            border-width: 1px;
+                            border-color: add-touch.has-hover ? FluentTheme.text-faint : FluentTheme.divider;
+                            background: add-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                            accessible-role: button;
+                            accessible-label: ThemeEditorModel.labels.add-shape;
+                            accessible-action-default => {
+                                shape-menu.open({ x: 0, y: 0 });
+                            }
+                            Image {
+                                source: Icons.add;
+                                colorize: FluentTheme.text-muted;
+                                width: 16px;
+                                height: 16px;
+                            }
+
+                            add-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    shape-menu.open({ x: 0, y: 0 });
+                                }
+                            }
+
+                            Tooltip {
+                                text: @markdown("\{ThemeEditorModel.labels.add-shape}");
+                            }
+
+                            shape-menu := ChoiceMenu {
+                                choices: Menus.join([
+                                    ThemeEditorModel.shape-lines(ThemeEditorModel.shape-offers, 0, "shape:"),
+                                    [
+                                        { separator: true },
+                                        { id: "custom", text: ThemeEditorModel.labels.custom-shape },
+                                    ],
+                                ]);
+                                chosen(id) => {
+                                    if id.starts-with("shape:") {
+                                        let offer = ThemeEditorModel.shape-offers[id.replace-all("shape:", "").to-float()];
+                                        ThemeEditorModel.add-shape(offer.w, offer.h);
+                                    } else if id == "custom" {
+                                        custom.show();
+                                    }
+                                }
+                            }
+
+                            custom := PopupWindow {
+                                x: parent.width - self.width;
+                                y: -self.height - 8px;
+                                width: 260px;
+                                height: 132px;
+                                close-policy: close-on-click-outside;
+                                property <float> w: 4;
+                                property <float> h: 3;
+                                Rectangle {
+                                    background: FluentTheme.flyout;
+                                    border-radius: FluentTheme.radius;
+                                    border-width: 1px;
+                                    border-color: FluentTheme.card-stroke;
+                                    drop-shadow-blur: 16px;
+                                    drop-shadow-offset-y: 4px;
+                                    drop-shadow-color: FluentTheme.card-shadow-far;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 12px;
+                                        Text {
+                                            text: ThemeEditorModel.labels.custom-shape;
+                                            color: FluentTheme.text;
+                                            font-size: TypeScale.body;
+                                            font-weight: 600;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            alignment: start;
+                                            NumberField {
+                                                field-width: 48px;
+                                                value: custom.w;
+                                                minimum: 1;
+                                                maximum: 100;
+                                                step: 1;
+                                                label: ThemeEditorModel.labels.shape-width;
+                                                edited(v) => {
+                                                    custom.w = v;
+                                                }
+                                            }
+
+                                            Text {
+                                                text: ":";
+                                                color: FluentTheme.text-muted;
+                                                font-size: TypeScale.body;
+                                                vertical-alignment: center;
+                                            }
+
+                                            NumberField {
+                                                field-width: 48px;
+                                                value: custom.h;
+                                                minimum: 1;
+                                                maximum: 100;
+                                                step: 1;
+                                                label: ThemeEditorModel.labels.shape-height;
+                                                edited(v) => {
+                                                    custom.h = v;
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                            }
+
+                                            Button {
+                                                text: ThemeEditorModel.labels.add;
+                                                primary: true;
+                                                clicked => {
+                                                    ThemeEditorModel.add-shape(round(custom.w), round(custom.h));
+                                                    custom.close();
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Room for a label, so the + lines up with the
+                        // pictures.
+                        Text {
+                            text: " ";
+                            font-size: TypeScale.caption;
+                        }
+                    }
+                }
+
+                    FocusRing {
+                        shown: strip-keys.has-focus;
+                    }
+                }
+            }
+
+    }
+}

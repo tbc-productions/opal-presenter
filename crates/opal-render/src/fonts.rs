@@ -1,0 +1,469 @@
+//! Fonts for slides: the bundled safe fallbacks, fonts embedded in themes,
+//! and which fonts a layout actually used.
+//!
+//! - **Bundled fonts** ([`BUNDLED`]) are always available, after the
+//!   families a slide asks for and before the system's generic sans-serif,
+//!   so every theme has a known-good fallback on every machine. They are
+//!   open-licence fonts (see `crates/opal-render/fonts/NOTICE`).
+//! - **Embedded fonts** travel with a theme (from library assets in M3).
+//!   They are loaded at run time into a [`FontScope`], so two themes that
+//!   each embed a different font called, say, "Gotham" never see each
+//!   other's: a scope's fonts are registered under a private family name,
+//!   and a slide in that scope asks for the private name first.
+//! - **Used fonts**: [`FontReport`] lists the font each run of text was
+//!   drawn with and where it came from, so the theme editor can warn when a
+//!   theme relies on a font that is not embedded.
+
+use std::collections::{BTreeSet, HashMap};
+
+use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride};
+use parley::{FontContext, FontData, FontFamilyName, GenericFamily};
+
+/// A font that ships with Opal.
+#[derive(Clone, Copy, Debug)]
+pub struct BundledFont {
+    /// Its family name.
+    pub family: &'static str,
+    /// The file it came from, in `crates/opal-render/fonts/`.
+    pub file: &'static str,
+    /// The font file.
+    pub data: &'static [u8],
+}
+
+/// The fonts bundled with Opal, in fallback order. Italics are slanted
+/// from the upright faces, which keeps the bundle small.
+pub const BUNDLED: &[BundledFont] = &[
+    BundledFont {
+        family: "Inter",
+        file: "Inter-Variable.ttf",
+        data: include_bytes!("../fonts/Inter-Variable.ttf"),
+    },
+    BundledFont {
+        family: "Noto Sans",
+        file: "NotoSans-Regular.ttf",
+        data: include_bytes!("../fonts/NotoSans-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Noto Sans",
+        file: "NotoSans-Bold.ttf",
+        data: include_bytes!("../fonts/NotoSans-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Source Serif 4",
+        file: "SourceSerif4-Regular.ttf",
+        data: include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Source Serif 4",
+        file: "SourceSerif4-Bold.ttf",
+        data: include_bytes!("../fonts/SourceSerif4-Bold.ttf"),
+    },
+];
+
+/// The bundled sans-serif families, tried after a slide's own families.
+pub const FALLBACK_FAMILIES: [&str; 2] = ["Inter", "Noto Sans"];
+
+/// A set of embedded fonts that belong together, usually one theme's.
+/// The number is chosen by the caller (phase 2 will derive it from the
+/// theme), and only has to differ between themes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FontScope(pub u64);
+
+/// Why an embedded font could not be loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FontError {
+    /// The data is not a font file that can be read.
+    Unreadable,
+    /// A font collection holding more than one family. Embed each family's
+    /// own file instead.
+    SeveralFamilies(Vec<String>),
+}
+
+impl std::fmt::Display for FontError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable => f.write_str("not a readable font file"),
+            Self::SeveralFamilies(names) => write!(
+                f,
+                "a font collection with several families ({}); embed one file per family",
+                names.join(", ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for FontError {}
+
+/// Where a font that drew some text came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FontOrigin {
+    /// Embedded in the theme: travels with it.
+    Embedded,
+    /// Bundled with Opal: available on every machine.
+    Bundled,
+    /// Registered with [`crate::text::TextLayout::register_font`] (test
+    /// fonts, or files given on the command line).
+    Registered,
+    /// Installed on this machine only.
+    System,
+}
+
+/// One font that drew text.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UsedFont {
+    /// Its family name, as the font names itself.
+    pub family: String,
+    /// Where it came from.
+    pub origin: FontOrigin,
+}
+
+/// Which fonts a layout used, and which requested families it could not
+/// find.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FontReport {
+    /// Every font that drew text, without repeats.
+    pub used: BTreeSet<UsedFont>,
+    /// Families a slide or run asked for that no font provided (neither
+    /// embedded, bundled nor installed). Their text fell back to the next
+    /// family in the list.
+    pub missing: BTreeSet<String>,
+}
+
+impl FontReport {
+    /// True if every font used travels with the theme or ships with Opal,
+    /// so the slide looks the same on any machine.
+    #[must_use]
+    pub fn is_portable(&self) -> bool {
+        self.used
+            .iter()
+            .all(|font| matches!(font.origin, FontOrigin::Embedded | FontOrigin::Bundled))
+    }
+}
+
+/// The private family name a scope's font is registered under.
+/// Every font family installed on this computer and bundled with Opal,
+/// sorted ignoring case, each once. Families whose names start with a dot
+/// (the system's private fonts on macOS) are left out. Reading the
+/// system's fonts takes a moment, so ask once and keep the answer.
+#[must_use]
+pub fn installed_families() -> Vec<String> {
+    let mut collection = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: true,
+    });
+    let mut names: Vec<String> = collection
+        .family_names()
+        .filter(|name| !name.starts_with('.') && !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    names.extend(BUNDLED.iter().map(|font| font.family.to_owned()));
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
+/// The weights `family` has, on this computer or bundled with Opal, from
+/// 100 to 900 in hundreds: each static face's weight, and every hundred
+/// a variable font's weight axis covers. A family with only one weight,
+/// or one not found, offers Regular and Bold, Bold drawn by thickening
+/// the letters. The system's fonts are read once, the first time.
+#[must_use]
+pub fn family_weights(family: &str) -> Vec<f64> {
+    thread_local! {
+        static COLLECTION: std::cell::RefCell<Option<Collection>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let mut weights: Vec<f64> = COLLECTION.with_borrow_mut(|collection| {
+        let collection = collection.get_or_insert_with(|| {
+            let mut collection = Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: true,
+            });
+            for font in BUNDLED {
+                collection.register_fonts(Blob::new(std::sync::Arc::new(font.data)), None);
+            }
+            collection
+        });
+        let Some(found) = collection.family_by_name(family) else {
+            return Vec::new();
+        };
+        let mut weights = Vec::new();
+        for font in found.fonts() {
+            if let Some(axis) = font.axes().iter().find(|a| a.tag.to_be_bytes() == *b"wght") {
+                let (low, high) = (f64::from(axis.min), f64::from(axis.max));
+                weights.extend(
+                    (1..=9)
+                        .map(|h| f64::from(h) * 100.0)
+                        .filter(|w| *w >= low - 0.5 && *w <= high + 0.5),
+                );
+            } else {
+                weights.push((f64::from(font.weight().value()) / 100.0).round() * 100.0);
+            }
+        }
+        weights
+    });
+    weights.retain(|w| (100.0..=900.0).contains(w));
+    weights.sort_by(f64::total_cmp);
+    weights.dedup();
+    if weights.len() < 2 {
+        return vec![400.0, 700.0];
+    }
+    weights
+}
+
+fn scoped_name(scope: FontScope, family: &str) -> String {
+    format!("opal-scope-{:016x}/{family}", scope.0)
+}
+
+/// The family name with any scope prefix taken off.
+fn public_name(name: &str) -> &str {
+    name.strip_prefix("opal-scope-")
+        .and_then(|rest| rest.split_once('/'))
+        .map_or(name, |(_, family)| family)
+}
+
+/// The fonts known to a [`crate::text::TextLayout`] beyond the system's.
+pub(crate) struct Fonts {
+    /// Family names (lower case) each scope has, mapped to the private name.
+    scopes: HashMap<FontScope, HashMap<String, String>>,
+    /// Files already loaded into a scope, by (scope, content hash).
+    loaded: BTreeSet<(FontScope, u64)>,
+    /// Where each registered blob came from, by blob id.
+    origins: HashMap<u64, FontOrigin>,
+    /// Family names of fonts seen in layouts, by (blob id, index).
+    names: HashMap<(u64, u32), String>,
+    /// Whether a font has an OpenType feature, by (blob id, index, tag).
+    features: HashMap<(u64, u32, [u8; 4]), bool>,
+}
+
+impl Fonts {
+    /// Registers the bundled fonts in `font_cx`.
+    pub(crate) fn new(font_cx: &mut FontContext) -> Self {
+        let mut fonts = Self {
+            scopes: HashMap::new(),
+            loaded: BTreeSet::new(),
+            origins: HashMap::new(),
+            names: HashMap::new(),
+            features: HashMap::new(),
+        };
+        for font in BUNDLED {
+            let blob = Blob::new(std::sync::Arc::new(font.data));
+            fonts.origins.insert(blob.id(), FontOrigin::Bundled);
+            font_cx.collection.register_fonts(blob, None);
+        }
+        fonts
+    }
+
+    /// Registers a font file under its own family names.
+    pub(crate) fn register(&mut self, font_cx: &mut FontContext, data: Vec<u8>) -> Vec<String> {
+        let blob = Blob::from(data);
+        self.origins.insert(blob.id(), FontOrigin::Registered);
+        let families = font_cx.collection.register_fonts(blob, None);
+        let mut names: Vec<String> = families
+            .iter()
+            .filter_map(|(id, _)| font_cx.collection.family_name(*id).map(str::to_owned))
+            .collect();
+        names.dedup();
+        names
+    }
+
+    /// Loads an embedded font into `scope` and returns its family name.
+    /// Loading the same file into the same scope again does nothing.
+    pub(crate) fn embed(
+        &mut self,
+        font_cx: &mut FontContext,
+        scope: FontScope,
+        data: Vec<u8>,
+    ) -> Result<String, FontError> {
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            data.hash(&mut hasher);
+            hasher.finish()
+        };
+        let blob = Blob::from(data);
+        let names = family_names_in(&blob);
+        let family = match names.as_slice() {
+            [] => return Err(FontError::Unreadable),
+            [one] => one.clone(),
+            _ => return Err(FontError::SeveralFamilies(names)),
+        };
+        let private = scoped_name(scope, &family);
+        if self.loaded.insert((scope, hash)) {
+            self.origins.insert(blob.id(), FontOrigin::Embedded);
+            font_cx.collection.register_fonts(
+                blob,
+                Some(FontInfoOverride {
+                    family_name: Some(&private),
+                    ..FontInfoOverride::default()
+                }),
+            );
+        }
+        self.scopes
+            .entry(scope)
+            .or_default()
+            .insert(family.to_lowercase(), private);
+        Ok(family)
+    }
+
+    /// The family list for `list` (CSS-style, such as `"Gotham, Arial"`)
+    /// in `scope`: each family the scope embeds is tried as the embedded
+    /// font first, then as an installed one; the bundled fallbacks and a
+    /// generic sans-serif come last, so something is always found.
+    pub(crate) fn families(
+        &self,
+        list: &str,
+        scope: Option<FontScope>,
+    ) -> Vec<FontFamilyName<'static>> {
+        let mut out: Vec<FontFamilyName<'static>> = Vec::new();
+        let mut push = |name: FontFamilyName<'static>| {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        };
+        for name in FontFamilyName::parse_css_list(list).filter_map(Result::ok) {
+            if let FontFamilyName::Named(family) = &name
+                && let Some(private) = self.scoped(scope, family)
+            {
+                push(FontFamilyName::named(private).into_owned());
+            }
+            push(name.into_owned());
+        }
+        for family in FALLBACK_FAMILIES {
+            push(FontFamilyName::named(family).into_owned());
+        }
+        push(FontFamilyName::Generic(GenericFamily::SansSerif));
+        out
+    }
+
+    /// One run's own font first (embedded, then installed), then `base`.
+    pub(crate) fn with_first(
+        &self,
+        font: &str,
+        scope: Option<FontScope>,
+        base: &[FontFamilyName<'static>],
+    ) -> Vec<FontFamilyName<'static>> {
+        let mut list = Vec::with_capacity(base.len() + 2);
+        if let Some(private) = self.scoped(scope, font) {
+            list.push(FontFamilyName::named(private).into_owned());
+        }
+        list.push(FontFamilyName::named(font).into_owned());
+        for name in base {
+            if !list.contains(name) {
+                list.push(name.clone());
+            }
+        }
+        list
+    }
+
+    fn scoped(&self, scope: Option<FontScope>, family: &str) -> Option<&str> {
+        self.scopes
+            .get(&scope?)?
+            .get(&family.to_lowercase())
+            .map(String::as_str)
+    }
+
+    /// True if `family` (as a slide or run asked for it) is provided by
+    /// some font: embedded in `scope`, bundled, registered or installed.
+    pub(crate) fn has_family(
+        &self,
+        font_cx: &mut FontContext,
+        family: &str,
+        scope: Option<FontScope>,
+    ) -> bool {
+        self.scoped(scope, family).is_some() || font_cx.collection.family_id(family).is_some()
+    }
+
+    /// True if `font` has the OpenType substitution feature `tag`.
+    pub(crate) fn has_feature(&mut self, font: &FontData, tag: [u8; 4]) -> bool {
+        *self
+            .features
+            .entry((font.data.id(), font.index, tag))
+            .or_insert_with(|| crate::caps::has_feature(font.data.data(), font.index, tag))
+    }
+
+    /// Describes the font behind a run.
+    pub(crate) fn describe(&mut self, font: &FontData) -> UsedFont {
+        let id = font.data.id();
+        let origin = self.origins.get(&id).copied().unwrap_or(FontOrigin::System);
+        let family = self
+            .names
+            .entry((id, font.index))
+            .or_insert_with(|| {
+                family_names_by_index(&font.data)
+                    .into_iter()
+                    .find(|(index, _)| *index == font.index)
+                    .map_or_else(|| "(unnamed font)".to_owned(), |(_, name)| name)
+            })
+            .clone();
+        UsedFont {
+            family: public_name(&family).to_owned(),
+            origin,
+        }
+    }
+}
+
+/// The family names in a font file, without repeats, read with a
+/// throwaway collection so nothing is registered.
+fn family_names_in(blob: &Blob<u8>) -> Vec<String> {
+    let mut names: Vec<String> = family_names_by_index(blob)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    names.dedup();
+    names
+}
+
+/// Each face's family name, with the face's index in the file.
+fn family_names_by_index(blob: &Blob<u8>) -> Vec<(u32, String)> {
+    let mut scratch = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: false,
+    });
+    let families = scratch.register_fonts(blob.clone(), None);
+    let mut out = Vec::new();
+    for (id, fonts) in families {
+        let Some(name) = scratch.family_name(id).map(str::to_owned) else {
+            continue;
+        };
+        for font in fonts {
+            out.push((font.index(), name.clone()));
+        }
+    }
+    out.sort();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_variable_font_offers_every_weight_it_covers() {
+        // Inter is bundled as a variable font from 100 to 900.
+        let weights = family_weights("Inter");
+        assert_eq!(weights.first(), Some(&100.0));
+        assert_eq!(weights.last(), Some(&900.0));
+        assert_eq!(weights.len(), 9);
+    }
+
+    #[test]
+    fn a_font_with_one_weight_offers_regular_and_bold() {
+        assert_eq!(family_weights("No such family, surely"), [400.0, 700.0]);
+    }
+
+    #[test]
+    fn bundled_fonts_are_what_they_say() {
+        for font in BUNDLED {
+            let blob = Blob::new(std::sync::Arc::new(font.data));
+            assert_eq!(family_names_in(&blob), [font.family], "{}", font.file);
+        }
+    }
+
+    #[test]
+    fn scope_names_round_trip() {
+        let private = scoped_name(FontScope(7), "Gotham Rounded");
+        assert_eq!(public_name(&private), "Gotham Rounded");
+        assert_eq!(public_name("Inter"), "Inter");
+    }
+}

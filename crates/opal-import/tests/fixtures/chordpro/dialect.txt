@@ -1,0 +1,19 @@
+{t:Rock of Ages}
+{st: Toplady}
+{Key: Bbmaj}
+{tempo: moderato}
+
+Verse 1:
+Bb        F      Bb
+Rock of ages, cleft for me,
+Eb      Bb    F
+Let me hide myself in thee;
+
+{c: Chorus}
+Let the water and the blood,
+From thy wounded side which flowéd,
+
+[Verse 2]
+Not the labours of my hands
+Can fulfil thy law’s demands;
+C   G   Am

@@ -1,0 +1,19 @@
+Icons bundled with Opal Presenter
+=================================
+
+The interface's icons are Microsoft's Fluent UI System Icons, a separate work
+distributed with Opal under the MIT License, which allows it to be bundled
+with any software, as long as the copyright notice and licence travel with
+it. The licence text is in LICENSE-MIT.txt.
+
+Fluent UI System Icons
+  Copyright (c) 2020 Microsoft Corporation
+  Licence: MIT. See LICENSE-MIT.txt.
+  Source: https://github.com/microsoft/fluentui-system-icons (main branch,
+  fetched 2026-11-30), the 24-pixel SVGs (regular, and a few filled) under
+  assets/<Icon Name>/SVG/, unchanged. Only the icons the interface uses are
+  bundled; docs/design/icons.md lists which icon serves which purpose.
+
+  light/ holds copies of a few of them drawn in white instead of dark grey
+  (the only change), for menus on a dark background, where an icon cannot be
+  tinted.

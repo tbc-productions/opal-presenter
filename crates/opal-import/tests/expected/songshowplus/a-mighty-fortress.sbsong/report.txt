@@ -1,0 +1,2 @@
+format: songshowplus
+item: 01-a-mighty-fortress-is-our-god.opal from <fixtures>/a-mighty-fortress.sbsong

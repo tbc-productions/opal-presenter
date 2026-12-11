@@ -1,0 +1,5 @@
+format: easyworship
+item: 01-amazing-grace.opal from <fixtures>/ew6/Databases/Data/Songs.db#1
+item: 02-beautiful-garden-of-prayer.opal from <fixtures>/ew6/Databases/Data/Songs.db#2
+item: 03-vi-plojed-og-vi-sade.opal from <fixtures>/ew6/Databases/Data/Songs.db#3
+skipped: import-skip-no-content {} | <fixtures>/ew6/Databases/Data/Songs.db#4 (A Heart Like Thine): it has no lyrics or slides

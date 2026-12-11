@@ -1,0 +1,307 @@
+//! Thumbnails in the interface: asked of the core (`library.thumbnail`),
+//! which draws them off the interface's thread and keeps them in Opal's
+//! cache, and held here as images while they are shown. The library, the
+//! media picker, the Service panel and Preview and Live's slide lists all
+//! share them.
+//!
+//! A thumbnail not drawn yet is asked for once; whoever asked is told when
+//! it arrives, and fills it in. Until then a neutral placeholder of the
+//! same size shows, so nothing moves.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{Operator, spawn};
+
+/// One thumbnail as the interface has it.
+#[derive(Clone)]
+pub(super) enum Thumb {
+    /// Asked for, not here yet.
+    Pending,
+    /// Drawn.
+    Ready(slint::Image),
+    /// There is none (sound, a live feed, a missing or unreadable file).
+    None,
+}
+
+/// What to do when a thumbnail arrives.
+type Then = Box<dyn Fn(&Operator)>;
+
+/// The thumbnails the interface holds, by item id and slide.
+#[derive(Default)]
+pub(super) struct ThumbView {
+    thumbs: HashMap<(String, u32), Thumb>,
+    /// When each was last asked for (a count of asks), so the least
+    /// recently used go first.
+    used: HashMap<(String, u32), u64>,
+    asks: u64,
+    /// Who to tell when each pending one arrives.
+    waiting: HashMap<(String, u32), Vec<Then>>,
+    /// The items Live's and Preview's slide lists picture, if they do.
+    live: Option<String>,
+    preview: Option<String>,
+}
+
+/// The most thumbnails held at once (each up to about 330 KB, so about
+/// 130 MB in all); past it, the least recently used quarter are let go
+/// (and asked for again if they are shown again: the core has them
+/// cached on disk).
+const HELD: usize = 400;
+
+impl Operator {
+    /// Slide `index` of item `id`'s thumbnail as it is now. When it hasn't
+    /// been asked for, asks for it, and calls `then` once it has arrived
+    /// (to fill it in).
+    pub(super) fn thumb(&self, id: &str, index: u32, then: impl Fn(&Self) + 'static) -> Thumb {
+        let key = (id.to_owned(), index);
+        let mut view = self.thumbs.borrow_mut();
+        view.asks += 1;
+        let asks = view.asks;
+        view.used.insert(key.clone(), asks);
+        match view.thumbs.get(&key) {
+            Some(Thumb::Pending) => {
+                view.waiting.entry(key).or_default().push(Box::new(then));
+                return Thumb::Pending;
+            }
+            Some(thumb) => return thumb.clone(),
+            None => {}
+        }
+        if view.thumbs.len() >= HELD {
+            view.let_go();
+        }
+        view.thumbs.insert(key.clone(), Thumb::Pending);
+        view.waiting
+            .entry(key.clone())
+            .or_default()
+            .push(Box::new(then));
+        drop(view);
+        let operator = self.rc();
+        // Lists ask while they are drawn; the task starts from a timer once
+        // that is done.
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            opal_crash::guard(|| {
+                spawn(async move {
+                    let answer = operator
+                        .core
+                        .ask(opal_api::GetThumbnail {
+                            id: key.0.clone(),
+                            index: Some(key.1),
+                        })
+                        .await;
+                    let pixels = match answer.ok().and_then(|thumbnail| thumbnail.path) {
+                        Some(path) => decode(path.into()).await,
+                        None => None,
+                    };
+                    let thumb = pixels
+                        .map(slint::Image::from_rgba8)
+                        .map_or(Thumb::None, Thumb::Ready);
+                    let waiting = {
+                        let mut view = operator.thumbs.borrow_mut();
+                        view.thumbs.insert(key.clone(), thumb);
+                        view.waiting.remove(&key).unwrap_or_default()
+                    };
+                    for then in waiting {
+                        then(&operator);
+                    }
+                });
+            });
+        });
+        Thumb::Pending
+    }
+
+    /// Forgets the thumbnails of the items `ids` (their files may have
+    /// changed), so they are asked for again.
+    pub(super) fn forget_thumbs(&self, ids: &HashSet<String>) {
+        let mut view = self.thumbs.borrow_mut();
+        view.thumbs
+            .retain(|(id, _), thumb| matches!(thumb, Thumb::Pending) || !ids.contains(id));
+        view.used.retain(|(id, _), _| !ids.contains(id));
+    }
+}
+
+impl ThumbView {
+    /// Lets go of the least recently used quarter of the thumbnails held
+    /// (never one still being drawn).
+    fn let_go(&mut self) {
+        let mut held: Vec<(u64, (String, u32))> = self
+            .thumbs
+            .iter()
+            .filter(|(_, thumb)| !matches!(thumb, Thumb::Pending))
+            .map(|(key, _)| (self.used.get(key).copied().unwrap_or(0), key.clone()))
+            .collect();
+        held.sort_unstable_by_key(|(used, _)| *used);
+        for (_, key) in held.into_iter().take(HELD / 4) {
+            self.thumbs.remove(&key);
+            self.used.remove(&key);
+        }
+    }
+}
+
+/// Pixels decoded off the interface's thread.
+type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+
+/// A decoding job: the PNG's file, and who to tell.
+type Decode = (
+    std::path::PathBuf,
+    tokio::sync::oneshot::Sender<Option<Pixels>>,
+);
+
+/// How many threads decode thumbnails.
+const DECODERS: usize = 2;
+
+/// Reads and decodes a thumbnail's PNG on one of the decoding threads, so
+/// a screenful arriving at once never holds up the interface.
+async fn decode(path: std::path::PathBuf) -> Option<Pixels> {
+    use std::sync::{Arc, Mutex, OnceLock, mpsc};
+    static JOBS: OnceLock<Option<mpsc::Sender<Decode>>> = OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (send, receive) = mpsc::channel::<Decode>();
+        let receive = Arc::new(Mutex::new(receive));
+        let mut started = false;
+        for n in 0..DECODERS {
+            let receive = Arc::clone(&receive);
+            started |= std::thread::Builder::new()
+                .name(format!("opal-ui thumbnails {n}"))
+                .spawn(move || {
+                    loop {
+                        let job = receive
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .recv();
+                        let Ok((path, reply)) = job else { return };
+                        let _ = reply.send(pixels_of(&path));
+                    }
+                })
+                .is_ok();
+        }
+        started.then_some(send)
+    });
+    let Some(jobs) = jobs else {
+        // No thread could start: decoded here instead.
+        return pixels_of(&path);
+    };
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    jobs.send((path, reply)).ok()?;
+    answer.await.ok().flatten()
+}
+
+/// A thumbnail's PNG, read and decoded.
+fn pixels_of(path: &std::path::Path) -> Option<Pixels> {
+    let bytes = std::fs::read(path).ok()?;
+    let image = opal_render::theme::decode_image(&bytes)?;
+    if image.width == 0 || image.height == 0 {
+        return None;
+    }
+    Some(Pixels::clone_from_slice(
+        image.data.data(),
+        image.width,
+        image.height,
+    ))
+}
+
+impl Thumb {
+    /// The image, or an empty one (the placeholder, or the icon for none).
+    pub(super) fn image(&self) -> slint::Image {
+        match self {
+            Self::Ready(image) => image.clone(),
+            Self::Pending | Self::None => slint::Image::default(),
+        }
+    }
+
+    /// Whether there is no picture to wait for: the icon shows instead.
+    pub(super) const fn none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
+/// Which slide list: Live's or Preview's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SlideList {
+    Live,
+    Preview,
+}
+
+impl Operator {
+    /// The thumbnail held now for slide `index` of item `id`, without
+    /// asking for it.
+    pub(super) fn thumb_held(&self, id: &str, index: u32) -> Option<Thumb> {
+        self.thumbs
+            .borrow()
+            .thumbs
+            .get(&(id.to_owned(), index))
+            .cloned()
+    }
+
+    /// Marks `rows` (a slide list showing item `pictured`, when it has
+    /// thumbnails) as pictured, with the thumbnails held now, and notes the
+    /// item for `list`.
+    pub(super) fn picture_rows(
+        &self,
+        list: SlideList,
+        rows: &mut [crate::SlideRow],
+        pictured: Option<&str>,
+    ) {
+        {
+            let mut view = self.thumbs.borrow_mut();
+            let shown = match list {
+                SlideList::Live => &mut view.live,
+                SlideList::Preview => &mut view.preview,
+            };
+            *shown = pictured.map(str::to_owned);
+        }
+        let Some(id) = pictured else { return };
+        for (index, row) in rows.iter_mut().enumerate() {
+            row.pictured = true;
+            let thumb = u32::try_from(index)
+                .ok()
+                .and_then(|index| self.thumb_held(id, index));
+            if let Some(thumb) = thumb {
+                row.thumbnail = thumb.image();
+                row.no_picture = thumb.none();
+            }
+        }
+    }
+
+    /// Row `index` of `list` has come into view: asks for its thumbnail,
+    /// and fills it in when it arrives.
+    pub(super) fn slide_thumbnail_wanted(&self, list: SlideList, index: usize) {
+        let id = {
+            let view = self.thumbs.borrow();
+            match list {
+                SlideList::Live => view.live.clone(),
+                SlideList::Preview => view.preview.clone(),
+            }
+        };
+        let (Some(id), Ok(at)) = (id, u32::try_from(index)) else {
+            return;
+        };
+        let shown = id.clone();
+        let thumb = self.thumb(&id, at, move |operator| {
+            if let Some(thumb) = operator.thumb_held(&shown, at) {
+                operator.set_slide_thumb(list, &shown, index, &thumb);
+            }
+        });
+        if !matches!(thumb, Thumb::Pending) {
+            self.set_slide_thumb(list, &id, index, &thumb);
+        }
+    }
+
+    /// Puts `thumb` in row `index` of `list`, if it still shows item `id`.
+    fn set_slide_thumb(&self, list: SlideList, id: &str, index: usize, thumb: &Thumb) {
+        use slint::Model;
+        let (rows, shown) = {
+            let view = self.thumbs.borrow();
+            match list {
+                SlideList::Live => (&self.live_slides, view.live.clone()),
+                SlideList::Preview => (&self.preview_slides, view.preview.clone()),
+            }
+        };
+        if shown.as_deref() != Some(id) {
+            return;
+        }
+        if let Some(mut row) = rows.row_data(index) {
+            row.thumbnail = thumb.image();
+            row.no_picture = thumb.none();
+            rows.set_row_data(index, row);
+        }
+    }
+}

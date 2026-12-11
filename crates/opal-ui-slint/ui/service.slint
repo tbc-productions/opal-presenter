@@ -1,0 +1,2230 @@
+// The Service panel: the running order for this service.
+//
+// The order takes the whole panel, under the service's name (with a mark
+// after it while it has changes that aren't saved). Each entry shows its
+// title and, only when they add something, a line under it (its item's own
+// title, own words, the first line of its notes). Once any entry has a
+// duration, each shows when it is planned to start; until then the titles
+// have the room. The live entry has a red bar. A double-click puts an
+// entry in Preview and Return shows it live; its ⋯ button (or a right-click) removes it, loops
+// the items chosen, or opens its properties in a flyout beside it
+// (below): duration, notes, its theme and transition, moving on by
+// itself, where a video starts and ends, and a Bible passage's reference
+// and Bibles. Items that loop together are bracketed down the side, with a
+// loop icon at the top. The service's own themes are in a small dialog.
+//
+// Rust fills `ServiceModel` from `service.state`; every action runs a
+// command on the command bus.
+
+import { Icons, MenuIcons } from "icons.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { SpellText } from "spelling.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { KindColours, OpalColours, SectionColours } from "theme.slint";
+import { Segmented } from "theme-editor.slint";
+import { ClockFormat } from "clock-format.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
+import { ClockText, DialogBody, EmptyState, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FieldMessage, Flyout, FocusRing, IconButton, InfoBar, InfoBarText, InfoSeverity, Link, NumberField, ProblemMark, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { DragModel, InsertLine, LoopHint } from "drag.slint";
+import { LiveModel } from "panels.slint";
+import { Thumbnail } from "thumbnail.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// The size of thumbnails in the running order: as wide as two icons, so
+// rows keep their height.
+global ServiceMetrics {
+    out property <length> thumbnail-width: 32px;
+    out property <length> thumbnail-height: 18px;
+}
+
+export struct ServiceRow {
+    id: string,
+    title: string,
+    // A slide's words with raised or lowered parts (verse numbers,
+    // footnote letters): shown from `styled` (light) or `styled-dark`, in
+    // a quieter shade.
+    marked: bool,
+    styled: styled-text,
+    styled-dark: styled-text,
+    // The variation, and other details, as shown.
+    detail: string,
+    heading: bool,
+    live: bool,
+    // The operator's whole note, shown in a tooltip; its first line is in
+    // `detail`.
+    notes: string,
+    // When it is planned to start ("0:00"), or empty.
+    start: string,
+    // The same time in seconds, drawn with digits that line up.
+    start-seconds: float,
+    // The kind's colour (see KindColours), or -1 for headings.
+    kind: int,
+    // Whether it can show its slides, and whether it does.
+    expandable: bool,
+    expanded: bool,
+    // A slide of the entry above, rather than an entry: `title` is its
+    // words, `tag` its label at the left (the section's short label, such
+    // as "V1", on each of its slides; where a passage's slide starts,
+    // "3:16"; otherwise its number), `tags` the entry's widest labels, a
+    // line each, for the label column's width, and `section` the full
+    // name of its section (and its own label, for a passage's slide) for
+    // screen readers.
+    slide: bool,
+    tag: string,
+    tags: string,
+    section: string,
+    section-colour: int,
+    // Where it sits in the list and its height, and the row a drop on its
+    // lower half (or on a slide) goes before: the next entry, past any
+    // slides shown under it.
+    top: length,
+    height: length,
+    next-gap: int,
+    // One of the entries chosen (with Shift or Command/Ctrl, several can
+    // be), and whether it shows words of its own for this service.
+    chosen: bool,
+    own-words: bool,
+    // Songs, custom slides, countdowns and Bible passages take a dropped
+    // picture, video or live feed as their background.
+    background: bool,
+    // One of a loop's items, under its loop (shown expanded): its time
+    // on screen ("8 sec", "Until it ends") in `time`, and whether it is
+    // the one showing live.
+    loop-item: bool,
+    time: string,
+    playing: bool,
+    // What kind of loop the entry is: 0 not a loop, 1 a loop only in this
+    // service, 2 a library loop.
+    loop-kind: int,
+    // Its item can be in a loop (custom slides, media, presentations,
+    // countdowns and web pages).
+    can-loop: bool,
+    // A picture, video or presentation (or one of a presentation's
+    // slides): its thumbnail shows in place of the kind's icon. Empty
+    // until it arrives; `no-picture` when there is none (sound).
+    pictured: bool,
+    thumbnail: image,
+    no-picture: bool,
+    // What is wrong with the entry and what to do, for the mark after its
+    // title, and whether it keeps the entry from showing (an error) rather
+    // than changing how it shows (a warning). Empty for nothing wrong.
+    problem: string,
+    problem-error: bool,
+}
+
+// A kind of library item in the + menu: its words ("Song…"), the kind
+// the search opens limited to (`palette.open`'s scope), and whether the
+// library has any (dimmed, not hidden, when it hasn't).
+export struct AddChoice {
+    title: string,
+    scope: string,
+    enabled: bool,
+}
+
+export global ServiceModel {
+    // The add choices as menu lines, chosen as `id` and their scope (Rust).
+    pure callback add-lines(list: [AddChoice], level: int, id: string) -> [MenuChoice];
+    in property <bool> open;
+    // The entry just added (its id), lit for a moment so the eye finds
+    // it; Rust clears it soon after. Empty for none.
+    in property <string> added-id;
+    // Its row, brought into view at once; -1 for none.
+    in property <int> added-row: -1;
+    // "Live", for screen readers on the live entry.
+    in property <string> live-text;
+    // The service's name, or "Unsaved service" until it has a file.
+    in property <string> title;
+    in property <bool> saved;
+    // It has a file, and changes since it was saved: the mark after its
+    // name, with `changed-text` as its tooltip.
+    in property <bool> changed;
+    in property <string> changed-text;
+    // It was recovered after Opal stopped unexpectedly: an info bar that
+    // can be dismissed.
+    in property <bool> recovered;
+    in property <string> recovered-text;
+    // The service's themes dialog.
+    in-out property <bool> themes-open;
+    in property <string> themes-heading;
+    in property <[ServiceRow]> rows;
+    // What the list says with nothing in it.
+    in property <string> empty-text;
+    // Whether some entry has a duration, so there are planned starts to
+    // show; until then every start would read 0:00.
+    in property <bool> times-available;
+    // The clock button: planned starts show (a setting on this computer).
+    in property <bool> times-on: true;
+    in property <string> times-text;
+    // Whether rows show their planned start.
+    out property <bool> times-shown: root.times-available && root.times-on;
+    // Undo and redo, as Edit › Undo has them.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <string> undo-text;
+    in property <string> redo-text;
+    // The row the keys are on (an entry, or one of its slides); the
+    // entries chosen are marked on their rows.
+    in-out property <int> selected: -1;
+    // How many entries are chosen, and the remove wording for them.
+    in property <int> chosen-count;
+    in property <string> remove-chosen-text;
+    // Whether every entry that has slides shows them.
+    in property <bool> all-expanded;
+    // The row being renamed, or -1.
+    in-out property <int> renaming: -1;
+    // Whether the list has the keyboard (the slide keys move it, not
+    // Live), and requests from Rust to give it, or give it back.
+    in-out property <bool> has-keys;
+    in-out property <int> keys-requests;
+    in-out property <int> leave-requests;
+    // Opens row `menu-row`'s menu (for screenshots).
+    in-out property <int> menu-requests;
+    in property <int> menu-row: -1;
+    in property <string> preview-text;
+    in property <string> rename-text;
+    in property <string> rename-label;
+    in property <string> edit-text;
+    in property <string> edit-here-text;
+    in property <string> library-words-text;
+    in property <string> own-words-text;
+    in property <string> expand-all-text;
+    in property <string> collapse-all-text;
+    // The selected entry's notes and planned length ("4:00").
+    in property <string> notes;
+    in property <string> length;
+    // The same in seconds; -1 for none yet.
+    in property <int> length-seconds: -1;
+    // Whether the selected entry is an item (not a heading), and its
+    // seconds on each slide when it moves on by itself ("" when it
+    // doesn't), and whether it goes round and round.
+    in property <bool> selected-item;
+    // The selected entry is drawn with a theme, so one can be chosen.
+    in property <bool> selected-themed;
+    in property <string> advance;
+    in property <bool> looped;
+    // Whether the selected entry is a video or sound, and where it starts
+    // and ends ("1:30").
+    // Whether the selected entry's Service item properties dialog is open.
+    in-out property <bool> properties-open;
+    in property <bool> selected-plays;
+    in property <string> start-at;
+    in property <string> end-at;
+    in property <int> start-seconds: -1;
+    in property <int> end-seconds: -1;
+    // The themes to choose from: the usual one first, then the library's.
+    // The theme choices, each starting with the usual theme: for the
+    // service's songs and slides, its Bible passages, and the chosen
+    // entry (the themes for its kind of item, and the one it has).
+    in property <[string]> themes;
+    in property <[string]> bible-themes;
+    in property <[string]> entry-themes;
+    in-out property <int> entry-theme;
+    // The theme the selected entry shows with, and why; empty for none.
+    in property <string> entry-theme-hint;
+    // Why the service's themes aren't used (the theme level); empty
+    // when they are.
+    in property <string> themes-level-hint;
+    in-out property <int> service-theme;
+    in-out property <int> bible-theme;
+    // The transitions: the theme's own first.
+    in property <[string]> transitions;
+    // A Bible passage: its layout style, the default first.
+    in property <bool> selected-passage;
+    // The selected passage's Bible now has other words for its verses:
+    // a quiet hint, and a button that takes them.
+    in property <bool> passage-changed;
+    in property <string> passage-changed-text;
+    in property <string> refresh-passage-text;
+    callback refresh-passage();
+    // Its reference, as typed (Return or leaving the field applies it), and
+    // why the last one typed wasn't read; its Bible and a second one
+    // (the first choice: none).
+    in property <string> reference-label;
+    in-out property <string> passage-reference;
+    in property <string> reference-problem;
+    in property <string> bible-label;
+    in property <string> second-bible-label;
+    in property <[string]> bible-names;
+    in property <[string]> second-bible-names;
+    in-out property <int> passage-bible;
+    in-out property <int> second-bible;
+    callback reference-edited(text: string);
+    callback bible-chosen(index: int);
+    callback second-bible-chosen(index: int);
+    in property <string> passage-layout-label;
+    in property <[string]> passage-layouts;
+    in-out property <int> passage-layout;
+    in-out property <int> transition;
+    in property <string> transition-seconds;
+    // The transition into the entry from the item before: the default
+    // (Settings › Service) first.
+    in property <[string]> item-transitions;
+    in-out property <int> item-transition;
+    in property <string> item-transition-seconds;
+    in property <string> item-transition-label;
+
+    in property <string> new-text;
+    in property <string> save-text;
+    in property <string> open-text;
+    in property <string> actions-label;
+    in property <string> show-text;
+    in property <string> move-up-text;
+    in property <string> move-down-text;
+    in property <string> to-top-text;
+    in property <string> to-bottom-text;
+    in property <string> remove-text;
+    in property <string> notes-label;
+    // The Service item properties dialog: its menu entry ("Properties…"),
+    // its toolbar button's tooltip, title, sections and button.
+    in property <string> properties-text;
+    in property <string> properties-tooltip;
+    in property <string> properties-heading;
+    in property <string> general-heading;
+    in property <string> showing-heading;
+    in property <string> media-heading;
+    in property <string> bible-heading;
+    in property <string> title-label;
+    in property <string> ok-text;
+    // The selected entry's title (clearing the field goes back to its
+    // item's).
+    in property <string> entry-title;
+    // Whether the entry has a title of its own for this service (renamed).
+    in property <bool> own-title;
+    // The selected song's arrangements, each with its order ("Short ·
+    // V1 C B C"), and the one this service shows; empty when it has fewer
+    // than two to choose from.
+    in property <string> arrangement-label;
+    in property <[string]> arrangements;
+    in-out property <int> arrangement;
+    callback arrangement-chosen(index: int);
+    in property <string> length-label;
+    in property <string> length-hint;
+    in property <string> list-label;
+    in property <string> expand-label;
+    in property <string> advance-label;
+    in property <string> seconds-text;
+    in property <string> loop-text;
+    in property <string> themes-text;
+    in property <string> theme-label;
+    in property <string> songs-theme-label;
+    in property <string> bible-theme-label;
+    in property <string> transition-label;
+    in property <string> plays-label;
+    in property <string> plays-to-text;
+    in property <string> time-hint;
+
+    callback new-service();
+    callback undo();
+    callback redo();
+    callback toggle-times();
+    // Chooses a service file and opens it.
+    callback open-service();
+    callback save();
+    callback select(index: int);
+    // A pictured row has come into view: its thumbnail is wanted.
+    callback thumbnail-wanted(index: int);
+    callback activate(index: int);
+    // Shows or hides an entry's slides.
+    callback toggle(index: int);
+    callback move(by: int);
+    callback move-to(end: bool);
+    callback remove();
+    callback notes-edited(text: string);
+    callback length-edited(text: string);
+    callback advance-edited(text: string);
+    callback loop-toggled(looped: bool);
+    callback entry-theme-chosen(index: int);
+    callback service-theme-chosen(index: int);
+    callback bible-theme-chosen(index: int);
+    callback transition-chosen(index: int);
+    callback passage-layout-chosen(index: int);
+    callback transition-seconds-edited(text: string);
+    callback item-transition-chosen(index: int);
+    callback item-transition-seconds-edited(text: string);
+    callback start-edited(text: string);
+    callback end-edited(text: string);
+
+    // Choosing with the pointer: `extend` (Shift) chooses every entry from
+    // the last one chosen; `toggle` (Command or Ctrl) adds or takes one.
+    callback choose(index: int, extend: bool, toggle: bool);
+    // A key pressed while the list has the keyboard, as Slint reports it;
+    // whether the list took it (list keys and typing a title's letter).
+    pure callback list-key(text: string, control: bool, alt: bool, shift: bool, meta: bool) -> bool;
+    // Renaming the entry at row `index`: start, finish with `text` (empty
+    // goes back to its item's title), or leave it as it was.
+    callback rename(index: int);
+    callback renamed(index: int, text: string);
+    callback rename-cancelled();
+    callback preview(index: int);
+    callback edit(index: int);
+    callback edit-here(index: int);
+    callback library-words(index: int);
+    // Opens the Service item properties dialog for the entry at row
+    // `index`; closing it applies anything typed and not yet applied.
+    callback properties(index: int);
+    callback properties-closed();
+    // Cancel: the changes made since the flyout opened are undone.
+    callback properties-cancelled();
+    in property <string> cancel-text;
+    // The entry's own title for this service (empty: its item's again).
+    callback title-edited(text: string);
+    callback expand-all(expand: bool);
+
+    // The + menu: the library's kinds, then a heading and a new loop.
+    in property <string> add-text;
+    in property <[AddChoice]> add-choices;
+    in property <string> heading-text;
+    in property <string> new-loop-text;
+    callback add-chosen(scope: string);
+    // Opens the + menu (for screenshots).
+    in-out property <int> add-requests;
+    callback add-heading();
+    callback new-loop();
+
+    // The service's own title, date and start time (Service properties).
+    in property <string> details-text;
+    callback details();
+    // The Service properties dialog, while open: what each field holds,
+    // its labels and placeholders, and what was wrong with the last OK.
+    in-out property <bool> details-open;
+    in-out property <string> details-title;
+    in-out property <string> details-date;
+    // The service's start time in seconds after midnight; -1 for none.
+    in-out property <int> details-time-seconds: -1;
+    in property <string> date-label;
+    in property <string> date-hint;
+    in property <string> time-label;
+    in property <string> details-problem;
+    callback details-accepted();
+
+    // Clicking an entry previews it (Settings › Service); when it
+    // doesn't, the bottom toolbar has a Preview button.
+    in property <bool> click-previews: true;
+    in property <string> go-live-text;
+
+    // Loops, in the entry menu. The chosen entries can all be in a loop:
+    // "New loop from 3 items", and "Add to loop ›" with the service's
+    // loops (`loops`, by title; `loop-ids` theirs).
+    in property <bool> chosen-can-loop;
+    in property <string> new-loop-from-text;
+    in property <string> add-to-loop-text;
+    in property <[string]> loops;
+    callback new-loop-from-chosen();
+    callback add-to-loop(index: int);
+    // A loop only in this service: kept in the library. A library loop:
+    // edited there, for this service only, or back to the library's.
+    in property <string> save-loop-text;
+    in property <string> edit-loop-text;
+    in property <string> library-loop-text;
+    callback save-loop(index: int);
+}
+
+component EntryRow inherits Rectangle {
+    in property <ServiceRow> entry;
+    in property <int> index;
+    in property <bool> selected;
+    // Whether the list has the keyboard, so the keys' row shows a ring.
+    in property <bool> has-keys;
+    // Asks the list to bring this row into view (it was just added, or
+    // the keys moved to it).
+    callback reveal();
+    // The pointer went down on the row: the list takes the keyboard.
+    callback pressed();
+    // A plain press on an entry already chosen with others waits for the
+    // click, so the others can be dragged along.
+    property <bool> choose-on-click;
+    property <bool> renaming: ServiceModel.renaming == index && !entry.slide;
+    // Asks the list to open the entry menu at `position` (in the row).
+    callback open-menu(position: Point);
+
+    // Just added: lit at once while Rust holds `added-id`, then faded (see
+    // Motion). A binding, not a `changed` handler, so it lights when a row
+    // already shown takes the new entry too.
+    property <bool> is-added: !entry.slide && entry.id != "" && entry.id == ServiceModel.added-id;
+
+    // Rust sets the height (and each row's place) so a drop's line can be
+    // drawn between any two rows.
+    height: entry.height;
+    border-radius: FluentTheme.control-radius;
+    // A theme dropped here goes on this entry.
+    property <bool> theme-target: drop.has-drag && (DragModel.theme-row == index || DragModel.loop-row == index || DragModel.background-row == index);
+    background: theme-target ? FluentTheme.drop-fill : selected || entry.chosen ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    border-width: theme-target ? 1px : 0;
+    border-color: FluentTheme.accent;
+    opacity: drag.dragging ? 0.45 : 1;
+    accessible-role: list-item;
+    accessible-label: entry.loop-item ? entry.title + ", " + entry.time : entry.slide && entry.section != "" ? entry.section + ", " + entry.title : entry.title;
+    accessible-description: (entry.problem != "" ? (entry.problem-error ? InfoBarText.error : InfoBarText.warning) + ": " + entry.problem + " " : "") + (entry.live || entry.playing ? (entry.detail != "" ? ServiceModel.live-text + ", " + entry.detail : ServiceModel.live-text) : entry.detail);
+    accessible-item-selected: selected || entry.chosen;
+    accessible-item-index: index;
+    accessible-action-default => {
+        ServiceModel.activate(index);
+    }
+
+    // Keeps the others chosen when the menu is for one of them.
+    function show-menu(position: Point) {
+        if !entry.chosen || entry.slide {
+            ServiceModel.select(index);
+        }
+        root.open-menu(position);
+    }
+
+    // A drop on the upper half goes before this entry, on the lower half
+    // (or on one of its slides) after it. On the middle of an entry a loop
+    // can show, it makes a loop with it (or joins it, for a loop).
+    drop := DropArea {
+        can-drop(event) => {
+            DragModel.track(event.data, { x: self.absolute-position.x + event.position.x, y: self.absolute-position.y + event.position.y });
+            // A theme goes on the entry under the pointer (not a heading).
+            if DragModel.info.theme {
+                DragModel.gap = -1;
+                DragModel.theme-row = !entry.slide && entry.kind >= 0 ? index : -1;
+                return DragModel.theme-row >= 0 ? DragAction.copy : DragAction.none;
+            }
+            if !DragModel.info.service {
+                DragModel.gap = -1;
+                DragModel.clear-loop();
+                return DragAction.none;
+            }
+            // A picture, video or live feed over the middle of an entry
+            // that takes it: its background. The top and bottom quarters
+            // still put it in the service.
+            if DragModel.info.background && entry.background && event.position.y >= root.height / 4 && event.position.y <= root.height * 3 / 4 {
+                DragModel.gap = -1;
+                DragModel.clear-loop();
+                DragModel.background-row = index;
+                return DragAction.copy;
+            }
+            DragModel.background-row = -1;
+            // The middle of an entry that a loop can take: a loop of the
+            // two, or into the loop.
+            if !entry.slide && !entry.loop-item && DragModel.try-loop(event.data, index, event.position.y, root.height) {
+                return DragModel.info.entry ? DragAction.move : DragAction.copy;
+            }
+            DragModel.gap = !entry.slide && event.position.y < root.height / 2 ? index : entry.next-gap;
+            DragModel.info.entry ? DragAction.move : DragAction.copy
+        }
+        dropped(event) => {
+            if DragModel.background-row >= 0 {
+                DragModel.dropped(event.data, "background", DragModel.background-row);
+            } else if DragModel.loop-row >= 0 {
+                DragModel.dropped(event.data, "loop", DragModel.loop-row);
+            } else if DragModel.theme-row >= 0 {
+                DragModel.dropped(event.data, "theme", DragModel.theme-row);
+            } else if DragModel.gap >= 0 {
+                DragModel.dropped(event.data, "service", DragModel.gap);
+            }
+            DragModel.finish();
+            event.proposed-action
+        }
+    }
+
+    // The highlight on an entry just added.
+    Rectangle {
+        border-radius: FluentTheme.control-radius;
+        background: FluentTheme.drop-fill;
+        opacity: root.is-added ? 1 : 0;
+        animate opacity {
+            duration: root.is-added ? 0ms : Motion.highlight-fade;
+            easing: ease;
+        }
+    }
+
+    // The live entry.
+    if entry.live: Rectangle {
+        x: 2px;
+        y: (parent.height - 16px) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: OpalColours.on-air;
+    }
+
+    // Entries and headings drag to another place, or onto Preview or Live;
+    // slides stay put.
+    drag := DragArea {
+        enabled: !entry.slide;
+        allow-move: true;
+        allow-copy: true;
+        data: DragModel.entry-data(entry.id);
+        drag-finished(action) => {
+            DragModel.finish();
+        }
+
+        touch := TouchArea {
+            clicked => {
+                if root.choose-on-click {
+                    root.choose-on-click = false;
+                    ServiceModel.select(index);
+                }
+            }
+            double-clicked => {
+                ServiceModel.preview(index);
+            }
+            pointer-event(event) => {
+                if event.kind != PointerEventKind.down {
+                    return;
+                }
+                root.pressed();
+                if event.button == PointerEventButton.right {
+                    root.show-menu({ x: self.mouse-x, y: self.mouse-y });
+                } else if event.button == PointerEventButton.left {
+                    root.choose-on-click = false;
+                    if event.modifiers.shift || event.modifiers.control {
+                        ServiceModel.choose(index, event.modifiers.shift, event.modifiers.control);
+                    } else if entry.chosen && !entry.slide && ServiceModel.chosen-count > 1 {
+                        root.choose-on-click = true;
+                    } else {
+                        ServiceModel.select(index);
+                    }
+                }
+            }
+        }
+    }
+
+    if !entry.slide: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        spacing: 8px;
+
+        // Right-aligned, with digits of one width, so the minutes line
+        // up. Only once something has a planned length: until then every
+        // start would read 0:00, and the titles take the room.
+        if ServiceModel.times-shown: ClockText {
+            width: 40px;
+            seconds: entry.start-seconds;
+            alignment: right;
+            text-color: FluentTheme.text-muted;
+            // Quieter than the titles: small, and a little faded.
+            font-size: 11px;
+            opacity: 0.8;
+        }
+
+        // Shows or hides the entry's slides: a chevron that turns to
+        // point down when they show, in a 24 px target.
+        Rectangle {
+            width: 24px;
+            if entry.expandable: Rectangle {
+                y: (parent.height - 24px) / 2;
+                width: 24px;
+                height: 24px;
+                border-radius: FluentTheme.control-radius;
+                background: expander.has-hover ? FluentTheme.tab-hover : transparent;
+                animate background { duration: Motion.hover; easing: ease; }
+                accessible-role: button;
+                accessible-label: ServiceModel.expand-label;
+                accessible-expanded: entry.expanded;
+                accessible-action-default => {
+                    ServiceModel.toggle(index);
+                }
+                Image {
+                    source: Icons.chevron-down;
+                    colorize: FluentTheme.text-muted;
+                    width: 12px;
+                    height: 12px;
+                    transform-rotation: entry.expanded ? 0deg : -90deg;
+                    animate transform-rotation {
+                        duration: Motion.move ? 150ms : 0ms;
+                        easing: cubic-bezier(0, 0, 0, 1);
+                    }
+                }
+
+                expander := TouchArea {
+                    clicked => {
+                        ServiceModel.toggle(index);
+                    }
+                }
+            }
+        }
+
+        // The kind's icon, in its colour; a picture's, video's or
+        // presentation's thumbnail instead, in a slot as wide, so the
+        // titles line up.
+        if entry.kind >= 0: Rectangle {
+            width: ServiceMetrics.thumbnail-width;
+            if !entry.pictured || entry.no-picture: Image {
+                x: 0;
+                source: Icons.kind(entry.kind);
+                colorize: KindColours.of(entry.kind);
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: none;
+            }
+            if entry.pictured && !entry.no-picture: Thumbnail {
+                y: (parent.height - self.height) / 2;
+                width: ServiceMetrics.thumbnail-width;
+                height: ServiceMetrics.thumbnail-height;
+                source: entry.thumbnail;
+                label: entry.title;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            if !root.renaming: HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                // As wide as its words, so the pencil sits just after.
+                Text {
+                    horizontal-stretch: 1;
+                    max-width: self.preferred-width;
+                    text: entry.title;
+                    color: entry.heading ? FluentTheme.text-muted : FluentTheme.text;
+                    font-size: entry.heading ? TypeScale.caption : TypeScale.body-compact;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+
+                // Something wrong with it (its item or file gone, its
+                // Bible or theme missing): the message is in its tooltip.
+                if entry.problem != "": ProblemMark {
+                    y: (parent.height - self.height) / 2;
+                    text: entry.problem;
+                    error: entry.problem-error;
+                }
+
+                // Words of its own for this service: a pencil after the
+                // title (the detail line says so in words too).
+                if entry.own-words: Image {
+                    source: Icons.edit;
+                    colorize: FluentTheme.accent;
+                    width: 12px;
+                    height: 12px;
+                    y: (parent.height - self.height) / 2;
+                    accessible-role: none;
+                }
+            }
+
+            if !entry.heading && !root.renaming && entry.detail != "": Text {
+                text: entry.detail;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+        }
+
+        // Always in place, so the title never moves and the button keeps
+        // the pointer: it shows on the chosen row, a row under the pointer
+        // (the button's own hover counts, as it covers the row's), or with
+        // the keyboard on it.
+        VerticalLayout {
+            alignment: center;
+            more := IconButton {
+                property <bool> shown: selected || touch.has-hover || self.has-hover || self.has-focus;
+                icon: Icons.more;
+                text: ServiceModel.actions-label;
+                opacity: self.shown ? 1 : 0;
+                animate opacity { duration: Motion.reduce ? 0ms : Motion.hover; easing: ease; }
+                clicked => {
+                    root.show-menu({ x: root.width - 30px, y: root.height });
+                }
+            }
+        }
+    }
+
+    // One of a loop's items, under the loop: its kind's icon (or its
+    // picture), its title and its time on screen. The item showing live
+    // is marked in the live colour, as the live entry is.
+    if entry.loop-item: HorizontalLayout {
+        // Under the entry's icon.
+        padding-left: ServiceModel.times-shown ? 84px : 36px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        Rectangle {
+            width: ServiceMetrics.thumbnail-width;
+            if !entry.pictured || entry.no-picture: Image {
+                x: 0;
+                source: Icons.kind(entry.kind);
+                colorize: entry.problem != "" ? FluentTheme.text-faint : KindColours.of(entry.kind);
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: none;
+            }
+            if entry.pictured && !entry.no-picture: Thumbnail {
+                y: (parent.height - self.height) / 2;
+                width: ServiceMetrics.thumbnail-width;
+                height: ServiceMetrics.thumbnail-height;
+                source: entry.thumbnail;
+                label: entry.title;
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            alignment: start;
+            Text {
+                horizontal-stretch: 1;
+                max-width: self.preferred-width;
+                text: entry.title;
+                color: entry.playing ? OpalColours.on-air : entry.problem != "" ? FluentTheme.text-muted : FluentTheme.text;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            if entry.problem != "": ProblemMark {
+                y: (parent.height - self.height) / 2;
+                text: entry.problem;
+                error: entry.problem-error;
+            }
+        }
+
+        Text {
+            text: entry.time;
+            color: entry.playing ? OpalColours.on-air : FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            accessible-role: none;
+        }
+    }
+
+    // The item showing live, in a loop: a bar like the live entry's.
+    if entry.loop-item && entry.playing: Rectangle {
+        x: 2px;
+        y: (parent.height - 12px) / 2;
+        width: 3px;
+        height: 12px;
+        border-radius: 1.5px;
+        background: OpalColours.on-air;
+    }
+
+    // A slide of the entry above, on one line: its label in a column as
+    // wide as the entry's widest, so the words line up, then its words.
+    // The section's colour is the bar at the left; the label stays in
+    // the text colours, since coloured text this small is hard to read.
+    if entry.slide && !entry.loop-item: HorizontalLayout {
+        // Under the entry's icon.
+        padding-left: ServiceModel.times-shown ? 84px : 36px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        if entry.section-colour >= 0: Rectangle {
+            width: 3px;
+            background: SectionColours.of(entry.section-colour);
+        }
+
+        Rectangle {
+            width: max(24px, widest.preferred-width);
+            widest := Text {
+                visible: false;
+                text: entry.tags;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+                accessible-role: none;
+            }
+
+            Text {
+                width: 100%;
+                text: entry.tag;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+
+        // A presentation's slide: its picture.
+        if entry.pictured: Thumbnail {
+            y: (parent.height - self.height) / 2;
+            width: ServiceMetrics.thumbnail-width;
+            height: ServiceMetrics.thumbnail-height;
+            source: entry.thumbnail;
+            no-picture: entry.no-picture;
+            label: entry.title;
+        }
+
+        if !entry.marked: Text {
+            horizontal-stretch: 1;
+            text: entry.title;
+            color: FluentTheme.text;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        if entry.marked: StyledText {
+            horizontal-stretch: 1;
+            text: FluentTheme.dark ? entry.styled-dark : entry.styled;
+            default-color: FluentTheme.text;
+            default-font-size: TypeScale.caption;
+            vertical-alignment: center;
+            max-lines: 1;
+            accessible-role: none;
+        }
+    }
+
+    // The whole note, while the pointer rests on the entry.
+    if entry.notes != "" && !entry.slide: Tooltip {
+        text: @markdown("\{entry.notes}");
+    }
+
+    // The row the keys are on, while the list has the keyboard.
+    FocusRing {
+        width: parent.width;
+        height: parent.height;
+        outset: 0px;
+        shown: root.has-keys && root.selected && !root.renaming;
+    }
+
+    // What dropping here does, while it would make a loop.
+    LoopHint {
+        width: parent.width;
+        height: parent.height;
+        shown: drop.has-drag && (DragModel.loop-row == index || DragModel.background-row == index);
+    }
+}
+
+export component ServicePanel inherits Rectangle {
+    background: FluentTheme.panel;
+    // Rust asks for the keyboard to come to the list (after renaming, or
+    // for a screenshot).
+    property <int> keys-requests: ServiceModel.keys-requests;
+    changed keys-requests => {
+        list-keys.focus();
+    }
+    // The recovered bar, once dismissed, stays away until another
+    // service is recovered.
+    property <bool> recovered-dismissed;
+    property <bool> recovered: ServiceModel.recovered;
+    changed recovered => {
+        if !root.recovered {
+            root.recovered-dismissed = false;
+        }
+    }
+
+    // Where the insertion line goes: the top of row `gap`, or under the
+    // last row. Not next to an entry being dragged, which would stay put.
+    property <bool> line-shown: DragModel.active && DragModel.gap >= 0 && !(DragModel.info.entry && (DragModel.gap == DragModel.info.from || DragModel.gap == DragModel.info.to));
+    property <length> line-y: DragModel.gap >= 0 && DragModel.gap < ServiceModel.rows.length ? ServiceModel.rows[DragModel.gap].top : ServiceModel.rows.length > 0 ? ServiceModel.rows[ServiceModel.rows.length - 1].top + ServiceModel.rows[ServiceModel.rows.length - 1].height + 1px : 0;
+
+    // The row the entry menu is open for, and its entry.
+    property <int> menu-row: -1;
+    property <ServiceRow> menu-entry: ServiceModel.rows[root.menu-row];
+
+    // Where row `row` is in the panel, for menus and the rename field.
+    function row-y(row: int) -> length {
+        list-drop.absolute-position.y - root.absolute-position.y + entries.content-y + ServiceModel.rows[row].top
+    }
+
+    // Opens the entry menu for row `row` at `position` in the panel.
+    // A moment after the row is chosen, so it is drawn chosen before the
+    // menu opens: a menu the system draws holds the window still.
+    function show-entry-menu(row: int, position: Point) {
+        root.menu-row = row;
+        root.menu-at = position;
+        entry-menu-timer.running = true;
+    }
+    property <Point> menu-at;
+    entry-menu-timer := Timer {
+        interval: Motion.menu-delay;
+        running: false;
+        triggered => {
+            self.running = false;
+            entry-menu.open(root.menu-at);
+        }
+    }
+
+    // A request from Rust to open the + menu (screenshots).
+    property <int> add-requests: ServiceModel.add-requests;
+    changed add-requests => {
+        add-menu.open({ x: 110px, y: 40px });
+    }
+
+    // A request from Rust to open row `menu-row`'s menu (screenshots).
+    property <int> menu-requests: ServiceModel.menu-requests;
+    changed menu-requests => {
+        root.show-entry-menu(ServiceModel.menu-row, {
+            x: 120px,
+            y: root.row-y(ServiceModel.menu-row) + ServiceModel.rows[ServiceModel.menu-row].height,
+        });
+    }
+
+    // Keeps the keys' row in view, at once.
+    function reveal-row(row: int) {
+        if row < 0 || row >= ServiceModel.rows.length {
+            return;
+        }
+        let top = ServiceModel.rows[row].top;
+        let bottom = top + ServiceModel.rows[row].height;
+        if top + entries.content-y < 0 {
+            entries.content-y = -top;
+        } else if bottom + entries.content-y > entries.visible-height {
+            entries.content-y = entries.visible-height - bottom;
+        }
+    }
+    // An entry just added comes into view, at once.
+    property <int> added-row: ServiceModel.added-row;
+    changed added-row => {
+        root.reveal-row(root.added-row);
+    }
+    property <int> keys-row: ServiceModel.selected;
+    changed keys-row => {
+        root.reveal-row(root.keys-row);
+    }
+
+    // Renaming starts: the field takes the title, all chosen, and the
+    // keyboard. Losing the keyboard keeps what was typed.
+    property <int> renaming: ServiceModel.renaming;
+    changed renaming => {
+        if root.renaming >= 0 {
+            root.reveal-row(root.renaming);
+            rename-field.text = ServiceModel.rows[root.renaming].title;
+            rename-field.focus();
+            rename-field.select-all();
+        }
+    }
+    property <bool> rename-focused: rename-field.has-focus;
+    changed rename-focused => {
+        if !root.rename-focused && ServiceModel.renaming >= 0 {
+            ServiceModel.renamed(ServiceModel.renaming, rename-field.text);
+        }
+    }
+
+    // The + menu: a library kind opens the search limited to it; then a
+    // heading, and a loop only in this service.
+    add-menu := ChoiceMenu {
+        choices: Menus.join([
+            ServiceModel.add-lines(ServiceModel.add-choices, 0, "add:"),
+            [
+                { separator: true },
+                { id: "heading", text: ServiceModel.heading-text },
+                { id: "new-loop", text: ServiceModel.new-loop-text, icon: MenuIcons.repeat },
+            ],
+        ]);
+        chosen(id) => {
+            if id.starts-with("add:") {
+                ServiceModel.add-chosen(id.replace-all("add:", ""));
+            } else if id == "heading" {
+                ServiceModel.add-heading();
+            } else if id == "new-loop" {
+                ServiceModel.new-loop();
+            }
+        }
+    }
+
+    // The entry menu, for the row it was opened on (right-click, the
+    // ⋯ button, or the Menu key).
+    entry-menu := ChoiceMenu {
+        choices: Menus.join([
+            [
+                { id: "preview", text: ServiceModel.preview-text, icon: MenuIcons.preview, disabled: root.menu-entry.heading },
+                { id: "show", text: ServiceModel.show-text, icon: MenuIcons.live, disabled: root.menu-entry.heading },
+                { separator: true },
+                { id: "rename", text: ServiceModel.rename-text },
+                // Songs, custom slides and library loops: the library's, or
+                // this service's own copy. A loop only in this service is
+                // edited where it is.
+                { id: "edit", text: ServiceModel.edit-text, icon: MenuIcons.edit, hidden: !(root.menu-entry.kind == 0 || root.menu-entry.kind == 1 || root.menu-entry.loop-kind == 2) },
+                { id: "edit-loop", text: ServiceModel.edit-loop-text, icon: MenuIcons.edit, hidden: root.menu-entry.loop-kind != 1 },
+                { id: "edit-here", text: ServiceModel.edit-here-text, hidden: !(root.menu-entry.kind == 0 || root.menu-entry.kind == 1 || root.menu-entry.loop-kind == 2) },
+                { id: "library-words", text: root.menu-entry.loop-kind == 2 ? ServiceModel.library-loop-text : ServiceModel.library-words-text, hidden: !root.menu-entry.own-words },
+                // Loops: several items chosen make one, or go into one the
+                // service has; a loop only in this service can be kept in the
+                // library.
+                { separator: true, hidden: !ServiceModel.chosen-can-loop && root.menu-entry.loop-kind != 1 },
+                { id: "new-loop", text: ServiceModel.new-loop-from-text, icon: MenuIcons.repeat, hidden: !(ServiceModel.chosen-can-loop && ServiceModel.chosen-count > 1 && root.menu-entry.chosen) },
+                { id: "loop", text: ServiceModel.add-to-loop-text, disabled: ServiceModel.loops.length == 0, hidden: !(ServiceModel.chosen-can-loop && (root.menu-entry.chosen || root.menu-entry.can-loop)) },
+            ],
+            Menus.list(ServiceModel.loops, 1, "loop:"),
+            [
+                { id: "save-loop", text: ServiceModel.save-loop-text, hidden: root.menu-entry.loop-kind != 1 },
+                { separator: true },
+                { id: "remove", text: ServiceModel.chosen-count > 1 && root.menu-entry.chosen ? ServiceModel.remove-chosen-text : ServiceModel.remove-text, icon: MenuIcons.delete },
+                { separator: true },
+                { id: "properties", text: ServiceModel.properties-text, icon: MenuIcons.properties },
+            ],
+        ]);
+        chosen(id) => {
+            if id == "preview" {
+                ServiceModel.preview(root.menu-row);
+            } else if id == "show" {
+                ServiceModel.activate(root.menu-row);
+            } else if id == "rename" {
+                ServiceModel.rename(root.menu-row);
+            } else if id == "edit" {
+                ServiceModel.edit(root.menu-row);
+            } else if id == "edit-loop" || id == "edit-here" {
+                ServiceModel.edit-here(root.menu-row);
+            } else if id == "library-words" {
+                ServiceModel.library-words(root.menu-row);
+            } else if id == "new-loop" {
+                ServiceModel.new-loop-from-chosen();
+            } else if id.starts-with("loop:") {
+                ServiceModel.add-to-loop(id.replace-all("loop:", "").to-float());
+            } else if id == "save-loop" {
+                ServiceModel.save-loop(root.menu-row);
+            } else if id == "remove" {
+                ServiceModel.remove();
+            } else if id == "properties" {
+                ServiceModel.properties(root.menu-row);
+            }
+        }
+    }
+
+    // Always there: there is always a service, new and unsaved at first.
+    VerticalLayout {
+        Toolbar {
+            IconButton {
+                icon: Icons.new;
+                text: ServiceModel.new-text;
+                clicked => {
+                    ServiceModel.new-service();
+                }
+            }
+
+            IconButton {
+                icon: Icons.open;
+                text: ServiceModel.open-text;
+                clicked => {
+                    ServiceModel.open-service();
+                }
+            }
+
+            IconButton {
+                icon: Icons.save;
+                text: ServiceModel.save-text;
+                enabled: !ServiceModel.saved;
+                clicked => {
+                    ServiceModel.save();
+                }
+            }
+
+            ToolbarSeparator { }
+
+            // Adds to the service: opens the menu under the button.
+            add-button := IconButton {
+                icon: Icons.add;
+                text: ServiceModel.add-text;
+                clicked => {
+                    add-menu.open({
+                        x: self.absolute-position.x - root.absolute-position.x,
+                        y: self.absolute-position.y - root.absolute-position.y + self.height,
+                    });
+                }
+            }
+
+            IconButton {
+                icon: Icons.undo;
+                text: ServiceModel.undo-text;
+                enabled: ServiceModel.can-undo;
+                clicked => {
+                    ServiceModel.undo();
+                }
+            }
+
+            IconButton {
+                icon: Icons.redo;
+                text: ServiceModel.redo-text;
+                enabled: ServiceModel.can-redo;
+                clicked => {
+                    ServiceModel.redo();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // Shows or hides the planned starts; with no durations yet,
+            // there are none to show.
+            IconButton {
+                icon: Icons.clock;
+                text: ServiceModel.times-text;
+                checked: ServiceModel.times-on && ServiceModel.times-available;
+                enabled: ServiceModel.times-available;
+                clicked => {
+                    ServiceModel.toggle-times();
+                }
+            }
+
+            IconButton {
+                icon: Icons.themes;
+                text: ServiceModel.themes-text;
+                clicked => {
+                    ServiceModel.themes-open = true;
+                }
+            }
+
+            // Narrow, it gives way: double-clicking the title, and File ›
+            // Service properties…, do the same.
+            if root.width >= 330px: IconButton {
+                icon: Icons.calendar;
+                text: ServiceModel.details-text;
+                clicked => {
+                    ServiceModel.details();
+                }
+            }
+        }
+
+        // The service's name, and a mark after it while it has changes
+        // that aren't saved.
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            alignment: start;
+            // A double-click opens Service properties.
+            Text {
+                horizontal-stretch: 1;
+                max-width: self.preferred-width;
+                text: ServiceModel.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                overflow: elide;
+                TouchArea {
+                    double-clicked => {
+                        ServiceModel.details();
+                    }
+                }
+            }
+
+            // As tall as the name's line; the mark sits level with the
+            // middle of its capitals, a little above the line's middle
+            // (which allows for descenders).
+            if ServiceModel.changed: Rectangle {
+                width: 14px;
+                accessible-role: AccessibleRole.text;
+                accessible-label: ServiceModel.changed-text;
+                Image {
+                    source: Icons.unsaved;
+                    colorize: FluentTheme.text-muted;
+                    width: 12px;
+                    height: 12px;
+                    y: (parent.height - self.height) / 2 - 1.5px;
+                    accessible-role: none;
+                }
+
+                Tooltip {
+                    text: @markdown("\{ServiceModel.changed-text}");
+                }
+            }
+        }
+
+        if ServiceModel.recovered && !root.recovered-dismissed: HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: 8px;
+            InfoBar {
+                text: ServiceModel.recovered-text;
+                dismissible: true;
+                dismissed => {
+                    root.recovered-dismissed = true;
+                }
+            }
+        }
+
+        // Below the last entry, a drop goes at the end.
+        list-drop := DropArea {
+            vertical-stretch: 1;
+            can-drop(event) => {
+                DragModel.track(event.data, { x: self.absolute-position.x + event.position.x, y: self.absolute-position.y + event.position.y });
+                DragModel.clear-loop();
+                if !DragModel.info.service {
+                    DragModel.gap = -1;
+                    return DragAction.none;
+                }
+                DragModel.gap = ServiceModel.rows.length;
+                DragModel.info.entry ? DragAction.move : DragAction.copy
+            }
+            dropped(event) => {
+                DragModel.dropped(event.data, "service", ServiceModel.rows.length);
+                DragModel.finish();
+                event.proposed-action
+            }
+
+            // The list's keys (see `list.*` in Settings › Shortcuts), and
+            // typing a title's first letter. What it doesn't take goes on
+            // to the window's shortcuts.
+            list-keys := FocusScope {
+                width: parent.width;
+                height: parent.height;
+                changed has-focus => {
+                    ServiceModel.has-keys = self.has-focus;
+                    LiveModel.keys-elsewhere = self.has-focus;
+                }
+                key-pressed(event) => {
+                    if ServiceModel.list-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
+                        return accept;
+                    }
+                    reject
+                }
+
+                if ServiceModel.rows.length == 0: EmptyState {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: Icons.service;
+                    title: ServiceModel.empty-text;
+                }
+
+                entries := ScrollView {
+                    width: parent.width;
+                    height: parent.height;
+                    accessible-role: list;
+                    accessible-label: ServiceModel.list-label;
+                    VerticalLayout {
+                        padding-left: 4px;
+                        padding-right: FluentTheme.scroll-gutter;
+                        spacing: 1px;
+                        for entry[i] in ServiceModel.rows: EntryRow {
+                            entry: entry;
+                            index: i;
+                            // Only rows that can be seen ask for their
+                            // thumbnails.
+                            property <bool> on-screen: self.y + self.height >= -entries.content-y && self.y <= -entries.content-y + entries.visible-height;
+                            changed on-screen => {
+                                if self.on-screen && entry.pictured && entry.thumbnail.width == 0 && !entry.no-picture {
+                                    ServiceModel.thumbnail-wanted(i);
+                                }
+                            }
+                            init => {
+                                if self.on-screen && entry.pictured && entry.thumbnail.width == 0 && !entry.no-picture {
+                                    ServiceModel.thumbnail-wanted(i);
+                                }
+                            }
+                            changed entry => {
+                                if self.on-screen && entry.pictured && entry.thumbnail.width == 0 && !entry.no-picture {
+                                    ServiceModel.thumbnail-wanted(i);
+                                }
+                            }
+                            selected: i == ServiceModel.selected;
+                            has-keys: list-keys.has-focus;
+                            pressed => {
+                                list-keys.focus();
+                            }
+                            open-menu(position) => {
+                                root.show-entry-menu(i, {
+                                    x: self.absolute-position.x - root.absolute-position.x + position.x,
+                                    y: self.absolute-position.y - root.absolute-position.y + position.y,
+                                });
+                            }
+                            // At once, never animated.
+                            reveal => {
+                                if self.y + entries.content-y < 0 {
+                                    entries.content-y = -self.y;
+                                } else if self.y + self.height + entries.content-y > entries.visible-height {
+                                    entries.content-y = entries.visible-height - self.y - self.height;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // While the list has the keyboard, its border says so, as
+            // Live's and Preview's do.
+            Rectangle {
+                border-width: list-keys.has-focus ? 2px : 0;
+                border-color: FluentTheme.accent;
+                border-radius: FluentTheme.control-radius;
+            }
+
+            // Renaming, over the entry's title: Return keeps the new
+            // title, Escape the old one, and clicking elsewhere keeps what
+            // was typed; empty goes back to the item's.
+            rename-field := LineEdit {
+                property <int> renaming-row: ServiceModel.renaming;
+                // Over the title: past the times (when shown), the
+                // expander and the icon.
+                property <length> title-x: ServiceModel.times-shown ? 132px : 84px;
+                x: self.title-x;
+                y: self.renaming-row >= 0 ? entries.content-y + ServiceModel.rows[self.renaming-row].top + (ServiceModel.rows[self.renaming-row].height - self.height) / 2 : 0;
+                width: max(80px, parent.width - self.title-x - 44px);
+                height: 30px;
+                visible: self.renaming-row >= 0;
+                enabled: self.renaming-row >= 0;
+                font-size: TypeScale.body-compact;
+                accessible-label: ServiceModel.rename-label;
+                accepted(text) => {
+                    ServiceModel.renamed(self.renaming-row, text);
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        ServiceModel.rename-cancelled();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            // The insertion line, in the gap between two rows.
+            if root.line-shown && entries.content-y + root.line-y >= 0 && entries.content-y + root.line-y <= entries.visible-height: InsertLine {
+                x: 4px;
+                width: parent.width - 18px;
+                y: entries.content-y + root.line-y - 4.5px;
+            }
+
+            // Dragging near the top or bottom scrolls the list.
+            property <length> pointer-y: DragModel.pointer.y - self.absolute-position.y;
+            property <int> scroll-by: DragModel.gap < 0 || self.pointer-y < 0 || self.pointer-y > self.height ? 0 : self.pointer-y < 28px ? -1 : self.pointer-y > self.height - 28px ? 1 : 0;
+            Timer {
+                interval: 16ms;
+                running: DragModel.active && list-drop.scroll-by != 0;
+                triggered => {
+                    entries.content-y = max(min(0px, entries.content-y - list-drop.scroll-by * 6px), entries.visible-height - entries.content-height);
+                }
+            }
+        }
+
+        Toolbar {
+            top-line: true;
+            // Narrow, the moves to the ends and Expand all give way so Go
+            // live stays in view; their shortcuts still work.
+            if root.width >= 300px: IconButton {
+                icon: Icons.move-top;
+                text: ServiceModel.to-top-text;
+                enabled: ServiceModel.selected >= 0;
+                clicked => {
+                    ServiceModel.move-to(false);
+                }
+            }
+
+            IconButton {
+                icon: Icons.move-up;
+                text: ServiceModel.move-up-text;
+                enabled: ServiceModel.selected >= 0;
+                clicked => {
+                    ServiceModel.move(-1);
+                }
+            }
+
+            IconButton {
+                icon: Icons.move-down;
+                text: ServiceModel.move-down-text;
+                enabled: ServiceModel.selected >= 0;
+                clicked => {
+                    ServiceModel.move(1);
+                }
+            }
+
+            if root.width >= 300px: IconButton {
+                icon: Icons.move-bottom;
+                text: ServiceModel.to-bottom-text;
+                enabled: ServiceModel.selected >= 0;
+                clicked => {
+                    ServiceModel.move-to(true);
+                }
+            }
+
+            ToolbarSeparator { }
+
+            IconButton {
+                icon: Icons.remove;
+                text: ServiceModel.remove-text;
+                enabled: ServiceModel.selected >= 0;
+                clicked => {
+                    ServiceModel.remove();
+                }
+            }
+
+            if root.width >= 250px: ToolbarSeparator { }
+
+            // Every entry's slides, shown or hidden at once.
+            if root.width >= 250px: IconButton {
+                icon: ServiceModel.all-expanded ? Icons.collapse-all : Icons.expand-all;
+                text: ServiceModel.all-expanded ? ServiceModel.collapse-all-text : ServiceModel.expand-all-text;
+                enabled: ServiceModel.rows.length > 0;
+                clicked => {
+                    ServiceModel.expand-all(!ServiceModel.all-expanded);
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // The entry's properties.
+            properties-button := IconButton {
+                icon: Icons.properties;
+                text: ServiceModel.properties-tooltip;
+                enabled: ServiceModel.selected >= 0;
+                checked: ServiceModel.properties-open;
+                clicked => {
+                    ServiceModel.properties(ServiceModel.selected);
+                }
+            }
+
+            // Only when a click doesn't preview (Settings › Service).
+            if !ServiceModel.click-previews: IconButton {
+                icon: Icons.preview;
+                text: ServiceModel.preview-text;
+                enabled: ServiceModel.selected >= 0 && ServiceModel.selected-item;
+                clicked => {
+                    ServiceModel.preview(ServiceModel.selected);
+                }
+            }
+
+            // The panel's main action, at its end: the only coloured icon
+            // in the toolbar, so it's found at a glance (grey while it
+            // can't act).
+            IconButton {
+                icon: Icons.live;
+                text: ServiceModel.go-live-text;
+                tint: FluentTheme.accent;
+                enabled: ServiceModel.selected >= 0 && ServiceModel.selected-item;
+                clicked => {
+                    ServiceModel.activate(ServiceModel.selected);
+                }
+            }
+        }
+    }
+}
+
+// A field in the Service item properties dialog whose words apply on
+// Return, on leaving the field, or when the dialog closes (see `dirty`).
+component ApplyField inherits LineEdit {
+    // Typed and not yet applied.
+    in-out property <bool> dirty;
+    callback apply();
+    edited(text) => {
+        root.dirty = true;
+    }
+    accepted(text) => {
+        root.apply();
+    }
+    changed has-focus => {
+        if !self.has-focus {
+            root.apply();
+        }
+    }
+}
+
+// A group in the properties flyout: a quiet heading over its fields.
+component PropertySection inherits VerticalLayout {
+    in property <string> heading;
+    spacing: 8px;
+    accessible-role: groupbox;
+    accessible-label: root.heading;
+
+    // A section with no heading is a tab's whole page.
+    if root.heading != "": Text {
+        text: root.heading;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        font-weight: 600;
+        accessible-role: none;
+    }
+
+    @children
+}
+
+// A label to the left of its field, in a column of its own.
+component PropertyRow inherits HorizontalLayout {
+    in property <string> label;
+    // For a tall field (notes): the label at the top, beside its first
+    // line.
+    in property <bool> top;
+    spacing: 12px;
+    VerticalLayout {
+        width: 112px;
+        alignment: root.top ? LayoutAlignment.start : LayoutAlignment.center;
+        padding-top: root.top ? 8px : 0;
+        Text {
+            text: root.label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+    }
+
+    @children
+}
+
+// A line under a field, lined up with the fields.
+component PropertyNote inherits HorizontalLayout {
+    padding-left: 112px + 12px;
+    @children
+}
+
+// An entry's properties, in a dialog: General first (its title,
+// duration and notes), then what only some entries have (a Bible
+// passage's reference, Bibles and layout style; where a video or sound
+// plays), then its appearance (theme, transition, moving on by itself;
+// for a loop, its time on each slide, the same for all of it).
+//
+// Each change applies as it is made, as one step to undo: choices at
+// once, typed fields on Return or on leaving them, notes a moment after
+// typing stops. OK keeps them, and anything still typed; Cancel, Escape
+// or Escape takes them all back.
+export component ServicePropertiesDialog inherits DialogFrame {
+    label: ServiceModel.properties-heading;
+    max-card-width: 560px;
+    fit: true;
+    // Changes show as they are made; it stays open on a click beside it.
+    dismiss-on-scrim: false;
+    // Escape is Cancel.
+    dismissed => {
+        ServiceModel.properties-cancelled();
+    }
+
+    DialogHeader {
+        title: ServiceModel.properties-heading;
+    }
+
+    // What is typed in each field, and whether it is still to apply.
+    property <string> title-text: ServiceModel.entry-title;
+    property <bool> title-dirty;
+    property <int> length-secs: ServiceModel.length-seconds;
+    property <bool> length-dirty;
+    property <int> start-secs: ServiceModel.start-seconds;
+    property <bool> start-dirty;
+    property <int> end-secs: ServiceModel.end-seconds;
+    property <bool> end-dirty;
+    property <bool> reference-dirty;
+
+    // When the entry changes (an edit arrives, or another entry is
+    // chosen), each field shows it afresh.
+    property <string> entry-title: ServiceModel.entry-title;
+    changed entry-title => {
+        root.title-text = self.entry-title;
+        root.title-dirty = false;
+    }
+    property <int> entry-length: ServiceModel.length-seconds;
+    changed entry-length => {
+        root.length-secs = self.entry-length;
+        root.length-dirty = false;
+    }
+    property <int> entry-start: ServiceModel.start-seconds;
+    changed entry-start => {
+        root.start-secs = self.entry-start;
+        root.start-dirty = false;
+    }
+    property <int> entry-end: ServiceModel.end-seconds;
+    changed entry-end => {
+        root.end-secs = self.entry-end;
+        root.end-dirty = false;
+    }
+
+    function apply-title() {
+        if root.title-dirty {
+            root.title-dirty = false;
+            ServiceModel.title-edited(root.title-text);
+        }
+    }
+    function apply-length() {
+        if root.length-dirty {
+            root.length-dirty = false;
+            ServiceModel.length-edited(root.length-secs < 0 ? "" : ClockFormat.length(root.length-secs));
+        }
+    }
+    function apply-start() {
+        if root.start-dirty {
+            root.start-dirty = false;
+            ServiceModel.start-edited(root.start-secs < 0 ? "" : ClockFormat.length(root.start-secs));
+        }
+    }
+    function apply-end() {
+        if root.end-dirty {
+            root.end-dirty = false;
+            ServiceModel.end-edited(root.end-secs < 0 ? "" : ClockFormat.length(root.end-secs));
+        }
+    }
+    function apply-reference() {
+        if root.reference-dirty {
+            root.reference-dirty = false;
+            ServiceModel.reference-edited(ServiceModel.passage-reference);
+        }
+    }
+
+    // Applies what is still typed, then closes.
+    function close() {
+        root.apply-title();
+        root.apply-length();
+        root.apply-start();
+        root.apply-end();
+        root.apply-reference();
+        ServiceModel.properties-closed();
+    }
+
+    // General and Appearance: the pages of an item's properties. A heading
+    // has no appearance, so it has no tabs.
+    property <int> page: ServiceModel.selected-item ? root.tab : 0;
+    property <int> tab;
+    if ServiceModel.selected-item: HorizontalLayout {
+        padding-left: 24px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        alignment: start;
+        Segmented {
+            width: 240px;
+            items: [ServiceModel.general-heading, ServiceModel.showing-heading];
+            current: root.tab;
+            label: ServiceModel.properties-heading;
+            chosen(index) => {
+                root.tab = index;
+            }
+        }
+    }
+
+    scroll := ScrollView {
+        // As tall as the sections need, up to the window; then it scrolls.
+        preferred-height: sections.preferred-height;
+        min-height: min(sections.preferred-height, 160px);
+        vertical-stretch: 1;
+        sections := VerticalLayout {
+            width: scroll.visible-width;
+            padding: 24px;
+            padding-top: 4px;
+            spacing: 20px;
+
+            if root.page == 0: PropertySection {
+                // A passage's reference is its title, so its Title shows
+                // only once it has one of its own.
+                if !ServiceModel.selected-passage || ServiceModel.own-title: PropertyRow {
+                    label: ServiceModel.title-label;
+                    ApplyField {
+                        horizontal-stretch: 1;
+                        text <=> root.title-text;
+                        dirty <=> root.title-dirty;
+                        accessible-label: ServiceModel.title-label;
+                        apply => {
+                            root.apply-title();
+                        }
+                    }
+                }
+
+                // For this service only: the song's own arrangements.
+                if ServiceModel.arrangements.length > 1: PropertyRow {
+                    label: ServiceModel.arrangement-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.arrangements;
+                        current-index <=> ServiceModel.arrangement;
+                        accessible-label: ServiceModel.arrangement-label;
+                        selected(value) => {
+                            ServiceModel.arrangement-chosen(self.current-index);
+                        }
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.length-label;
+                    TimeField {
+                        seconds: true;
+                        value: max(0, root.length-secs);
+                        empty: root.length-secs < 0;
+                        label: ServiceModel.length-label;
+                        edited(v) => {
+                            root.length-secs = v;
+                            root.length-dirty = true;
+                        }
+                        changed has-focus => {
+                            if !self.has-focus {
+                                root.apply-length();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.notes-label;
+                    top: true;
+                    SpellText {
+                        field: 4;
+                        horizontal-stretch: 1;
+                        height: 72px;
+                        text: ServiceModel.notes;
+                        accessible-label: ServiceModel.notes-label;
+                        edited(text) => {
+                            ServiceModel.notes-edited(text);
+                        }
+                    }
+                }
+            }
+
+            // A Bible passage: its reference, then (as a quiet status)
+            // whether its Bible has changed since, its Bibles, and how its
+            // verses go on the slides.
+            if ServiceModel.selected-passage && root.page == 0: PropertySection {
+                heading: ServiceModel.bible-heading;
+                PropertyRow {
+                    label: ServiceModel.reference-label;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> ServiceModel.passage-reference;
+                        accessible-label: ServiceModel.reference-label;
+                        edited(text) => {
+                            root.reference-dirty = true;
+                        }
+                        accepted(text) => {
+                            root.apply-reference();
+                        }
+                        changed has-focus => {
+                            if !self.has-focus {
+                                root.apply-reference();
+                            }
+                        }
+                    }
+                }
+
+                // Shown when the reference is taken (Return, or leaving
+                // the field), in room kept for a line, so the Bibles below
+                // stay put.
+                PropertyNote {
+                    InfoBar {
+                        horizontal-stretch: 1;
+                        text: ServiceModel.reference-problem;
+                        severity: InfoSeverity.error;
+                        keep-lines: 1;
+                    }
+                }
+
+                // A status, not an instruction: the passage keeps showing
+                // its own words until Refresh takes the Bible's.
+                if ServiceModel.passage-changed: PropertyNote {
+                    InfoBar {
+                        horizontal-stretch: 1;
+                        text: ServiceModel.passage-changed-text;
+                        severity: InfoSeverity.warning;
+                        action-text: ServiceModel.refresh-passage-text;
+                        action => {
+                            ServiceModel.refresh-passage();
+                        }
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.bible-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.bible-names;
+                        current-index <=> ServiceModel.passage-bible;
+                        accessible-label: ServiceModel.bible-label;
+                        selected(value) => {
+                            ServiceModel.bible-chosen(self.current-index);
+                        }
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.second-bible-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.second-bible-names;
+                        current-index <=> ServiceModel.second-bible;
+                        accessible-label: ServiceModel.second-bible-label;
+                        selected(value) => {
+                            ServiceModel.second-bible-chosen(self.current-index);
+                        }
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.passage-layout-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.passage-layouts;
+                        current-index <=> ServiceModel.passage-layout;
+                        accessible-label: ServiceModel.passage-layout-label;
+                        selected(value) => {
+                            ServiceModel.passage-layout-chosen(self.current-index);
+                        }
+                    }
+                }
+            }
+
+            // A video or sound: the part to play.
+            if ServiceModel.selected-plays && root.page == 0: PropertySection {
+                heading: ServiceModel.media-heading;
+                PropertyRow {
+                    label: ServiceModel.plays-label;
+                    TimeField {
+                        seconds: true;
+                        value: max(0, root.start-secs);
+                        empty: root.start-secs < 0;
+                        label: ServiceModel.plays-label;
+                        edited(v) => {
+                            root.start-secs = v;
+                            root.start-dirty = true;
+                        }
+                        changed has-focus => {
+                            if !self.has-focus {
+                                root.apply-start();
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: ServiceModel.plays-to-text;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body;
+                        vertical-alignment: center;
+                    }
+
+                    TimeField {
+                        seconds: true;
+                        value: max(0, root.end-secs);
+                        empty: root.end-secs < 0;
+                        label: ServiceModel.plays-to-text;
+                        edited(v) => {
+                            root.end-secs = v;
+                            root.end-dirty = true;
+                        }
+                        changed has-focus => {
+                            if !self.has-focus {
+                                root.apply-end();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            // How it shows: its theme and transition, and moving on by
+            // itself. Not for headings, which show nothing.
+            if ServiceModel.selected-item && root.page == 1: PropertySection {
+                // Not for what shows as it is (pictures, videos, web pages,
+                // feeds and presentations made in other apps).
+                if ServiceModel.selected-themed: PropertyRow {
+                    label: ServiceModel.theme-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.entry-themes;
+                        current-index <=> ServiceModel.entry-theme;
+                        accessible-label: ServiceModel.theme-label;
+                        accessible-description: ServiceModel.entry-theme-hint;
+                        selected(value) => {
+                            ServiceModel.entry-theme-chosen(self.current-index);
+                        }
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.transition-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.transitions;
+                        current-index <=> ServiceModel.transition;
+                        accessible-label: ServiceModel.transition-label;
+                        selected(value) => {
+                            ServiceModel.transition-chosen(self.current-index);
+                        }
+                    }
+
+                    // Empty for the theme's own length.
+                    NumberField {
+                        field-width: 48px;
+                        enabled: ServiceModel.transition > 1;
+                        value: ServiceModel.transition-seconds.is-float() ? ServiceModel.transition-seconds.to-float() : 0;
+                        empty: !ServiceModel.transition-seconds.is-float();
+                        can-clear: true;
+                        minimum: 0.1;
+                        maximum: 10;
+                        step: 0.1;
+                        decimals: 1;
+                        unit: ServiceModel.seconds-text;
+                        label: ServiceModel.transition-label;
+                        edited(v) => {
+                            ServiceModel.transition-seconds-edited(v.to-fixed(1));
+                        }
+                        cleared => {
+                            ServiceModel.transition-seconds-edited("");
+                        }
+                    }
+                }
+
+                // How it comes in when it replaces the item before it live.
+                PropertyRow {
+                    label: ServiceModel.item-transition-label;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ServiceModel.item-transitions;
+                        current-index <=> ServiceModel.item-transition;
+                        accessible-label: ServiceModel.item-transition-label;
+                        selected(value) => {
+                            ServiceModel.item-transition-chosen(self.current-index);
+                        }
+                    }
+
+                    // Empty for the default length.
+                    NumberField {
+                        field-width: 48px;
+                        enabled: ServiceModel.item-transition > 1;
+                        value: ServiceModel.item-transition-seconds.is-float() ? ServiceModel.item-transition-seconds.to-float() : 0;
+                        empty: !ServiceModel.item-transition-seconds.is-float();
+                        can-clear: true;
+                        minimum: 0.1;
+                        maximum: 10;
+                        step: 0.1;
+                        decimals: 1;
+                        unit: ServiceModel.seconds-text;
+                        label: ServiceModel.item-transition-label;
+                        edited(v) => {
+                            ServiceModel.item-transition-seconds-edited(v.to-fixed(1));
+                        }
+                        cleared => {
+                            ServiceModel.item-transition-seconds-edited("");
+                        }
+                    }
+                }
+
+                PropertyRow {
+                    label: ServiceModel.advance-label;
+                    // Empty for not moving on by itself.
+                    NumberField {
+                        field-width: 48px;
+                        value: ServiceModel.advance.is-float() ? ServiceModel.advance.to-float() : 0;
+                        empty: !ServiceModel.advance.is-float();
+                        can-clear: true;
+                        minimum: 0.5;
+                        maximum: 3600;
+                        step: 0.1;
+                        decimals: 1;
+                        unit: ServiceModel.seconds-text;
+                        label: ServiceModel.advance-label;
+                        edited(v) => {
+                            ServiceModel.advance-edited(v.to-fixed(1));
+                        }
+                        cleared => {
+                            ServiceModel.advance-edited("");
+                        }
+                    }
+
+                    // A loop always goes round.
+                    CheckBox {
+                        text: ServiceModel.loop-text;
+                        checked: ServiceModel.looped;
+                        enabled: ServiceModel.advance != "";
+                        toggled => {
+                            ServiceModel.loop-toggled(self.checked);
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+    }
+
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: ServiceModel.cancel-text;
+            clicked => {
+                ServiceModel.properties-cancelled();
+            }
+        }
+
+        DialogButton {
+            text: ServiceModel.ok-text;
+            primary: true;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
+// The service's themes: one for its songs and presentations, one for its
+// Bible passages. Each choice applies as it is made.
+export component ServiceThemesDialog inherits DialogFrame {
+    label: ServiceModel.themes-heading;
+    max-card-width: 440px;
+    return-accepts: true;
+    // Each choice applies as it is made, so a stray click beside the
+    // dialog keeps them, and Cancel puts back what it opened with.
+    dismiss-on-scrim: false;
+    property <int> opened-songs-theme;
+    property <int> opened-bible-theme;
+    init => {
+        self.opened-songs-theme = ServiceModel.service-theme;
+        self.opened-bible-theme = ServiceModel.bible-theme;
+    }
+    function cancel() {
+        if ServiceModel.service-theme != root.opened-songs-theme {
+            ServiceModel.service-theme = root.opened-songs-theme;
+            ServiceModel.service-theme-chosen(root.opened-songs-theme);
+        }
+        if ServiceModel.bible-theme != root.opened-bible-theme {
+            ServiceModel.bible-theme = root.opened-bible-theme;
+            ServiceModel.bible-theme-chosen(root.opened-bible-theme);
+        }
+        ServiceModel.themes-open = false;
+    }
+    dismissed => {
+        root.cancel();
+    }
+    accepted => {
+        ServiceModel.themes-open = false;
+    }
+
+    DialogHeader {
+        title: ServiceModel.themes-heading;
+    }
+
+    DialogBody {
+        PropertyRow {
+            label: ServiceModel.songs-theme-label;
+            ComboBox {
+                horizontal-stretch: 1;
+                model: ServiceModel.themes;
+                current-index <=> ServiceModel.service-theme;
+                accessible-label: ServiceModel.songs-theme-label;
+                selected(value) => {
+                    ServiceModel.service-theme-chosen(self.current-index);
+                }
+            }
+        }
+
+        PropertyRow {
+            label: ServiceModel.bible-theme-label;
+            ComboBox {
+                horizontal-stretch: 1;
+                model: ServiceModel.bible-themes;
+                current-index <=> ServiceModel.bible-theme;
+                accessible-label: ServiceModel.bible-theme-label;
+                selected(value) => {
+                    ServiceModel.bible-theme-chosen(self.current-index);
+                }
+            }
+        }
+
+        InfoBar {
+            text: ServiceModel.themes-level-hint;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: ServiceModel.cancel-text;
+            clicked => {
+                root.cancel();
+            }
+        }
+
+        DialogButton {
+            text: ServiceModel.ok-text;
+            primary: true;
+            clicked => {
+                ServiceModel.themes-open = false;
+            }
+        }
+    }
+}
+
+// The service's own title, date and start time: Cancel and OK, nothing
+// changing until OK (`service.set_details`). A problem with what was typed
+// shows in room kept for it above the buttons, so nothing moves.
+export component ServiceDetailsDialog inherits DialogFrame {
+    label: ServiceModel.details-text;
+    max-card-width: 480px;
+    dismiss-on-scrim: false;
+    return-accepts: true;
+    dismissed => {
+        ServiceModel.details-open = false;
+    }
+    accepted => {
+        ServiceModel.details-accepted();
+    }
+
+    DialogHeader {
+        title: ServiceModel.details-text;
+    }
+
+    DialogBody {
+        PropertyRow {
+            label: ServiceModel.title-label;
+            title-field := LineEdit {
+                horizontal-stretch: 1;
+                text <=> ServiceModel.details-title;
+                accessible-label: ServiceModel.title-label;
+                init => {
+                    self.focus();
+                    self.select-all();
+                }
+                accepted => {
+                    ServiceModel.details-accepted();
+                }
+            }
+        }
+
+        PropertyRow {
+            label: ServiceModel.date-label;
+            LineEdit {
+                width: 140px;
+                text <=> ServiceModel.details-date;
+                placeholder-text: ServiceModel.date-hint;
+                accessible-label: ServiceModel.date-label;
+                accepted => {
+                    ServiceModel.details-accepted();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        PropertyRow {
+            label: ServiceModel.time-label;
+            TimeField {
+                time-of-day: true;
+                value: max(0, ServiceModel.details-time-seconds);
+                empty: ServiceModel.details-time-seconds < 0;
+                clearable: true;
+                label: ServiceModel.time-label;
+                edited(v) => {
+                    ServiceModel.details-time-seconds = v;
+                }
+                cleared => {
+                    ServiceModel.details-time-seconds = -1;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        InfoBar {
+            text: ServiceModel.details-problem;
+            severity: InfoSeverity.error;
+            keep-lines: 1;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: ServiceModel.cancel-text;
+            clicked => {
+                ServiceModel.details-open = false;
+            }
+        }
+
+        DialogButton {
+            text: ServiceModel.ok-text;
+            primary: true;
+            clicked => {
+                ServiceModel.details-accepted();
+            }
+        }
+    }
+}

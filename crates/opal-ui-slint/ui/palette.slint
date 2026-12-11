@@ -1,0 +1,729 @@
+// The search (Cmd/Ctrl+K, and the rail's search button). What is typed
+// finds the library's songs, a Bible passage, media and presentations,
+// grouped under headings, then the commands that match. Rust fills the
+// list, asks for any details a command needs, and runs it. Everything works
+// from the keyboard: type to find, Up and Down to choose, Return to add an
+// item to the service or run a command, Shift+Return to preview and
+// Cmd/Ctrl+Return to go live (the tooltips of the buttons beside the chosen
+// or pointed-at row say so), Escape to go back or close.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { IconButton } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+
+// A button beside a search result: what it does to it.
+export struct PaletteAction {
+    // "add", "preview" or "live", as `PaletteModel.act` takes.
+    id: string,
+    // Its icon, an `Icons.named` name.
+    icon: string,
+    label: string,
+    // The label and the keys that do the same.
+    tooltip: string,
+}
+
+export struct PaletteItem {
+    title: string,
+    // The title and description with the words typed picked out, for light
+    // and dark appearances; empty to show them plainly.
+    styled-title: styled-text,
+    styled-title-dark: styled-text,
+    styled-description: styled-text,
+    styled-description-dark: styled-text,
+    styled: bool,
+    // A group's heading ("Songs"), which can't be chosen.
+    group: bool,
+    // How many headings come before this row (they are shorter than
+    // results), to work out where it is.
+    groups-before: int,
+    // The row has two lines of description (a Bible passage).
+    tall: bool,
+    // How many tall rows come before this row.
+    talls-before: int,
+    // A library item's or passage's kind, as in KindColours; -1 for none.
+    kind: int,
+    // What can be done to a library item or passage, shown as buttons on
+    // the chosen or pointed-at row.
+    actions: [PaletteAction],
+    // The command's icon (an `Icons.named` name), or empty.
+    icon: string,
+    description: string,
+    // The default shortcut, in the platform's notation, or empty.
+    shortcut: string,
+}
+
+export global PaletteModel {
+    in-out property <bool> open;
+    in-out property <string> text;
+    in property <[PaletteItem]> items;
+    in-out property <int> selected;
+
+    // Above the input: empty when choosing a command, otherwise the command
+    // and the detail being asked for, such as "Go to slide: Slide".
+    in property <string> heading;
+    in property <string> placeholder;
+    // Under the input: how to answer, or what was wrong with the answer.
+    in property <string> hint;
+    in property <bool> hint-is-error;
+    in property <string> empty-text;
+
+    // The answer to a query run from the palette.
+    in property <bool> showing-result;
+    in property <string> result-text;
+    in property <image> result-image;
+    in property <bool> has-result-image;
+    in property <float> result-image-aspect: 16 / 9;
+
+    in property <string> dialog-label;
+    // The kind the search is limited to ("Media"), shown as a chip before
+    // the field; empty for everything. Backspace in the empty field, or
+    // the chip's ×, takes it away (`scope-removed`).
+    in property <string> scope-label;
+    // The chip's kind, as in KindColours; -1 for none.
+    in property <int> scope-kind: -1;
+    in property <string> remove-scope-label;
+    callback scope-removed();
+
+    // The footer's key hints: their names, and the keys as the platform
+    // writes them ("⌘" or "Ctrl").
+    in property <string> move-label;
+    in property <string> run-label;
+    in property <string> add-label;
+    in property <string> preview-label;
+    in property <string> live-label;
+    in property <string> close-label;
+    in property <string> escape-key: "esc";
+    in property <string> shift-key: "⇧";
+    in property <string> mod-key: "⌘";
+
+    callback edited(text: string);
+    callback accepted();
+    callback cancelled();
+    callback clicked(index: int);
+    // An action on the chosen result: "add", "preview" or "live", from a
+    // button or Return with Shift or Cmd/Ctrl.
+    callback act(action: string);
+}
+
+// A key, drawn as a small keycap.
+component Keycap inherits Rectangle {
+    in property <string> key;
+    width: max(20px, label.preferred-width + 10px);
+    height: 20px;
+    border-radius: 4px;
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: none;
+    // Return, drawn as its arrow: not every font has the symbol.
+    if root.key == "↵": Image {
+        width: 12px;
+        height: 12px;
+        source: Icons.enter;
+        colorize: FluentTheme.text-muted;
+    }
+    label := Text {
+        visible: root.key != "↵";
+        text: root.key;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A key hint in the footer: what it does, then its keys.
+component KeyHint inherits HorizontalLayout {
+    in property <string> label;
+    in property <[string]> keys;
+    spacing: 4px;
+    horizontal-stretch: 0;
+    Text {
+        horizontal-stretch: 0;
+        text: root.label;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        width: 2px;
+        horizontal-stretch: 0;
+    }
+
+    for key in root.keys: Keycap {
+        y: (parent.height - self.height) / 2;
+        key: key;
+    }
+}
+
+// One line (or, when `lines` is 2, two) of text with the words typed picked
+// out. Text too wide for its room shows plainly, so it can end in "…".
+component Highlighted inherits Rectangle {
+    in property <string> text;
+    in property <styled-text> styled;
+    in property <styled-text> styled-dark;
+    in property <bool> use-styled;
+    in property <brush> ink;
+    in property <length> size;
+    in property <int> lines: 1;
+    // Styled text doesn't wrap, so two lines always show plainly.
+    property <bool> fits: root.lines == 1 && measure.preferred-width <= root.width;
+    // At most `lines` lines high, however long the text: the rest is cut
+    // off with "…".
+    height: root.lines > 1 ? min(plain.preferred-height, root.lines * one-line.preferred-height) : measure.preferred-height;
+    clip: true;
+
+    // Sized to nothing, so its one long line doesn't widen the row.
+    preferred-width: 0px;
+    min-width: 0px;
+    measure := Text {
+        width: 0px;
+        height: 0px;
+        visible: false;
+        // Eliding keeps it from asking for its whole width.
+        overflow: elide;
+        text: root.lines == 1 ? root.text : "";
+        font-size: root.size;
+    }
+
+    // One line's height, for the most lines shown.
+    one-line := Text {
+        width: 0px;
+        height: 0px;
+        visible: false;
+        text: "X";
+        font-size: root.size;
+    }
+
+    plain := Text {
+        width: 100%;
+        height: 100%;
+        visible: !root.use-styled || !root.fits;
+        text: root.text;
+        color: root.ink;
+        font-size: root.size;
+        overflow: elide;
+        wrap: root.lines > 1 ? word-wrap : no-wrap;
+        vertical-alignment: top;
+        accessible-role: none;
+    }
+
+    if root.use-styled && root.fits: StyledText {
+        width: 100%;
+        height: 100%;
+        text: FluentTheme.dark ? root.styled-dark : root.styled;
+        default-color: root.ink;
+        default-font-size: root.size;
+        max-lines: root.lines;
+        accessible-role: none;
+    }
+}
+
+component Row inherits Rectangle {
+    in property <PaletteItem> item;
+    in property <bool> selected;
+    callback chosen();
+    callback act(action: string);
+
+    // The pointer is on one of the row's buttons, or anywhere on the row.
+    property <bool> on-button;
+    property <bool> pointed: touch.has-hover || root.on-button;
+    // Library items always show their second line; commands only when
+    // chosen, so the list stays easy to scan.
+    property <bool> describe: item.description != "" && (item.kind >= 0 || root.selected);
+
+    // The list's width, not the words', decides the row's: long words
+    // wrap or end in "…" rather than scroll sideways.
+    preferred-width: 0px;
+    min-width: 0px;
+    border-radius: 4px;
+    background: item.group ? transparent : selected ? FluentTheme.selected : root.pointed ? FluentTheme.tab-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: item.title;
+    accessible-description: item.description;
+    accessible-item-selected: selected;
+    accessible-action-default => {
+        root.chosen();
+    }
+
+    touch := TouchArea {
+        enabled: !item.group;
+        clicked => {
+            root.chosen();
+        }
+    }
+
+    // A group's heading: quiet words at the foot of the row.
+    if item.group: Text {
+        x: 10px;
+        y: parent.height - self.height - 4px;
+        text: item.title;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        font-weight: 600;
+    }
+
+    // The chosen row's pill, as beside a chosen page in Settings. The
+    // palette follows the keyboard, so it moves at once.
+    if root.selected: Rectangle {
+        x: 0;
+        y: (parent.height - 16px) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: FluentTheme.accent;
+    }
+
+    layout := HorizontalLayout {
+        visible: !item.group;
+        padding-left: 12px;
+        // Clear of the list's scroll bar.
+        padding-right: FluentTheme.scroll-gutter;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 12px;
+
+        if item.kind >= 0 || item.icon != "": Image {
+            source: item.kind >= 0 ? Icons.kind(item.kind) : Icons.named(item.icon);
+            colorize: root.selected ? FluentTheme.accent : FluentTheme.text-muted;
+            width: 18px;
+            height: 18px;
+            y: item.tall ? 8px : (parent.height - self.height) / 2;
+            accessible-role: none;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: item.tall ? start : center;
+            spacing: 2px;
+            Highlighted {
+                text: item.title;
+                styled: item.styled-title;
+                styled-dark: item.styled-title-dark;
+                use-styled: item.styled;
+                ink: FluentTheme.text;
+                size: TypeScale.body-compact;
+            }
+
+            if root.describe: Highlighted {
+                text: item.description;
+                styled: item.styled-description;
+                styled-dark: item.styled-description-dark;
+                use-styled: item.styled;
+                ink: FluentTheme.text-muted;
+                size: TypeScale.caption;
+                lines: item.tall ? 2 : 1;
+            }
+        }
+
+        // What can be done to it, on the chosen or pointed-at row. Hidden
+        // buttons keep their room, so the title doesn't reflow.
+        if item.actions.length > 0: HorizontalLayout {
+            spacing: 2px;
+            alignment: item.tall ? start : center;
+            for action in item.actions: IconButton {
+                visible: root.selected || root.pointed;
+                icon: Icons.named(action.icon);
+                text: action.tooltip;
+                spoken-text: action.label;
+                changed has-hover => {
+                    root.on-button = self.has-hover;
+                }
+                clicked => {
+                    root.act(action.id);
+                }
+            }
+        }
+
+        if item.shortcut != "": Rectangle {
+            width: min(140px, key.preferred-width + 12px);
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: FluentTheme.control;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+            key := Text {
+                width: parent.width - 12px;
+                text: item.shortcut;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component CommandPalette inherits Rectangle {
+    // Dims the window; clicking outside the card closes the palette.
+    background: FluentTheme.smoke-light;
+
+    // What the chosen row is: a library item or passage (with actions), or
+    // a command or choice.
+    property <PaletteItem> chosen: PaletteModel.items[PaletteModel.selected];
+    property <bool> chosen-acts: root.chosen.actions.length > 0;
+    property <bool> chosen-previews: root.chosen.actions.length > 2;
+
+    TouchArea {
+        clicked => {
+            PaletteModel.cancelled();
+        }
+    }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: min(80px, max(8px, parent.height * 0.1));
+        width: min(640px, parent.width - 16px);
+        height: min(parent.height - self.y - 8px, column.preferred-height);
+        background: FluentTheme.panel;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: FluentTheme.gap;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        drop-shadow-offset-y: 6px;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: PaletteModel.dialog-label;
+
+        // Swallow clicks on the card so they do not close the palette.
+        TouchArea { }
+
+        keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    PaletteModel.cancelled();
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    PaletteModel.selected = min(PaletteModel.items.length - 1, PaletteModel.selected + 1);
+                    // Past a group's heading to its first result.
+                    if PaletteModel.items[PaletteModel.selected].group {
+                        PaletteModel.selected = min(PaletteModel.items.length - 1, PaletteModel.selected + 1);
+                    }
+                    list.keep-selection-in-view();
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    PaletteModel.selected = max(0, PaletteModel.selected - 1);
+                    if PaletteModel.items[PaletteModel.selected].group {
+                        PaletteModel.selected = PaletteModel.selected > 0 ? PaletteModel.selected - 1 : PaletteModel.selected + 1;
+                    }
+                    list.keep-selection-in-view();
+                    return accept;
+                }
+                if event.text == Key.PageDown {
+                    PaletteModel.selected = min(PaletteModel.items.length - 1, PaletteModel.selected + 8);
+                    list.keep-selection-in-view();
+                    return accept;
+                }
+                if event.text == Key.PageUp {
+                    PaletteModel.selected = max(0, PaletteModel.selected - 8);
+                    list.keep-selection-in-view();
+                    return accept;
+                }
+                reject
+            }
+
+            column := VerticalLayout {
+                if PaletteModel.heading != "": HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    // Room above, as the search row has none of its own.
+                    padding-top: 12px;
+                    Text {
+                        text: PaletteModel.heading;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.body-compact;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // The search row: a plain field under the magnifier, with
+                // the key that closes the palette at its end.
+                HorizontalLayout {
+                    height: 52px;
+                    padding-left: 16px;
+                    padding-right: 12px;
+                    spacing: 10px;
+
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        source: Icons.search;
+                        colorize: FluentTheme.text-muted;
+                        accessible-role: none;
+                    }
+
+                    // The kind the search is limited to, as a chip.
+                    if PaletteModel.scope-label != "": Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 28px;
+                        width: chip.preferred-width;
+                        border-radius: 14px;
+                        background: FluentTheme.accent.transparentize(0.82);
+                        border-width: 1px;
+                        border-color: FluentTheme.accent.transparentize(0.6);
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: PaletteModel.scope-label;
+                        chip := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 2px;
+                            spacing: 6px;
+                            if PaletteModel.scope-kind >= 0: Image {
+                                y: (parent.height - self.height) / 2;
+                                width: 14px;
+                                height: 14px;
+                                source: Icons.kind(PaletteModel.scope-kind);
+                                colorize: FluentTheme.text;
+                                accessible-role: none;
+                            }
+
+                            Text {
+                                text: PaletteModel.scope-label;
+                                color: FluentTheme.text;
+                                font-size: TypeScale.body-compact;
+                                vertical-alignment: center;
+                                accessible-role: none;
+                            }
+
+                            IconButton {
+                                y: (parent.height - self.height) / 2;
+                                width: 24px;
+                                height: 24px;
+                                icon: Icons.dismiss;
+                                icon-size: 12px;
+                                text: PaletteModel.remove-scope-label;
+                                clicked => {
+                                    PaletteModel.scope-removed();
+                                    input.focus();
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        // The words to find, larger than the rows so they
+                        // lead.
+                        Text {
+                            width: 100%;
+                            visible: input.text == "";
+                            text: PaletteModel.placeholder;
+                            color: FluentTheme.text-faint;
+                            font-size: TypeScale.subtitle;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+
+                        input := TextInput {
+                            width: 100%;
+                            height: 100%;
+                            text <=> PaletteModel.text;
+                            color: FluentTheme.text;
+                            font-size: TypeScale.subtitle;
+                            vertical-alignment: center;
+                            single-line: true;
+                            selection-background-color: FluentTheme.selected;
+                            accessible-label: PaletteModel.heading != "" ? PaletteModel.heading : PaletteModel.dialog-label;
+                            accessible-description: PaletteModel.scope-label;
+                            init => {
+                                self.focus();
+                            }
+                            edited => {
+                                PaletteModel.edited(self.text);
+                            }
+                            accepted => {
+                                PaletteModel.accepted();
+                            }
+                            // Return with a key held acts on the chosen
+                            // result; Backspace in an empty field takes the
+                            // chip away.
+                            key-pressed(event) => {
+                                if event.text == Key.Backspace && self.text == "" && PaletteModel.scope-label != "" {
+                                    PaletteModel.scope-removed();
+                                    return accept;
+                                }
+                                if event.text == Key.Return {
+                                    if event.modifiers.shift {
+                                        PaletteModel.act("preview");
+                                        return accept;
+                                    }
+                                    if event.modifiers.control || event.modifiers.meta {
+                                        PaletteModel.act("live");
+                                        return accept;
+                                    }
+                                }
+                                reject
+                            }
+                        }
+                    }
+
+                    // Escape closes it; a click does the same.
+                    Keycap {
+                        y: (parent.height - self.height) / 2;
+                        key: PaletteModel.escape-key;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                PaletteModel.cancelled();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                if PaletteModel.hint != "": HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    Text {
+                        text: PaletteModel.hint;
+                        color: PaletteModel.hint-is-error ? FluentTheme.critical : FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if PaletteModel.showing-result && PaletteModel.has-result-image: Rectangle {
+                    height: min(320px, self.width / PaletteModel.result-image-aspect);
+                    background: black;
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: PaletteModel.result-image;
+                        image-fit: contain;
+                    }
+                }
+
+                if PaletteModel.showing-result && PaletteModel.result-text != "": ScrollView {
+                    height: min(320px, result.preferred-height + 24px);
+                    result := Text {
+                        x: 16px;
+                        y: 12px;
+                        width: parent.width - 32px;
+                        text: PaletteModel.result-text;
+                        color: FluentTheme.text;
+                        font-size: TypeScale.caption;
+                        font-family: "Menlo, Consolas, monospace";
+                        wrap: word-wrap;
+                    }
+                }
+
+                if !PaletteModel.showing-result && PaletteModel.items.length == 0: Text {
+                    height: 64px;
+                    text: PaletteModel.empty-text;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body-compact;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                list := Rectangle {
+                    // Results are 46px tall, a passage's 66px; a group's
+                    // heading is shorter, so the first sits close under the
+                    // search box.
+                    property <length> row-height: 46px;
+                    property <length> tall-height: 66px;
+                    property <length> heading-height: 28px;
+                    property <PaletteItem> last: PaletteModel.items[PaletteModel.items.length - 1];
+                    property <int> headings: self.last.groups-before + (self.last.group ? 1 : 0);
+                    property <int> talls: self.last.talls-before + (self.last.tall ? 1 : 0);
+                    property <length> content: PaletteModel.items.length * self.row-height - self.headings * (self.row-height - self.heading-height) + self.talls * (self.tall-height - self.row-height);
+                    visible: !PaletteModel.showing-result && PaletteModel.items.length > 0;
+                    height: self.visible ? min(380px, self.content + 12px) : 0;
+
+                    function keep-selection-in-view() {
+                        // The chosen row (never a heading) is below every
+                        // row before it.
+                        let chosen = PaletteModel.items[PaletteModel.selected];
+                        let top = PaletteModel.selected * self.row-height - chosen.groups-before * (self.row-height - self.heading-height) + chosen.talls-before * (self.tall-height - self.row-height);
+                        let height = chosen.tall ? self.tall-height : self.row-height;
+                        if top < -view.content-y {
+                            view.content-y = -top;
+                        } else if top + height > -view.content-y + view.visible-height {
+                            view.content-y = -(top + height - view.visible-height);
+                        }
+                    }
+
+                    view := ListView {
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        for item[index] in PaletteModel.items: Row {
+                            height: item.group ? list.heading-height : item.tall ? list.tall-height : list.row-height;
+                            item: item;
+                            selected: index == PaletteModel.selected;
+                            chosen => {
+                                PaletteModel.clicked(index);
+                            }
+                            act(action) => {
+                                PaletteModel.selected = index;
+                                PaletteModel.act(action);
+                            }
+                        }
+                    }
+                }
+
+                // What the keys do to the chosen row.
+                Rectangle {
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                Rectangle {
+                    height: 40px;
+                    background: FluentTheme.strip;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 16px;
+                        KeyHint {
+                            visible: !PaletteModel.showing-result && PaletteModel.items.length > 1;
+                            label: PaletteModel.move-label;
+                            keys: ["↑", "↓"];
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        if PaletteModel.showing-result: KeyHint {
+                            label: PaletteModel.close-label;
+                            keys: [PaletteModel.escape-key];
+                        }
+                        if !PaletteModel.showing-result && PaletteModel.items.length > 0 && root.chosen-acts: KeyHint {
+                            label: PaletteModel.add-label;
+                            keys: ["↵"];
+                        }
+                        if !PaletteModel.showing-result && PaletteModel.items.length > 0 && root.chosen-previews: KeyHint {
+                            label: PaletteModel.preview-label;
+                            keys: [PaletteModel.shift-key, "↵"];
+                        }
+                        if !PaletteModel.showing-result && PaletteModel.items.length > 0 && root.chosen-acts: KeyHint {
+                            label: PaletteModel.live-label;
+                            keys: [PaletteModel.mod-key, "↵"];
+                        }
+                        if !PaletteModel.showing-result && PaletteModel.items.length > 0 && !root.chosen-acts: KeyHint {
+                            label: PaletteModel.run-label;
+                            keys: ["↵"];
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

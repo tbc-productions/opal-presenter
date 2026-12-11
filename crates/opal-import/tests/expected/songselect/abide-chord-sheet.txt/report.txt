@@ -1,0 +1,2 @@
+format: songselect-text
+item: 01-abide-with-me.opal from <fixtures>/abide-chord-sheet.txt

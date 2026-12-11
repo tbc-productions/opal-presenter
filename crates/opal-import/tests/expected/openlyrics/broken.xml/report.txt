@@ -1,0 +1,2 @@
+format: openlyrics
+skipped: import-skip-invalid-xml {problem=expected 'lines' tag, not 'lyrics' at 2:179} | <fixtures>/broken.xml: its XML is malformed: expected 'lines' tag, not 'lyrics' at 2:179

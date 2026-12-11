@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"
+      createdIn="Test Writer 1.0" modifiedIn="Test Writer 1.0" modifiedDate="2026-11-20T09:30:00">
+  <properties>
+    <titles>
+      <title lang="en">Amazing Grace</title>
+      <title lang="en" original="true">Amazing Grace (New Britain)</title>
+    </titles>
+    <authors>
+      <author type="words">John Newton</author>
+      <author type="music">Traditional</author>
+      <author type="arrangement">Edwin Othello Excell</author>
+    </authors>
+    <copyright>Public domain</copyright>
+    <ccliNo>22025</ccliNo>
+    <released>1779</released>
+    <key>G</key>
+    <tempo type="bpm">72</tempo>
+    <timeSignature>3/4</timeSignature>
+    <publisher>Olney Hymns</publisher>
+    <keywords>grace, redemption</keywords>
+    <verseOrder>v1 v2 v3 v1</verseOrder>
+    <songbooks>
+      <songbook name="Olney Hymns" entry="41"/>
+      <songbook name="Test Hymnal"/>
+    </songbooks>
+    <themes>
+      <theme lang="en">Grace</theme>
+      <theme lang="es">Gracia</theme>
+    </themes>
+    <comments>
+      <comment>Sing verse 1 again quietly at the end.</comment>
+    </comments>
+  </properties>
+  <format>
+    <tags application="Test Writer">
+      <tag name="red">
+        <open><![CDATA[<span style="-webkit-text-fill-color:red">]]></open>
+        <close><![CDATA[</span>]]></close>
+      </tag>
+      <tag name="strong">
+        <open><![CDATA[<strong>]]></open>
+        <close><![CDATA[</strong>]]></close>
+      </tag>
+      <tag name="mystery">
+        <open><![CDATA[<blink>]]></open>
+      </tag>
+    </tags>
+  </format>
+  <lyrics>
+    <verse name="v1" lang="en">
+      <lines>
+        <chord name="G"/>Amazing grace! how <chord name="G7"/>sweet the <chord name="C"/>sound,<br/>
+        That saved a <tag name="red">wretch like <tag name="strong">me</tag></tag>!
+      </lines>
+      <lines break="optional">
+        I once was lost, but now am found,<br/>
+        Was blind, but now I <tag name="mystery">see</tag>.
+      </lines>
+    </verse>
+    <verse name="v1" lang="es">
+      <lines>Texto de prueba, primera línea<br/>Texto de prueba, segunda línea</lines>
+    </verse>
+    <verse name="v2" lang="en">
+      <lines>’Twas grace that taught my heart to fear,<br/>And grace my fears relieved;</lines>
+    </verse>
+    <verse name="v3" lang="en">
+      <lines>Through many dangers, toils and snares,<br/>I have already come;</lines>
+    </verse>
+    <verse name="v3" lang="es">
+      <lines>Texto de prueba para el verso tres</lines>
+    </verse>
+    <verse name="e" lang="es">
+      <lines>Un final que solo existe en español</lines>
+    </verse>
+  </lyrics>
+</song>

@@ -1,0 +1,149 @@
+// What's new: what others added or saved in this computer's shared
+// libraries since it last looked, in the shared data table. A click ticks
+// a row; Copy copies the ticked items into the open library. Rust fills
+// `WhatsNewModel` from `library.list_changes` and marks the library seen
+// (`library.mark_seen`) when the window opens; rows stay until it closes.
+
+import { ComboBox } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogSpacer } from "@opal-fluent/widgets.slint";
+
+export global WhatsNewModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    // The shared libraries, by name, with their counts.
+    in property <[string]> libraries;
+    in-out property <int> library;
+    in property <string> library-label;
+    // "All types" and the kinds with changes.
+    in property <[string]> kinds;
+    in-out property <int> kind;
+    in property <string> kind-label;
+    in property <[TableColumn]> columns;
+    in-out property <[TableRow]> rows;
+    in-out property <[length]> widths;
+    in property <string> empty-text;
+    // "5 changes" or "2 items chosen".
+    in property <string> count-text;
+    // "Copy 2 items to My library"
+    in property <string> copy-text;
+    in property <bool> can-copy;
+    // "Open Diocese"
+    in property <string> open-text;
+    in property <bool> can-open;
+    in property <string> close-text;
+    callback choose-library(int);
+    callback choose-kind(int);
+    callback tick(int);
+    callback copy();
+    callback open-library();
+    callback close();
+}
+
+export component WhatsNewDialog inherits DialogFrame {
+    fit: false;
+    max-card-width: 920px;
+    label: WhatsNewModel.heading;
+    dismissed => {
+        WhatsNewModel.close();
+    }
+
+    VerticalLayout {
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: WhatsNewModel.heading;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.title;
+                    font-weight: 600;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                if WhatsNewModel.libraries.length > 1: ComboBox {
+                    width: 260px;
+                    model: WhatsNewModel.libraries;
+                    current-index: WhatsNewModel.library;
+                    accessible-label: WhatsNewModel.library-label;
+                    selected => {
+                        WhatsNewModel.choose-library(self.current-index);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                ComboBox {
+                    width: 170px;
+                    model: WhatsNewModel.kinds;
+                    current-index: WhatsNewModel.kind;
+                    accessible-label: WhatsNewModel.kind-label;
+                    selected => {
+                        WhatsNewModel.choose-kind(self.current-index);
+                    }
+                }
+            }
+
+            DataTable {
+                vertical-stretch: 1;
+                columns: WhatsNewModel.columns;
+                rows <=> WhatsNewModel.rows;
+                widths <=> WhatsNewModel.widths;
+                selectable: true;
+                empty-text: WhatsNewModel.empty-text;
+                label: WhatsNewModel.heading;
+                row-chosen(row) => {
+                    WhatsNewModel.tick(row);
+                }
+                row-activated(row) => {
+                    WhatsNewModel.tick(row);
+                }
+            }
+        }
+
+        DialogFooter {
+            Text {
+                text: WhatsNewModel.count-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            DialogSpacer { }
+            DialogButton {
+                text: WhatsNewModel.open-text;
+                enabled: WhatsNewModel.can-open;
+                clicked => {
+                    WhatsNewModel.open-library();
+                }
+            }
+
+            DialogButton {
+                text: WhatsNewModel.close-text;
+                clicked => {
+                    WhatsNewModel.close();
+                }
+            }
+
+            DialogButton {
+                text: WhatsNewModel.copy-text;
+                primary: true;
+                enabled: WhatsNewModel.can-copy;
+                clicked => {
+                    WhatsNewModel.copy();
+                }
+            }
+        }
+    }
+}

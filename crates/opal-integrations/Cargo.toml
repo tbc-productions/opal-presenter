@@ -1,0 +1,23 @@
+[package]
+name = "opal-integrations"
+description = "OBS control and CCLI usage reporting."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+opal-api.workspace = true
+opal-core.workspace = true
+opal-model.workspace = true
+obws.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+
+[lints]
+workspace = true

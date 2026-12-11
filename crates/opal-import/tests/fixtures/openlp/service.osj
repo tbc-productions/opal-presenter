@@ -1,0 +1,57 @@
+[
+  {"openlp_core": {"lite-service": false, "service-theme": "Test Picture", "openlp-servicefile-version": 3}},
+  {"serviceitem": {
+    "header": {"name": "songs", "plugin": "songs", "title": "Holy, Holy, Holy", "notes": "Start quietly.",
+      "theme": "Test Gradient", "type": 1, "timed_slide_interval": 0, "auto_play_slides_loop": false,
+      "audit": ["Holy, Holy, Holy", ["Reginald Heber"], "Public domain", "1156"],
+      "data": {"title": "holy holy holy@nicaea", "authors": "Reginald Heber"}},
+    "data": [{"raw_slide": "Holy, holy, holy!", "title": "Holy, holy, holy!", "verseTag": "V1"}]}},
+  {"serviceitem": {
+    "header": {"name": "songs", "plugin": "songs", "title": "Test Hymn From Service", "notes": "", "theme": null, "type": 1,
+      "audit": ["Test Hymn From Service", ["Test Writer"], "", ""],
+      "xml_version": "<?xml version='1.0' encoding='UTF-8'?>\n<song xmlns=\"http://openlyrics.info/namespace/2009/song\" version=\"0.8\"><properties><titles><title>Test Hymn From Service</title></titles><authors><author>Test Writer</author></authors></properties><lyrics><verse name=\"v1\"><lines>Invented words for a test<br/>Sung only in this service</lines></verse></lyrics></song>"},
+    "data": [{"raw_slide": "Invented words for a test\nSung only in this service", "title": "Invented words", "verseTag": "V1"}]}},
+  {"serviceitem": {
+    "header": {"name": "songs", "plugin": "songs", "title": "Old Test Song", "notes": "", "theme": -1, "type": 1, "audit": ["Old Test Song", [], "", ""]},
+    "data": [
+      {"raw_slide": "First invented verse", "title": "First", "verseTag": "V1"},
+      {"raw_slide": "An invented chorus", "title": "Chorus", "verseTag": "C1"},
+      {"raw_slide": "Second invented verse", "title": "Second", "verseTag": "V2"},
+      {"raw_slide": "An invented chorus", "title": "Chorus", "verseTag": "C1"}]}},
+  {"serviceitem": {
+    "header": {"name": "custom", "plugin": "custom", "title": "Welcome", "notes": "", "theme": null, "type": 1},
+    "data": [{"raw_slide": "Welcome", "title": "Welcome", "verseTag": null}]}},
+  {"serviceitem": {
+    "header": {"name": "custom", "plugin": "custom", "title": "Notices", "notes": "Loop before the service.", "theme": null, "type": 1,
+      "timed_slide_interval": 5, "auto_play_slides_loop": true},
+    "data": [
+      {"raw_slide": "Morning tea after the service", "title": "Morning tea", "verseTag": null},
+      {"raw_slide": "{st}Working bee{/st} on Saturday", "title": "Working bee", "verseTag": null}]}},
+  {"serviceitem": {
+    "header": {"name": "bibles", "plugin": "bibles", "title": "John 3:16-17 TKJ", "notes": "", "theme": null, "type": 1},
+    "data": [{"raw_slide": "{su}16{/su} For God so loved the world", "title": "John 3:16", "verseTag": "16"}]}},
+  {"serviceitem": {
+    "header": {"name": "bibles", "plugin": "bibles", "title": "Psalm 23:1 (XYZ)", "notes": "", "theme": null, "type": 1},
+    "data": [{"raw_slide": "{su}1{/su} Invented words of a psalm", "title": "Psalm 23:1", "verseTag": "1"}]}},
+  {"serviceitem": {
+    "header": {"name": "images", "plugin": "images", "title": "Pictures", "notes": "", "theme": -1, "type": 2,
+      "timed_slide_interval": 0},
+    "data": [
+      {"title": "sunrise.jpg", "path": "/old/computer/Data/images/sunrise.jpg", "file_hash": "aaa", "image": "images/thumbnails/aaa.jpg"},
+      {"title": "missing.png", "path": "/nowhere/missing.png", "file_hash": "bbb", "image": null},
+      {"title": "banner.png", "path": "/old/computer/Pictures/banner.png", "file_hash": "ccc", "image": null}]}},
+  {"serviceitem": {
+    "header": {"name": "media", "plugin": "media", "title": "intro_loop.mp4", "notes": "", "theme": -1, "type": 3,
+      "start_time": 2.5, "end_time": 10, "media_length": 12, "stored_filename": "ddd.mp4", "sha256_file_hash": "ddd"},
+    "data": [{"title": "intro_loop.mp4", "path": "/old/computer/Data/media", "image": "clapperboard", "display_title": "intro_loop", "notes": ""}]}},
+  {"serviceitem": {
+    "header": {"name": "presentations", "plugin": "presentations", "title": "sermon.pdf", "notes": "", "theme": -1, "type": 3, "processor": "Pdf"},
+    "data": [{"title": "sermon.pdf", "path": "/old/computer/Data/presentations/library", "image": "x.png", "display_title": "sermon", "notes": ""}]}},
+  {"serviceitem": {
+    "header": {"name": "media", "plugin": "media", "title": "First DVD Clip", "notes": "", "theme": -1, "type": 3,
+      "start_time": 654.375, "end_time": 672.069, "media_length": 17.694},
+    "data": [{"title": "/dev/sr0", "path": "optical:1:5:3:654375:672069:First DVD Clip:/dev/sr0", "image": ":/media/slidecontroller_multimedia.png"}]}},
+  {"serviceitem": {
+    "header": {"name": "alerts", "plugin": "alerts", "title": "Car alert", "notes": "", "theme": -1, "type": 1},
+    "data": []}}
+]

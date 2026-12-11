@@ -1,0 +1,1895 @@
+// The operator window: the toolbar, the docked panels, the command palette
+// and a message line. Key presses that nothing else handles go to Rust,
+// which looks them up among the command bus's default shortcuts.
+
+import { Button } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { FocusRing, HelpTips, IconButton, NavItem, NavPill } from "@opal-fluent/widgets.slint";
+import { MenuFlyout, MenuFlyoutItem } from "@opal-fluent/menu-flyout.slint";
+import { ChoiceMenu, ChoiceMenuBar, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { Icons, MenuIcons } from "icons.slint";
+import { DockArea, DockModel } from "docking.slint";
+import { LiveModel } from "panels.slint";
+import { ServiceDetailsDialog, ServiceModel, ServicePropertiesDialog, ServiceThemesDialog } from "service.slint";
+import { CommandPalette, PaletteModel } from "palette.slint";
+import { CcliDialog, CcliModel, ConflictDialog, ConflictModel, GetBibleDialog, GetBibleModel, PackDialog, PackModel, TidyDialog, TidyModel, UnreadableDialog, UnreadableModel } from "dialogs.slint";
+import { SetupDialog, SetupModel } from "dialogs.slint";
+import { AccessDialog, AccessModel } from "dialogs.slint";
+import { BibleDetailsDialog, BibleDetailsModel, BibleNameDialog, BibleNameModel, BiblesDialog, BiblesModel } from "dialogs.slint";
+import { PrintDialog, PrintModel } from "dialogs.slint";
+import { ConfirmDialog, ConfirmModel, PluginInstallDialog, PluginInstallModel } from "dialogs.slint";
+import { PromptDialog, PromptModel } from "prompt.slint";
+import { CrashDialog, CrashModel } from "crash.slint";
+import { SourceDialog, SourceModel } from "source.slint";
+import { MediaPicker, MediaPickerModel } from "media-picker.slint";
+import { ItemDetailsDialog, ItemDetailsModel } from "item-details.slint";
+import { AboutDialog, AboutModel, SettingsDialog, SettingsModel } from "settings.slint";
+import { ShortcutsDialog, ShortcutsModel } from "shortcuts.slint";
+import { DragGhost, DragModel, DragTracker } from "drag.slint";
+import { AlertsDialog, AlertsModel } from "alerts.slint";
+import { LibrariesModel } from "libraries.slint";
+import { HistoryDialog, HistoryModel } from "history.slint";
+import { CompareLibrariesDialog, CompareLibrariesModel } from "compare-libraries.slint";
+import { WhatsNewDialog, WhatsNewModel } from "whats-new.slint";
+import { TourAnchor, TourModel, TourOverlay } from "tour.slint";
+
+// One part of the status bar.
+export struct StatusItem {
+    text: string,
+    // Needs attention (an output lost, conflicts).
+    alert: bool,
+    // Which part it is, for its icon: library, service, theme, screen or
+    // remote. And what it is, for its tooltip.
+    icon: string,
+    label: string,
+}
+
+// One part of the status bar: an icon and a short value, named in its
+// tooltip. A click (or Return) opens what it is about: the libraries, the
+// themes, the audience screen's choices or remote access.
+component StatusPart inherits Rectangle {
+    in property <StatusItem> item;
+    callback clicked();
+    property <brush> ink: item.alert ? (item.icon == "unreadable" ? FluentTheme.caution : FluentTheme.critical) : item.icon == "shared" && item.text != "" ? FluentTheme.accent : touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
+    // The shared libraries part says it all in its label.
+    property <string> said: item.text == "" || item.icon == "shared" ? item.label : item.label + ": " + item.text;
+    min-width: row.min-width + 12px;
+    preferred-width: row.preferred-width + 12px;
+    height: 22px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: button;
+    accessible-label: root.said;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 5px;
+        Image {
+            source: item.icon == "shared" ? Icons.people : item.icon == "library" ? Icons.library : item.icon == "theme" ? Icons.themes : item.icon == "screen" ? Icons.screen : item.icon == "sound" ? Icons.speaker : item.icon == "preview-sound" ? Icons.desktop-speaker : item.icon == "unreadable" ? Icons.alert : Icons.web;
+            colorize: root.ink;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        if item.text != "": Text {
+            text: item.text;
+            color: root.ink;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+
+    Tooltip {
+        text: @markdown("\{root.said}");
+    }
+}
+
+// A button on the rail beside the panels: a layout preset (Workspace,
+// Prepare, Live) or a tool. The preset in use has a filled chip; the rail
+// draws the accent pill beside it.
+component RailButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> is-preset;
+    callback clicked();
+
+    width: 48px;
+    height: 44px;
+
+    NavItem {
+        x: 4px;
+        y: 2px;
+        width: 40px;
+        height: 40px;
+        compact: true;
+        icon: root.icon;
+        text: root.text;
+        selected: root.active;
+        accessible-role: button;
+        accessible-checkable: root.is-preset;
+        accessible-checked: root.active;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The menu bar's words, and what Rust does with a chosen entry.
+// An open window in the Window menu, ticked when it is in front.
+export struct WindowEntry {
+    title: string,
+    front: bool,
+}
+
+// A panel preset in View › Layout: its name for `layout.apply_preset`,
+// its title, and whether it is the one in use (ticked).
+export struct LayoutEntry {
+    name: string,
+    title: string,
+    current: bool,
+}
+
+// A tour in Help › Tours: its title.
+export struct TourEntry {
+    title: string,
+}
+
+export global MainMenu {
+    in property <string> file;
+    // On macOS the system draws the application menu, and Rust adds the
+    // service, import, export and print entries to it (`app_menu.rs`).
+    in property <bool> native-app-menu;
+    in property <string> new-service;
+    in property <string> open-service;
+    in property <string> recent-services;
+    // The service files opened or saved most recently, newest first.
+    in property <[string]> recent;
+    in property <string> save-service;
+    in property <string> save-service-as;
+    in property <string> print-service;
+    in property <string> export;
+    in property <string> service-properties;
+    in property <string> import;
+    in property <string> import-song;
+    // The language model is on and ready: Import › Song… has the sparkle.
+    in property <bool> language-model-ready;
+    in property <string> import-pack;
+    in property <string> import-bible;
+    in property <string> get-bible;
+    // File › Library, and the groups and formats in Import and Export.
+    in property <string> library-group;
+    in property <string> library-open;
+    in property <string> library-new;
+    in property <string> recent-libraries;
+    in property <[string]> libraries;
+    callback library-chosen(index: int);
+    in property <string> show-library-folder;
+    in property <string> bible-group;
+    in property <string> service-group;
+    in property <string> songs-group;
+    in property <string> format-chordpro;
+    in property <string> format-easyworship;
+    in property <string> format-opal;
+    in property <string> format-openlp;
+    in property <string> format-opendocument;
+    in property <string> format-openlyrics;
+    in property <string> format-opensong;
+    in property <string> format-powerpoint;
+    in property <string> format-songselect;
+    in property <string> format-songshowplus;
+    in property <string> starter-styles;
+    in property <string> starter-themes;
+    // Edit: the text field's own actions, and the library's chosen item
+    // (greyed out while there is none).
+    in property <string> cut;
+    in property <string> copy;
+    in property <string> paste;
+    in property <string> select-all;
+    in property <string> edit-item;
+    in property <string> duplicate-item;
+    in property <string> delete-item;
+    in property <bool> has-item;
+    // View and Tools entries that were elsewhere until now.
+    in property <string> panels;
+    in property <string> show-times;
+    in property <string> identify;
+    in property <string> manage-bibles;
+    in property <string> shared-values;
+    // Help: shown only while there are crash reports to read.
+    in property <string> crash-reports;
+    in property <bool> has-crash-reports;
+    in property <string> quit;
+    in property <string> edit;
+    in property <string> undo;
+    in property <string> redo;
+    in property <string> search;
+    in property <string> view;
+    in property <string> layout;
+    // Opal's presets, then the operator's own.
+    in property <[LayoutEntry]> layout-presets;
+    in property <[LayoutEntry]> layout-saved;
+    // Whether the preset in use is one of the operator's own, which can be
+    // renamed and deleted.
+    in property <bool> layout-own;
+    in property <string> layout-save-as;
+    in property <string> layout-rename;
+    in property <string> layout-delete;
+    in property <string> layout-reset;
+    callback preset-chosen(name: string);
+    in property <string> display-output;
+    // Whether the audience outputs show (not stepped aside for the
+    // desktop), and the keys that switch them, as Settings › Shortcuts…
+    // has them.
+    in property <bool> output-shown: true;
+    in property <keys> display-output-keys;
+    in property <string> lock-panels;
+    in property <bool> panels-locked;
+    // View › Keep pointer off output screens: hidden where the system
+    // can't keep it off (Wayland).
+    in property <string> keep-pointer-off;
+    in property <bool> pointer-kept-off;
+    in property <bool> can-keep-pointer-off;
+    in property <string> window;
+    in property <string> minimise;
+    in property <string> zoom;
+    in property <string> full-screen;
+    in property <bool> is-full-screen;
+    in property <keys> full-screen-keys;
+    // Undo and Redo's keys. While a text field has the keyboard they are
+    // left off the menu, so the field undoes its own typing.
+    in property <keys> undo-keys;
+    in property <keys> redo-keys;
+    in property <string> bring-to-front;
+    // Opal's open windows: the main window, the editor while it is open,
+    // and each output window (`operator/windows.rs`).
+    in property <[WindowEntry]> windows;
+    callback window-chosen(index: int);
+    in property <string> tools;
+    in property <string> alerts;
+    in property <string> tidy;
+    in property <string> ccli-report;
+    in property <string> rescan;
+    in property <string> compare-libraries;
+    in property <string> song-list;
+    in property <string> setup;
+    in property <string> shortcuts;
+    in property <string> configure;
+    in property <string> help;
+    in property <string> user-guide;
+    // Help › Tours: each tour, to start it.
+    in property <string> tours;
+    in property <[TourEntry]> tour-list;
+    callback tour-chosen(index: int);
+    // The rail's Settings and Help buttons.
+    in property <string> settings-button;
+    in property <string> help-button;
+    in property <string> check-updates;
+    in property <string> about;
+    callback chosen(id: string);
+    callback recent-chosen(index: int);
+    // The lists in the menu bar, as its lines at `level` (Rust): presets
+    // chosen as "layout:" and their name, ticked when in use if `ticked`;
+    // windows and tours as "window:" and "tour:" and their place.
+    pure callback layout-choices(entries: [LayoutEntry], ticked: bool, level: int) -> [MenuChoice];
+    // What plugins add (Rust): lines at the end of File › Import,
+    // File › Export, View and Tools, and their layouts in View › Layout.
+    // Each list starts with its own divider, or is empty.
+    in property <[MenuChoice]> plugin-import;
+    in property <[MenuChoice]> plugin-export;
+    in property <[MenuChoice]> plugin-view;
+    in property <[MenuChoice]> plugin-tools;
+    in property <[MenuChoice]> plugin-layouts;
+    pure callback window-choices(entries: [WindowEntry], level: int) -> [MenuChoice];
+    pure callback tour-choices(entries: [TourEntry], level: int) -> [MenuChoice];
+}
+
+export global OperatorModel {
+    // Opal's layout presets on the rail (Workspace, Prepare, Live): each
+    // one's name with its shortcut, the one in use (-1 for none, such as
+    // one of the operator's own), and what the rail is called.
+    in property <[string]> presets;
+    in property <int> preset: -1;
+    in property <string> presets-label;
+    callback preset-chosen(index: int);
+    // The status bar along the bottom: the live theme, the main output,
+    // the library, the service and MCP.
+    in property <[StatusItem]> status;
+    in property <string> status-label;
+    // A part of the status bar was clicked: `part` is remote or
+    // unreadable.
+    callback status-chosen(part: string);
+    // The library, theme, screen and sound parts open a menu upwards
+    // from the bar: `status-menu-requested` asks for it (its items and
+    // label are filled), and each time `status-menu-shown` goes up it
+    // opens, its left edge at `status-menu-x`.
+    callback status-menu-requested(part: string);
+    callback status-menu-chosen(index: int);
+    in property <[MenuFlyoutItem]> status-menu;
+    in property <string> status-menu-label;
+    in property <bool> status-menu-checks;
+    in property <int> status-menu-shown;
+    in-out property <length> status-menu-x;
+    // A message from the last command, such as an error. Empty for none.
+    in property <string> message;
+    in property <bool> message-is-error;
+    // A button beside the message, such as "Undo". Empty for none.
+    in property <string> message-action;
+    in property <string> commands-text;
+    in property <string> commands-shortcut;
+
+    // Called with each key press nobody else took: the key's text and the
+    // modifiers. Returns whether a shortcut used it.
+    pure callback key-pressed(text: string, control: bool, alt: bool, shift: bool, meta: bool) -> bool;
+    callback open-palette();
+    in property <string> dismiss-text;
+    callback dismiss-message();
+    callback message-action-clicked();
+    // The pointer is over the toast (true) or has left it: its time to
+    // go waits while it is read.
+    callback message-hovered(over: bool);
+}
+
+// The last command's message: an icon for how it went, the words, an
+// action such as Undo, and a button to dismiss it. It drops in and fades
+// out; it keeps its words while fading, and a new message replaces the
+// words in place. Errors stay until dismissed (Rust times the others).
+component Toast inherits Rectangle {
+    property <bool> shown: OperatorModel.message != "";
+    // The words being shown, kept while the toast fades out.
+    property <string> words;
+    property <bool> error;
+    property <string> action;
+    changed shown => {
+        if self.shown {
+            self.words = OperatorModel.message;
+            self.error = OperatorModel.message-is-error;
+            self.action = OperatorModel.message-action;
+        }
+    }
+    property <string> message: OperatorModel.message;
+    changed message => {
+        if self.message != "" {
+            self.words = self.message;
+            self.error = OperatorModel.message-is-error;
+        }
+    }
+    property <string> message-action: OperatorModel.message-action;
+    changed message-action => {
+        if self.message != "" {
+            self.action = self.message-action;
+        }
+    }
+
+    height: max(44px, row.preferred-height);
+    visible: self.opacity > 0;
+    opacity: root.shown ? 1 : 0;
+    animate opacity {
+        duration: root.shown ? Motion.toast-in : Motion.toast-out;
+        easing: cubic-bezier(0, 0, 0, 1);
+    }
+    border-radius: FluentTheme.radius;
+    background: root.error ? FluentTheme.critical-fill : FluentTheme.panel;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: FluentTheme.card-shadow-far;
+    accessible-role: text;
+    accessible-label: root.words;
+
+    hover := TouchArea {
+        changed has-hover => {
+            OperatorModel.message-hovered(self.has-hover);
+        }
+    }
+
+    row := HorizontalLayout {
+        // Drops 8 px as it comes in (not when motion is reduced).
+        y: root.shown || !Motion.move ? 0 : -8px;
+        animate y {
+            duration: root.shown ? Motion.toast-in : Motion.toast-out;
+            easing: cubic-bezier(0, 0, 0, 1);
+        }
+        padding-left: 14px;
+        padding-right: 6px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+        Image {
+            source: root.error ? Icons.error : Icons.info;
+            colorize: root.error ? FluentTheme.critical : FluentTheme.accent;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            accessible-role: none;
+        }
+
+        Text {
+            text: root.words;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+
+        if root.action != "": VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.action;
+                clicked => {
+                    OperatorModel.message-action-clicked();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.dismiss;
+                icon-size: 16px;
+                text: OperatorModel.dismiss-text;
+                clicked => {
+                    OperatorModel.dismiss-message();
+                }
+            }
+        }
+    }
+}
+
+export component OperatorWindow inherits Window {
+    in property <string> window-title;
+    title: root.window-title;
+    // The app icon in the title bar (Windows and Linux; macOS takes the
+    // app bundle's icon): in one colour, which reads better that small,
+    // matching the title bar's text. Windows' taskbar shows it in colour
+    // (set from Rust).
+    icon: FluentTheme.dark ? @image-url("../../../packaging/icons/opal-presenter-mono-on-dark.png") : @image-url("../../../packaging/icons/opal-presenter-mono-on-light.png");
+    // The size of the standard controls' text (fields, lists, buttons and
+    // check boxes) and of any text without a size of its own: Fluent's
+    // 14px body, not the 12px Slint falls back to where the system gives
+    // none (macOS).
+    default-font-family: TypeScale.family;
+    default-font-size: TypeScale.body;
+
+    // A status bar menu opens each time it is asked for, upwards from the
+    // bar.
+    property <int> status-menu-shown: OperatorModel.status-menu-shown;
+    changed status-menu-shown => {
+        status-menu.open-above(OperatorModel.status-menu-x, status-bar.absolute-position.y - root.absolute-position.y);
+    }
+    init => {
+        HelpTips.window-width = self.width;
+        HelpTips.window-height = self.height;
+        Menus.window-width = self.width;
+        Menus.window-height = self.height;
+    }
+    // Help tips stay inside the window.
+    changed width => {
+        HelpTips.window-width = self.width;
+        Menus.window-width = self.width;
+        TourModel.measure += 1;
+    }
+    changed height => {
+        HelpTips.window-height = self.height;
+        Menus.window-height = self.height;
+        TourModel.measure += 1;
+    }
+
+    // The menu bar, in the order operators know: Opal Presenter, Edit,
+    // View, Tools, Settings, Window, Help. There is no Opal Presenter menu: services,
+    // importing, printing and quitting are in the first menu, named after
+    // the app. On macOS that is the system's application menu, which only
+    // takes About, Settings… and Quit from here (by their roles); Rust adds
+    // the rest to it (`app_menu.rs`), so here they are left out there.
+    // Panel commands (next slide, blank, alerts) live in their panels and on
+    // the keyboard, not here. Rust runs each entry by its id
+    // (`MainMenu.chosen`). Window comes before Help, as on macOS.
+    //
+    // Written once, and drawn by Opal on Windows (`ChoiceMenuBar`, below)
+    // and by Slint elsewhere (`MenuBar`).
+    property <[MenuChoice]> main-menu: Menus.join([
+        [
+            { id: "file", text: MainMenu.file },
+            { id: "service.new", text: MainMenu.new-service, icon: MenuIcons.new, shortcut: @keys(Control + N), level: 1 },
+            { id: "service.open", text: MainMenu.open-service, icon: MenuIcons.open, shortcut: @keys(Control + O), level: 1 },
+            { id: "recent", text: MainMenu.recent-services, disabled: MainMenu.recent.length == 0, level: 1 },
+        ],
+        Menus.list(MainMenu.recent, 2, "recent:"),
+        [
+            { id: "service.save", text: MainMenu.save-service, icon: MenuIcons.save, shortcut: @keys(Control + S), level: 1 },
+            { id: "service.save-as", text: MainMenu.save-service-as, icon: MenuIcons.save-as, shortcut: @keys(Control + Shift + S), level: 1 },
+            { separator: true, level: 1 },
+            { id: "service.properties", text: MainMenu.service-properties, level: 1 },
+            { id: "service.print", text: MainMenu.print-service, icon: MenuIcons.print, shortcut: @keys(Control + P), level: 1 },
+            { separator: true, level: 1 },
+            { id: "library", text: MainMenu.library-group, level: 1 },
+            { id: "library.open", text: MainMenu.library-open, icon: MenuIcons.folder, level: 2 },
+            { id: "library.new", text: MainMenu.library-new, icon: MenuIcons.folder-add, level: 2 },
+            { id: "libraries", text: MainMenu.recent-libraries, disabled: MainMenu.libraries.length == 0, level: 2 },
+        ],
+        Menus.list(MainMenu.libraries, 3, "library:"),
+        [
+            { separator: true, level: 2 },
+            { id: "library.show-folder", text: MainMenu.show-library-folder, level: 2 },
+            // Grouped by what comes in, then by format, each in
+            // alphabetical order; each entry opens its own file picker.
+            { id: "import", text: MainMenu.import, level: 1 },
+            { id: "import.bibles", text: MainMenu.bible-group, level: 2 },
+            { id: "import.get-bible", text: MainMenu.get-bible, icon: MenuIcons.download, level: 3 },
+            { id: "import.bible", text: MainMenu.import-bible, level: 3 },
+            { id: "import.libraries", text: MainMenu.library-group, level: 2 },
+            { id: "import.easyworship-library", text: MainMenu.format-easyworship, level: 3 },
+            { id: "import.pack", text: MainMenu.format-opal, level: 3 },
+            { id: "import.openlp-library", text: MainMenu.format-openlp, level: 3 },
+            { id: "import.services", text: MainMenu.service-group, level: 2 },
+            { id: "import.easyworship-service", text: MainMenu.format-easyworship, level: 3 },
+            { id: "import.openlp-service", text: MainMenu.format-openlp, level: 3 },
+            { id: "import.songs", text: MainMenu.songs-group, level: 2 },
+            { id: "import.chordpro", text: MainMenu.format-chordpro, level: 3 },
+            { id: "import.openlyrics", text: MainMenu.format-openlyrics, level: 3 },
+            { id: "import.opensong", text: MainMenu.format-opensong, level: 3 },
+            { id: "import.songselect", text: MainMenu.format-songselect, level: 3 },
+            { id: "import.songshowplus", text: MainMenu.format-songshowplus, level: 3 },
+            { separator: true, level: 3 },
+            { id: "import.song", text: MainMenu.import-song, icon: MainMenu.language-model-ready ? MenuIcons.sparkle : @image-url(""), level: 3 },
+            { id: "import.starter-styles", text: MainMenu.starter-styles, level: 2 },
+            { id: "import.starter-themes", text: MainMenu.starter-themes, level: 2 },
+        ],
+        MainMenu.plugin-import,
+        [
+            { id: "export", text: MainMenu.export, level: 1 },
+            { id: "export.libraries", text: MainMenu.library-group, level: 2 },
+            { id: "export.library", text: MainMenu.format-opal, level: 3 },
+            { id: "export.services", text: MainMenu.service-group, level: 2 },
+            { id: "export.service-odp", text: MainMenu.format-opendocument, level: 3 },
+            { id: "export.service-pptx", text: MainMenu.format-powerpoint, level: 3 },
+            { id: "library.song-list", text: MainMenu.song-list, level: 2 },
+            { id: "export.songs", text: MainMenu.songs-group, level: 2 },
+            { id: "export.openlyrics", text: MainMenu.format-openlyrics, level: 3 },
+        ],
+        MainMenu.plugin-export,
+        [
+            // On a Mac, Quit moves to the application menu (by its role),
+            // so its separator stays out.
+            { separator: true, hidden: MainMenu.native-app-menu, level: 1 },
+            { id: "app.quit", text: MainMenu.quit, role: MenuItemRole.quit, level: 1 },
+
+            { id: "edit", text: MainMenu.edit },
+            { id: "edit.undo", text: MainMenu.undo, icon: MenuIcons.undo, shortcut: TextInputInterface.text-input-focused ? root.no-keys : MainMenu.undo-keys, level: 1 },
+            { id: "edit.redo", text: MainMenu.redo, icon: MenuIcons.redo, shortcut: TextInputInterface.text-input-focused ? root.no-keys : MainMenu.redo-keys, level: 1 },
+            { separator: true, level: 1 },
+            // A text field takes these keys itself, so the menu gives
+            // them up while one has the keyboard.
+            { id: "edit.cut", text: MainMenu.cut, icon: MenuIcons.cut, shortcut: TextInputInterface.text-input-focused ? root.no-keys : @keys(Control + X), level: 1 },
+            { id: "edit.copy", text: MainMenu.copy, icon: MenuIcons.copy, shortcut: TextInputInterface.text-input-focused ? root.no-keys : @keys(Control + C), level: 1 },
+            { id: "edit.paste", text: MainMenu.paste, icon: MenuIcons.paste, shortcut: TextInputInterface.text-input-focused ? root.no-keys : @keys(Control + V), level: 1 },
+            { id: "edit.select-all", text: MainMenu.select-all, shortcut: TextInputInterface.text-input-focused ? root.no-keys : @keys(Control + A), level: 1 },
+            { separator: true, level: 1 },
+            // The item chosen in the library.
+            { id: "item.edit", text: MainMenu.edit-item, icon: MenuIcons.edit, disabled: !MainMenu.has-item, level: 1 },
+            { id: "item.duplicate", text: MainMenu.duplicate-item, disabled: !MainMenu.has-item, level: 1 },
+            { id: "item.delete", text: MainMenu.delete-item, icon: MenuIcons.delete, disabled: !MainMenu.has-item, level: 1 },
+
+            // Library items, Bible passages and what Opal can do, in one
+            // search.
+            { id: "view", text: MainMenu.view },
+            { id: "view.search", text: MainMenu.search, icon: MenuIcons.search, shortcut: @keys(Control + K), level: 1 },
+            { separator: true, level: 1 },
+            { id: "panels", text: MainMenu.panels, level: 1 },
+        ],
+        DockModel.panel-lines(DockModel.panels, false, 2, "panel:"),
+        [{ id: "layout", text: MainMenu.layout, level: 1 }],
+        MainMenu.layout-choices(MainMenu.layout-presets, true, 2),
+        [{ separator: true, level: 2 }],
+        MainMenu.layout-choices(MainMenu.layout-saved, true, 2),
+        MainMenu.plugin-layouts,
+        [
+            { separator: true, level: 2 },
+            { id: "layout.save-as", text: MainMenu.layout-save-as, level: 2 },
+            { id: "layout.rename", text: MainMenu.layout-rename, disabled: !MainMenu.layout-own, level: 2 },
+            { id: "layout.delete", text: MainMenu.layout-delete, disabled: !MainMenu.layout-own, level: 2 },
+            { id: "layout.reset", text: MainMenu.layout-reset, level: 2 },
+            { id: "layout.lock", text: MainMenu.lock-panels, checkable: true, checked: MainMenu.panels-locked, level: 1 },
+            { id: "service.toggle-times", text: MainMenu.show-times, checkable: true, checked: ServiceModel.times-on, disabled: !ServiceModel.times-available, level: 1 },
+            { separator: true, level: 1 },
+            { id: "live.display-output", text: MainMenu.display-output, checkable: true, checked: MainMenu.output-shown, shortcut: MainMenu.display-output-keys, level: 1 },
+            { id: "output.identify", text: MainMenu.identify, icon: MenuIcons.identify, level: 1 },
+            { id: "output.keep-pointer-off", text: MainMenu.keep-pointer-off, checkable: true, checked: MainMenu.pointer-kept-off, hidden: !MainMenu.can-keep-pointer-off, level: 1 },
+        ],
+        MainMenu.plugin-view,
+        [
+            { id: "tools", text: MainMenu.tools },
+            { id: "live.alerts", text: MainMenu.alerts, icon: MenuIcons.megaphone, level: 1 },
+            { id: "library.ccli", text: MainMenu.ccli-report, icon: MenuIcons.info, level: 1 },
+            { separator: true, level: 1 },
+            { id: "bible.manage", text: MainMenu.manage-bibles, icon: MenuIcons.bible, level: 1 },
+            // The library's tools, together.
+            { id: "tools.library", text: MainMenu.library-group, level: 1 },
+            { id: "library.tidy", text: MainMenu.tidy, level: 2 },
+            { id: "library.shared-values", text: MainMenu.shared-values, level: 2 },
+            { id: "library.compare", text: MainMenu.compare-libraries, level: 2 },
+            { separator: true, level: 2 },
+            { id: "library.rescan", text: MainMenu.rescan, icon: MenuIcons.restart, level: 2 },
+        ],
+        MainMenu.plugin-tools,
+        [
+            { separator: true, level: 1 },
+            { id: "app.setup", text: MainMenu.setup, level: 1 },
+            // Shortcuts; on a Mac it is added to the application menu
+            // natively (`app_menu.rs`), since only items with a role move
+            // there. Remote access is in Settings › Integrations.
+            { separator: true, hidden: MainMenu.native-app-menu, level: 1 },
+            { id: "app.shortcuts", text: MainMenu.shortcuts, icon: MenuIcons.keyboard, hidden: MainMenu.native-app-menu, level: 1 },
+            { id: "app.settings", text: MainMenu.configure, icon: MenuIcons.settings, role: MenuItemRole.preferences, shortcut: @keys(Control + ","), level: 1 },
+
+            // The window itself, then Opal's open windows, as macOS
+            // arranges a Window menu. Layouts live in View › Layout only.
+            { id: "window", text: MainMenu.window },
+            { id: "window.minimise", text: MainMenu.minimise, shortcut: @keys(Control + M), level: 1 },
+            { id: "window.zoom", text: MainMenu.zoom, level: 1 },
+            { id: "window.full-screen", text: MainMenu.full-screen, checkable: true, checked: MainMenu.is-full-screen, shortcut: MainMenu.full-screen-keys, level: 1 },
+            { separator: true, level: 1 },
+            { id: "window.front", text: MainMenu.bring-to-front, level: 1 },
+            { separator: true, level: 1 },
+        ],
+        MainMenu.window-choices(MainMenu.windows, 1),
+        // On a Mac, Check for updates… and About are in the application
+        // menu instead.
+        [
+            { id: "help", text: MainMenu.help },
+            { id: "app.user-guide", text: MainMenu.user-guide, icon: MenuIcons.help, shortcut: @keys(F1), level: 1 },
+            { id: "tours", text: MainMenu.tours, level: 1 },
+        ],
+        MainMenu.tour-choices(MainMenu.tour-list, 2),
+        [
+            { id: "app.crash-reports", text: MainMenu.crash-reports, hidden: !MainMenu.has-crash-reports, level: 1 },
+            { separator: true, hidden: MainMenu.native-app-menu, level: 1 },
+            { id: "app.check-updates", text: MainMenu.check-updates, hidden: MainMenu.native-app-menu, level: 1 },
+            { id: "app.about", text: MainMenu.about, role: MenuItemRole.about, level: 1 },
+        ],
+    ]);
+
+    // Runs a menu bar entry: Rust runs most by their id; the lists in
+    // them by their place.
+    function menu-chosen(id: string) {
+        if id.starts-with("recent:") {
+            MainMenu.recent-chosen(id.replace-all("recent:", "").to-float());
+        } else if id.starts-with("library:") {
+            MainMenu.library-chosen(id.replace-all("library:", "").to-float());
+        } else if id.starts-with("panel:") {
+            DockModel.toggle-panel(id.replace-all("panel:", "").to-float());
+        } else if id.starts-with("layout:") {
+            MainMenu.preset-chosen(id.replace-all("layout:", ""));
+        } else if id.starts-with("window:") {
+            MainMenu.window-chosen(id.replace-all("window:", "").to-float());
+        } else if id.starts-with("tour:") {
+            MainMenu.tour-chosen(id.replace-all("tour:", "").to-float());
+        } else {
+            MainMenu.chosen(id);
+        }
+    }
+
+    // Slint's menu bar, from the same list (hidden where Opal draws its
+    // own, which keeps its shortcuts working). A menu holds runs of items
+    // between its inner, as Slint can't mix the two in one list (the
+    // separator's title is how Slint knows one): up to 4 inner in a
+    // menu, and in each of those up to 4 of their own.
+    MenuBar {
+        visible: !Menus.own;
+        for menu in Menus.entries(root.main-menu, -1): Menu {
+            title: menu.text;
+            enabled: !menu.disabled;
+            for choice in Menus.run(root.main-menu, menu.at, 0): MenuItem {
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                shortcut: choice.shortcut;
+                role: choice.role;
+                activated => {
+                    // Slint ticks it itself; the list says whether it is.
+                    self.checked = choice.checked;
+                    root.menu-chosen(choice.id);
+                }
+            }
+
+            for submenu in Menus.submenu(root.main-menu, menu.at, 0): Menu {
+                title: submenu.text;
+                icon: submenu.icon;
+                enabled: !submenu.disabled;
+                for choice in Menus.run(root.main-menu, submenu.at, 0): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 0): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 1): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 1): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 2): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 2): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 3): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 3): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 4): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+            }
+
+            for choice in Menus.run(root.main-menu, menu.at, 1): MenuItem {
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                shortcut: choice.shortcut;
+                role: choice.role;
+                activated => {
+                    // Slint ticks it itself; the list says whether it is.
+                    self.checked = choice.checked;
+                    root.menu-chosen(choice.id);
+                }
+            }
+
+            for submenu in Menus.submenu(root.main-menu, menu.at, 1): Menu {
+                title: submenu.text;
+                icon: submenu.icon;
+                enabled: !submenu.disabled;
+                for choice in Menus.run(root.main-menu, submenu.at, 0): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 0): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 1): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 1): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 2): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 2): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 3): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 3): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 4): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+            }
+
+            for choice in Menus.run(root.main-menu, menu.at, 2): MenuItem {
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                shortcut: choice.shortcut;
+                role: choice.role;
+                activated => {
+                    // Slint ticks it itself; the list says whether it is.
+                    self.checked = choice.checked;
+                    root.menu-chosen(choice.id);
+                }
+            }
+
+            for submenu in Menus.submenu(root.main-menu, menu.at, 2): Menu {
+                title: submenu.text;
+                icon: submenu.icon;
+                enabled: !submenu.disabled;
+                for choice in Menus.run(root.main-menu, submenu.at, 0): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 0): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 1): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 1): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 2): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 2): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 3): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 3): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 4): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+            }
+
+            for choice in Menus.run(root.main-menu, menu.at, 3): MenuItem {
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                shortcut: choice.shortcut;
+                role: choice.role;
+                activated => {
+                    // Slint ticks it itself; the list says whether it is.
+                    self.checked = choice.checked;
+                    root.menu-chosen(choice.id);
+                }
+            }
+
+            for submenu in Menus.submenu(root.main-menu, menu.at, 3): Menu {
+                title: submenu.text;
+                icon: submenu.icon;
+                enabled: !submenu.disabled;
+                for choice in Menus.run(root.main-menu, submenu.at, 0): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 0): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 1): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 1): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 2): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 2): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 3): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+
+                for inner in Menus.submenu(root.main-menu, submenu.at, 3): Menu {
+                    title: inner.text;
+                    icon: inner.icon;
+                    enabled: !inner.disabled;
+                    for choice in Menus.entries(root.main-menu, inner.at): MenuItem {
+                        title: choice.separator ? "\u{E001}⸺" : choice.text;
+                        icon: choice.icon;
+                        enabled: !choice.disabled;
+                        checkable: choice.checkable;
+                        checked: choice.checked;
+                        shortcut: choice.shortcut;
+                        role: choice.role;
+                        activated => {
+                            // Slint ticks it itself; the list says whether it is.
+                            self.checked = choice.checked;
+                            root.menu-chosen(choice.id);
+                        }
+                    }
+                }
+
+                for choice in Menus.run(root.main-menu, submenu.at, 4): MenuItem {
+                    title: choice.separator ? "\u{E001}⸺" : choice.text;
+                    icon: choice.icon;
+                    enabled: !choice.disabled;
+                    checkable: choice.checkable;
+                    checked: choice.checked;
+                    shortcut: choice.shortcut;
+                    role: choice.role;
+                    activated => {
+                        // Slint ticks it itself; the list says whether it is.
+                        self.checked = choice.checked;
+                        root.menu-chosen(choice.id);
+                    }
+                }
+            }
+
+            for choice in Menus.run(root.main-menu, menu.at, 4): MenuItem {
+                title: choice.separator ? "\u{E001}⸺" : choice.text;
+                icon: choice.icon;
+                enabled: !choice.disabled;
+                checkable: choice.checkable;
+                checked: choice.checked;
+                shortcut: choice.shortcut;
+                role: choice.role;
+                activated => {
+                    // Slint ticks it itself; the list says whether it is.
+                    self.checked = choice.checked;
+                    root.menu-chosen(choice.id);
+                }
+            }
+        }
+    }
+    // No keys, for a menu entry that gives its keys up for a while.
+    property <keys> no-keys;
+    // Whether a text field in this window has the keyboard, so Edit ›
+    // Undo undoes its typing rather than the last change to the library.
+    out property <bool> text-focused: TextInputInterface.text-input-focused;
+    preferred-width: 1400px;
+    preferred-height: 860px;
+    min-width: 360px;
+    min-height: 280px;
+    background: FluentTheme.backdrop-gap;
+    forward-focus: keys;
+
+    // Focus comes back here when the palette closes, so shortcuts work
+    // straight away.
+    // The service list gives the keyboard back (Escape, or an entry gone
+    // live), so the slide keys move Live again.
+    property <int> service-leaves: ServiceModel.leave-requests;
+    changed service-leaves => {
+        keys.focus();
+    }
+    // Clicking Preview or Live takes the keyboard from any list or field,
+    // so the slide keys move the panel clicked.
+    property <int> panel-keys: LiveModel.keys-requests;
+    changed panel-keys => {
+        keys.focus();
+    }
+    property <bool> palette-open: PaletteModel.open;
+    changed palette-open => {
+        if !self.palette-open {
+            keys.focus();
+        }
+    }
+    property <bool> dialog-open: TourModel.open || SetupModel.open || AccessModel.stage != 0 || ConflictModel.open || PackModel.open || TidyModel.open || CcliModel.open || GetBibleModel.open || BibleNameModel.open || BibleDetailsModel.open || BiblesModel.open || SettingsModel.open || AboutModel.open || ShortcutsModel.open || ItemDetailsModel.open || HistoryModel.open || CompareLibrariesModel.open || WhatsNewModel.open;
+    changed dialog-open => {
+        if !self.dialog-open {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        // Alt, F10 and Alt with a menu's letter go to the menu bar first,
+        // where Opal draws its own (on Windows).
+        capture-key-pressed(event) => {
+            Menus.pressed(event) ? accept : reject
+        }
+        capture-key-released(event) => {
+            Menus.released(event) ? accept : reject
+        }
+        key-pressed(event) => {
+            if OperatorModel.key-pressed(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
+                return accept;
+            }
+            if event.text == Key.Escape && OperatorModel.message != "" {
+                OperatorModel.dismiss-message();
+                return accept;
+            }
+            reject
+        }
+
+        // Keeps the drag's ghost with the pointer where nothing takes it.
+        DragTracker { }
+
+        VerticalLayout {
+            // Room for Opal's own menu bar (Windows), drawn below.
+            Rectangle {
+                height: Menus.own ? menu-bar.height : 0;
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                // The command palette, Opal's layout presets (Workspace,
+                // Prepare and Live) and the panel menu.
+                Rectangle {
+                    width: 48px;
+                    background: FluentTheme.backdrop-strip;
+                    accessible-role: tab-list;
+                    accessible-label: OperatorModel.presets-label;
+
+                    help-menu := ChoiceMenu {
+                        // Opened only by the Help button. At the rail's
+                        // origin, so the button's own position places it.
+                        x: 0;
+                        y: 0;
+                        width: 0;
+                        height: 0;
+                        choices: Menus.join([
+                            [
+                                { id: "app.user-guide", text: MainMenu.user-guide, icon: MenuIcons.help },
+                                { id: "tours", text: MainMenu.tours },
+                            ],
+                            MainMenu.tour-choices(MainMenu.tour-list, 1),
+                        ]);
+                        chosen(id) => {
+                            root.menu-chosen(id);
+                        }
+                    }
+
+                    panels-menu := ChoiceMenu {
+                        choices: Menus.join([
+                            DockModel.panel-lines(DockModel.panels, false, 0, "panel:"),
+                            [
+                                { separator: true },
+                                { id: "reset", text: DockModel.reset-text },
+                            ],
+                        ]);
+                        chosen(id) => {
+                            if id.starts-with("panel:") {
+                                DockModel.toggle-panel(id.replace-all("panel:", "").to-float());
+                            } else if id == "reset" {
+                                DockModel.reset-layout();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        RailButton {
+                            icon: Icons.search;
+                            text: OperatorModel.commands-text + " (" + OperatorModel.commands-shortcut + ")";
+                            clicked => {
+                                OperatorModel.open-palette();
+                            }
+                        }
+
+                        Rectangle {
+                            height: 9px;
+                            Rectangle {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: 1px;
+                                background: FluentTheme.divider;
+                            }
+                        }
+
+                        for name[i] in OperatorModel.presets: RailButton {
+                            icon: [Icons.panels, Icons.prepare, Icons.live][i];
+                            text: name;
+                            is-preset: true;
+                            active: i == OperatorModel.preset;
+                            clicked => {
+                                OperatorModel.preset-chosen(i);
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                        }
+
+                        // Below the space, so nothing above them moves.
+                        RailButton {
+                            icon: Icons.settings;
+                            text: MainMenu.settings-button;
+                            clicked => {
+                                MainMenu.chosen("app.settings");
+                            }
+                            TourAnchor {
+                                name: "settings";
+                            }
+                        }
+
+                        help-button := RailButton {
+                            icon: Icons.help;
+                            text: MainMenu.help-button;
+                            clicked => {
+                                help-menu.open({ x: self.x + self.width, y: self.y });
+                            }
+                            TourAnchor {
+                                name: "help";
+                            }
+                        }
+
+                        panels-button := RailButton {
+                            icon: Icons.layout;
+                            text: DockModel.panels-text;
+                            clicked => {
+                                panels-menu.open({ x: self.x + self.width, y: self.y });
+                            }
+                        }
+                    }
+
+                    // The search, and the presets together, for a tour.
+                    TourAnchor {
+                        name: "search";
+                        x: 0;
+                        y: 4px;
+                        width: parent.width;
+                        height: 44px;
+                    }
+
+                    TourAnchor {
+                        name: "presets";
+                        x: 0;
+                        y: 4px + 44px + 9px;
+                        width: parent.width;
+                        height: OperatorModel.presets.length * 44px;
+                    }
+
+                    // Beside the preset in use: below the palette button
+                    // (44 px) and the line (9 px), one 44 px row per preset.
+                    NavPill {
+                        x: 4px;
+                        item-y: 4px + 44px + 9px + max(OperatorModel.preset, 0) * 44px + 2px;
+                        item-height: 40px;
+                        shown: OperatorModel.preset >= 0;
+                    }
+                }
+
+                DockArea {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            status-bar := Rectangle {
+                height: 28px;
+                background: FluentTheme.backdrop-strip;
+                accessible-role: groupbox;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+                accessible-label: OperatorModel.status-label;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    spacing: 6px;
+                    for item in OperatorModel.status: StatusPart {
+                        item: item;
+                        clicked => {
+                            if item.icon == "library" || item.icon == "theme" || item.icon == "screen" || item.icon == "sound" || item.icon == "preview-sound" {
+                                OperatorModel.status-menu-x = self.absolute-position.x - root.absolute-position.x;
+                                OperatorModel.status-menu-requested(item.icon);
+                            } else {
+                                OperatorModel.status-chosen(item.icon);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+
+        // Windows: Opal's own menu bar, drawn from the same list. After the
+        // panels, so the key tips under its titles show over them.
+        menu-bar := ChoiceMenuBar {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            visible: Menus.own;
+            choices: root.main-menu;
+            chosen(id) => {
+                root.menu-chosen(id);
+            }
+            keyboard-returned => {
+                keys.focus();
+            }
+        }
+
+        // The status bar's menus (the libraries, the default theme, the
+        // screens, the sound output): drawn by Opal so they open upwards
+        // from the bar, lined up with the part that opened them.
+        status-menu := MenuFlyout {
+            x: 0;
+            y: 0;
+            items: OperatorModel.status-menu;
+            label: OperatorModel.status-menu-label;
+            checks: OperatorModel.status-menu-checks;
+            window-width: root.width;
+            window-height: root.height;
+            activated(index) => {
+                OperatorModel.status-menu-chosen(index);
+            }
+        }
+
+        // The last command's message, as a toast over the panels at the
+        // top of the window, so nothing moves when it comes and goes.
+        Toast {
+            x: (root.width - self.width) / 2;
+            y: 12px;
+            width: min(560px, root.width - 32px);
+        }
+
+        // Under the others, so what it opens (Remote Access, the media
+        // picker) shows over it.
+        if SettingsModel.open: SettingsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Over Settings, which opens it, and under what it opens.
+        if BiblesModel.open: BiblesDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ConflictModel.open: ConflictDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if HistoryModel.open: HistoryDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if CompareLibrariesModel.open: CompareLibrariesDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if WhatsNewModel.open: WhatsNewDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if PackModel.open: PackDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if AccessModel.stage != 0: AccessDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if TidyModel.open: TidyDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if GetBibleModel.open: GetBibleDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ShortcutsModel.open: ShortcutsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if AboutModel.open: AboutDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if BibleNameModel.open: BibleNameDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if BibleDetailsModel.open: BibleDetailsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if UnreadableModel.open: UnreadableDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if CcliModel.open: CcliDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if AlertsModel.open: AlertsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ServiceModel.themes-open: ServiceThemesDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ServiceModel.properties-open: ServicePropertiesDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ServiceModel.details-open: ServiceDetailsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if PrintModel.open: PrintDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Above every other dialog: setup is modal to the window. Only
+        // what setup itself asks (Cancel/OK, names) goes over it.
+        if SetupModel.open: SetupDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ConfirmModel.open: ConfirmDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if PluginInstallModel.open: PluginInstallDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if PromptModel.open: PromptDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if SourceModel.open: SourceDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if ItemDetailsModel.open: ItemDetailsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if MediaPickerModel.open: MediaPicker {
+            width: root.width;
+            height: root.height;
+        }
+
+        if PaletteModel.open: CommandPalette {
+            width: root.width;
+            height: root.height;
+        }
+
+        if TourModel.open: TourOverlay {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Over everything: what went wrong, whatever was open.
+        if CrashModel.open: CrashDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        DragGhost {
+            origin: keys.absolute-position;
+        }
+
+        // A drag whose row was redrawn mid-drag hears no end; the first
+        // pointer movement after it clears the ghost.
+        if DragModel.active: TouchArea {
+            changed has-hover => {
+                if self.has-hover {
+                    DragModel.finish();
+                }
+            }
+            pointer-event(event) => {
+                DragModel.finish();
+            }
+        }
+    }
+}

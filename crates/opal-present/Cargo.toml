@@ -1,0 +1,35 @@
+[package]
+name = "opal-present"
+description = "PDF rendering and live control of PowerPoint, Keynote and Impress."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+opal-api.workspace = true
+opal-core.workspace = true
+opal-model.workspace = true
+blake3.workspace = true
+opal-dirs.workspace = true
+pdfium-render.workspace = true
+png.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+dispatch2.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "time", "macros"] }
+
+[lints]
+workspace = true

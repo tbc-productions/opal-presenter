@@ -1,0 +1,88 @@
+// Thumbnails of pictures, videos and presentation slides, shared by the
+// library, the media picker, the Service panel and the slide lists. Each
+// keeps its picture's shape inside a fixed frame (letterboxed), with the
+// interface's control corners; a neutral placeholder of the same size
+// shows until the picture arrives, so nothing moves when it does, and
+// the picture fades in over it.
+
+import { FluentTheme, Motion } from "@opal-fluent/theme.slint";
+import { Icons } from "icons.slint";
+
+// Sizes thumbnails are shown at, 16:9.
+export global SlideMetrics {
+    // Beside each slide's number in Preview and Live.
+    out property <length> thumbnail-width: 64px;
+    out property <length> thumbnail-height: 36px;
+}
+
+export component Thumbnail inherits Rectangle {
+    // The picture; empty while it is being drawn.
+    in property <image> source;
+    // There is no picture to wait for (sound, a live feed, a missing
+    // file): `icon` shows instead.
+    in property <bool> no-picture;
+    in property <image> icon;
+    // What it shows, for screen readers.
+    in property <string> label;
+    // A slide that plays animations on a click: a sparkle in its top
+    // right corner.
+    in property <bool> animated;
+
+    border-radius: FluentTheme.control-radius;
+    clip: true;
+    // The letterbox: the same in both themes' panels, as slides are dark.
+    background: FluentTheme.dark ? #ffffff0d : #0000000d;
+    accessible-role: image;
+    accessible-label: root.label;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: contain;
+        accessible-role: none;
+        // A picture that arrives while its frame shows fades in, rather
+        // than popping; one already drawn shows at once, and one going
+        // away goes at once.
+        opacity: root.source.width > 0 ? 1 : 0;
+        animate opacity {
+            duration: root.source.width > 0 ? Motion.fade : 0ms;
+            easing: ease-out;
+        }
+    }
+
+    if root.no-picture && root.icon.width > 0: Image {
+        width: min(20px, parent.height * 0.6);
+        height: self.width;
+        source: root.icon;
+        colorize: FluentTheme.text-faint;
+        accessible-role: none;
+    }
+
+    // A hairline edge, so a dark picture stays a shape on a dark panel.
+    Rectangle {
+        border-radius: FluentTheme.control-radius;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+    }
+
+    // On a scrim, so it reads over any slide, light or dark; it grows a
+    // little with larger thumbnails.
+    if root.animated: Rectangle {
+        property <length> size: clamp(root.height * 0.36, 13px, 20px);
+        x: parent.width - self.width - 2px;
+        y: 2px;
+        width: self.size;
+        height: self.size;
+        border-radius: 3px;
+        background: #000000a6;
+        accessible-role: none;
+        Image {
+            width: parent.width - 3px;
+            height: self.width;
+            source: Icons.sparkle;
+            colorize: #ffffff;
+            accessible-role: none;
+        }
+    }
+}

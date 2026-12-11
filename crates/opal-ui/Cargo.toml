@@ -1,0 +1,76 @@
+[package]
+name = "opal-ui"
+description = "The operator interface, built with Slint."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Reloads the interface's `.slint` files as they're saved (see
+# CONTRIBUTING.md). For development only.
+live-preview = ["opal-ui-slint/live-preview"]
+
+[lints]
+workspace = true
+
+[dependencies]
+arboard.workspace = true
+opal-api.workspace = true
+opal-bible.workspace = true
+opal-core.workspace = true
+opal-dirs.workspace = true
+opal-crash.workspace = true
+opal-docking.workspace = true
+opal-fluent.workspace = true
+opal-i18n.workspace = true
+opal-import.workspace = true
+opal-model.workspace = true
+opal-render.workspace = true
+opal-spell.workspace = true
+opal-ui-slint.workspace = true
+opal-media.workspace = true
+parley.workspace = true
+unicode-segmentation.workspace = true
+png.workspace = true
+rfd.workspace = true
+raw-window-handle.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
+slint.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+wgpu.workspace = true
+opal-web.workspace = true
+qrcode.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+# Draws a printout's pages for the printer (pdfium).
+opal-present.workspace = true
+
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+zbus.workspace = true
+
+[dev-dependencies]
+i-slint-backend-testing.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+# The interface tests run on the main thread, one after another, as Slint's
+# testing backend can be set up only once in a process (see the file).
+[[test]]
+name = "ui"
+path = "tests/ui/main.rs"
+harness = false

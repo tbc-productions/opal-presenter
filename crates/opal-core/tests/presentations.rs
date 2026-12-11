@@ -1,0 +1,960 @@
+//! Presentations through the core with a pretend show port: pictures kept
+//! with the item and made again when the file changes, Convert to PDF,
+//! PowerPoint's Set Up Show, and the presentation settings reaching the
+//! apps.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use opal_api::{
+    AddPresentation, ApiError, ConvertToPdf, CreateLibrary, Event, GetItem, GetSettings,
+    ImportStage, ListPresentationApps, PresentationApp, PreviewItem, SaveItem, SetPresentations,
+    SetUpSlideShow,
+};
+use opal_core::CoreBuilder;
+use opal_core::ports::{BoxFuture, OpenedShow, ShowOptions, ShowPlace, ShowStep, SlidePictures};
+use opal_model::presentation::PresentationType;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "opal-core-presentations-{name}-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(opal_model::real_path::real_path(&dir).unwrap())
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What the pretend app does when asked for pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Makes two, reporting each.
+    Pictures,
+    /// Makes none, as for a file with no slides.
+    Nothing,
+    /// Fails, as for a damaged file.
+    Fail,
+    /// Reports the first slide, then waits until it is stopped.
+    WaitForStop,
+    /// Deletes the file part-way, then makes its pictures.
+    DeleteFile,
+    /// Makes three, the third the same picture as the first, as for a
+    /// slide shown twice.
+    Repeated,
+}
+
+/// A pretend app. Its pictures are real files (one per slide, each the
+/// file's first bytes and the page number), and its PDFs start as PDFs do.
+struct FakeApps {
+    log: Mutex<Vec<String>>,
+    /// Where it writes pictures, laid out like a library's assets.
+    root: PathBuf,
+    /// Whether it can convert anything, as when no app is installed.
+    installed: AtomicBool,
+    /// What converting does, for the import tests.
+    mode: Mutex<Mode>,
+    /// The options it was last given.
+    options: Mutex<Option<ShowOptions>>,
+    /// Whether it steps to a chosen slide through those between, as
+    /// PowerPoint does on macOS.
+    steps: AtomicBool,
+}
+
+impl FakeApps {
+    fn new(root: &Path) -> Self {
+        Self {
+            log: Mutex::new(Vec::new()),
+            root: root.to_owned(),
+            installed: AtomicBool::new(true),
+            mode: Mutex::new(Mode::Pictures),
+            options: Mutex::new(None),
+            steps: AtomicBool::new(false),
+        }
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+
+    fn installed(&self) -> bool {
+        self.installed.load(Ordering::Relaxed)
+    }
+
+    fn no_app(kind: &PresentationType) -> ApiError {
+        ApiError::NoPresentationApp {
+            kind: kind.to_string(),
+        }
+    }
+}
+
+impl opal_core::ports::ShowPort for FakeApps {
+    fn open(
+        &self,
+        _path: PathBuf,
+        kind: PresentationType,
+        options: ShowOptions,
+    ) -> BoxFuture<'_, Result<OpenedShow, ApiError>> {
+        Box::pin(async move {
+            self.log.lock().unwrap().push(format!("open {kind}"));
+            *self.options.lock().unwrap() = Some(options);
+            Ok(OpenedShow {
+                app: "PowerPoint".into(),
+                place: ShowPlace { slide: 1, count: 2 },
+                animated: Vec::new(),
+            })
+        })
+    }
+
+    fn steps_to_slides(&self) -> bool {
+        self.steps.load(Ordering::Relaxed)
+    }
+
+    fn step(&self, step: ShowStep) -> BoxFuture<'_, Result<ShowPlace, ApiError>> {
+        Box::pin(async move {
+            let slide = match step {
+                ShowStep::Slide(slide) => slide,
+                _ => 1,
+            };
+            if self.steps_to_slides() {
+                self.log.lock().unwrap().push(format!("step to {slide}"));
+            }
+            Ok(ShowPlace { slide, count: 2 })
+        })
+    }
+
+    fn place(&self) -> BoxFuture<'_, Option<ShowPlace>> {
+        Box::pin(async { None })
+    }
+
+    fn stop(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
+    fn pictures(
+        &self,
+        path: PathBuf,
+        kind: PresentationType,
+        _options: ShowOptions,
+        progress: opal_core::ports::Progress,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
+        Box::pin(async move {
+            if !self.installed() {
+                return Err(Self::no_app(&kind));
+            }
+            self.log.lock().unwrap().push(format!("pictures {kind}"));
+            let file = std::fs::read(&path).unwrap();
+            let mode = *self.mode.lock().unwrap();
+            match mode {
+                Mode::Fail => {
+                    return Err(ApiError::PresentationAppFailed {
+                        app: "PowerPoint".into(),
+                        problem: "the file is damaged".into(),
+                    });
+                }
+                Mode::Nothing => {
+                    return Ok(SlidePictures {
+                        root: self.root.clone(),
+                        pages: Vec::new(),
+                        animated: Vec::new(),
+                    });
+                }
+                Mode::WaitForStop => {
+                    progress.report(1, Some(2));
+                    while !progress.stopped() {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    }
+                }
+                Mode::DeleteFile => std::fs::remove_file(&path).unwrap(),
+                Mode::Pictures | Mode::Repeated => {}
+            }
+            progress.report(2, Some(2));
+            let slides: &[u8] = if mode == Mode::Repeated {
+                &[1, 2, 1]
+            } else {
+                &[1, 2]
+            };
+            let mut pages = Vec::new();
+            for &page in slides {
+                let mut png = file.clone();
+                png.push(page);
+                let hash = blake3::hash(&png).to_hex().to_string();
+                let folder = self.root.join("assets").join(&hash[..2]);
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(folder.join(format!("{hash}.png")), &png).unwrap();
+                pages.push(hash);
+            }
+            Ok(SlidePictures {
+                root: self.root.clone(),
+                pages,
+                animated: Vec::new(),
+            })
+        })
+    }
+
+    fn to_pdf(
+        &self,
+        _path: PathBuf,
+        kind: PresentationType,
+        out: PathBuf,
+        _options: ShowOptions,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            if !self.installed() {
+                return Err(Self::no_app(&kind));
+            }
+            self.log.lock().unwrap().push(format!("pdf {kind}"));
+            std::fs::write(out, b"%PDF-1.7 made").unwrap();
+            Ok(())
+        })
+    }
+
+    fn set_up_show(
+        &self,
+        _path: PathBuf,
+        kind: PresentationType,
+        _options: ShowOptions,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            self.log.lock().unwrap().push(format!("set up {kind}"));
+            Ok(())
+        })
+    }
+
+    fn installed_apps(&self) -> BoxFuture<'_, Vec<PresentationApp>> {
+        Box::pin(async { vec![PresentationApp::Powerpoint] })
+    }
+}
+
+/// Pretend outputs, which note in the apps' log when they cover the app's
+/// slide show and when they uncover it.
+struct FakeOutputs(Arc<FakeApps>);
+
+impl opal_core::ports::OutputPort for FakeOutputs {
+    fn screenshot(
+        &self,
+        _output: Option<opal_api::OutputId>,
+    ) -> BoxFuture<'_, Result<opal_api::Screenshot, ApiError>> {
+        Box::pin(async { Err(ApiError::OutputUnavailable) })
+    }
+
+    fn cover_show(&self, covered: bool) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let note = if covered { "cover" } else { "uncover" };
+            self.0.log.lock().unwrap().push(note.into());
+            covered
+        })
+    }
+}
+
+struct Setup {
+    core: opal_core::CoreHandle,
+    apps: Arc<FakeApps>,
+    library: PathBuf,
+    dir: TempDir,
+    _cache: TempDir,
+    _converted: TempDir,
+}
+
+impl Setup {
+    async fn new(name: &str, installed: bool) -> Self {
+        let dir = TempDir::new(name);
+        let cache = TempDir::new(&format!("{name}-cache"));
+        let converted = TempDir::new(&format!("{name}-converted"));
+        let apps = FakeApps::new(&converted.0);
+        apps.installed.store(installed, Ordering::Relaxed);
+        let apps = Arc::new(apps);
+        let core = CoreBuilder::new()
+            .library_cache_dir(&cache.0)
+            .library_watching(false, opal_library::watch::DEBOUNCE)
+            .show_port(apps.clone())
+            .output_port(Arc::new(FakeOutputs(apps.clone())))
+            .spawn();
+        let library = dir.0.join("Library");
+        core.dispatch(CreateLibrary {
+            path: library.to_string_lossy().into_owned(),
+            name: "Church".into(),
+        })
+        .await
+        .unwrap();
+        Self {
+            core,
+            apps,
+            library,
+            dir,
+            _cache: cache,
+            _converted: converted,
+        }
+    }
+
+    /// Adds a presentation file with `bytes` and returns its item's id.
+    /// What the app was asked while adding it is forgotten.
+    async fn add(&self, name: &str, bytes: &[u8]) -> String {
+        let installed = self.apps.installed();
+        self.apps.installed.store(true, Ordering::Relaxed);
+        let receipt = self.import(name, bytes).await.unwrap();
+        self.apps.installed.store(installed, Ordering::Relaxed);
+        self.apps.log.lock().unwrap().clear();
+        receipt
+            .events
+            .iter()
+            .find_map(|event| match event {
+                Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    /// Imports a presentation file with `bytes`.
+    async fn import(&self, name: &str, bytes: &[u8]) -> Result<opal_api::Receipt, ApiError> {
+        let file = self.dir.0.join(name);
+        std::fs::write(&file, bytes).unwrap();
+        self.core
+            .dispatch(AddPresentation {
+                paths: vec![file.to_string_lossy().into_owned()],
+            })
+            .await
+    }
+
+    /// How many presentation items the library holds.
+    async fn presentations(&self) -> usize {
+        let state = self.core.ask(opal_api::GetLibraryState {}).await.unwrap();
+        let root = PathBuf::from(state.library.unwrap().root).join("presentations");
+        std::fs::read_dir(root).map_or(0, Iterator::count)
+    }
+
+    async fn item(&self, id: &str) -> opal_api::ItemDetails {
+        self.core.ask(GetItem { id: id.into() }).await.unwrap()
+    }
+
+    /// Shows the item as pictures from now on.
+    async fn as_pictures(&self, id: &str) {
+        let mut item = self.item(id).await.item;
+        item["content"]["show"] = "images".into();
+        self.core.dispatch(SaveItem { item }).await.unwrap();
+    }
+
+    async fn preview(&self, id: &str) -> Result<opal_api::Receipt, ApiError> {
+        let path = self.library.join(self.item(id).await.info.path);
+        self.core
+            .dispatch(PreviewItem {
+                path: path.to_string_lossy().into_owned(),
+                variation: None,
+                languages: None,
+            })
+            .await
+    }
+
+    /// The file the item shows, in the library's assets.
+    async fn file(&self, id: &str) -> PathBuf {
+        let item = self.item(id).await.item;
+        let asset: opal_model::AssetRef =
+            serde_json::from_value(item["content"]["asset"].clone()).unwrap();
+        opal_library::asset_path(&self.library, &asset).unwrap()
+    }
+}
+
+/// Waits up to five seconds for the item's `images` to be made from the
+/// file with `hash`.
+async fn kept(setup: &Setup, id: &str, hash: &str) -> serde_json::Value {
+    for _ in 0..50 {
+        let item = setup.item(id).await.item;
+        if item["content"]["imagesFrom"] == hash {
+            return item;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the pictures were not kept with {id}");
+}
+
+fn hash_of(bytes: &[u8]) -> String {
+    format!("blake3:{}", blake3::hash(bytes).to_hex())
+}
+
+/// The import events for each file, in order: (job, stage, done, total).
+fn imports(
+    events: &mut tokio::sync::broadcast::Receiver<opal_api::EventRecord>,
+) -> Vec<opal_api::PresentationImport> {
+    let mut seen = Vec::new();
+    while let Ok(record) = events.try_recv() {
+        if let Event::PresentationImportChanged { import } = record.event {
+            seen.push(import);
+        }
+    }
+    seen
+}
+
+/// The import's last report, once it has finished: the error can come back
+/// a moment before the event that says so.
+async fn settled(
+    events: &mut tokio::sync::broadcast::Receiver<opal_api::EventRecord>,
+) -> opal_api::PresentationImport {
+    let wait = async {
+        loop {
+            let record = events.recv().await.unwrap();
+            if let Event::PresentationImportChanged { import } = record.event
+                && matches!(import.stage, ImportStage::Failed | ImportStage::Added)
+            {
+                return import;
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+        .await
+        .expect("the import finishes")
+}
+
+fn stages(seen: &[opal_api::PresentationImport]) -> Vec<ImportStage> {
+    let mut stages: Vec<ImportStage> = seen.iter().map(|import| import.stage).collect();
+    stages.dedup();
+    stages
+}
+
+#[tokio::test]
+async fn an_import_makes_its_slides_first_and_says_how_far_it_has_got() {
+    let setup = Setup::new("import", true).await;
+    let mut events = setup.core.subscribe();
+    let receipt = setup.import("Notices.pptx", b"PK slides").await.unwrap();
+    let id = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    // The pictures are made and kept as it is added: Preview has slides
+    // straight away, even though it shows live in its own app.
+    let item = setup.item(&id).await.item;
+    assert_eq!(item["content"]["images"].as_array().unwrap().len(), 2);
+    assert_eq!(item["content"]["imagesFrom"], hash_of(b"PK slides"));
+    setup.preview(&id).await.unwrap();
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 2);
+    assert_eq!(setup.apps.log(), ["pictures powerpoint"]);
+
+    let seen = imports(&mut events);
+    assert_eq!(
+        stages(&seen),
+        [
+            ImportStage::Queued,
+            ImportStage::Converting,
+            ImportStage::Added
+        ]
+    );
+    assert!(seen.iter().all(|import| import.name == "Notices.pptx"));
+    assert!(
+        seen.iter()
+            .any(|import| import.done == Some(2) && import.total == Some(2)),
+        "slide by slide: {seen:?}"
+    );
+    assert_eq!(seen.last().unwrap().id.as_deref(), Some(id.as_str()));
+}
+
+#[tokio::test]
+async fn slides_that_look_the_same_share_a_picture() {
+    let setup = Setup::new("repeated", true).await;
+    *setup.apps.mode.lock().unwrap() = Mode::Repeated;
+    let receipt = setup.import("Sermon.pptx", b"PK repeated").await.unwrap();
+    let id = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let read = setup.item(&id).await;
+    assert_eq!(read.issues, []);
+    let images: Vec<String> =
+        serde_json::from_value(read.item["content"]["images"].clone()).unwrap();
+    assert_eq!(images.len(), 3, "every slide keeps its place");
+    assert_eq!(images[0], images[2]);
+    let assets = asset_refs(&read.item);
+    assert_eq!(assets.len(), 3, "the file and two pictures: {assets:?}");
+
+    // The same when the pictures are made again for a changed file.
+    std::fs::write(setup.file(&id).await, b"PK repeated again").unwrap();
+    setup.preview(&id).await.unwrap();
+    let item = kept(&setup, &id, &hash_of(b"PK repeated again")).await;
+    assert_eq!(item["content"]["images"].as_array().unwrap().len(), 3);
+    assert_eq!(item["assets"].as_array().unwrap().len(), 3);
+    assert_eq!(setup.item(&id).await.issues, []);
+}
+
+#[tokio::test]
+async fn a_file_that_fails_is_not_added_and_says_why() {
+    let setup = Setup::new("fail", true).await;
+    let mut events = setup.core.subscribe();
+    *setup.apps.mode.lock().unwrap() = Mode::Fail;
+    let error = setup.import("Broken.pptx", b"garbage").await.unwrap_err();
+    assert!(matches!(error, ApiError::PresentationAppFailed { .. }));
+    assert_eq!(setup.presentations().await, 0, "nothing was added");
+    let last = settled(&mut events).await;
+    assert_eq!(last.stage, ImportStage::Failed);
+    assert_eq!(last.error, Some(error));
+
+    // A file with no slides is never added either.
+    *setup.apps.mode.lock().unwrap() = Mode::Nothing;
+    assert_eq!(
+        setup.import("Blank.pptx", b"no slides").await,
+        Err(ApiError::PresentationNotImported {
+            file: "Blank.pptx".into(),
+            reason: "no_slides".into()
+        })
+    );
+    // Nor is one nothing here can convert.
+    setup.apps.installed.store(false, Ordering::Relaxed);
+    *setup.apps.mode.lock().unwrap() = Mode::Pictures;
+    assert_eq!(
+        setup.import("Talk.odp", b"impress").await,
+        Err(ApiError::NoPresentationApp {
+            kind: "impress".into()
+        })
+    );
+    // Nor what isn't a presentation.
+    assert!(matches!(
+        setup.import("Clip.mp4", b"video").await,
+        Err(ApiError::PresentationNotImported { reason, .. }) if reason == "unknown"
+    ));
+    assert_eq!(setup.presentations().await, 0);
+}
+
+#[tokio::test]
+async fn a_file_removed_part_way_is_not_added() {
+    let setup = Setup::new("removed", true).await;
+    *setup.apps.mode.lock().unwrap() = Mode::DeleteFile;
+    assert_eq!(
+        setup.import("Notices.pptx", b"slides").await,
+        Err(ApiError::PresentationNotImported {
+            file: "Notices.pptx".into(),
+            reason: "missing".into()
+        })
+    );
+    assert_eq!(setup.presentations().await, 0);
+    // Nor one that isn't there at all.
+    let gone = setup.dir.0.join("Gone.pdf");
+    assert!(matches!(
+        setup
+            .core
+            .dispatch(AddPresentation {
+                paths: vec![gone.to_string_lossy().into_owned()],
+            })
+            .await,
+        Err(ApiError::PresentationNotImported { reason, .. }) if reason == "missing"
+    ));
+}
+
+#[tokio::test]
+async fn cancelling_part_way_leaves_nothing_and_queued_files_wait_their_turn() {
+    let setup = Setup::new("cancel", true).await;
+    *setup.apps.mode.lock().unwrap() = Mode::WaitForStop;
+    let mut events = setup.core.subscribe();
+    let paths: Vec<String> = ["One.pptx", "Two.pptx"]
+        .iter()
+        .map(|name| {
+            let file = setup.dir.0.join(name);
+            std::fs::write(&file, name.as_bytes()).unwrap();
+            file.to_string_lossy().into_owned()
+        })
+        .collect();
+    let core = setup.core.clone();
+    let importing = tokio::spawn(async move { core.dispatch(AddPresentation { paths }).await });
+
+    // Wait until the first file is part-way through.
+    let mut seen = Vec::new();
+    let first = loop {
+        let record = events.recv().await.unwrap();
+        if let Event::PresentationImportChanged { import } = record.event {
+            seen.push(import.clone());
+            if import.done == Some(1) {
+                break import;
+            }
+        }
+    };
+    // The second is waiting its turn.
+    assert!(
+        seen.iter()
+            .any(|import| import.name == "Two.pptx" && import.stage == ImportStage::Queued)
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|import| import.name == "Two.pptx" && import.stage == ImportStage::Converting)
+    );
+    setup
+        .core
+        .dispatch(opal_api::CancelImport {
+            job: Some(first.job),
+        })
+        .await
+        .unwrap();
+    // The second goes on once the first has stopped; then it is stopped too.
+    loop {
+        let record = events.recv().await.unwrap();
+        if let Event::PresentationImportChanged { import } = record.event
+            && import.name == "Two.pptx"
+            && import.done == Some(1)
+        {
+            break;
+        }
+    }
+    setup
+        .core
+        .dispatch(opal_api::CancelImport { job: None })
+        .await
+        .unwrap();
+    assert!(importing.await.unwrap().is_err(), "nothing was added");
+    let mut finished: Vec<ImportStage> = imports(&mut events)
+        .into_iter()
+        .filter(|import| import.stage.finished())
+        .map(|import| import.stage)
+        .collect();
+    finished.dedup();
+    assert_eq!(finished, [ImportStage::Cancelled]);
+    assert_eq!(setup.presentations().await, 0);
+    let incoming = setup.library.join(opal_library::INCOMING_DIR);
+    let stored = std::fs::read_dir(&incoming).map_or(0, Iterator::count);
+    assert_eq!(stored, 0, "no files were copied into the library");
+}
+
+#[tokio::test]
+async fn pictures_are_kept_with_the_item_and_made_again_when_its_file_changes() {
+    let setup = Setup::new("keep", true).await;
+    let sermon = setup.add("sermon.pptx", b"first version").await;
+    setup.as_pictures(&sermon).await;
+    let item = kept(&setup, &sermon, &hash_of(b"first version")).await;
+    let images: Vec<String> = serde_json::from_value(item["content"]["images"].clone()).unwrap();
+    assert_eq!(images.len(), 2);
+    let assets = asset_refs(&item);
+    for image in &images {
+        assert!(
+            assets.contains(image),
+            "{image} is one of the item's assets"
+        );
+        let asset = opal_model::AssetRef::new(image.clone());
+        let stored = opal_library::asset_path(&setup.library, &asset).unwrap();
+        assert!(stored.is_file(), "the picture is in the library");
+    }
+    assert_eq!(setup.item(&sermon).await.issues, []);
+    // They're in the item's own folder, named by slide.
+    let paths: Vec<&str> = item["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    assert!(
+        paths.iter().any(|p| p.ends_with(".opal.files/Slide 1.png")),
+        "{paths:?}"
+    );
+
+    // The kept pictures show from now on, without the app.
+    setup.preview(&sermon).await.unwrap();
+    assert_eq!(setup.apps.log(), Vec::<String>::new());
+
+    // The file changed in place (saved in PowerPoint): new pictures.
+    std::fs::write(setup.file(&sermon).await, b"second version").unwrap();
+    setup.preview(&sermon).await.unwrap();
+    let item = kept(&setup, &sermon, &hash_of(b"second version")).await;
+    let again: Vec<String> = serde_json::from_value(item["content"]["images"].clone()).unwrap();
+    assert_eq!(again.len(), 2);
+    assert!(again.iter().all(|image| !images.contains(image)));
+    let assets = asset_refs(&item);
+    assert_eq!(assets.len(), 3, "the file and its new pictures: {assets:?}");
+    assert_eq!(setup.apps.log(), ["pictures powerpoint"]);
+}
+
+#[tokio::test]
+async fn kept_pictures_show_where_no_app_can_make_them() {
+    // Made on one computer…
+    let setup = Setup::new("travel", true).await;
+    let sermon = setup.add("sermon.key", b"keynote file").await;
+    setup.as_pictures(&sermon).await;
+    setup.preview(&sermon).await.unwrap();
+    kept(&setup, &sermon, &hash_of(b"keynote file")).await;
+    let library = setup.library.clone();
+    let file = setup.file(&sermon).await;
+
+    // …and opened on another, with no app at all.
+    let other = Setup::new("travel-other", false).await;
+    other
+        .core
+        .dispatch(opal_api::OpenLibrary {
+            path: library.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let path = library.join(other.item(&sermon).await.info.path);
+    other
+        .core
+        .dispatch(PreviewItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+        .await
+        .unwrap();
+    let preview = other.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 2);
+
+    // Even out of date, they are better than nothing.
+    std::fs::write(&file, b"changed elsewhere").unwrap();
+    other
+        .core
+        .dispatch(PreviewItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(other.apps.log(), Vec::<String>::new());
+    drop(setup);
+}
+
+#[tokio::test]
+async fn pdf_pages_are_not_kept() {
+    let setup = Setup::new("pdf", true).await;
+    let handout = setup.add("handout.pdf", b"%PDF-1.4 handout").await;
+    let receipt = setup.preview(&handout).await.unwrap();
+    assert_ne!(receipt.events, []);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let item = setup.item(&handout).await.item;
+    assert!(item["content"].get("images").is_none());
+    assert_eq!(setup.apps.log(), ["pictures pdf"]);
+}
+
+#[tokio::test]
+async fn presentations_convert_to_pdf_as_new_items() {
+    let setup = Setup::new("convert", true).await;
+    let sermon = setup.add("Easter sermon.pptx", b"slides").await;
+    let receipt = setup
+        .core
+        .dispatch(ConvertToPdf { id: sermon.clone() })
+        .await
+        .unwrap();
+    let added = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, title, .. } => Some((id.clone(), title.clone())),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(added.1, "Easter sermon");
+    let pdf = setup.item(&added.0).await;
+    assert_eq!(pdf.item["content"]["type"], "pdf");
+    assert_eq!(pdf.item["content"]["fileName"], "Easter sermon.pdf");
+    assert_eq!(
+        std::fs::read(setup.file(&added.0).await).unwrap(),
+        b"%PDF-1.7 made"
+    );
+    // The PDF is made into pictures as it is added.
+    assert_eq!(setup.apps.log(), ["pdf powerpoint", "pictures pdf"]);
+
+    // A PDF is one already; nothing else is a presentation.
+    assert!(matches!(
+        setup.core.dispatch(ConvertToPdf { id: added.0 }).await,
+        Err(ApiError::InvalidArguments { .. })
+    ));
+    let song = setup
+        .core
+        .dispatch(SaveItem {
+            item: serde_json::json!({"kind": "song", "title": "Grace", "content": {"sections": []}}),
+        })
+        .await
+        .unwrap();
+    let song = song
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(matches!(
+        setup.core.dispatch(ConvertToPdf { id: song }).await,
+        Err(ApiError::InvalidArguments { .. })
+    ));
+}
+
+#[tokio::test]
+async fn converting_says_when_no_app_can() {
+    let setup = Setup::new("no-app", false).await;
+    let talk = setup.add("talk.odp", b"impress").await;
+    assert_eq!(
+        setup.core.dispatch(ConvertToPdf { id: talk }).await,
+        Err(ApiError::NoPresentationApp {
+            kind: "impress".into()
+        })
+    );
+}
+
+#[tokio::test]
+async fn set_up_show_opens_powerpoint_and_changes_nothing() {
+    let setup = Setup::new("setup", true).await;
+    let sermon = setup.add("sermon.pptx", b"slides").await;
+    let receipt = setup
+        .core
+        .dispatch(SetUpSlideShow { id: sermon })
+        .await
+        .unwrap();
+    assert_eq!(receipt.events, []);
+    assert_eq!(setup.apps.log(), ["set up powerpoint"]);
+}
+
+#[tokio::test]
+async fn presentation_settings_are_kept_and_reach_the_apps() {
+    let setup = Setup::new("settings", true).await;
+    let apps = setup.core.ask(ListPresentationApps {}).await.unwrap();
+    assert_eq!(apps.apps.len(), 3);
+    assert!(apps.apps.iter().all(|app| app.used));
+    assert!(apps.apps[0].installed && !apps.apps[1].installed);
+
+    let receipt = setup
+        .core
+        .dispatch(SetPresentations {
+            keynote: Some(false),
+            slide_timings: Some(true),
+            presenter_view: Some(true),
+            ..SetPresentations::default()
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        receipt.events.as_slice(),
+        [Event::PresentationSettingsChanged { presentations }]
+            if presentations.slide_timings && presentations.apps_off == [PresentationApp::Keynote]
+    ));
+    // The same again changes nothing.
+    let again = setup
+        .core
+        .dispatch(SetPresentations {
+            keynote: Some(false),
+            ..SetPresentations::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(again.events, []);
+    let settings = setup.core.ask(GetSettings {}).await.unwrap();
+    assert!(settings.presentations.presenter_view);
+    let apps = setup.core.ask(ListPresentationApps {}).await.unwrap();
+    assert!(!apps.apps[1].used);
+
+    // A presentation shown live gets them.
+    let sermon = setup.add("sermon.pptx", b"slides").await;
+    let path = setup.library.join(setup.item(&sermon).await.info.path);
+    setup
+        .core
+        .dispatch(opal_api::LoadItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+        .await
+        .unwrap();
+    let options = setup.apps.options.lock().unwrap().clone().unwrap();
+    assert!(options.settings.slide_timings && options.settings.presenter_view);
+}
+
+/// Runs `future` on this thread with no runtime around it, as the
+/// interface's thread does.
+fn block_on<T>(future: impl Future<Output = T>) -> T {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Arc::new(Unpark(std::thread::current())).into();
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(done) = future.as_mut().poll(&mut context) {
+            return done;
+        }
+        std::thread::park();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_show_has_its_pictures_and_is_covered_while_it_steps_to_a_slide() {
+    let setup = Setup::new("cover", true).await;
+    setup.apps.steps.store(true, Ordering::Relaxed);
+    // Added with its pictures, and shown live in its own app.
+    let sermon = setup.add("sermon.pptx", b"slides").await;
+    let path = setup.library.join(setup.item(&sermon).await.info.path);
+    setup
+        .core
+        .dispatch(opal_api::LoadItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+        .await
+        .unwrap();
+    // Live and the stage display draw each slide's picture.
+    let live = setup.core.live_item().borrow().clone().unwrap();
+    assert_eq!(live.info.shown_in.as_deref(), Some("PowerPoint"));
+    assert_eq!(live.pictures.as_ref().unwrap().pages.len(), 2);
+
+    // Choosing another slide covers the app with a still, steps there, and
+    // only then uncovers it. The interface asks from its own thread,
+    // outside the runtime.
+    setup.apps.log.lock().unwrap().clear();
+    let core = setup.core.clone();
+    let receipt = std::thread::spawn(move || {
+        block_on(core.dispatch(opal_api::GoToSlide { index: 1 })).unwrap()
+    })
+    .join()
+    .unwrap();
+    assert!(
+        matches!(
+            receipt.events[..],
+            [Event::LiveSlideChanged { index: Some(1), .. }]
+        ),
+        "{:?}",
+        receipt.events
+    );
+    assert_eq!(setup.apps.log(), ["cover", "step to 2", "uncover"]);
+
+    // The slide showing needs no cover, and nor does an app that goes
+    // straight to a slide.
+    setup.apps.log.lock().unwrap().clear();
+    setup
+        .core
+        .dispatch(opal_api::GoToSlide { index: 1 })
+        .await
+        .unwrap();
+    assert_eq!(setup.apps.log(), ["step to 2"]);
+    setup.apps.steps.store(false, Ordering::Relaxed);
+    setup
+        .core
+        .dispatch(opal_api::GoToSlide { index: 0 })
+        .await
+        .unwrap();
+    assert_eq!(setup.apps.log(), ["step to 2"]);
+}
+
+/// The `blake3:` references of the files an item (as JSON) lists.
+fn asset_refs(item: &serde_json::Value) -> Vec<String> {
+    item["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| format!("blake3:{}", entry["blake3"].as_str().unwrap()))
+        .collect()
+}

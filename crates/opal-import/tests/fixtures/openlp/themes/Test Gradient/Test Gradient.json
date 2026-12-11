@@ -1,0 +1,58 @@
+{
+    "background": {
+        "border_color": "#000000",
+        "color": "#000000",
+        "direction": "leftTop",
+        "end_color": "#0a1a3c",
+        "filename": null,
+        "start_color": "#3C5A99",
+        "type": "gradient"
+    },
+    "display": {
+        "horizontal_align": 0,
+        "slide_transition": true,
+        "slide_transition_direction": "vertical",
+        "slide_transition_reverse": true,
+        "slide_transition_speed": "fast",
+        "slide_transition_type": "slide",
+        "vertical_align": 2
+    },
+    "font": {
+        "footer": {
+            "bold": false,
+            "color": "#CCCCCC",
+            "height": 86,
+            "italics": true,
+            "line_adjustment": 0,
+            "name": "Source Serif 4",
+            "outline": false,
+            "override": false,
+            "shadow": false,
+            "size": 12,
+            "width": 1843,
+            "x": 38,
+            "y": 972
+        },
+        "main": {
+            "bold": true,
+            "color": "#ffffff",
+            "height": 600,
+            "italics": false,
+            "letter_adjustment": 2,
+            "line_adjustment": 10,
+            "name": "Gill Sans",
+            "outline": true,
+            "outline_color": "#202020",
+            "outline_size": 2,
+            "override": true,
+            "shadow": true,
+            "shadow_color": "#000000",
+            "shadow_size": 4,
+            "size": 54,
+            "width": 1600,
+            "x": 160,
+            "y": 100
+        }
+    },
+    "theme_name": "Test Gradient"
+}

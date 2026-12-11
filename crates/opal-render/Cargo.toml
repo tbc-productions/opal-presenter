@@ -1,0 +1,31 @@
+[package]
+name = "opal-render"
+description = "GPU slide renderer and compositor: themes to scenes, text layout, layer cache and transitions."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+opal-model.workspace = true
+wgpu.workspace = true
+vello.workspace = true
+parley.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true
+opal-i18n.workspace = true
+serde_json.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true
+pdf-writer.workspace = true
+flate2.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

@@ -1,0 +1,246 @@
+// Text boxes over a picture of a slide, to choose, move and resize: the
+// theme editor's canvas and the custom slide beside the words both use it.
+//
+// Everything is in fractions of the picture (0 the left or top edge, 1
+// the right or bottom). The component only reports the pointer and keys:
+// Rust works out what is under the pointer, where a drag puts the box
+// (Shift keeps the shape, Alt or Option resizes from the centre, Command
+// or Ctrl turns snapping off) and which guides show, then sets `box`,
+// the guides and the readout. While the pointer is down the box follows
+// it exactly, with no animation.
+
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { FocusRing } from "@opal-fluent/widgets.slint";
+
+// A box on the slide, as fractions of its width (x, w) and height (y, h).
+export struct PlacedBox {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+export component BoxEditor inherits Rectangle {
+    // The chosen box, and whether there is one to show.
+    in property <PlacedBox> box;
+    in property <bool> box-shown;
+    // Whether it can be moved and resized (not on a song, nor in a file
+    // that can't be changed).
+    in property <bool> movable;
+    // The slide's other boxes, drawn faintly while the pointer is over the
+    // slide or it has the keyboard.
+    in property <[PlacedBox]> others;
+    // The chosen box shows all the time (the theme editor), not only while
+    // the pointer is over the slide or it has the keyboard.
+    in property <bool> always;
+    // Lines the box sits on while it is dragged.
+    in property <[float]> guides-x;
+    in property <[float]> guides-y;
+    // Where the box is, shown beside it while it is dragged ("X 17% · …").
+    in property <string> readout;
+    // What a screen reader says the slide is, and how far an arrow key
+    // moves the box (Shift: `big-step`), across and down.
+    in property <string> label;
+    in property <float> step-x: 0.01;
+    in property <float> step-y: 0.01;
+    in property <float> big-step-x: 0.05;
+    in property <float> big-step-y: 0.05;
+    out property <bool> dragging;
+
+    // What the point (x, y) of the picture holds of `box`: 0 to 7 a handle
+    // (clockwise from the top left), 8 the box itself, -1 nothing. The
+    // picture's size in pixels sets how near a handle counts.
+    pure callback grab-at(PlacedBox, float, float, length, length) -> int;
+    // The pointer went down at (x, y): Rust chooses the box there and says
+    // what is held, as `grab-at` does.
+    callback press(float, float, length, length) -> int;
+    // A drag holding `grab` by (dx, dy), with Shift, Alt and Command or
+    // Ctrl held; the last one is the one to keep.
+    callback drag(int, float, float, bool, bool, bool, bool);
+    // An arrow key moved the chosen box by (dx, dy).
+    callback nudge(float, float);
+    // Tab or Shift+Tab: the next (or previous) box. False when there are
+    // no more, so the keyboard moves on.
+    callback choose-next(bool) -> bool;
+
+    property <int> grab: -1;
+    // The ring shows for the keyboard only, not after a click.
+    property <bool> keyboard;
+    property <bool> shift;
+    property <bool> alt;
+    property <bool> command;
+    property <bool> active: root.always || touch.has-hover || keys.has-focus || root.dragging;
+    property <length> bx: root.box.x * root.width;
+    property <length> by: root.box.y * root.height;
+    property <length> bw: root.box.w * root.width;
+    property <length> bh: root.box.h * root.height;
+
+    function cursor-for(grab: int) -> MouseCursor {
+        if grab == 0 || grab == 4 {
+            return MouseCursor.nwse-resize;
+        }
+        if grab == 2 || grab == 6 {
+            return MouseCursor.nesw-resize;
+        }
+        if grab == 1 || grab == 5 {
+            return MouseCursor.ns-resize;
+        }
+        if grab == 3 || grab == 7 {
+            return MouseCursor.ew-resize;
+        }
+        if grab == 8 {
+            return MouseCursor.move;
+        }
+        return MouseCursor.default;
+    }
+    function send(final: bool) {
+        root.drag(root.grab, (touch.mouse-x - touch.pressed-x) / root.width, (touch.mouse-y - touch.pressed-y) / root.height, root.shift, root.alt, root.command, final);
+    }
+
+    // The other boxes, quietly.
+    for other in root.active && root.movable ? root.others : []: Rectangle {
+        x: other.x * root.width;
+        y: other.y * root.height;
+        width: other.w * root.width;
+        height: other.h * root.height;
+        border-width: 1px;
+        border-color: #8a8a8acc;
+    }
+
+    // The lines the box sits on.
+    for g in root.dragging ? root.guides-x : []: Rectangle {
+        x: g * root.width;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: #ff4fa3;
+    }
+    for g in root.dragging ? root.guides-y : []: Rectangle {
+        x: 0;
+        y: g * root.height;
+        width: root.width;
+        height: 1px;
+        background: #ff4fa3;
+    }
+
+    if root.box-shown && root.active: Rectangle {
+        x: root.bx;
+        y: root.by;
+        width: root.bw;
+        height: root.bh;
+        border-width: 1px;
+        border-color: FluentTheme.accent;
+        background: root.dragging ? #ffffff0c : transparent;
+
+        // The eight handles: 0 top-left, 1 top, 2 top-right, 3 right,
+        // 4 bottom-right, 5 bottom, 6 bottom-left, 7 left.
+        for handle in root.movable ? [0, 1, 2, 3, 4, 5, 6, 7] : []: Rectangle {
+            property <float> hx: handle == 0 || handle == 6 || handle == 7 ? 0 : handle == 1 || handle == 5 ? 0.5 : 1;
+            property <float> hy: handle == 0 || handle == 1 || handle == 2 ? 0 : handle == 3 || handle == 7 ? 0.5 : 1;
+            x: parent.width * self.hx - 5px;
+            y: parent.height * self.hy - 5px;
+            // A small box keeps its corners only, so they stay easy to hit.
+            visible: (self.hx != 0.5 || root.bw > 48px) && (self.hy != 0.5 || root.bh > 48px);
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            background: #ffffff;
+            border-width: 1px;
+            border-color: FluentTheme.accent;
+        }
+
+        FocusRing {
+            shown: keys.has-focus && root.keyboard && !root.dragging;
+            radius: 0;
+        }
+    }
+
+    // Where the box is, under it (over it near the bottom of the slide).
+    if root.dragging && root.readout != "": Rectangle {
+        property <length> below: root.by + root.bh + 8px;
+        x: clamp(root.bx, 4px, max(4px, root.width - self.width - 4px));
+        y: self.below + self.height <= root.height - 4px ? self.below : max(4px, root.by - self.height - 8px);
+        width: readout.preferred-width + 12px;
+        height: 20px;
+        border-radius: 4px;
+        background: FluentTheme.accent;
+        readout := Text {
+            text: root.readout;
+            color: FluentTheme.on-accent;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.movable;
+        mouse-cursor: root.dragging || self.pressed ? root.cursor-for(root.grab) : root.box-shown && root.active ? root.cursor-for(root.grab-at(root.box, self.mouse-x / max(1px, self.width), self.mouse-y / max(1px, self.height), self.width, self.height)) : MouseCursor.default;
+        pointer-event(event) => {
+            root.shift = event.modifiers.shift;
+            root.alt = event.modifiers.alt;
+            root.command = event.modifiers.control;
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.keyboard = false;
+                keys.focus();
+                root.grab = root.press(self.mouse-x / max(1px, self.width), self.mouse-y / max(1px, self.height), self.width, self.height);
+            }
+            if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                if root.dragging && root.grab >= 0 {
+                    root.send(true);
+                }
+                root.dragging = false;
+                root.grab = -1;
+            }
+        }
+        moved => {
+            if self.pressed && root.grab >= 0 {
+                // A small slip of the hand is a click, not a move.
+                if !root.dragging && abs(self.mouse-x - self.pressed-x) < 3px && abs(self.mouse-y - self.pressed-y) < 3px {
+                    return;
+                }
+                root.dragging = true;
+                root.send(false);
+            }
+        }
+    }
+
+    keys := FocusScope {
+        enabled: root.movable;
+        focus-on-click: false;
+        accessible-role: AccessibleRole.groupbox;
+        accessible-label: root.label;
+        focus-gained(reason) => {
+            root.keyboard = reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            root.keyboard = true;
+            if !root.box-shown {
+                return reject;
+            }
+            if event.text == Key.Tab {
+                return root.choose-next(true) ? accept : reject;
+            }
+            if event.text == Key.Backtab {
+                return root.choose-next(false) ? accept : reject;
+            }
+            if event.text == Key.LeftArrow {
+                root.nudge(event.modifiers.shift ? -root.big-step-x : -root.step-x, 0);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.nudge(event.modifiers.shift ? root.big-step-x : root.step-x, 0);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.nudge(0, event.modifiers.shift ? -root.big-step-y : -root.step-y);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.nudge(0, event.modifiers.shift ? root.big-step-y : root.step-y);
+                return accept;
+            }
+            reject
+        }
+    }
+}

@@ -1,0 +1,264 @@
+// A tour: the window dimmed but for one part of it, with a card beside
+// that part saying what it is. Rust chooses the stops (`tour.rs`); each
+// part that can be shown holds a `TourAnchor` naming it, which reports
+// where it is when its stop comes up.
+
+import { Button } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { IconButton } from "@opal-fluent/widgets.slint";
+import { OpalColours } from "theme.slint";
+import { Icons } from "icons.slint";
+
+export global TourModel {
+    in-out property <bool> open;
+    // The anchor of the stop being shown.
+    in property <string> target;
+    in property <string> label;
+    in property <string> count;
+    in property <string> title;
+    in property <string> body;
+    in property <int> stop;
+    in property <int> stops;
+    in property <string> back-text;
+    in property <string> next-text;
+    in property <string> done-text;
+    in property <string> end-text;
+    // Where the target is in the window, as its anchor reported it.
+    in-out property <bool> found;
+    in-out property <length> target-x;
+    in-out property <length> target-y;
+    in-out property <length> target-width;
+    in-out property <length> target-height;
+    // Goes up by one to have the anchor report again (the window was
+    // resized).
+    in-out property <int> measure;
+    callback next();
+    callback back();
+    callback end();
+}
+
+// Where a part of the window is, for a tour. Fills its parent unless
+// placed; it draws nothing and takes no clicks.
+export component TourAnchor inherits Rectangle {
+    in property <string> name;
+    property <bool> on: TourModel.open && root.name != "" && TourModel.target == root.name;
+    property <int> measure: TourModel.measure;
+
+    function report() {
+        if root.on && root.visible && root.width > 0 && root.height > 0 {
+            TourModel.target-x = root.absolute-position.x;
+            TourModel.target-y = root.absolute-position.y;
+            TourModel.target-width = root.width;
+            TourModel.target-height = root.height;
+            TourModel.found = true;
+        }
+    }
+    changed on => {
+        root.report();
+    }
+    changed measure => {
+        root.report();
+    }
+}
+
+export component TourOverlay inherits Rectangle {
+    // Room around the part shown, and between it and the card.
+    property <length> pad: 6px;
+    property <length> gap: 12px;
+    property <length> card-width: min(340px, root.width - 16px);
+
+    // The spotlight, or a point in the middle while there is none.
+    property <length> hx: TourModel.found ? TourModel.target-x - root.pad : root.width / 2;
+    property <length> hy: TourModel.found ? TourModel.target-y - root.pad : root.height / 2;
+    property <length> hw: TourModel.found ? TourModel.target-width + 2 * root.pad : 0;
+    property <length> hh: TourModel.found ? TourModel.target-height + 2 * root.pad : 0;
+    animate hx, hy, hw, hh { duration: Motion.travel; easing: cubic-bezier(0.2, 0, 0, 1); }
+
+    // Beside the spotlight where there is room: right, left, below, above.
+    property <length> card-height: card.preferred-height;
+    property <bool> fits-right: root.hx + root.hw + root.gap + root.card-width + 8px <= root.width;
+    property <bool> fits-left: root.hx - root.gap - root.card-width >= 8px;
+    property <bool> fits-below: root.hy + root.hh + root.gap + root.card-height + 8px <= root.height;
+    property <bool> fits-above: root.hy - root.gap - root.card-height >= 8px;
+    property <bool> beside: TourModel.found && (root.fits-right || root.fits-left);
+    property <length> card-x: !TourModel.found ? (root.width - root.card-width) / 2
+        : root.fits-right ? root.hx + root.hw + root.gap
+        : root.fits-left ? root.hx - root.gap - root.card-width
+        : clamp(root.hx + root.hw / 2 - root.card-width / 2, 8px, max(8px, root.width - root.card-width - 8px));
+    property <length> card-y: !TourModel.found ? (root.height - root.card-height) / 2
+        : root.beside ? clamp(root.hy, 8px, max(8px, root.height - root.card-height - 8px))
+        : root.fits-below ? root.hy + root.hh + root.gap
+        : root.fits-above ? root.hy - root.gap - root.card-height
+        : max(8px, root.height - root.card-height - 8px);
+
+    forward-focus: keys;
+
+    // The window around the spotlight, dimmed.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: max(0, root.hy);
+        background: OpalColours.spotlight;
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.hy + root.hh;
+        width: root.width;
+        height: max(0, root.height - root.hy - root.hh);
+        background: OpalColours.spotlight;
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.hy;
+        width: max(0, root.hx);
+        height: root.hh;
+        background: OpalColours.spotlight;
+    }
+
+    Rectangle {
+        x: root.hx + root.hw;
+        y: root.hy;
+        width: max(0, root.width - root.hx - root.hw);
+        height: root.hh;
+        background: OpalColours.spotlight;
+    }
+
+    Rectangle {
+        x: root.hx;
+        y: root.hy;
+        width: root.hw;
+        height: root.hh;
+        visible: TourModel.found;
+        border-radius: FluentTheme.radius;
+        border-width: 2px;
+        border-color: FluentTheme.accent;
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                TourModel.end();
+                return accept;
+            }
+            if event.text == Key.RightArrow || event.text == Key.Return {
+                TourModel.next();
+                return accept;
+            }
+            if event.text == Key.LeftArrow && TourModel.stop > 0 {
+                TourModel.back();
+                return accept;
+            }
+            // The window's shortcuts wait until the tour is over.
+            accept
+        }
+
+        // Nothing under the tour takes a click while it is shown.
+        TouchArea { }
+
+        card := Rectangle {
+            x: root.card-x;
+            y: root.card-y;
+            width: root.card-width;
+            height: self.preferred-height;
+            background: FluentTheme.flyout;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-blur: 32px;
+            drop-shadow-color: FluentTheme.card-shadow-far;
+            accessible-role: groupbox;
+            accessible-label: TourModel.label;
+            animate x, y { duration: Motion.travel; easing: cubic-bezier(0.2, 0, 0, 1); }
+
+            // Clicks on the card stay on the card.
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 16px;
+                padding-top: 10px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    Text {
+                        text: TourModel.count;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    IconButton {
+                        width: 28px;
+                        height: 28px;
+                        icon: Icons.dismiss;
+                        icon-size: 14px;
+                        text: TourModel.end-text;
+                        clicked => {
+                            TourModel.end();
+                        }
+                    }
+                }
+
+                Text {
+                    text: TourModel.title;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.subtitle;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+
+                Text {
+                    text: TourModel.body;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 8px;
+
+                    // Where the tour is: the current stop drawn long.
+                    HorizontalLayout {
+                        spacing: 5px;
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        accessible-role: none;
+                        for i in TourModel.stops: Rectangle {
+                            y: (parent.height - 6px) / 2;
+                            width: i == TourModel.stop ? 16px : 6px;
+                            height: 6px;
+                            border-radius: 3px;
+                            background: i == TourModel.stop ? FluentTheme.accent : FluentTheme.divider;
+                            animate width { duration: Motion.travel; easing: cubic-bezier(0.2, 0, 0, 1); }
+                        }
+                    }
+
+                    if TourModel.stop > 0: Button {
+                        text: TourModel.back-text;
+                        clicked => {
+                            TourModel.back();
+                        }
+                    }
+
+                    Button {
+                        text: TourModel.stop == TourModel.stops - 1 ? TourModel.done-text : TourModel.next-text;
+                        primary: true;
+                        clicked => {
+                            TourModel.next();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    init => {
+        keys.focus();
+    }
+}

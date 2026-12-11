@@ -1,0 +1,492 @@
+// The interface's icons: Microsoft's Fluent UI System Icons (MIT; see
+// ../icons/NOTICE). Each is drawn in one dark colour; tint it with
+// `colorize` (or a Button's `colorize-icon`) so it suits light and dark.
+
+import { FluentIcons } from "@opal-fluent/icons.slint";
+import { FluentTheme } from "@opal-fluent/theme.slint";
+
+export global Icons {
+    out property <image> live: @image-url("../icons/ic_fluent_projection_screen_24_regular.svg");
+    out property <image> preview: @image-url("../icons/ic_fluent_laptop_24_regular.svg");
+    out property <image> previous: @image-url("../icons/ic_fluent_previous_24_regular.svg");
+    out property <image> next: @image-url("../icons/ic_fluent_next_24_regular.svg");
+    out property <image> blank-black: @image-url("../icons/ic_fluent_rectangle_landscape_24_regular.svg");
+    out property <image> blank-background: @image-url("../icons/ic_fluent_slide_eraser_24_regular.svg");
+    out property <image> blank-logo: @image-url("../icons/ic_fluent_image_24_regular.svg");
+    out property <image> blank-desktop: @image-url("../icons/ic_fluent_slide_hide_24_regular.svg");
+    out property <image> new: @image-url("../icons/ic_fluent_document_add_24_regular.svg");
+    out property <image> open: @image-url("../icons/ic_fluent_folder_open_24_regular.svg");
+    out property <image> save: @image-url("../icons/ic_fluent_save_24_regular.svg");
+    out property <image> eyedropper: FluentIcons.eyedropper;
+    // After a name: it has changes that aren't saved.
+    out property <image> unsaved: @image-url("../icons/ic_fluent_text_asterisk_20_regular.svg");
+    out property <image> add: FluentIcons.add;
+    // A service's own date and title (Service properties).
+    out property <image> calendar: @image-url("../icons/ic_fluent_calendar_24_regular.svg");
+    out property <image> search: FluentIcons.search;
+    out property <image> lock: @image-url("../icons/ic_fluent_lock_closed_24_regular.svg");
+    out property <image> alert: FluentIcons.alert;
+    out property <image> move-up: @image-url("../icons/ic_fluent_arrow_up_24_regular.svg");
+    out property <image> move-down: @image-url("../icons/ic_fluent_arrow_down_24_regular.svg");
+    out property <image> delete: @image-url("../icons/ic_fluent_delete_24_regular.svg");
+    out property <image> notes: @image-url("../icons/ic_fluent_comment_note_24_regular.svg");
+    out property <image> properties: @image-url("../icons/ic_fluent_options_24_regular.svg");
+    out property <image> settings: @image-url("../icons/ic_fluent_settings_24_regular.svg");
+    out property <image> pdf: @image-url("../icons/ic_fluent_document_pdf_24_regular.svg");
+    out property <image> play: @image-url("../icons/ic_fluent_play_24_regular.svg");
+    out property <image> pause: @image-url("../icons/ic_fluent_pause_24_regular.svg");
+    out property <image> restart: @image-url("../icons/ic_fluent_arrow_counterclockwise_24_regular.svg");
+    out property <image> stop: @image-url("../icons/ic_fluent_stop_24_regular.svg");
+    out property <image> dismiss: FluentIcons.dismiss;
+    out property <image> menu: @image-url("../icons/ic_fluent_line_horizontal_3_24_regular.svg");
+    out property <image> prepare: @image-url("../icons/ic_fluent_edit_24_regular.svg");
+    out property <image> panels: @image-url("../icons/ic_fluent_board_24_regular.svg");
+    out property <image> service: @image-url("../icons/ic_fluent_apps_list_24_regular.svg");
+    out property <image> songs: @image-url("../icons/ic_fluent_music_note_2_24_regular.svg");
+    out property <image> chords: @image-url("../icons/ic_fluent_guitar_24_regular.svg");
+    out property <image> transpose-up: FluentIcons.chevron-up;
+    out property <image> transpose-down: FluentIcons.chevron-down;
+    out property <image> presentations: @image-url("../icons/ic_fluent_slide_content_24_regular.svg");
+    out property <image> media: @image-url("../icons/ic_fluent_video_clip_24_regular.svg");
+    // A live feed: a camera or capture device, or a network stream.
+    out property <image> live-feed: @image-url("../icons/ic_fluent_video_24_regular.svg");
+    out property <image> bible: @image-url("../icons/ic_fluent_book_open_24_regular.svg");
+    out property <image> themes: @image-url("../icons/ic_fluent_paint_brush_24_regular.svg");
+    out property <image> edit: @image-url("../icons/ic_fluent_document_edit_24_regular.svg");
+    out property <image> move-top: @image-url("../icons/ic_fluent_arrow_upload_24_regular.svg");
+    out property <image> move-bottom: @image-url("../icons/ic_fluent_arrow_download_24_regular.svg");
+    out property <image> remove: @image-url("../icons/ic_fluent_subtract_circle_24_regular.svg");
+    out property <image> more: @image-url("../icons/ic_fluent_more_horizontal_24_regular.svg");
+    out property <image> filter: @image-url("../icons/ic_fluent_filter_24_regular.svg");
+    out property <image> star: @image-url("../icons/ic_fluent_star_24_regular.svg");
+    out property <image> star-filled: @image-url("../icons/ic_fluent_star_24_filled.svg");
+    out property <image> add-to-service: @image-url("../icons/ic_fluent_add_circle_24_regular.svg");
+    out property <image> chevron-down: FluentIcons.chevron-down;
+    out property <image> chevron-up: FluentIcons.chevron-up;
+    out property <image> expand-all: FluentIcons.expand-all;
+    out property <image> collapse-all: @image-url("../icons/ic_fluent_arrow_minimize_vertical_24_regular.svg");
+    out property <image> chevron-left: FluentIcons.chevron-left;
+    out property <image> back: @image-url("../icons/ic_fluent_arrow_left_24_regular.svg");
+    out property <image> forward: @image-url("../icons/ic_fluent_arrow_right_24_regular.svg");
+    out property <image> chevron-right: FluentIcons.chevron-right;
+    out property <image> zoom-in: @image-url("../icons/ic_fluent_zoom_in_24_regular.svg");
+    out property <image> zoom-out: @image-url("../icons/ic_fluent_zoom_out_24_regular.svg");
+    out property <image> zoom-fit: @image-url("../icons/ic_fluent_page_fit_24_regular.svg");
+    out property <image> megaphone: @image-url("../icons/ic_fluent_megaphone_24_regular.svg");
+    out property <image> screen: @image-url("../icons/ic_fluent_desktop_24_regular.svg");
+    out property <image> save-as: @image-url("../icons/ic_fluent_save_edit_24_regular.svg");
+    out property <image> columns: @image-url("../icons/ic_fluent_column_triple_24_regular.svg");
+    out property <image> grid: @image-url("../icons/ic_fluent_grid_24_regular.svg");
+    out property <image> library: @image-url("../icons/ic_fluent_library_24_regular.svg");
+    out property <image> identify: @image-url("../icons/ic_fluent_screen_search_24_regular.svg");
+    out property <image> info: FluentIcons.info;
+    out property <image> ok: FluentIcons.ok;
+    out property <image> error: FluentIcons.error;
+    // After the crash dialog's heading.
+    out property <image> emoji-sad: @image-url("../icons/ic_fluent_emoji_sad_24_filled.svg");
+    out property <image> import: @image-url("../icons/ic_fluent_arrow_import_24_regular.svg");
+    out property <image> web: @image-url("../icons/ic_fluent_globe_24_regular.svg");
+    out property <image> people: @image-url("../icons/ic_fluent_people_24_regular.svg");
+    out property <image> timer: @image-url("../icons/ic_fluent_timer_24_regular.svg");
+    out property <image> download: @image-url("../icons/ic_fluent_cloud_arrow_down_24_regular.svg");
+    out property <image> copy: @image-url("../icons/ic_fluent_copy_24_regular.svg");
+    out property <image> select-all: @image-url("../icons/ic_fluent_select_all_on_24_regular.svg");
+    out property <image> rename: @image-url("../icons/ic_fluent_rename_24_regular.svg");
+    out property <image> layout: @image-url("../icons/ic_fluent_layout_column_two_24_regular.svg");
+
+    out property <image> slide-add: @image-url("../icons/ic_fluent_slide_add_24_regular.svg");
+    out property <image> optional-break: @image-url("../icons/ic_fluent_text_wrap_24_regular.svg");
+    out property <image> show: @image-url("../icons/ic_fluent_eye_24_regular.svg");
+    out property <image> help: FluentIcons.help;
+
+    out property <image> undo: @image-url("../icons/ic_fluent_arrow_undo_24_regular.svg");
+    out property <image> redo: @image-url("../icons/ic_fluent_arrow_redo_24_regular.svg");
+    out property <image> export: @image-url("../icons/ic_fluent_arrow_export_ltr_24_regular.svg");
+    out property <image> speaker: @image-url("../icons/ic_fluent_speaker_2_24_regular.svg");
+    out property <image> desktop-speaker: @image-url("../icons/ic_fluent_desktop_speaker_24_regular.svg");
+    out property <image> power: @image-url("../icons/ic_fluent_power_24_regular.svg");
+    out property <image> puzzle: @image-url("../icons/ic_fluent_puzzle_piece_24_regular.svg");
+    out property <image> shield: @image-url("../icons/ic_fluent_shield_24_regular.svg");
+    out property <image> record: @image-url("../icons/ic_fluent_record_24_regular.svg");
+    out property <image> key: @image-url("../icons/ic_fluent_key_24_regular.svg");
+    out property <image> keyboard: @image-url("../icons/ic_fluent_keyboard_24_regular.svg");
+    out property <image> enter: @image-url("../icons/ic_fluent_arrow_enter_left_24_regular.svg");
+    out property <image> remote: @image-url("../icons/ic_fluent_live_24_regular.svg");
+    out property <image> network: @image-url("../icons/ic_fluent_organization_24_regular.svg");
+    out property <image> heading: @image-url("../icons/ic_fluent_text_bullet_list_square_24_regular.svg");
+    out property <image> print: @image-url("../icons/ic_fluent_print_24_regular.svg");
+    out property <image> repeat: @image-url("../icons/ic_fluent_arrow_repeat_all_24_regular.svg");
+
+    // The editor window's pages.
+    out property <image> words: @image-url("../icons/ic_fluent_slide_text_24_regular.svg");
+    out property <image> arrangements: @image-url("../icons/ic_fluent_arrow_sort_24_regular.svg");
+    out property <image> translations: @image-url("../icons/ic_fluent_translate_24_regular.svg");
+    out property <image> file: @image-url("../icons/ic_fluent_code_24_regular.svg");
+    out property <image> formatting: @image-url("../icons/ic_fluent_text_font_24_regular.svg");
+    // The editor's ribbon.
+    out property <image> paste: @image-url("../icons/ic_fluent_clipboard_paste_24_regular.svg");
+    out property <image> cut: @image-url("../icons/ic_fluent_cut_24_regular.svg");
+    out property <image> grow: @image-url("../icons/ic_fluent_font_increase_24_regular.svg");
+    out property <image> shrink: @image-url("../icons/ic_fluent_font_decrease_24_regular.svg");
+    out property <image> change-case: @image-url("../icons/ic_fluent_text_change_case_24_regular.svg");
+    out property <image> symbol: @image-url("../icons/ic_fluent_symbols_24_regular.svg");
+    out property <image> text-effects: @image-url("../icons/ic_fluent_text_effects_24_regular.svg");
+    out property <image> footer: @image-url("../icons/ic_fluent_document_footer_24_regular.svg");
+    out property <image> line-spacing: @image-url("../icons/ic_fluent_text_line_spacing_24_regular.svg");
+    out property <image> rotate: @image-url("../icons/ic_fluent_arrow_rotate_clockwise_24_regular.svg");
+    out property <image> opacity: @image-url("../icons/ic_fluent_transparency_square_24_regular.svg");
+    out property <image> transition: @image-url("../icons/ic_fluent_slide_transition_24_regular.svg");
+    out property <image> effects: @image-url("../icons/ic_fluent_sparkle_24_regular.svg");
+    out property <image> background: @image-url("../icons/ic_fluent_image_edit_24_regular.svg");
+    out property <image> replace: @image-url("../icons/ic_fluent_arrow_swap_24_regular.svg");
+    out property <image> section: @image-url("../icons/ic_fluent_tag_add_24_regular.svg");
+    out property <image> margins: @image-url("../icons/ic_fluent_padding_top_24_regular.svg");
+    out property <image> text-box: @image-url("../icons/ic_fluent_text_box_settings_24_regular.svg");
+    out property <image> slide-layout: @image-url("../icons/ic_fluent_slide_layout_24_regular.svg");
+    out property <image> shadow: @image-url("../icons/ic_fluent_square_shadow_24_regular.svg");
+    out property <image> tick: @image-url("../icons/ic_fluent_checkmark_24_regular.svg");
+    out property <image> refresh: @image-url("../icons/ic_fluent_arrow_clockwise_24_regular.svg");
+    out property <image> paragraph: @image-url("../icons/ic_fluent_text_paragraph_24_regular.svg");
+    out property <image> spelling: @image-url("../icons/ic_fluent_text_proofing_tools_24_regular.svg");
+    out property <image> text-options: @image-url("../icons/ic_fluent_text_edit_style_24_regular.svg");
+    out property <image> chord: @image-url("../icons/ic_fluent_music_note_1_24_regular.svg");
+    out property <image> size: @image-url("../icons/ic_fluent_resize_24_regular.svg");
+    out property <image> clock: @image-url("../icons/ic_fluent_clock_24_regular.svg");
+    out property <image> history: @image-url("../icons/ic_fluent_history_24_regular.svg");
+    out property <image> compare: @image-url("../icons/ic_fluent_split_vertical_24_regular.svg");
+    out property <image> slide-number: @image-url("../icons/ic_fluent_number_symbol_24_regular.svg");
+    out property <image> fixed-words: @image-url("../icons/ic_fluent_text_t_24_regular.svg");
+    out property <image> picture-add: @image-url("../icons/ic_fluent_image_add_24_regular.svg");
+
+    // An icon by the name `crates/opal-ui/src/icons.rs` gives a command;
+    // nothing for an empty or unknown name.
+    public pure function named(name: string) -> image {
+        if name == "sparkle" {
+            return root.sparkle;
+        }
+        if name == "add" {
+            return root.add;
+        }
+        if name == "print" {
+            return root.print;
+        }
+        if name == "blank-background" {
+            return root.blank-background;
+        }
+        if name == "blank-desktop" {
+            return root.blank-desktop;
+        }
+        if name == "repeat" {
+            return root.repeat;
+        }
+        if name == "add-to-service" {
+            return root.add-to-service;
+        }
+        if name == "bible" {
+            return root.bible;
+        }
+        if name == "blank-black" {
+            return root.blank-black;
+        }
+        if name == "blank-logo" {
+            return root.blank-logo;
+        }
+        if name == "copy" {
+            return root.copy;
+        }
+        if name == "delete" {
+            return root.delete;
+        }
+        if name == "dismiss" {
+            return root.dismiss;
+        }
+        if name == "download" {
+            return root.download;
+        }
+        if name == "edit" {
+            return root.edit;
+        }
+        if name == "export" {
+            return root.export;
+        }
+        if name == "identify" {
+            return root.identify;
+        }
+        if name == "import" {
+            return root.import;
+        }
+        if name == "key" {
+            return root.key;
+        }
+        if name == "library" {
+            return root.library;
+        }
+        if name == "live" {
+            return root.live;
+        }
+        if name == "megaphone" {
+            return root.megaphone;
+        }
+        if name == "new" {
+            return root.new;
+        }
+        if name == "next" {
+            return root.next;
+        }
+        if name == "open" {
+            return root.open;
+        }
+        if name == "panels" {
+            return root.panels;
+        }
+        if name == "play" {
+            return root.play;
+        }
+        if name == "prepare" {
+            return root.prepare;
+        }
+        if name == "preview" {
+            return root.preview;
+        }
+        if name == "previous" {
+            return root.previous;
+        }
+        if name == "record" {
+            return root.record;
+        }
+        if name == "remove" {
+            return root.remove;
+        }
+        if name == "restart" {
+            return root.restart;
+        }
+        if name == "save" {
+            return root.save;
+        }
+        if name == "save-as" {
+            return root.save-as;
+        }
+        if name == "screen" {
+            return root.screen;
+        }
+        if name == "search" {
+            return root.search;
+        }
+        if name == "service" {
+            return root.service;
+        }
+        if name == "settings" {
+            return root.settings;
+        }
+        if name == "show" {
+            return root.show;
+        }
+        if name == "properties-panel" {
+            return root.properties-panel;
+        }
+        if name == "chords" {
+            return root.chords;
+        }
+        if name == "transpose-up" {
+            return root.transpose-up;
+        }
+        if name == "transpose-down" {
+            return root.transpose-down;
+        }
+        if name == "songs" {
+            return root.songs;
+        }
+        if name == "speaker" {
+            return root.speaker;
+        }
+        if name == "star" {
+            return root.star;
+        }
+        if name == "themes" {
+            return root.themes;
+        }
+        if name == "timer" {
+            return root.timer;
+        }
+        if name == "undo" {
+            return root.undo;
+        }
+        if name == "redo" {
+            return root.redo;
+        }
+        if name == "move-up" {
+            return root.move-up;
+        }
+        if name == "expand-all" {
+            return root.expand-all;
+        }
+        if name == "collapse-all" {
+            return root.collapse-all;
+        }
+        if name == "media" {
+            return root.media;
+        }
+        if name == "presentations" {
+            return root.presentations;
+        }
+        if name == "web" {
+            return root.web;
+        }
+        if name == "alert" {
+            return root.alert;
+        }
+        if name == "columns" {
+            return root.columns;
+        }
+        if name == "info" {
+            return root.info;
+        }
+        if name == "help" {
+            return root.help;
+        }
+        @image-url("")
+    }
+
+    out property <image> slide-files: @image-url("../icons/ic_fluent_slide_multiple_24_regular.svg");
+    out property <image> align-left: @image-url("../icons/ic_fluent_text_align_left_24_regular.svg");
+    out property <image> align-centre: @image-url("../icons/ic_fluent_text_align_center_24_regular.svg");
+    out property <image> align-right: @image-url("../icons/ic_fluent_text_align_right_24_regular.svg");
+    out property <image> align-justify: @image-url("../icons/ic_fluent_text_align_justify_24_regular.svg");
+    out property <image> align-top: @image-url("../icons/ic_fluent_align_top_24_regular.svg");
+    out property <image> align-middle: @image-url("../icons/ic_fluent_align_center_vertical_24_regular.svg");
+    out property <image> align-bottom: @image-url("../icons/ic_fluent_align_bottom_24_regular.svg");
+    out property <image> italic: @image-url("../icons/ic_fluent_text_italic_24_regular.svg");
+    out property <image> bold: @image-url("../icons/ic_fluent_text_bold_24_regular.svg");
+    out property <image> underline: @image-url("../icons/ic_fluent_text_underline_24_regular.svg");
+    out property <image> strikethrough: @image-url("../icons/ic_fluent_text_strikethrough_24_regular.svg");
+    out property <image> superscript: @image-url("../icons/ic_fluent_text_superscript_24_regular.svg");
+    out property <image> subscript: @image-url("../icons/ic_fluent_text_subscript_24_regular.svg");
+    out property <image> all-caps: @image-url("../icons/ic_fluent_text_case_uppercase_24_regular.svg");
+    out property <image> small-caps: @image-url("../icons/ic_fluent_text_case_title_24_regular.svg");
+    out property <image> clear-formatting: @image-url("../icons/ic_fluent_text_clear_formatting_24_regular.svg");
+    out property <image> text-colour: @image-url("../icons/ic_fluent_text_color_24_regular.svg");
+    out property <image> highlight: @image-url("../icons/ic_fluent_highlight_24_regular.svg");
+    out property <image> reset: @image-url("../icons/ic_fluent_arrow_reset_24_regular.svg");
+    out property <image> safe-area: @image-url("../icons/ic_fluent_border_outside_24_regular.svg");
+    out property <image> colour: @image-url("../icons/ic_fluent_color_24_regular.svg");
+    // Folders, tags and saved filters in the Media and Presentations tabs.
+    out property <image> folder: @image-url("../icons/ic_fluent_folder_24_regular.svg");
+    out property <image> folder-add: @image-url("../icons/ic_fluent_folder_add_24_regular.svg");
+    out property <image> move-to-folder: @image-url("../icons/ic_fluent_folder_arrow_right_24_regular.svg");
+    out property <image> tag: @image-url("../icons/ic_fluent_tag_24_regular.svg");
+    out property <image> saved-filter: @image-url("../icons/ic_fluent_bookmark_24_regular.svg");
+    out property <image> properties-panel: @image-url("../icons/ic_fluent_panel_right_24_regular.svg");
+    out property <image> sidebar: @image-url("../icons/ic_fluent_panel_left_24_regular.svg");
+    // Commands that use the optional language model, while it is on.
+    out property <image> sparkle: @image-url("../icons/ic_fluent_sparkle_24_regular.svg");
+
+    // A service entry's icon, by its kind (as in KindColours): songs,
+    // custom slides, countdowns, Bible passages, media, presentations,
+    // anything else (6) and loops (7).
+    public pure function kind(index: int) -> image {
+        if index == 0 {
+            return root.songs;
+        }
+        if index == 1 {
+            return root.presentations;
+        }
+        if index == 2 {
+            return root.timer;
+        }
+        if index == 3 {
+            return root.bible;
+        }
+        if index == 4 {
+            return root.media;
+        }
+        if index == 5 {
+            return root.slide-files;
+        }
+        if index == 7 {
+            return root.repeat;
+        }
+        if index == 8 {
+            return root.blank-logo;
+        }
+        root.web
+    }
+
+    // A docked panel's icon, by its id.
+    public pure function panel(id: string) -> image {
+        if id == "service" {
+            return root.service;
+        }
+        if id == "songs" {
+            return root.songs;
+        }
+        if id == "presentations" {
+            return root.presentations;
+        }
+        if id == "media" {
+            return root.media;
+        }
+        if id == "bible" {
+            return root.bible;
+        }
+        if id == "themes" {
+            return root.themes;
+        }
+        if id == "loops" {
+            return root.repeat;
+        }
+        if id == "preview" {
+            return root.preview;
+        }
+        if id == "live" {
+            return root.live;
+        }
+        root.layout
+    }
+}
+
+// Icons for menu items, which can't be tinted: white copies (in
+// ../icons/light) while the interface is dark, dark grey ones (in
+// ../icons/dark) while it is light. Both are 48 pixels, so native menus can
+// shrink them sharply to the screen's small icon size.
+export global MenuIcons {
+    out property <image> edit: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_document_edit_24_regular.svg") : @image-url("../icons/dark/ic_fluent_document_edit_24_regular.svg");
+    out property <image> preview: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_laptop_24_regular.svg") : @image-url("../icons/dark/ic_fluent_laptop_24_regular.svg");
+    out property <image> live: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_projection_screen_24_regular.svg") : @image-url("../icons/dark/ic_fluent_projection_screen_24_regular.svg");
+    out property <image> add-to-service: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_add_circle_24_regular.svg") : @image-url("../icons/dark/ic_fluent_add_circle_24_regular.svg");
+    out property <image> delete: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_delete_24_regular.svg") : @image-url("../icons/dark/ic_fluent_delete_24_regular.svg");
+    out property <image> repeat: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_arrow_repeat_all_24_regular.svg") : @image-url("../icons/dark/ic_fluent_arrow_repeat_all_24_regular.svg");
+    out property <image> copy: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_copy_24_regular.svg") : @image-url("../icons/dark/ic_fluent_copy_24_regular.svg");
+    out property <image> history: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_history_24_regular.svg") : @image-url("../icons/dark/ic_fluent_history_24_regular.svg");
+    out property <image> export: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_arrow_export_ltr_24_regular.svg") : @image-url("../icons/dark/ic_fluent_arrow_export_ltr_24_regular.svg");
+    out property <image> open: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_folder_open_24_regular.svg") : @image-url("../icons/dark/ic_fluent_folder_open_24_regular.svg");
+    out property <image> rename: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_rename_24_regular.svg") : @image-url("../icons/dark/ic_fluent_rename_24_regular.svg");
+    out property <image> checkmark: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_checkmark_circle_24_regular.svg") : @image-url("../icons/dark/ic_fluent_checkmark_circle_24_regular.svg");
+    out property <image> folder-add: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_folder_add_24_regular.svg") : @image-url("../icons/dark/ic_fluent_folder_add_24_regular.svg");
+    out property <image> move-to-folder: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_folder_arrow_right_24_regular.svg") : @image-url("../icons/dark/ic_fluent_folder_arrow_right_24_regular.svg");
+    out property <image> tag: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_tag_24_regular.svg") : @image-url("../icons/dark/ic_fluent_tag_24_regular.svg");
+    out property <image> pdf: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_document_pdf_24_regular.svg") : @image-url("../icons/dark/ic_fluent_document_pdf_24_regular.svg");
+    out property <image> settings: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_settings_24_regular.svg") : @image-url("../icons/dark/ic_fluent_settings_24_regular.svg");
+    out property <image> properties: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_options_24_regular.svg") : @image-url("../icons/dark/ic_fluent_options_24_regular.svg");
+    // The menu bar's.
+    out property <image> new: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_document_add_24_regular.svg") : @image-url("../icons/dark/ic_fluent_document_add_24_regular.svg");
+    out property <image> save: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_save_24_regular.svg") : @image-url("../icons/dark/ic_fluent_save_24_regular.svg");
+    out property <image> save-as: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_save_edit_24_regular.svg") : @image-url("../icons/dark/ic_fluent_save_edit_24_regular.svg");
+    out property <image> import: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_arrow_import_24_regular.svg") : @image-url("../icons/dark/ic_fluent_arrow_import_24_regular.svg");
+    out property <image> sparkle: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_sparkle_24_regular.svg") : @image-url("../icons/dark/ic_fluent_sparkle_24_regular.svg");
+    out property <image> bible: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_book_open_24_regular.svg") : @image-url("../icons/dark/ic_fluent_book_open_24_regular.svg");
+    out property <image> download: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_cloud_arrow_down_24_regular.svg") : @image-url("../icons/dark/ic_fluent_cloud_arrow_down_24_regular.svg");
+    out property <image> print: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_print_24_regular.svg") : @image-url("../icons/dark/ic_fluent_print_24_regular.svg");
+    out property <image> undo: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_arrow_undo_24_regular.svg") : @image-url("../icons/dark/ic_fluent_arrow_undo_24_regular.svg");
+    out property <image> redo: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_arrow_redo_24_regular.svg") : @image-url("../icons/dark/ic_fluent_arrow_redo_24_regular.svg");
+    out property <image> search: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_search_24_regular.svg") : @image-url("../icons/dark/ic_fluent_search_24_regular.svg");
+    out property <image> megaphone: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_megaphone_24_regular.svg") : @image-url("../icons/dark/ic_fluent_megaphone_24_regular.svg");
+    out property <image> info: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_info_24_regular.svg") : @image-url("../icons/dark/ic_fluent_info_24_regular.svg");
+    out property <image> restart: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_arrow_counterclockwise_24_regular.svg") : @image-url("../icons/dark/ic_fluent_arrow_counterclockwise_24_regular.svg");
+    out property <image> keyboard: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_keyboard_24_regular.svg") : @image-url("../icons/dark/ic_fluent_keyboard_24_regular.svg");
+    out property <image> key: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_key_24_regular.svg") : @image-url("../icons/dark/ic_fluent_key_24_regular.svg");
+    out property <image> folder: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_folder_24_regular.svg") : @image-url("../icons/dark/ic_fluent_folder_24_regular.svg");
+    out property <image> cut: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_cut_24_regular.svg") : @image-url("../icons/dark/ic_fluent_cut_24_regular.svg");
+    out property <image> paste: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_clipboard_paste_24_regular.svg") : @image-url("../icons/dark/ic_fluent_clipboard_paste_24_regular.svg");
+    out property <image> identify: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_screen_search_24_regular.svg") : @image-url("../icons/dark/ic_fluent_screen_search_24_regular.svg");
+    out property <image> help: FluentTheme.dark ? @image-url("../icons/light/ic_fluent_question_circle_24_regular.svg") : @image-url("../icons/dark/ic_fluent_question_circle_24_regular.svg");
+}

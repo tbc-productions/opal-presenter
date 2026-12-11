@@ -1,0 +1,51 @@
+# A public-domain hymn with most of ChordPro's directives.
+{title: Holy, Holy, Holy}
+{subtitle: Nicaea}
+{lyricist: Reginald Heber}
+{composer: John Bacchus Dykes}
+{meta: arranger Test Arranger}
+{artist: Test Choir}
+{copyright: Public domain}
+{album: Test Album}
+{year: 1826}
+{key: D}
+{tempo: 96}
+{time: 4/4}
+{capo: 2}
+{ccli: 1156}
+{tag: Trinity}
+{meta: sorttitle Holy Holy Holy}
+{x_opal_test: ignored silently}
+{textsize: 12}
+{transpose: 2}
+{mystery_directive: something}
+
+{start_of_verse: Verse 1}
+[D]Holy, holy, [Bm]holy! [G]Lord God Al[D]mighty!
+Early in the <b>morning</b> our <span foreground="#3366cc" weight="bold">song</span> shall rise to thee;
+
+[*Slower]Holy, holy, holy, merciful and mighty!
+{end_of_verse}
+
+{start_of_chorus label="Refrain"}
+God in three persons, blessed Trinity!
+{end_of_chorus}
+
+{c: Sing the refrain softly}
+{sov}
+Holy, holy, holy! all the saints adore thee,
+Casting down their golden crowns around the glassy sea;
+{eov}
+{chorus}
+
+{start_of_tab}
+e|--0--2--|
+{end_of_tab}
+
+{start_of_bridge}
+Test bridge text with an unclosed [bracket
+{end_of_bridge}
+{start_of_coda}
+An ending in a custom environment
+{end_of_coda}
+{chorus: Final}

@@ -1,0 +1,103 @@
+// What went wrong when a bug stopped something: just now (Opal caught it
+// and kept running) or last time (it stopped Opal before it could say).
+// The whole report, in a box that scrolls and can be selected and
+// copied; Show in Finder, Copy details and Close. Return and Escape close.
+
+import { TextEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+
+export global CrashModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> body;
+    in property <string> details-label;
+    // The whole report, for the box.
+    in property <string> details;
+    in property <string> copy-text;
+    in property <string> copied-text;
+    // Show in Finder (or File Explorer, …); hidden when no report file was
+    // written.
+    in property <string> show-text;
+    in property <bool> can-show;
+    in property <string> close-text;
+    callback show-report();
+    callback closed();
+}
+
+export component CrashDialog inherits DialogFrame {
+    label: CrashModel.heading;
+    max-card-width: 600px;
+    fit: true;
+    // A stray click shouldn't hide what went wrong.
+    dismiss-on-scrim: false;
+    return-accepts: true;
+    dismissed => {
+        CrashModel.closed();
+    }
+    accepted => {
+        CrashModel.closed();
+    }
+
+    // Set by Copy details until the dialog closes, so the button says so.
+    property <bool> copied;
+
+    DialogHeader {
+        title: CrashModel.heading;
+        icon: Icons.emoji-sad;
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 16px;
+        spacing: 12px;
+
+        Text {
+            text: CrashModel.body;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            wrap: word-wrap;
+        }
+
+        // The whole report, however long: it scrolls inside the box.
+        details := TextEdit {
+            height: 220px;
+            read-only: true;
+            wrap: no-wrap;
+            font-size: TypeScale.caption;
+            font-family: Platform.os == OperatingSystemType.windows ? "Consolas" : Platform.os == OperatingSystemType.macos ? "Menlo" : "monospace";
+            text: CrashModel.details;
+            accessible-label: CrashModel.details-label;
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: root.copied ? CrashModel.copied-text : CrashModel.copy-text;
+            clicked => {
+                details.select-all();
+                details.copy();
+                details.clear-selection();
+                root.copied = true;
+            }
+        }
+
+        if CrashModel.can-show: DialogButton {
+            text: CrashModel.show-text;
+            clicked => {
+                CrashModel.show-report();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: CrashModel.close-text;
+            primary: true;
+            clicked => {
+                CrashModel.closed();
+            }
+        }
+    }
+}

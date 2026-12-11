@@ -1,0 +1,85 @@
+// Opal's own colours, beside the Fluent ones (`FluentTheme`, in the
+// opal-fluent library): what is on air or held, and the colours of section
+// and item kinds.
+
+import { FluentTheme } from "@opal-fluent/theme.slint";
+
+export global OpalColours {
+    out property <bool> dark: FluentTheme.dark;
+    // The audience can see the slide.
+    out property <color> on-air: dark ? #e5484d : #c42b1c;
+    // The audience sees black, the background or the logo instead.
+    out property <color> held: dark ? #d59a1c : #9d5d00;
+    // Around a tour's spotlight: darker, so the part being shown stands out.
+    out property <color> spotlight: #0000008c;
+}
+
+// Each kind of section has a colour, used wherever sections appear (the
+// editor's words and slides, arrangements, Preview, Live and the service),
+// so a chorus can be picked out at a glance. The order is the editor's list
+// of section types: verse, chorus, pre-chorus, bridge, intro, ending, tag,
+// instrumental, other; anything else takes the last. Rust fills `colours`
+// from this computer's settings (`settings.set_section_colours`); these are
+// Opal's own, as in `operator/sections.rs`.
+export global SectionColours {
+    in property <[color]> colours: [#3f7fc8, #d0514c, #d98a2b, #8a5ad0, #2a978a, #5b6a80, #c0559a, #5f9a37, #767a85];
+
+    public pure function of(index: int) -> color {
+        if index >= 0 && index < root.colours.length {
+            return root.colours[index];
+        }
+        root.colours.length > 0 ? root.colours[root.colours.length - 1] : #767a85
+    }
+
+    // The shade a section has, by its number (`step` is the number less
+    // one): the colour itself, then lighter and darker in turn, so Verse 1
+    // and Verse 3, or Chorus 1 and Chorus 2, can be told apart. Preview's
+    // and Live's row headers and the words box's bands all use it.
+    public pure function shade(index: int, step: int) -> color {
+        let base = root.of(index);
+        let turn = mod(max(0, step), 5);
+        if turn == 1 {
+            return base.mix(#ffffff, 0.72);
+        }
+        if turn == 2 {
+            return base.mix(#000000, 0.72);
+        }
+        if turn == 3 {
+            return base.mix(#ffffff, 0.5);
+        }
+        if turn == 4 {
+            return base.mix(#000000, 0.5);
+        }
+        base
+    }
+}
+
+// Each kind of service entry has a colour: songs, custom slides,
+// countdowns, Bible passages, media (videos), presentations, anything
+// else (web pages), loops (7) and pictures (8).
+export global KindColours {
+    public pure function of(index: int) -> color {
+        if index == 0 {
+            return #4f8fd6;
+        }
+        if index == 1 {
+            return #2a978a;
+        }
+        if index == 2 {
+            return #5f9a37;
+        }
+        if index == 3 {
+            return #c98a12;
+        }
+        if index == 4 || index == 8 {
+            return #8a5ad0;
+        }
+        if index == 7 {
+            return #b4589c;
+        }
+        if index == 5 {
+            return #d0514c;
+        }
+        #767a85
+    }
+}

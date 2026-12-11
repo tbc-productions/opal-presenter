@@ -1,0 +1,317 @@
+// Every shared Fluent control on one page, for checking them by eye in
+// light and dark and with worst-case text. A developer's tool: its sample
+// words are written here, not translated.
+
+import { Palette, ScrollView, Switch } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { FluentIcons } from "@opal-fluent/icons.slint";
+import { AnchorGrid, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
+
+export { Palette } from "std-widgets.slint";
+export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+export { HelpTips, InfoBarText, TagTools } from "@opal-fluent/widgets.slint";
+export { FontTools } from "@opal-fluent/font-picker.slint";
+export { Menus, MenuChoice } from "@opal-fluent/menus.slint";
+export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
+export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
+export { TimeFields } from "@opal-fluent/time-field.slint";
+export { ToggleText } from "@opal-fluent/widgets.slint";
+
+component Card inherits Rectangle {
+    in property <string> title;
+    background: FluentTheme.panel;
+    border-radius: FluentTheme.radius;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        Text {
+            text: root.title;
+            font-size: TypeScale.subtitle;
+            font-weight: 600;
+            color: FluentTheme.text;
+        }
+        @children
+    }
+}
+
+component Label inherits Text {
+    font-size: TypeScale.body;
+    color: FluentTheme.text-muted;
+    wrap: word-wrap;
+}
+
+export component GalleryWindow inherits Window {
+    in-out property <bool> long;
+
+    // Opens the gallery picker's flyout (for screenshots).
+    public function expand-picker() {
+        picker.expand();
+    }
+    property <string> tags: "Travel, Recipes, Archive";
+    property <float> number: 8;
+    property <float> slider: 40;
+    property <bool> panel-on: true;
+    property <float> blur: 6;
+    property <int> choice: 1;
+    property <int> duration: 5400;
+    property <int> start-time: 36000;
+    property <string> colour: "#3f7fc8";
+    property <int> font: 2;
+    property <[string]> fonts: ["Arial", "Avenir Next", "Georgia", "Helvetica Neue", "Inter", "Noto Sans", "Open Sans", "SF Pro"];
+    property <[TableRow]> rows: [
+        { cells: ["Annual report", "Sam Lee", "12"], children: ["Draft 1", "Draft 2"] },
+        { cells: ["Garden plan", "Alex Morgan", "7"] },
+        { cells: ["Team photo", "Jordan Patel", "4"] },
+    ];
+    property <[length]> widths: [0px, 180px, 80px];
+    property <int> style: 1;
+    property <[GalleryItem]> styles: [
+        { name: "Normal", colour: FluentTheme.text },
+        { name: "Title", colour: FluentTheme.text, bold: true },
+        { name: "Heading", colour: #3f7fc8, bold: true },
+        { name: "Subtitle", colour: FluentTheme.text-muted },
+        { name: "Quote", colour: FluentTheme.text, italic: true },
+        { name: "Caption", colour: FluentTheme.text-muted },
+        { name: "Emphasis", colour: #c0559a, italic: true, group: 1 },
+        { name: "Note", colour: #2a978a, group: 1 },
+        { name: "Warning", colour: #d98a2b, bold: true, group: 1 },
+        { name: "Footer", colour: FluentTheme.text-muted, italic: true, group: 1 },
+        { name: root.long ? "A style with a name far too long for its tile" : "Code", colour: #5f9a37, group: 1 },
+    ];
+    property <string> long-text: "A sentence long enough to wrap onto several lines in a narrow column, with a WordThatIsFarTooLongToFitAnywhereAtAllWithoutBreaking in it.";
+
+    title: "Fluent controls";
+    preferred-width: 760px;
+    preferred-height: 900px;
+    min-width: 480px;
+    background: FluentTheme.gap;
+    default-font-family: TypeScale.family;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+
+            Text {
+                text: "Fluent controls";
+                font-size: TypeScale.title;
+                font-weight: 600;
+                color: FluentTheme.text;
+            }
+            HorizontalLayout {
+                spacing: 24px;
+                alignment: start;
+                Switch {
+                    text: "Dark";
+                    checked: FluentTheme.dark;
+                    toggled => {
+                        Palette.color-scheme = self.checked ? ColorScheme.dark : ColorScheme.light;
+                    }
+                }
+                Switch {
+                    text: "Worst-case text";
+                    checked <=> root.long;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 16px;
+
+                VerticalLayout {
+                    spacing: 16px;
+
+                    Card {
+                        title: "Buttons";
+                        Toolbar {
+                            IconButton { icon: FluentIcons.add; text: "Add"; }
+                            IconButton { icon: FluentIcons.search; text: "Search"; }
+                            ToolbarSeparator { }
+                            IconButton { icon: FluentIcons.dismiss; text: "Remove"; enabled: false; }
+                            IconButton { icon: FluentIcons.ok; text: "Done"; checked: true; }
+                            Rectangle { horizontal-stretch: 1; }
+                            IconButton { icon: FluentIcons.ok; label: root.long ? "Publish everything right now" : "Publish"; text: "Publish"; primary: true; }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            Link { text: root.long ? "Refresh every item from its source again" : "Refresh"; }
+                            HelpButton { text: root.long ? root.long-text : "Help sits in a tip, not under the field."; label: "About links"; }
+                        }
+                        // A confirmation's footer: the danger button only
+                        // confirms an answer that destroys something.
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            DialogButton { text: "Cancel"; }
+                            DialogButton { text: "Save"; primary: true; }
+                            DangerButton { text: root.long ? "Delete every version for good" : "Delete"; }
+                            DangerButton { text: "Revoke"; enabled: false; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            MenuButton { text: root.long ? "Send to another workspace" : "Send to"; icon: FluentIcons.add; }
+                            MenuButton { text: "Options"; }
+                            MenuButton { text: "Send to"; enabled: false; }
+                        }
+                    }
+
+                    Card {
+                        title: "Gallery picker";
+                        Label { text: "Style: " + root.styles[root.style].name; }
+                        picker := GalleryPicker {
+                            items: root.styles;
+                            label: "Styles";
+                            more-text: "All styles";
+                            groups: ["Built in", "Custom"];
+                            actions: ["Reset to the default styles", root.long ? "Save these styles as a new set with a long name…" : "Save as a new style set…"];
+                            pictured: false;
+                            chosen(i) => { root.style = i; }
+                        }
+                    }
+
+                    Card {
+                        title: "Fields";
+                        Label { text: root.long ? "The number of seconds each picture stays on screen before the next" : "Seconds"; }
+                        NumberField { value <=> root.number; minimum: 1; maximum: 999; unit: "sec"; label: "Seconds"; edited(v) => { root.number = v; } }
+                        Label { text: "Duration"; }
+                        TimeField { value: root.duration; unit: "h : min"; label: "Duration"; edited(v) => { root.duration = v; } }
+                        Label { text: "Start time"; }
+                        TimeField { time-of-day: true; seconds: true; twelve-hour: true; clearable: true; value: max(0, root.start-time); empty: root.start-time < 0; label: "Start time"; edited(v) => { root.start-time = v; } cleared => { root.start-time = -1; } }
+                        Label { text: "Empty, disabled and with an error"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            TimeField { empty: true; label: "Empty"; }
+                            TimeField { value: 5400; enabled: false; label: "Disabled"; }
+                            TimeField { value: 0; label: "Length"; error: root.long ? "Enter a time longer than zero, so the countdown has something to count down from." : "Enter a time longer than zero."; }
+                        }
+                        Label { text: "Toggles"; }
+                        ToggleSwitch { checked: true; accessible-label: "Shadow"; }
+                        Rectangle {
+                            background: FluentTheme.control;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.card-stroke;
+                            VerticalLayout {
+                                ToggleRow { icon: FluentIcons.search; title: root.long ? "Search the text of every file in every folder, including the ones shared with you" : "Search inside files"; detail: "Finds words in documents as well as names."; checked: true; }
+                                ToggleRow { divided: true; icon: FluentIcons.info; title: "Show tips"; detail: "Only while learning."; enabled: false; }
+                            }
+                        }
+                        Label { text: "Toggle panel"; }
+                        Rectangle {
+                            width: 340px;
+                            background: FluentTheme.flyout;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.card-stroke;
+                            TogglePanel {
+                                icon: FluentIcons.clock;
+                                title: root.long ? "Count down to the start of every meeting on the calendar" : "Countdown";
+                                checked: root.panel-on;
+                                changed: root.blur != 6;
+                                reset-label: "Reset";
+                                toggled(on) => { root.panel-on = on; }
+                                reset => { root.blur = 6; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { width: 72px; text: "Length"; color: FluentTheme.text-muted; vertical-alignment: center; }
+                                    ChangeDot { y: (parent.height - self.height) / 2; kind: root.blur != 6 ? ChangeKind.here : ChangeKind.none; tip: "Use the default"; reset => { root.blur = 6; } }
+                                    SliderField { enabled: root.panel-on; value: root.blur; maximum: 20; unit: "min"; label: "Length"; edited(v) => { root.blur = v; } moved(v) => { root.blur = v; } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { width: 72px; text: "Alert"; color: FluentTheme.text-muted; vertical-alignment: center; }
+                                    ChangeDot { y: (parent.height - self.height) / 2; kind: ChangeKind.wider; tip: "Set for every meeting"; }
+                                    NumberField { enabled: root.panel-on; value: 1; unit: "min"; label: "Alert"; }
+                                }
+                            }
+                        }
+                        Label { text: "Opacity"; }
+                        SliderField { value: root.slider; unit: "%"; label: "Opacity"; edited(v) => { root.slider = v; } moved(v) => { root.slider = v; } }
+                        Label { text: "How long"; }
+                        RadioButton { checked: root.choice == 0; text: root.long ? "Until the video it shows comes to its very end" : "Until it ends"; note: "3:42"; chosen => { root.choice = 0; } }
+                        RadioButton { checked: root.choice == 1; text: "Default"; note: "8 sec"; chosen => { root.choice = 1; } }
+                        RadioButton { checked: root.choice == 2; enabled: false; text: "Unavailable"; chosen => { root.choice = 2; } }
+                        Label { text: "Progress"; }
+                        ProgressBar { height: 16px; value: root.slider; maximum: 100; label: "Progress"; }
+                        Label { text: "Tags"; }
+                        TagsField { tags <=> root.tags; label: "Tags"; edited(t) => { root.tags = t; } }
+                        Label { text: "Font"; }
+                        FontPicker {
+                            fonts: root.fonts;
+                            current-index: root.font;
+                            current: root.fonts[root.font];
+                            label: "Font";
+                            chosen(i, name) => { root.font = i; }
+                        }
+                        Label { text: "Colour"; }
+                        ColourPicker { hex: root.colour; label: "Colour"; picked(h) => { root.colour = h; } }
+                        FieldMessage { text: root.long ? root.long-text : "Shows with the Default theme."; }
+                    }
+
+                    Card {
+                        title: "Time";
+                        HorizontalLayout {
+                            spacing: 24px;
+                            alignment: start;
+                            ClockText { seconds: 3725; longest: 36000; label: "Elapsed"; }
+                            ClockText { seconds: 59; longest: 600; label: "Remaining"; prefix: "−"; }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 16px;
+
+                    Card {
+                        title: "Messages";
+                        InfoBar { severity: InfoSeverity.informational; text: root.long ? root.long-text : "A newer version is ready."; action-text: "Get it"; }
+                        InfoBar { severity: InfoSeverity.success; text: "Saved."; }
+                        InfoBar { severity: InfoSeverity.warning; title: "Missing font"; text: root.long ? root.long-text : "Inter isn’t installed. Install it, or choose another font."; }
+                        InfoBar { severity: InfoSeverity.error; text: "The file can’t be read. Choose another file."; dismissible: true; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Label { text: root.long ? "A title that goes on for quite a while" : "Annual report"; color: FluentTheme.text; }
+                            ProblemMark { text: "A picture is missing. Choose another picture."; }
+                            ProblemMark { text: "This can’t be read. Restore it from a backup."; error: true; }
+                        }
+                    }
+
+                    Card {
+                        title: "Table";
+                        DataTable {
+                            height: 180px;
+                            columns: [
+                                { title: "Title", width: 0px },
+                                { title: "Owner", width: 180px, tone: 1 },
+                                { title: "Opens", width: 80px, right: true, editable: true },
+                            ];
+                            rows <=> root.rows;
+                            widths <=> root.widths;
+                            selectable: true;
+                            label: "Documents";
+                            empty-text: "No documents";
+                        }
+                    }
+
+                    Card {
+                        title: "Empty state and anchor";
+                        HorizontalLayout {
+                            spacing: 24px;
+                            EmptyState { icon: FluentIcons.search; title: root.long ? "Nothing matches everything you typed" : "No results"; horizontal-stretch: 1; }
+                            AnchorGrid { label: "Position"; names: ["Top left", "Top", "Top right", "Left", "Centre", "Right", "Bottom left", "Bottom", "Bottom right"]; chosen(x, y) => { self.px = x; self.py = y; } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

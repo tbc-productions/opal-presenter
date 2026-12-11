@@ -1,0 +1,16 @@
+[package]
+name = "opal-i18n"
+description = "Interface translations (Fluent), Australian English by default."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fluent-bundle.workspace = true
+unic-langid.workspace = true

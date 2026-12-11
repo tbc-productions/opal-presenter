@@ -1,0 +1,1746 @@
+// The loop editor: the editor window's ribbon and page for a loop.
+//
+// The ribbon acts on the chosen rows: Items (adding, removing and moving
+// them), Timing (time on screen, Until it ends, Default), Transition (a
+// gallery of named transitions, its length, Default) and Loop (Repeat, and
+// the loop's own Default in a flyout). The page lists the loop's items,
+// with a drag handle, number, thumbnail, title, kind and length, time on
+// screen and transition; an accent dot marks a value that isn't the loop's
+// Default. Across a divider, the preview plays the chosen item's
+// transition or the whole loop.
+//
+// Clicking an item's time or transition opens a flyout under the cell;
+// Add… opens one under its button, with the library's items a loop can
+// hold. Every change runs a `loop.*` command (in Rust), which comes back
+// to the editor as a change to its unsaved loop.
+
+import { CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { Flyout, FocusRing, IconButton, NumberField, ProblemMark, RadioButton, SplitView } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
+import { EditorModel } from "editor-model.slint";
+import { Gallery, GalleryGrid, GalleryItem, RibbonButton, RibbonFlyouts, RibbonGroup, RibbonSeparator, RibbonSize, RibbonStrip } from "@opal-fluent/ribbon.slint";
+import { EditorSplits } from "splits.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// One of the loop's items, as the list shows it.
+export struct LoopRow {
+    // Its id within the loop.
+    id: string,
+    title: string,
+    // Its kind and length: "Video · 0:42", "Presentation · 4 pages".
+    detail: string,
+    // Its time on screen ("8 sec", "Until it ends") and transition.
+    time: string,
+    transition: string,
+    // Whether each is the item's own rather than the loop's Default.
+    time-own: bool,
+    transition-own: bool,
+    thumb: image,
+    has-thumb: bool,
+    selected: bool,
+    // What is wrong with it (gone from the library), or empty.
+    problem: string,
+    // For the preview: how long it shows in a round (seconds), and the
+    // transition into it (its kind, direction and length).
+    play-seconds: float,
+    play-kind: string,
+    play-direction: string,
+    play-transition: float,
+}
+
+// A library item that can be added to the loop, in Add…'s list.
+export struct LoopFound {
+    id: string,
+    title: string,
+    kind: string,
+    thumb: image,
+    has-thumb: bool,
+}
+
+// Every word the loop editor shows, from Fluent.
+export struct LoopLabels {
+    group-items: string,
+    timing: string,
+    loop: string,
+    defaults: string,
+    preview-width: string,
+    play-transition: string,
+    play-loop: string,
+    pause-loop: string,
+    round-progress: string,
+    add: string,
+    remove: string,
+    move-up: string,
+    move-down: string,
+    time-on-screen: string,
+    sec: string,
+    mixed: string,
+    repeat: string,
+    repeat-forever: string,
+    repeat-times: string,
+    rounds: string,
+    then: string,
+    transition: string,
+    duration: string,
+    all-transitions: string,
+    column-item: string,
+    column-time: string,
+    column-transition: string,
+    items: string,
+    drag-handle: string,
+    default: string,
+    until-end: string,
+    seconds: string,
+    pages: string,
+    sound: string,
+    ends-loop: string,
+    this-items: string,
+    edit: string,
+    replace: string,
+    duplicate: string,
+    reset: string,
+    each-round: string,
+    every-item: string,
+    search: string,
+    no-results: string,
+    empty: string,
+    own-value: string,
+}
+
+export global LoopModel {
+    in property <LoopLabels> labels;
+    in property <[LoopRow]> rows;
+    in property <int> selected-count;
+    // For the title bar: "Loop · 6 items · 1 min 4 sec", and "3 of 6 items
+    // chosen" when more than one is.
+    in property <string> summary;
+    in property <string> chosen-text;
+    // The first chosen row, which the preview shows.
+    in property <int> current: -1;
+    // A loop only in this service, which Save to library keeps in the
+    // library.
+    in property <bool> service-only;
+    in property <string> save-to-library-text;
+    callback save-to-library();
+
+    // Timing: the chosen items' time, whether they differ, whether they
+    // all show until they end (and may: videos and countdowns), and
+    // whether they all keep the Default (named in its tooltip).
+    in property <float> time: 8;
+    in property <bool> time-mixed;
+    in property <bool> time-until-end;
+    in property <bool> until-end-allowed;
+    in property <bool> time-default;
+    in property <string> time-default-tip;
+    // Repeat: 0 forever, 1 a number of times; the count, and what then
+    // (its place in `then-choices`).
+    in property <[string]> repeat-choices;
+    in property <int> repeat-mode;
+    in property <int> repeat-times: 3;
+    in property <[string]> then-choices;
+    in property <int> then-index;
+
+    // Transition: the gallery of kinds (none chosen when the rows differ),
+    // the length (whether the rows differ in it, and whether they all have
+    // their own transition), and whether they all keep the Default.
+    in property <[GalleryItem]> transition-items;
+    in property <float> transition-seconds: 0.6;
+    in property <bool> transition-seconds-mixed;
+    in property <bool> transition-set;
+    in property <bool> transition-default;
+    in property <string> transition-default-tip;
+
+    // The loop's own Default (the Defaults flyout): its time, and its
+    // transition gallery (the first choice each slide's own) and length.
+    in property <float> default-seconds: 8;
+    in property <[GalleryItem]> default-transitions;
+    in property <float> default-transition-seconds: 0.5;
+    in property <bool> default-transition-set;
+
+    // The preview: a gallery choice pointed at plays into the chosen item
+    // (each change of `peek-token` plays it again).
+    in property <int> peek-token;
+    in property <string> peek-kind;
+    in property <string> peek-direction;
+    in property <float> peek-seconds;
+    // A round's length, in seconds; which row shows `seconds` into it, and
+    // where a row starts.
+    in property <float> round-seconds;
+    pure callback index-at(seconds: float) -> int;
+    pure callback start-of(index: int) -> float;
+    // "2 of 6 · 0:21".
+    pure callback position-text(index: int, seconds: float) -> string;
+
+    // The preview before anything is chosen, and the loop's Default in
+    // words, for the Defaults button's tooltip.
+    in property <image> preview;
+    in property <string> every-item;
+
+    // The cell flyouts: the item they are for, its kind (`video`…), and
+    // its choices. Time: 0 Default, 1 seconds, 2 until it ends.
+    in property <string> cell-kind;
+    in property <int> cell-time-mode;
+    in property <float> cell-seconds: 8;
+    in property <string> cell-default;
+    in property <string> cell-length;
+    in property <string> cell-pages;
+    in property <string> cell-pages-of;
+    in property <bool> cell-sound;
+    in property <bool> cell-ends-loop;
+    // Transition: 0 Default, 1 the item's own.
+    in property <int> cell-transition-mode;
+    in property <string> cell-transition-default;
+    in property <[GalleryItem]> cell-transitions;
+    in property <float> cell-transition-seconds: 0.6;
+
+    // Add… and Replace…: what the search found.
+    in property <[LoopFound]> found;
+    in-out property <string> search-text;
+    // Replace… rather than Add….
+    in property <bool> replacing;
+
+    // For screenshots: the cell whose flyout opens as if clicked
+    // ("time" or "transition"), and the row.
+    in-out property <string> requested-cell;
+    in-out property <int> requested-row: -1;
+    // For screenshots: the list takes the keyboard, as if tabbed to.
+    in-out property <bool> requested-focus;
+    // Where the items' menu opened, in the window: Replace… opens there.
+    in-out property <Point> menu-anchor;
+
+    // A row was clicked: with Ctrl (or Cmd) it joins or leaves the
+    // selection, with Shift the selection runs to it.
+    callback row-clicked(index: int, toggle: bool, extend: bool);
+    // Right-click: the row is chosen (unless it already is).
+    callback row-pressed(index: int);
+    callback select-all();
+    // The keyboard moved the selection by `by` rows (Shift extends it).
+    callback select-step(by: int, extend: bool);
+    callback add-opened();
+    callback searched(text: string);
+    callback found-chosen(index: int);
+    callback remove();
+    // Up (-1) or down (1).
+    callback move(by: int);
+    // A row dragged to before row `to` (rows.length for the end).
+    callback dropped(from: int, to: int);
+    callback time-edited(seconds: float);
+    callback time-until-end-chosen();
+    callback time-default-chosen();
+    callback repeat-chosen(mode: int, times: int, then: int);
+    callback transition-chosen(index: int);
+    callback transition-seconds-edited(seconds: float);
+    callback transition-default-chosen();
+    // Resting on a gallery choice (-1 when the pointer leaves).
+    callback transition-peek(index: int);
+    // The loop's Default: its time, transition (-1 each slide's own) and
+    // length.
+    callback default-time-edited(seconds: float);
+    callback default-transition-chosen(index: int);
+    callback default-transition-seconds-edited(seconds: float);
+    // A cell was opened: Rust fills the `cell-…` choices for row `index`.
+    callback cell-opened(index: int);
+    callback cell-time(mode: int, seconds: float);
+    callback cell-pages-edited(text: string);
+    callback cell-sound-toggled(on: bool);
+    callback cell-ends-loop-toggled(on: bool);
+    callback cell-transition(mode: int, index: int, seconds: float);
+    // "edit", "replace", "duplicate", "reset" or "remove", for the chosen
+    // items.
+    callback menu-chosen(action: string);
+}
+
+// The space a row's columns take.
+global Columns {
+    out property <length> handle: 20px;
+    out property <length> number: 28px;
+    out property <length> thumb: 96px;
+    out property <length> time: 150px;
+    out property <length> transition: 150px;
+    out property <length> row: 64px;
+}
+
+// A label in front of a field in the ribbon.
+component FieldLabel inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.caption;
+    vertical-alignment: center;
+}
+
+// Every change in the ribbon acts on the chosen rows: values they don't
+// share show "–" and leave the gallery with nothing chosen.
+component HomeTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    property <bool> can-change: !EditorModel.read-only && LoopModel.selected-count > 0;
+
+    RibbonGroup {
+        label: LoopModel.labels.group-items;
+        add := RibbonButton {
+            icon: Icons.add;
+            label: LoopModel.labels.add;
+            size: RibbonSize.large;
+            opens: true;
+            checked: RibbonFlyouts.open == "loop-add";
+            enabled: !EditorModel.read-only;
+            // For screenshots: opened as if clicked.
+            property <string> requested: RibbonFlyouts.requested;
+            changed requested => {
+                if self.requested == "loop-add" {
+                    RibbonFlyouts.requested = "";
+                    self.clicked();
+                }
+            }
+            clicked => {
+                if RibbonFlyouts.open != "loop-add" {
+                    LoopModel.add-opened();
+                }
+                RibbonFlyouts.toggle("loop-add", { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+            }
+        }
+
+        RibbonButton {
+            icon: Icons.delete;
+            label: LoopModel.labels.remove;
+            size: RibbonSize.large;
+            enabled: root.can-change;
+            clicked => {
+                LoopModel.remove();
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            RibbonButton {
+                icon: Icons.move-up;
+                label: LoopModel.labels.move-up;
+                size: RibbonSize.small;
+                enabled: root.can-change;
+                clicked => {
+                    LoopModel.move(-1);
+                }
+            }
+
+            RibbonButton {
+                icon: Icons.move-down;
+                label: LoopModel.labels.move-down;
+                size: RibbonSize.small;
+                enabled: root.can-change;
+                clicked => {
+                    LoopModel.move(1);
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: LoopModel.labels.timing;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            NumberField {
+                value: LoopModel.time;
+                minimum: 0.5;
+                maximum: 3600;
+                step: 1;
+                decimals: 0;
+                field-width: 52px;
+                unit: LoopModel.labels.sec;
+                // Values that differ show "–"; Until it ends shows empty.
+                empty: LoopModel.time-mixed || LoopModel.time-until-end;
+                empty-text: LoopModel.time-mixed ? LoopModel.labels.mixed : "";
+                enabled: root.can-change;
+                label: LoopModel.labels.time-on-screen;
+                edited(v) => {
+                    LoopModel.time-edited(v);
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 2px;
+                RibbonButton {
+                    icon: Icons.play;
+                    label: LoopModel.labels.until-end;
+                    size: RibbonSize.small;
+                    checked: LoopModel.time-until-end;
+                    enabled: root.can-change && LoopModel.until-end-allowed;
+                    clicked => {
+                        LoopModel.time-until-end-chosen();
+                    }
+                }
+
+                RibbonButton {
+                    icon: Icons.reset;
+                    label: LoopModel.labels.default;
+                    tip: LoopModel.time-default-tip;
+                    size: RibbonSize.small;
+                    checked: LoopModel.time-default;
+                    enabled: root.can-change;
+                    clicked => {
+                        LoopModel.time-default-chosen();
+                    }
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: LoopModel.labels.transition;
+        horizontal-stretch: 1;
+        max-width: 720px;
+        HorizontalLayout {
+            spacing: 10px;
+            Gallery {
+                min-width: 220px;
+                horizontal-stretch: 1;
+                items: LoopModel.transition-items;
+                label: LoopModel.labels.transition;
+                more-text: LoopModel.labels.all-transitions;
+                pictured: false;
+                tile-width: 76px;
+                enabled: root.can-change;
+                chosen(i) => {
+                    LoopModel.transition-chosen(i);
+                }
+                peek(i) => {
+                    LoopModel.transition-peek(i);
+                }
+                flyout: "loop-transitions";
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                NumberField {
+                    value: LoopModel.transition-seconds;
+                    minimum: 0;
+                    maximum: 10;
+                    step: 0.1;
+                    decimals: 1;
+                    field-width: 44px;
+                    unit: LoopModel.labels.sec;
+                    empty: LoopModel.transition-seconds-mixed || !LoopModel.transition-set;
+                    empty-text: LoopModel.transition-seconds-mixed ? LoopModel.labels.mixed : "";
+                    enabled: root.can-change && LoopModel.transition-set;
+                    label: LoopModel.labels.duration;
+                    edited(v) => {
+                        LoopModel.transition-seconds-edited(v);
+                    }
+                }
+
+                RibbonButton {
+                    icon: Icons.reset;
+                    label: LoopModel.labels.default;
+                    tip: LoopModel.transition-default-tip;
+                    size: RibbonSize.small;
+                    checked: LoopModel.transition-default;
+                    enabled: root.can-change;
+                    clicked => {
+                        LoopModel.transition-default-chosen();
+                    }
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: LoopModel.labels.loop;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+                ComboBox {
+                    width: 116px;
+                    model: LoopModel.repeat-choices;
+                    current-index: LoopModel.repeat-mode;
+                    enabled: !EditorModel.read-only;
+                    accessible-label: LoopModel.labels.repeat;
+                    selected => {
+                        LoopModel.repeat-chosen(self.current-index, LoopModel.repeat-times, LoopModel.then-index);
+                    }
+                }
+
+                if LoopModel.repeat-mode == 1: NumberField {
+                    value: LoopModel.repeat-times;
+                    minimum: 1;
+                    maximum: 999;
+                    step: 1;
+                    decimals: 0;
+                    field-width: 40px;
+                    enabled: !EditorModel.read-only;
+                    label: LoopModel.labels.rounds;
+                    edited(v) => {
+                        LoopModel.repeat-chosen(1, v, LoopModel.then-index);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+                if LoopModel.repeat-mode == 1: ComboBox {
+                    width: 180px;
+                    model: LoopModel.then-choices;
+                    current-index: LoopModel.then-index;
+                    enabled: !EditorModel.read-only;
+                    accessible-label: LoopModel.labels.then;
+                    selected => {
+                        LoopModel.repeat-chosen(1, LoopModel.repeat-times, self.current-index);
+                    }
+                }
+
+                // The loop's Default, which items left on Default use.
+                if LoopModel.repeat-mode != 1: RibbonButton {
+                    icon: Icons.settings;
+                    label: LoopModel.labels.defaults;
+                    tip: LoopModel.every-item;
+                    size: RibbonSize.small;
+                    opens: true;
+                    checked: RibbonFlyouts.open == "loop-defaults";
+                    enabled: !EditorModel.read-only;
+                    // For screenshots: opened as if clicked.
+                    property <string> requested: RibbonFlyouts.requested;
+                    changed requested => {
+                        if self.requested == "loop-defaults" {
+                            RibbonFlyouts.requested = "";
+                            self.clicked();
+                        }
+                    }
+                    clicked => {
+                        RibbonFlyouts.toggle("loop-defaults", { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+                    }
+                }
+            }
+        }
+
+        if LoopModel.repeat-mode == 1: VerticalLayout {
+            alignment: center;
+            RibbonButton {
+                icon: Icons.settings;
+                label: LoopModel.labels.defaults;
+                tip: LoopModel.every-item;
+                size: RibbonSize.small;
+                opens: true;
+                checked: RibbonFlyouts.open == "loop-defaults";
+                enabled: !EditorModel.read-only;
+                // For screenshots: opened as if clicked.
+                property <string> requested: RibbonFlyouts.requested;
+                changed requested => {
+                    if self.requested == "loop-defaults" {
+                        RibbonFlyouts.requested = "";
+                        self.clicked();
+                    }
+                }
+                clicked => {
+                    RibbonFlyouts.toggle("loop-defaults", { x: self.absolute-position.x, y: self.absolute-position.y }, self.width, self.height);
+                }
+            }
+        }
+    }
+}
+
+export component LoopRibbon inherits VerticalLayout {
+    spacing: 0;
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    RibbonStrip {
+        HomeTab { }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// The six dots a row is dragged by.
+component Handle inherits Rectangle {
+    width: Columns.handle;
+    for dot[i] in 6: Rectangle {
+        x: (parent.width - 8px) / 2 + mod(i, 2) * 6px;
+        y: (parent.height - 14px) / 2 + floor(i / 2) * 6px;
+        width: 2.5px;
+        height: 2.5px;
+        border-radius: 1.25px;
+        background: FluentTheme.text-faint;
+    }
+}
+
+// The accent dot for a value that isn't the loop's Default.
+component OwnDot inherits Rectangle {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: FluentTheme.accent;
+    accessible-role: none;
+}
+
+// A row's time or transition: a quiet button that opens its flyout.
+component Cell inherits Rectangle {
+    in property <string> text;
+    in property <bool> own;
+    in property <string> name;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 32px;
+    border-radius: FluentTheme.control-radius;
+    background: touch.pressed ? FluentTheme.pressed : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: button;
+    accessible-label: root.name + ": " + root.text + (root.own ? ", " + LoopModel.labels.own-value : "");
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        alignment: start;
+        Text {
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.own: VerticalLayout {
+            alignment: center;
+            OwnDot { }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// One picture of the preview, placed by the transition into it: `p` runs
+// from 0 (not in yet) to 1 (fully in).
+component StageLayer inherits Rectangle {
+    in property <image> source;
+    in property <bool> shown;
+    in property <string> kind;
+    in property <float> p: 1;
+    // The way it moves in: "left", "right", "up" or "down".
+    in property <string> direction;
+    // The picture going out, under the one coming in.
+    in property <bool> outgoing;
+
+    // Eased: starts and lands gently, as the output's transitions do.
+    property <float> e: root.p * root.p * (3 - 2 * root.p);
+    property <float> dx: root.direction == "right" ? -1 : root.direction == "left" ? 1 : 0;
+    property <float> dy: root.direction == "down" ? -1 : root.direction == "up" ? 1 : 0;
+    property <bool> moves: root.kind == "slide";
+    property <bool> wipes: root.kind == "wipe";
+    property <float> grow: root.kind == "zoom" ? (root.direction == "out" ? 1.12 - 0.12 * root.e : 0.88 + 0.12 * root.e) : root.kind == "fade-and-scale" ? 0.94 + 0.06 * root.e : 1;
+    property <length> lift: root.kind == "drop-in" ? -(1 - root.e) * root.height * 0.08 : root.kind == "rise" ? (1 - root.e) * root.height * 0.08 : 0;
+
+    clip: true;
+    opacity: !root.shown ? 0 : root.outgoing ? (root.kind == "through-black" ? max(0, 1 - 2 * root.p) : root.moves ? 1 : 1) : root.moves || root.wipes || root.kind == "cut" ? 1 : root.kind == "through-black" ? max(0, 2 * root.p - 1) : root.e;
+
+    // A wipe uncovers the picture from the side it moves from.
+    Rectangle {
+        x: root.wipes && !root.outgoing && root.dx > 0 ? root.width * (1 - root.e) : 0;
+        y: root.wipes && !root.outgoing && root.dy > 0 ? root.height * (1 - root.e) : 0;
+        width: root.wipes && !root.outgoing && root.dx != 0 ? root.width * root.e : root.width;
+        height: root.wipes && !root.outgoing && root.dy != 0 ? root.height * root.e : root.height;
+        clip: true;
+        Image {
+            property <float> shift: root.outgoing ? -root.e : 1 - root.e;
+            x: -parent.x + (root.moves ? self.shift * root.dx * root.width : 0) + root.width * (1 - root.grow) / 2;
+            y: -parent.y + (root.moves ? self.shift * root.dy * root.height : 0) + root.height * (1 - root.grow) / 2 + root.lift;
+            width: root.width * root.grow;
+            height: root.height * root.grow;
+            source: root.source;
+            image-fit: contain;
+            accessible-role: none;
+        }
+    }
+}
+
+// The preview: the picture of an item, and a transition into it when one
+// plays. Slide transitions always play in full; only the interface's own
+// motion follows the reduce-motion setting.
+component LoopStage inherits Rectangle {
+    in property <image> still;
+    in property <bool> has-still;
+    in property <string> label;
+    // A transition playing: from `from` to `to`, of `kind` and `direction`.
+    in property <image> from;
+    in property <bool> has-from;
+    in property <image> to;
+    in property <bool> has-to;
+    in property <string> kind;
+    in property <string> direction;
+    in property <float> seconds;
+    // Changed to start the transition again.
+    in property <int> token;
+    out property <bool> running;
+
+    property <duration> started;
+    property <float> p: root.running ? clamp((animation-tick() - root.started) / max(1ms, root.seconds * 1000ms), 0, 1) : 1;
+
+    changed token => {
+        root.started = animation-tick();
+        root.running = root.kind != "cut" && root.seconds > 0;
+    }
+
+    done := Timer {
+        interval: max(16ms, root.seconds * 1000ms);
+        running: root.running;
+        triggered => {
+            self.running = false;
+            root.running = false;
+        }
+    }
+
+    border-radius: 4px;
+    background: #000000;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    clip: true;
+    accessible-role: image;
+    accessible-label: root.label;
+
+    if !root.running && root.has-still: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.still;
+        image-fit: contain;
+        accessible-role: none;
+    }
+
+    if root.running: StageLayer {
+        width: parent.width;
+        height: parent.height;
+        source: root.from;
+        shown: root.has-from;
+        kind: root.kind;
+        direction: root.direction;
+        p: root.p;
+        outgoing: true;
+    }
+
+    if root.running: StageLayer {
+        width: parent.width;
+        height: parent.height;
+        source: root.to;
+        shown: root.has-to;
+        kind: root.kind;
+        direction: root.direction;
+        p: root.p;
+    }
+}
+
+
+// The page: the list of items, and beside it, across a divider, the
+// preview, which plays a transition or the whole loop.
+export component LoopPage inherits Rectangle {
+
+    property <int> dragging: -1;
+    property <int> drop-at: -1;
+    // The list has the keyboard from a key, not a click: its ring shows.
+    property <bool> keyboard;
+    property <Point> menu-at;
+
+    // Opens a cell's flyout under it.
+    function open-cell(name: string, index: int, cell-x: length, cell-y: length, cell-width: length, cell-height: length) {
+        if RibbonFlyouts.open == name && LoopModel.requested-row == index {
+            RibbonFlyouts.close();
+            return;
+        }
+        LoopModel.cell-opened(index);
+        LoopModel.requested-row = index;
+        RibbonFlyouts.open = "";
+        RibbonFlyouts.toggle(name, { x: cell-x, y: cell-y }, cell-width, cell-height);
+    }
+
+    item-menu := ChoiceMenu {
+        right-click: false;
+        choices: [
+            { id: "edit", text: LoopModel.labels.edit, disabled: LoopModel.selected-count != 1 },
+            { id: "replace", text: LoopModel.labels.replace, disabled: LoopModel.selected-count != 1 || EditorModel.read-only },
+            { id: "duplicate", text: LoopModel.labels.duplicate, disabled: EditorModel.read-only },
+            { separator: true },
+            { id: "reset", text: LoopModel.labels.reset, disabled: EditorModel.read-only },
+            { separator: true },
+            { id: "remove", text: LoopModel.labels.remove, disabled: EditorModel.read-only },
+        ];
+        chosen(id) => {
+            LoopModel.menu-chosen(id);
+        }
+    }
+
+    menu-timer := Timer {
+        interval: Motion.menu-delay;
+        running: false;
+        triggered => {
+            self.running = false;
+            item-menu.open(root.menu-at);
+        }
+    }
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: split.start-width;
+        height: parent.height;
+        spacing: 0;
+
+        // The headings.
+        HorizontalLayout {
+            height: 32px;
+            padding-left: 8px;
+            // Over the rows, which leave room for the scroll bar.
+            padding-right: FluentTheme.scroll-gutter + 8px;
+            spacing: 8px;
+            Rectangle {
+                width: Columns.handle;
+            }
+
+            Text {
+                width: Columns.number;
+                text: "#";
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                accessible-role: none;
+            }
+
+            Rectangle {
+                width: Columns.thumb;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: LoopModel.labels.column-item;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                width: Columns.time;
+                text: LoopModel.labels.column-time;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                width: Columns.transition;
+                text: LoopModel.labels.column-transition;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+
+        list-keys := FocusScope {
+            vertical-stretch: 1;
+            property <bool> requested: LoopModel.requested-focus;
+            changed requested => {
+                if self.requested {
+                    LoopModel.requested-focus = false;
+                    root.keyboard = true;
+                    self.focus();
+                }
+            }
+            accessible-role: list;
+            accessible-label: LoopModel.labels.items;
+            key-pressed(event) => {
+                if RibbonFlyouts.open != "" {
+                    return reject;
+                }
+                root.keyboard = true;
+                if event.text == Key.UpArrow && event.modifiers.alt {
+                    LoopModel.move(-1);
+                    return accept;
+                }
+                if event.text == Key.DownArrow && event.modifiers.alt {
+                    LoopModel.move(1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    LoopModel.select-step(-1, event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    LoopModel.select-step(1, event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    LoopModel.select-step(-100000, event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.End {
+                    LoopModel.select-step(100000, event.modifiers.shift);
+                    return accept;
+                }
+                if (event.text == Key.Delete || event.text == Key.Backspace) && !EditorModel.read-only {
+                    LoopModel.remove();
+                    return accept;
+                }
+                if (event.modifiers.control || event.modifiers.meta) && (event.text == "a" || event.text == "A") {
+                    LoopModel.select-all();
+                    return accept;
+                }
+                reject
+            }
+
+            FocusRing {
+                shown: list-keys.has-focus && root.keyboard;
+                outset: -2px;
+            }
+
+            if LoopModel.rows.length == 0: Text {
+                x: 32px;
+                width: parent.width - 64px;
+                text: LoopModel.labels.empty;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+
+            scroll := ScrollView {
+                content-height: LoopModel.rows.length * Columns.row + 16px;
+                content-width: self.visible-width;
+
+                for row[i] in LoopModel.rows: Rectangle {
+                    x: 4px;
+                    y: 4px + i * Columns.row;
+                    width: scroll.visible-width - 4px - FluentTheme.scroll-gutter;
+                    height: Columns.row - 2px;
+                    border-radius: FluentTheme.control-radius;
+                    background: row.selected ? FluentTheme.selected : row-touch.has-hover ? FluentTheme.zebra : transparent;
+                    opacity: root.dragging == i ? 0.5 : 1;
+                    accessible-role: list-item;
+                    accessible-label: row.title;
+                    accessible-description: (row.problem != "" ? row.problem + " " : "") + row.detail + ". " + LoopModel.labels.column-time + ": " + row.time + ". " + LoopModel.labels.column-transition + ": " + row.transition;
+                    accessible-item-selected: row.selected;
+                    accessible-item-index: i;
+                    accessible-action-default => {
+                        LoopModel.row-clicked(i, false, false);
+                    }
+
+                    row-touch := TouchArea {
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down {
+                                root.keyboard = false;
+                                list-keys.focus();
+                                if event.button == PointerEventButton.right {
+                                    if !row.selected {
+                                        LoopModel.row-pressed(i);
+                                    }
+                                    root.menu-at = { x: self.absolute-position.x - root.absolute-position.x + self.mouse-x, y: self.absolute-position.y - root.absolute-position.y + self.mouse-y };
+                                    LoopModel.menu-anchor = { x: self.absolute-position.x + self.mouse-x, y: self.absolute-position.y + self.mouse-y };
+                                    menu-timer.running = true;
+                                } else if event.button == PointerEventButton.left {
+                                    LoopModel.row-clicked(i, event.modifiers.control || event.modifiers.meta, event.modifiers.shift);
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        handle := Handle {
+                            accessible-role: none;
+                            handle-touch := TouchArea {
+                                mouse-cursor: root.dragging >= 0 ? MouseCursor.grabbing : MouseCursor.grab;
+                                enabled: !EditorModel.read-only;
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                        list-keys.focus();
+                                        if !row.selected {
+                                            LoopModel.row-clicked(i, false, false);
+                                        }
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed {
+                                        root.dragging = i;
+                                        // Where the pointer is in the list, in rows.
+                                        root.drop-at = clamp(round((i * Columns.row + self.mouse-y + 4px) / Columns.row), 0, LoopModel.rows.length);
+                                    }
+                                }
+                                changed pressed => {
+                                    if !self.pressed && root.dragging >= 0 {
+                                        if root.drop-at != root.dragging && root.drop-at != root.dragging + 1 {
+                                            LoopModel.dropped(root.dragging, root.drop-at);
+                                        }
+                                        root.dragging = -1;
+                                        root.drop-at = -1;
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            width: Columns.number;
+                            text: i + 1;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            accessible-role: none;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: Columns.thumb;
+                                height: Columns.thumb * 9 / 16;
+                                border-radius: 3px;
+                                background: #000000;
+                                border-width: 1px;
+                                border-color: FluentTheme.divider;
+                                clip: true;
+                                if row.has-thumb: Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: row.thumb;
+                                    image-fit: contain;
+                                    accessible-role: none;
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 80px;
+                            alignment: center;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: row.title;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
+
+                                if row.problem != "": VerticalLayout {
+                                    alignment: center;
+                                    ProblemMark {
+                                        text: row.problem;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: row.detail;
+                                color: FluentTheme.text-muted;
+                                font-size: TypeScale.caption;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            time-cell := Cell {
+                                width: Columns.time;
+                                text: row.time;
+                                own: row.time-own;
+                                name: LoopModel.labels.column-time;
+                                enabled: !EditorModel.read-only;
+                                clicked => {
+                                    if !row.selected {
+                                        LoopModel.row-clicked(i, false, false);
+                                    }
+                                    root.open-cell("loop-time", i, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            transition-cell := Cell {
+                                width: Columns.transition;
+                                text: row.transition;
+                                own: row.transition-own;
+                                name: LoopModel.labels.column-transition;
+                                enabled: !EditorModel.read-only;
+                                clicked => {
+                                    if !row.selected {
+                                        LoopModel.row-clicked(i, false, false);
+                                    }
+                                    root.open-cell("loop-transition", i, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                                }
+                            }
+                        }
+                    }
+
+                    // For screenshots: a cell opened as if clicked.
+                    property <string> requested: LoopModel.requested-row == i ? LoopModel.requested-cell : "";
+                    changed requested => {
+                        if self.requested == "time" {
+                            LoopModel.requested-cell = "";
+                            root.open-cell("loop-time", i, time-cell.absolute-position.x, time-cell.absolute-position.y, time-cell.width, time-cell.height);
+                        } else if self.requested == "transition" {
+                            LoopModel.requested-cell = "";
+                            root.open-cell("loop-transition", i, transition-cell.absolute-position.x, transition-cell.absolute-position.y, transition-cell.width, transition-cell.height);
+                        }
+                    }
+                }
+
+                // Where a dragged row would go.
+                if root.dragging >= 0 && root.drop-at >= 0: Rectangle {
+                    x: 8px;
+                    y: 3px + root.drop-at * Columns.row - 1px;
+                    width: scroll.visible-width - 16px;
+                    height: 2px;
+                    background: FluentTheme.accent;
+                    animate y { duration: Motion.reduce ? 0ms : 120ms; easing: cubic-bezier(0, 0, 0, 1); }
+                }
+            }
+        }
+    }
+
+    // The preview: only the picture and how to play it.
+    preview := Rectangle {
+        x: split.end-x;
+        width: split.end-width;
+        height: parent.height;
+        background: FluentTheme.strip;
+
+        // Playing the loop: where it is in the round, in seconds.
+        property <bool> playing;
+        property <float> offset;
+        property <duration> started;
+        property <float> round-length: max(0.001, LoopModel.round-seconds);
+        property <float> elapsed: self.playing ? self.offset + (animation-tick() - self.started) / 1s : self.offset;
+        property <float> at: mod(self.elapsed, self.round-length);
+        // Where the line and the time stand: stopped, at the chosen item.
+        property <float> shown-at: self.playing || self.offset > 0 ? self.at : LoopModel.start-of(LoopModel.current);
+        // The item showing while the loop plays.
+        property <int> playing-index: self.playing || self.offset > 0 ? LoopModel.index-at(self.at) : LoopModel.current;
+        // A transition asked for: from one picture to another.
+        property <int> token;
+        property <int> from-index: -1;
+        property <int> to-index: -1;
+        property <string> kind;
+        property <string> direction;
+        property <float> seconds;
+        // Pointing at a gallery choice plays it into the chosen item.
+        property <int> peek: LoopModel.peek-token;
+
+        function play-into(index: int, kind: string, direction: string, seconds: float) {
+            self.to-index = index;
+            self.from-index = LoopModel.rows.length == 0 ? -1 : mod(index - 1 + LoopModel.rows.length, LoopModel.rows.length);
+            self.kind = kind;
+            self.direction = direction;
+            self.seconds = seconds;
+            self.token += 1;
+        }
+
+        changed playing-index => {
+            if self.playing && self.playing-index >= 0 && self.playing-index < LoopModel.rows.length {
+                let row = LoopModel.rows[self.playing-index];
+                self.play-into(self.playing-index, row.play-kind, row.play-direction, row.play-transition);
+            }
+        }
+        changed peek => {
+            if LoopModel.peek-kind != "" && LoopModel.current >= 0 {
+                self.playing = false;
+                self.offset = 0;
+                self.play-into(LoopModel.current, LoopModel.peek-kind, LoopModel.peek-direction, LoopModel.peek-seconds);
+            }
+        }
+
+        public function toggle-loop() {
+            if LoopModel.rows.length == 0 {
+                return;
+            }
+            if self.playing {
+                self.offset = self.elapsed;
+                self.playing = false;
+            } else {
+                // From the chosen item, or on from where it paused.
+                if self.offset == 0 {
+                    self.offset = LoopModel.start-of(LoopModel.current);
+                }
+                self.started = animation-tick();
+                self.playing = true;
+            }
+        }
+
+        // Choosing another item stops the loop there.
+        property <int> current: LoopModel.current;
+        changed current => {
+            if !self.playing {
+                self.offset = 0;
+            }
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: start;
+
+            property <length> stage-width: self.width - 32px;
+            stage := LoopStage {
+                height: parent.stage-width * 9 / 16;
+                property <int> shown: preview.playing || preview.offset > 0 ? preview.playing-index : LoopModel.current;
+                still: self.shown >= 0 && self.shown < LoopModel.rows.length ? LoopModel.rows[self.shown].thumb : LoopModel.preview;
+                has-still: self.shown >= 0 && self.shown < LoopModel.rows.length && LoopModel.rows[self.shown].has-thumb;
+                label: self.shown >= 0 && self.shown < LoopModel.rows.length ? LoopModel.rows[self.shown].title : "";
+                from: preview.from-index >= 0 && preview.from-index < LoopModel.rows.length ? LoopModel.rows[preview.from-index].thumb : LoopModel.preview;
+                has-from: preview.from-index >= 0 && preview.from-index < LoopModel.rows.length && LoopModel.rows[preview.from-index].has-thumb;
+                to: preview.to-index >= 0 && preview.to-index < LoopModel.rows.length ? LoopModel.rows[preview.to-index].thumb : LoopModel.preview;
+                has-to: preview.to-index >= 0 && preview.to-index < LoopModel.rows.length && LoopModel.rows[preview.to-index].has-thumb;
+                kind: preview.kind;
+                direction: preview.direction;
+                seconds: preview.seconds;
+                token: preview.token;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                IconButton {
+                    icon: Icons.play;
+                    label: LoopModel.labels.play-transition;
+                    text: LoopModel.labels.play-transition;
+                    enabled: LoopModel.current >= 0 && LoopModel.current < LoopModel.rows.length;
+                    clicked => {
+                        let row = LoopModel.rows[LoopModel.current];
+                        preview.playing = false;
+                        preview.offset = 0;
+                        preview.play-into(LoopModel.current, row.play-kind, row.play-direction, row.play-transition);
+                    }
+                }
+
+                IconButton {
+                    icon: preview.playing ? Icons.pause : Icons.repeat;
+                    label: preview.playing ? LoopModel.labels.pause-loop : LoopModel.labels.play-loop;
+                    text: preview.playing ? LoopModel.labels.pause-loop : LoopModel.labels.play-loop;
+                    primary: preview.playing;
+                    enabled: LoopModel.rows.length > 0;
+                    clicked => {
+                        preview.toggle-loop();
+                    }
+                }
+            }
+
+            // Where the loop is: a line for the round, and the item and
+            // time.
+            HorizontalLayout {
+                spacing: 10px;
+                height: 20px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: FluentTheme.divider;
+                        accessible-role: progress-indicator;
+                        accessible-label: LoopModel.labels.round-progress;
+                        accessible-value: round(preview.shown-at / preview.round-length * 100) + "%";
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(preview.shown-at / preview.round-length, 0, 1);
+                            border-radius: 2px;
+                            background: FluentTheme.accent;
+                        }
+                    }
+                }
+
+                Text {
+                    text: LoopModel.position-text(preview.playing-index, preview.shown-at);
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Over the panes, so its grab area reaches into both.
+    split := SplitView {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        size <=> EditorSplits.loop-preview;
+        default-size: 360px;
+        min-size: 260px;
+        max-size: 900px;
+        other-min: 420px;
+        gap: 1px;
+        label: LoopModel.labels.preview-width;
+        resized(size) => {
+            EditorSplits.resized("loop-preview", size);
+        }
+    }
+}
+
+// A line between a flyout's parts.
+component FlyoutDivider inherits Rectangle {
+    height: 1px;
+    background: FluentTheme.divider;
+}
+
+// An item's time on screen, and what else its kind has.
+component TimePanel inherits VerticalLayout {
+    padding: 14px;
+    spacing: 6px;
+
+    property <bool> ends: LoopModel.cell-kind == "video" || LoopModel.cell-kind == "countdown";
+
+    if root.ends: RadioButton {
+        checked: LoopModel.cell-time-mode == 2;
+        text: LoopModel.labels.until-end;
+        note: LoopModel.cell-length;
+        chosen => {
+            LoopModel.cell-time(2, 0);
+        }
+    }
+
+    RadioButton {
+        checked: LoopModel.cell-time-mode == 0;
+        text: LoopModel.labels.default;
+        note: LoopModel.cell-default;
+        chosen => {
+            LoopModel.cell-time(0, 0);
+        }
+    }
+
+    seconds := RadioButton {
+        checked: LoopModel.cell-time-mode == 1;
+        text: "";
+        chosen => {
+            LoopModel.cell-time(1, LoopModel.cell-seconds);
+        }
+        NumberField {
+            value: LoopModel.cell-seconds;
+            minimum: 0.5;
+            maximum: 3600;
+            step: 1;
+            decimals: 0;
+            field-width: 52px;
+            unit: LoopModel.labels.sec;
+            label: LoopModel.labels.seconds;
+            edited(v) => {
+                LoopModel.cell-time(1, v);
+            }
+        }
+    }
+
+    if LoopModel.cell-kind == "presentation" || LoopModel.cell-kind == "video" || LoopModel.cell-kind == "countdown": FlyoutDivider { }
+
+    if LoopModel.cell-kind == "presentation": HorizontalLayout {
+        spacing: 8px;
+        height: 32px;
+        FieldLabel {
+            text: LoopModel.labels.pages;
+        }
+
+        LineEdit {
+            width: 96px;
+            text: LoopModel.cell-pages;
+            accessible-label: LoopModel.labels.pages;
+            accepted(text) => {
+                LoopModel.cell-pages-edited(text);
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    LoopModel.cell-pages-edited(self.text);
+                }
+            }
+        }
+
+        FieldLabel {
+            text: LoopModel.cell-pages-of;
+        }
+    }
+
+    if LoopModel.cell-kind == "video": CheckBox {
+        text: LoopModel.labels.sound;
+        checked: LoopModel.cell-sound;
+        toggled => {
+            LoopModel.cell-sound-toggled(self.checked);
+        }
+    }
+
+    if LoopModel.cell-kind == "countdown": CheckBox {
+        text: LoopModel.labels.ends-loop;
+        checked: LoopModel.cell-ends-loop;
+        toggled => {
+            LoopModel.cell-ends-loop-toggled(self.checked);
+        }
+    }
+}
+
+// An item's transition: the loop's Default, or its own.
+component TransitionPanel inherits VerticalLayout {
+    padding: 14px;
+    spacing: 6px;
+
+    RadioButton {
+        checked: LoopModel.cell-transition-mode == 0;
+        text: LoopModel.labels.default;
+        note: LoopModel.cell-transition-default;
+        chosen => {
+            LoopModel.cell-transition(0, -1, 0);
+        }
+    }
+
+    RadioButton {
+        checked: LoopModel.cell-transition-mode == 1;
+        text: LoopModel.labels.this-items;
+        chosen => {
+            LoopModel.cell-transition(1, -1, LoopModel.cell-transition-seconds);
+        }
+    }
+
+    GalleryGrid {
+        padding: 0;
+        padding-left: 28px;
+        searchable: false;
+        items: LoopModel.cell-transitions;
+        label: LoopModel.labels.transition;
+        pictured: false;
+        tile-width: 76px;
+        chosen(i) => {
+            LoopModel.cell-transition(1, i, LoopModel.cell-transition-seconds);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 28px;
+        spacing: 8px;
+        height: 32px;
+        alignment: start;
+        FieldLabel {
+            text: LoopModel.labels.duration;
+        }
+
+        NumberField {
+            value: LoopModel.cell-transition-seconds;
+            minimum: 0;
+            maximum: 10;
+            step: 0.1;
+            decimals: 1;
+            field-width: 44px;
+            unit: LoopModel.labels.sec;
+            enabled: LoopModel.cell-transition-mode == 1;
+            label: LoopModel.labels.duration;
+            edited(v) => {
+                LoopModel.cell-transition(1, -1, v);
+            }
+        }
+    }
+}
+
+// The loop's own Default: the time and transition of items left on
+// Default.
+component DefaultsPanel inherits VerticalLayout {
+    padding: 14px;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        height: 32px;
+        alignment: start;
+        FieldLabel {
+            text: LoopModel.labels.time-on-screen;
+        }
+
+        NumberField {
+            value: LoopModel.default-seconds;
+            minimum: 0.5;
+            maximum: 3600;
+            step: 1;
+            decimals: 0;
+            field-width: 52px;
+            unit: LoopModel.labels.sec;
+            label: LoopModel.labels.time-on-screen;
+            edited(v) => {
+                LoopModel.default-time-edited(v);
+            }
+        }
+    }
+
+    FlyoutDivider { }
+
+    FieldLabel {
+        text: LoopModel.labels.transition;
+    }
+
+    GalleryGrid {
+        padding: 0;
+        searchable: false;
+        items: LoopModel.default-transitions;
+        label: LoopModel.labels.transition;
+        pictured: false;
+        tile-width: 76px;
+        chosen(i) => {
+            LoopModel.default-transition-chosen(i);
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        height: 32px;
+        alignment: start;
+        FieldLabel {
+            text: LoopModel.labels.duration;
+        }
+
+        NumberField {
+            value: LoopModel.default-transition-seconds;
+            minimum: 0;
+            maximum: 10;
+            step: 0.1;
+            decimals: 1;
+            field-width: 44px;
+            unit: LoopModel.labels.sec;
+            enabled: LoopModel.default-transition-set;
+            label: LoopModel.labels.duration;
+            edited(v) => {
+                LoopModel.default-transition-seconds-edited(v);
+            }
+        }
+    }
+}
+
+// Add… and Replace…: the library's items a loop can hold, searched.
+component AddPanel inherits VerticalLayout {
+    padding: 8px;
+    spacing: 4px;
+
+    Rectangle {
+        height: 34px;
+        border-radius: FluentTheme.control-radius;
+        background: FluentTheme.control;
+        border-width: 1px;
+        border-color: field.has-focus ? FluentTheme.accent : FluentTheme.divider;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            Image {
+                source: Icons.search;
+                colorize: FluentTheme.text-muted;
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: none;
+            }
+
+            field := TextInput {
+                text <=> LoopModel.search-text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-role: text-input;
+                accessible-label: LoopModel.labels.search;
+                edited => {
+                    LoopModel.searched(self.text);
+                }
+                accepted => {
+                    if LoopModel.found.length > 0 {
+                        LoopModel.found-chosen(0);
+                    }
+                }
+                init => {
+                    self.focus();
+                }
+            }
+        }
+
+        if LoopModel.search-text == "": Text {
+            x: 34px;
+            text: LoopModel.labels.search;
+            color: FluentTheme.text-faint;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    if LoopModel.found.length == 0: Text {
+        height: 44px;
+        text: LoopModel.labels.no-results;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // Eight results show at once; the rest scroll.
+    if LoopModel.found.length > 0: ScrollView {
+        height: min(LoopModel.found.length, 8) * 48px;
+        content-height: hits.preferred-height;
+        hits := VerticalLayout {
+            width: parent.width;
+            spacing: 0;
+            accessible-role: list;
+            accessible-label: LoopModel.labels.add;
+            for hit[i] in LoopModel.found: Rectangle {
+                height: 48px;
+                border-radius: FluentTheme.control-radius;
+                background: hit-touch.pressed ? FluentTheme.pressed : hit-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                accessible-role: list-item;
+                accessible-label: hit.title;
+                accessible-description: hit.kind;
+                accessible-action-default => {
+                    LoopModel.found-chosen(i);
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: FluentTheme.scroll-gutter;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 56px;
+                            height: 32px;
+                            border-radius: 3px;
+                            background: #000000;
+                            clip: true;
+                            if hit.has-thumb: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: hit.thumb;
+                                image-fit: contain;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: hit.title;
+                            color: FluentTheme.text;
+                            font-size: TypeScale.body;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: hit.kind;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                hit-touch := TouchArea {
+                    clicked => {
+                        LoopModel.found-chosen(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The loop editor's flyouts, by what opened them.
+export component LoopFlyoutHost inherits Rectangle {
+    if RibbonFlyouts.open == "loop-time": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: 0;
+        card-width: 280px;
+        label: LoopModel.labels.column-time;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        TimePanel { }
+    }
+
+    if RibbonFlyouts.open == "loop-transition": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: 0;
+        card-width: 440px;
+        label: LoopModel.labels.column-transition;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        TransitionPanel { }
+    }
+
+    if RibbonFlyouts.open == "loop-add": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: 0;
+        card-width: 360px;
+        label: LoopModel.replacing ? LoopModel.labels.replace : LoopModel.labels.add;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        AddPanel { }
+    }
+
+    if RibbonFlyouts.open == "loop-defaults": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 440px;
+        label: LoopModel.labels.defaults;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        DefaultsPanel { }
+    }
+
+    if RibbonFlyouts.open == "loop-transitions": Flyout {
+        anchor: RibbonFlyouts.anchor;
+        anchor-width: RibbonFlyouts.anchor-width;
+        card-width: 420px;
+        label: LoopModel.labels.all-transitions;
+        dismissed => {
+            RibbonFlyouts.close();
+        }
+        GalleryGrid {
+            items: LoopModel.transition-items;
+            searchable: false;
+            label: LoopModel.labels.transition;
+            pictured: false;
+            tile-width: 76px;
+            chosen(i) => {
+                LoopModel.transition-chosen(i);
+                RibbonFlyouts.close();
+            }
+        }
+    }
+}

@@ -1,0 +1,798 @@
+// The song editor's Arrangements page: the song's arrangements in a list
+// (the first is the default) and, for the one chosen, its name, key and
+// languages, its sections in order with their words, and the chosen
+// section as the audience sees it.
+
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { SectionColours } from "theme.slint";
+import { FocusRing, IconButton } from "@opal-fluent/widgets.slint";
+import { OrderPill } from "order-field.slint";
+import { Icons } from "icons.slint";
+import { EditorModel } from "editor-model.slint";
+import { VerseOrder } from "verse-order.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// An arrangement in the list.
+export struct ArrangementEntry {
+    name: string,
+    // Its sections, short (`V1 V2 C`), and its key.
+    summary: string,
+    // The first: the one used unless another is chosen.
+    is-default: bool,
+}
+
+// A section in the chosen arrangement's order.
+export struct OrderRow {
+    name: string,
+    // Its words as typed, slides apart by an empty line.
+    words: string,
+    // The section's colour (see SectionColours).
+    colour: int,
+    // A chip after the name, such as "Not in Default"; empty for none.
+    chip: string,
+    // Its words can be typed here: new words, or words changed for this
+    // arrangement only.
+    editable: bool,
+    // The words are this arrangement's own.
+    own: bool,
+    // The words for screen readers, and the buttons' names.
+    words-label: string,
+    up-text: string,
+    down-text: string,
+    remove-text: string,
+}
+
+// A section that can be added to the order.
+export struct SectionChoice {
+    name: string,
+    // As the menu shows it: its name and first words ("Verse 1 – Be
+    // thou my vision…").
+    title: string,
+    colour: int,
+}
+
+export global ArrangementModel {
+    // The sections as menu lines at `level`, chosen as `id` and their
+    // place, by their name or their title (Rust).
+    pure callback section-lines(list: [SectionChoice], by-name: bool, level: int, id: string) -> [MenuChoice];
+    in property <[ArrangementEntry]> entries;
+    in property <[OrderRow]> rows;
+    // The row chosen: its first slide is shown beside the order.
+    in-out property <int> row;
+    in property <string> name;
+    // The song's sections, and kinds of new words, to add to the order.
+    in property <[SectionChoice]> sections;
+    in property <[SectionChoice]> new-words;
+    in property <image> preview;
+    in property <bool> has-preview;
+    // Which section and slide, and how many slides in all.
+    in property <string> caption;
+    // Goes up by one when a section is added: the order scrolls to its end.
+    in property <int> reveal;
+
+    in property <string> list-label;
+    in property <string> new-text;
+    in property <string> duplicate-text;
+    in property <string> more-text;
+    in property <string> make-default-text;
+    in property <string> move-up-text;
+    in property <string> move-down-text;
+    in property <string> delete-text;
+    in property <string> default-text;
+    in property <string> empty-text;
+    in property <string> name-label;
+    in property <string> key-label;
+    in property <string> key-down-text;
+    in property <string> key-up-text;
+    in property <string> language-label;
+    in property <string> shown-with-label;
+    in property <string> order-label;
+    in property <string> add-section-text;
+    in property <string> new-words-heading;
+    in property <string> own-words-text;
+    in property <string> song-words-text;
+    in property <string> type-words;
+    in property <string> preview-label;
+    // The chosen arrangement's order as pills, under its sections.
+    in property <[OrderPill]> order-pills;
+    in property <string> order-spoken;
+    in property <string> order-message;
+    in property <int> order-level;
+    // Where a section added from the menu goes in the order: before row
+    // `insert-at` (the number of rows for the end).
+    in-out property <int> insert-at;
+
+    // "new", "duplicate", "default", "up", "down" or "delete".
+    callback action(string);
+    callback renamed(string);
+    callback row-chosen(int);
+    // "up", "down", "remove", "own" (words for this arrangement only) or
+    // "song" (the song's words again).
+    callback row-action(int, string);
+    callback row-edited(int, string);
+    callback section-added(int);
+    callback words-added(int);
+}
+
+// A small pill after a name.
+component Chip inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    width: chip-text.preferred-width + 16px;
+    border-radius: 10px;
+    background: FluentTheme.accent.transparentize(0.8);
+    chip-text := Text {
+        text: root.text;
+        color: FluentTheme.accent;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// The arrangements, with their tools above them.
+component ArrangementList inherits Rectangle {
+    property <bool> editable: !EditorModel.read-only;
+    property <bool> has: ArrangementModel.entries.length > 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: FluentTheme.strip;
+    clip: true;
+
+    more-menu := ChoiceMenu {
+        choices: [
+            { id: "default", text: ArrangementModel.make-default-text, disabled: !(root.editable && EditorModel.variation > 0) },
+            { id: "up", text: ArrangementModel.move-up-text, disabled: !(root.editable && EditorModel.variation > 0) },
+            { id: "down", text: ArrangementModel.move-down-text, disabled: !(root.editable && EditorModel.variation + 1 < ArrangementModel.entries.length) },
+            { separator: true },
+            { id: "delete", text: ArrangementModel.delete-text, disabled: !(root.editable && root.has) },
+        ];
+        chosen(id) => {
+            ArrangementModel.action(id);
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 44px;
+            padding-left: 14px;
+            padding-right: 6px;
+            spacing: 2px;
+            Text {
+                text: ArrangementModel.list-label;
+                color: FluentTheme.text;
+                font-size: TypeScale.subtitle;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+                accessible-role: text;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.add;
+                    text: ArrangementModel.new-text;
+                    enabled: root.editable;
+                    clicked => {
+                        ArrangementModel.action("new");
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.copy;
+                    text: ArrangementModel.duplicate-text;
+                    enabled: root.editable && root.has;
+                    clicked => {
+                        ArrangementModel.action("duplicate");
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                more := IconButton {
+                    icon: Icons.more;
+                    text: ArrangementModel.more-text;
+                    enabled: root.has;
+                    clicked => {
+                        more-menu.open({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height });
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+
+        if !root.has: Text {
+            text: ArrangementModel.empty-text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            vertical-stretch: 1;
+        }
+
+        if root.has: entries-scroll := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                width: entries-scroll.visible-width;
+                padding: 6px;
+                padding-right: FluentTheme.scroll-gutter;
+                spacing: 2px;
+                alignment: start;
+                accessible-role: list;
+                accessible-label: ArrangementModel.list-label;
+                for entry[i] in ArrangementModel.entries: item := Rectangle {
+                    property <bool> chosen: EditorModel.variation == i;
+                    height: entry-row.preferred-height;
+                    border-radius: 4px;
+                    background: self.chosen ? FluentTheme.accent.transparentize(0.82) : touch.has-hover ? FluentTheme.tab-hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: entry.name;
+                    accessible-description: entry.summary;
+                    accessible-item-selected: self.chosen;
+                    accessible-action-default => {
+                        EditorModel.variation-chosen(i);
+                    }
+                    touch := TouchArea {
+                        clicked => {
+                            EditorModel.variation-chosen(i);
+                        }
+                    }
+
+                    // The accent bar beside the chosen one.
+                    if item.chosen: Rectangle {
+                        x: 3px;
+                        y: 12px;
+                        width: 3px;
+                        height: parent.height - 24px;
+                        border-radius: 1.5px;
+                        background: FluentTheme.accent;
+                    }
+
+                    entry-row := VerticalLayout {
+                        padding-top: 7px;
+                        padding-bottom: 7px;
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: entry.name;
+                                color: FluentTheme.text;
+                                font-size: TypeScale.body;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                horizontal-stretch: 0;
+                            }
+
+                            if entry.is-default: VerticalLayout {
+                                alignment: center;
+                                Chip {
+                                    text: ArrangementModel.default-text;
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                        }
+
+                        Text {
+                            text: entry.summary;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A label above a field.
+component FieldLabel inherits Text {
+    color: FluentTheme.text-muted;
+    font-size: TypeScale.body;
+    overflow: elide;
+}
+
+// The chosen arrangement's name, key and languages.
+component ArrangementFields inherits HorizontalLayout {
+    property <bool> editable: !EditorModel.read-only;
+    spacing: 16px;
+    alignment: start;
+
+    VerticalLayout {
+        spacing: 4px;
+        FieldLabel {
+            text: ArrangementModel.name-label;
+        }
+
+        LineEdit {
+            width: 240px;
+            text: ArrangementModel.name;
+            read-only: !root.editable;
+            accessible-label: ArrangementModel.name-label;
+            accepted(text) => {
+                ArrangementModel.renamed(text);
+            }
+            changed has-focus => {
+                if !self.has-focus && self.text != ArrangementModel.name {
+                    ArrangementModel.renamed(self.text);
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        FieldLabel {
+            text: ArrangementModel.key-label;
+        }
+
+        HorizontalLayout {
+            spacing: 2px;
+            if EditorModel.kind == "song": IconButton {
+                icon: Icons.transpose-down;
+                icon-size: 16px;
+                text: ArrangementModel.key-down-text;
+                enabled: root.editable && EditorModel.transpose-key != "";
+                clicked => {
+                    EditorModel.transpose(-1, true);
+                }
+            }
+
+            ComboBox {
+                width: 150px;
+                model: EditorModel.variation-keys;
+                current-index: EditorModel.variation-key-index;
+                enabled: root.editable;
+                accessible-label: ArrangementModel.key-label;
+                selected(value) => {
+                    EditorModel.variation-key-chosen(self.current-index);
+                }
+            }
+
+            if EditorModel.kind == "song": IconButton {
+                icon: Icons.transpose-up;
+                icon-size: 16px;
+                text: ArrangementModel.key-up-text;
+                enabled: root.editable && EditorModel.transpose-key != "";
+                clicked => {
+                    EditorModel.transpose(1, true);
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        FieldLabel {
+            text: ArrangementModel.language-label;
+        }
+
+        first := ComboBox {
+            width: 170px;
+            model: EditorModel.first-languages;
+            current-index: EditorModel.first-language-index;
+            enabled: root.editable;
+            accessible-label: ArrangementModel.language-label;
+            selected(value) => {
+                EditorModel.languages-chosen(self.current-index, second.current-index);
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            FieldLabel {
+                text: ArrangementModel.shown-with-label;
+            }
+        }
+
+        second := ComboBox {
+            width: 170px;
+            model: EditorModel.second-languages;
+            current-index: EditorModel.second-language-index;
+            enabled: root.editable;
+            accessible-label: ArrangementModel.shown-with-label;
+            selected(value) => {
+                EditorModel.languages-chosen(first.current-index, self.current-index);
+            }
+        }
+    }
+}
+
+// A section in the order, with its words under its name.
+component OrderCard inherits Rectangle {
+    in property <OrderRow> entry;
+    in property <int> index;
+    in property <int> count;
+    property <bool> chosen: ArrangementModel.row == root.index;
+    property <bool> editable: !EditorModel.read-only;
+    property <color> band: SectionColours.of(max(0, root.entry.colour));
+
+    height: card.preferred-height;
+    border-radius: 6px;
+    background: FluentTheme.panel;
+    border-width: root.chosen ? 2px : 1px;
+    border-color: root.chosen ? FluentTheme.accent : FluentTheme.divider;
+    accessible-role: list-item;
+    accessible-label: root.entry.name;
+    accessible-description: root.entry.words;
+    accessible-item-selected: root.chosen;
+    accessible-action-default => {
+        ArrangementModel.row-chosen(root.index);
+    }
+
+    touch := TouchArea {
+        clicked => {
+            ArrangementModel.row-chosen(root.index);
+        }
+    }
+
+    row-menu := ChoiceMenu {
+        choices: [
+            { id: "own", text: ArrangementModel.own-words-text, disabled: !(root.editable && !root.entry.editable), hidden: root.entry.own },
+            { id: "song", text: ArrangementModel.song-words-text, disabled: !root.editable, hidden: !root.entry.own },
+        ];
+        chosen(id) => {
+            ArrangementModel.row-action(root.index, id);
+        }
+    }
+
+    card := VerticalLayout {
+        padding: root.chosen ? 1px : 0;
+        // The section's band: its name and tools.
+        Rectangle {
+            height: 36px;
+            border-top-left-radius: 5px;
+            border-top-right-radius: 5px;
+            background: root.band.with-alpha(FluentTheme.dark ? 0.3 : 0.2);
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 4px;
+                spacing: 8px;
+                Text {
+                    text: root.entry.name;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+
+                if root.entry.chip != "": VerticalLayout {
+                    alignment: center;
+                    Chip {
+                        text: root.entry.chip;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.move-up;
+                        icon-size: 16px;
+                        text: root.entry.up-text;
+                        enabled: root.editable && root.index > 0;
+                        clicked => {
+                            ArrangementModel.row-action(root.index, "up");
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.move-down;
+                        icon-size: 16px;
+                        text: root.entry.down-text;
+                        enabled: root.editable && root.index + 1 < root.count;
+                        clicked => {
+                            ArrangementModel.row-action(root.index, "down");
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.dismiss;
+                        icon-size: 16px;
+                        text: root.entry.remove-text;
+                        enabled: root.editable && root.count > 1;
+                        clicked => {
+                            ArrangementModel.row-action(root.index, "remove");
+                        }
+                    }
+                }
+            }
+        }
+
+        // The words: read here, or typed for new words and words this
+        // arrangement has its own.
+        if !root.entry.editable: Rectangle {
+            height: 6px;
+        }
+
+        if !root.entry.editable: Text {
+            text: root.entry.words;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+            accessible-role: none;
+            // Under the name.
+            x: 12px;
+            width: parent.width - 24px;
+        }
+
+        if !root.entry.editable: Rectangle {
+            height: 10px;
+        }
+
+        // Typed in place: the words grow the card as they grow, so they
+        // are all in view.
+        if root.entry.editable: Rectangle {
+            height: words.preferred-height + 18px;
+            words := TextInput {
+                x: 12px;
+                y: 6px;
+                width: parent.width - 24px;
+                text: root.entry.words;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+                single-line: false;
+                read-only: !root.editable;
+                selection-background-color: FluentTheme.accent.transparentize(0.6);
+                accessible-label: root.entry.words-label;
+                edited => {
+                    ArrangementModel.row-edited(root.index, self.text);
+                }
+                changed has-focus => {
+                    if self.has-focus {
+                        ArrangementModel.row-chosen(root.index);
+                    }
+                }
+            }
+
+            if words.text == "": Text {
+                x: words.x;
+                y: words.y;
+                text: ArrangementModel.type-words;
+                color: FluentTheme.text-faint;
+                font-size: TypeScale.body;
+                accessible-role: none;
+            }
+
+            // Where the keys are, a line under the words.
+            if words.has-focus: Rectangle {
+                x: words.x;
+                y: parent.height - 4px;
+                width: words.width;
+                height: 2px;
+                border-radius: 1px;
+                background: FluentTheme.accent;
+            }
+        }
+    }
+}
+
+// The gap before row `at`: a subtle "Add section" button in its
+// middle, shown while the pointer is in the gap or the keyboard is on it
+// (always, after the last row). The gap is always its height, so nothing
+// moves when the button shows.
+component AddGap inherits Rectangle {
+    in property <int> at;
+    in property <bool> last;
+    in property <bool> editable;
+    // The button's place in the window, for the menu to open under.
+    callback add(x: length, y: length);
+    height: 36px;
+    accessible-role: none;
+
+    gap-touch := TouchArea { }
+
+    add := IconButton {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        icon: Icons.add;
+        icon-size: 16px;
+        label: ArrangementModel.add-section-text;
+        text: ArrangementModel.add-section-text;
+        visible: root.editable;
+        opacity: root.last || gap-touch.has-hover || self.has-hover || self.has-focus ? 1 : 0;
+        animate opacity { duration: Motion.reduce ? 0 : Motion.hover; easing: ease; }
+        clicked => {
+            ArrangementModel.insert-at = root.at;
+            root.add(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+        }
+    }
+}
+
+// The order: the sections with their words in a list that scrolls, with
+// a gap before each (and after the last) to add one there, and the
+// arrangement's verse order straight under the list.
+component OrderList inherits Rectangle {
+    property <bool> editable: !EditorModel.read-only;
+    property <int> reveal: ArrangementModel.reveal;
+    changed reveal => {
+        reveal-timer.running = true;
+    }
+    // Once the new section is laid out.
+    reveal-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            order.content-y = min(0px, order.visible-height - order.content-height);
+        }
+    }
+
+    add-menu := ChoiceMenu {
+        choices: Menus.join([
+            [{ id: "words", text: ArrangementModel.new-words-heading }],
+            ArrangementModel.section-lines(ArrangementModel.new-words, true, 1, "words:"),
+            [{ separator: true }],
+            ArrangementModel.section-lines(ArrangementModel.sections, false, 0, "section:"),
+        ]);
+        chosen(id) => {
+            if id.starts-with("words:") {
+                ArrangementModel.words-added(id.replace-all("words:", "").to-float());
+            } else if id.starts-with("section:") {
+                ArrangementModel.section-added(id.replace-all("section:", "").to-float());
+            }
+        }
+    }
+
+    VerticalLayout {
+    spacing: 10px;
+    order := ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: order.visible-width;
+            padding-right: FluentTheme.scroll-gutter;
+            spacing: 0;
+            alignment: start;
+            accessible-role: list;
+            accessible-label: ArrangementModel.order-label;
+            for row[i] in ArrangementModel.rows: VerticalLayout {
+                if i == 0: AddGap {
+                    at: 0;
+                    editable: root.editable;
+                    add(x, y) => {
+                        root.open-add(x, y);
+                    }
+                }
+
+                OrderCard {
+                    entry: row;
+                    index: i;
+                    count: ArrangementModel.rows.length;
+                }
+
+                AddGap {
+                    at: i + 1;
+                    last: i + 1 == ArrangementModel.rows.length;
+                    editable: root.editable;
+                    add(x, y) => {
+                        root.open-add(x, y);
+                    }
+                }
+            }
+
+            if ArrangementModel.rows.length == 0: AddGap {
+                at: 0;
+                last: true;
+                editable: root.editable;
+                add(x, y) => {
+                    root.open-add(x, y);
+                }
+            }
+        }
+    }
+
+    if EditorModel.kind == "song": VerseOrder {
+        arrangement: EditorModel.variation;
+        pills: ArrangementModel.order-pills;
+        spoken: ArrangementModel.order-spoken;
+        message: ArrangementModel.order-message;
+        level: ArrangementModel.order-level;
+    }
+    }
+
+    function open-add(x: length, y: length) {
+        add-menu.open({ x: x - root.absolute-position.x, y: y - root.absolute-position.y });
+    }
+}
+
+// The arrangements page.
+export component ArrangementsTab inherits Rectangle {
+    property <bool> has: ArrangementModel.entries.length > 0;
+    // Room for the order before the preview takes a column of its own.
+    property <bool> wide: self.width >= 280px + 16px + 420px + 20px + 280px;
+    property <length> list-width: 260px;
+    property <length> gap: 16px;
+
+    ArrangementList {
+        x: 0;
+        y: 0;
+        width: root.list-width;
+        height: root.height;
+    }
+
+    if root.has: VerticalLayout {
+        x: root.list-width + root.gap;
+        y: 0;
+        width: root.width - self.x;
+        height: root.height;
+        spacing: 14px;
+
+        ArrangementFields { }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 20px;
+            OrderList {
+                horizontal-stretch: 1;
+                min-width: 320px;
+            }
+
+            if root.wide: VerticalLayout {
+                width: min(480px, max(280px, (parent.width - 20px) * 0.42));
+                spacing: 8px;
+                alignment: start;
+                Rectangle {
+                    height: self.width * 9 / 16;
+                    border-radius: 4px;
+                    background: black;
+                    clip: true;
+                    accessible-role: image;
+                    accessible-label: ArrangementModel.preview-label;
+                    if ArrangementModel.has-preview: Image {
+                        width: 100%;
+                        height: 100%;
+                        source: ArrangementModel.preview;
+                        image-fit: contain;
+                    }
+
+                    Rectangle {
+                        border-radius: parent.border-radius;
+                        border-width: 1px;
+                        border-color: FluentTheme.divider;
+                    }
+                }
+
+                Text {
+                    text: ArrangementModel.caption;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

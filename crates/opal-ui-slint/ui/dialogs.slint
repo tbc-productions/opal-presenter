@@ -1,0 +1,3734 @@
+// Dialogs over the operator window: choosing what to do about items with
+// more than one file, importing a pack, and tidying the library. Each covers the window, takes
+// the keyboard (Escape closes it) and runs commands on the command bus.
+
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { ActionCard, ActionRow, DangerButton, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, DialogTitle, FieldMessage, FocusRing, HelpButton, IconButton, InfoBar, InfoSeverity, Link, RadioButton, ToggleRow, ToggleSwitch } from "@opal-fluent/widgets.slint";
+import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
+import { MenuFlyout, MenuFlyoutItem } from "@opal-fluent/menu-flyout.slint";
+import { Icons } from "icons.slint";
+import { ScreenArrangement, ScreenRole } from "screens.slint";
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+export { DialogFrame } from "@opal-fluent/widgets.slint";
+
+// One of the files that share an item's id.
+export struct ConflictFile {
+    path: string,
+    // "Main file", "Dropbox's copy", "A copy".
+    role: string,
+    // "Changed 28 Nov 2026, 3:10 pm", "Same as the main file" and so on.
+    detail: string,
+    // The item's title and words, lines that differ from the main file
+    // highlighted.
+    body: styled-text,
+    // Why it can't be read, if it can't.
+    problem: string,
+    primary: bool,
+    suggested: bool,
+    // Whether it holds a song or slides (so it can become an arrangement).
+    lyrics: bool,
+}
+
+export global ConflictModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> explanation;
+    in property <string> position;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    in property <[ConflictFile]> files;
+    in property <string> suggestion;
+    // Which of the files Opal suggests keeping.
+    in property <int> suggested-index;
+    in property <string> resolve-text;
+    in property <string> keep-text;
+    in property <string> separate-text;
+    in property <string> variation-text;
+    in property <string> close-text;
+    in property <string> previous-text;
+    in property <string> next-text;
+    in property <string> more-text;
+    in property <string> dialog-label;
+
+    callback close();
+    callback previous();
+    callback next();
+    callback resolve-suggested();
+    // `action` is "keep", "keep_separate" or "add_as_variation".
+    callback resolve(file: int, action: string);
+}
+
+// One item in a pack, and what importing will do with it.
+export struct PackRow {
+    title: string,
+    // Its kind, and what clashes: "Song · your library has “Cornerstone”".
+    status: string,
+    // At the right, when there is no choice to make: "New".
+    outcome: string,
+    // The choices, when there is one to make; the first is the default.
+    choices: [string],
+    choice: int,
+}
+
+export global PackModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    // The pack's file name.
+    in property <string> file;
+    in property <string> choose-text;
+    in property <string> summary;
+    in property <string> problem;
+    in property <[PackRow]> rows;
+    in property <bool> inspected;
+    in property <string> import-text;
+    in property <string> cancel-text;
+    in property <string> dialog-label;
+
+    // Reads the pack at `path`.
+    callback inspect(path: string);
+    // Asks for another pack with the system's picker.
+    callback choose();
+    callback choose-item(row: int, choice: int);
+    callback import();
+    callback cancel();
+}
+
+component FileColumn inherits Rectangle {
+    in property <ConflictFile> file;
+    in property <int> index;
+    in property <int> count;
+    // The file the footer’s “Keep this one” keeps.
+    in property <bool> selected;
+    callback select();
+
+    min-width: 260px;
+    border-radius: 6px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? FluentTheme.accent : FluentTheme.divider;
+    accessible-role: radio-button;
+    accessible-label: file.role;
+    accessible-description: file.path;
+    accessible-checked: root.selected;
+    accessible-action-default => {
+        root.select();
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.select();
+        }
+    }
+
+    more := ChoiceMenu {
+        choices: [
+            { id: "keep_separate", text: ConflictModel.separate-text },
+            { id: "add_as_variation", text: ConflictModel.variation-text, hidden: !(file.lyrics && count == 2) },
+        ];
+        chosen(id) => {
+            ConflictModel.resolve(index, id);
+        }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        VerticalLayout {
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: root.selected ? FluentTheme.accent : FluentTheme.text-muted;
+                    background: root.selected ? FluentTheme.accent : transparent;
+                    Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: FluentTheme.on-accent;
+                        visible: root.selected;
+                    }
+                }
+
+                Text {
+                    text: file.role;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body-compact;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                IconButton {
+                    icon: Icons.more;
+                    text: ConflictModel.more-text;
+                    enabled: file.problem == "";
+                    clicked => {
+                        more.open({ x: self.x, y: self.y + self.height });
+                    }
+                }
+            }
+
+            Text {
+                text: file.path;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+
+            Text {
+                text: file.detail;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: FluentTheme.strip;
+            border-radius: 4px;
+            clip: true;
+
+            if file.problem != "": Text {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                text: file.problem;
+                color: FluentTheme.critical;
+                font-size: TypeScale.caption;
+                wrap: word-wrap;
+            }
+
+            if file.problem == "": ScrollView {
+                StyledText {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.visible-width - 20px;
+                    text: file.body;
+                    default-color: FluentTheme.text;
+                    default-font-size: TypeScale.body-compact;
+                }
+            }
+        }
+    }
+}
+
+export component ConflictDialog inherits DialogFrame {
+    // Two files side by side, as tall as the window allows.
+    fit: false;
+    label: ConflictModel.dialog-label;
+    // The file chosen by a click; -1 until then (the suggested one is kept).
+    property <int> chosen: -1;
+    property <string> shown: ConflictModel.heading;
+    property <int> selected: root.chosen >= 0 ? root.chosen : max(0, ConflictModel.suggested-index);
+    dismissed => {
+        ConflictModel.close();
+    }
+    accepted => {
+        if ConflictModel.files.length > 0 {
+            ConflictModel.resolve(root.selected, "keep");
+        } else {
+            ConflictModel.close();
+        }
+    }
+    return-accepts: true;
+    changed shown => {
+        root.chosen = -1;
+    }
+
+    DialogHeader {
+        title: ConflictModel.heading;
+        subtitle: ConflictModel.explanation;
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 16px;
+        padding-bottom: 20px;
+        vertical-stretch: 1;
+
+        if ConflictModel.files.length > 0: files-view := ScrollView {
+            vertical-stretch: 1;
+            HorizontalLayout {
+                height: files-view.visible-height;
+                spacing: 12px;
+                for file[index] in ConflictModel.files: FileColumn {
+                    width: max(260px, (files-view.visible-width - 12px * (ConflictModel.files.length - 1)) / ConflictModel.files.length);
+                    file: file;
+                    index: index;
+                    count: ConflictModel.files.length;
+                    selected: index == root.selected;
+                    select => {
+                        root.chosen = index;
+                    }
+                }
+            }
+        }
+
+        // Keeps the footer at the bottom once every conflict is resolved.
+        if ConflictModel.files.length == 0: Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    DialogFooter {
+        if ConflictModel.position != "": HorizontalLayout {
+            spacing: 4px;
+            IconButton {
+                icon: Icons.chevron-left;
+                text: ConflictModel.previous-text;
+                icon-size: 16px;
+                enabled: ConflictModel.can-previous;
+                clicked => {
+                    ConflictModel.previous();
+                }
+            }
+
+            Text {
+                text: ConflictModel.position;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+
+            IconButton {
+                icon: Icons.chevron-right;
+                text: ConflictModel.next-text;
+                icon-size: 16px;
+                enabled: ConflictModel.can-next;
+                clicked => {
+                    ConflictModel.next();
+                }
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: ConflictModel.close-text;
+            clicked => {
+                ConflictModel.close();
+            }
+        }
+
+        if ConflictModel.files.length > 0: DialogButton {
+            text: ConflictModel.keep-text;
+            primary: true;
+            enabled: ConflictModel.files[root.selected].problem == "";
+            clicked => {
+                ConflictModel.resolve(root.selected, "keep");
+            }
+        }
+    }
+}
+
+export component PackDialog inherits DialogFrame {
+    label: PackModel.dialog-label;
+    max-card-width: 640px;
+    // Choices being made aren’t lost to a stray click.
+    dismiss-on-scrim: false;
+    return-accepts: PackModel.inspected && PackModel.problem == "";
+    dismissed => {
+        PackModel.cancel();
+    }
+    accepted => {
+        PackModel.import();
+    }
+
+    DialogHeader {
+        title: PackModel.heading;
+    }
+
+    DialogBody {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        Text {
+            text: PackModel.file;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        // Why the file can't be read: shown once a file is chosen, in
+        // place of what it holds.
+        InfoBar {
+            text: PackModel.problem;
+            severity: InfoSeverity.error;
+        }
+
+        if PackModel.inspected: Text {
+            text: PackModel.summary;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            wrap: word-wrap;
+        }
+
+        if PackModel.inspected: Rectangle {
+            vertical-stretch: 1;
+            min-height: 120px;
+            border-radius: FluentTheme.control-radius;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+            clip: true;
+            ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    for row[index] in PackModel.rows: Rectangle {
+                        min-height: line.preferred-height;
+                        background: row.choices.length > 0 ? FluentTheme.caution-fill : transparent;
+                        accessible-role: list-item;
+                        accessible-label: row.title;
+                        accessible-description: row.status;
+                        line := HorizontalLayout {
+                            padding: 8px;
+                            padding-left: 12px;
+                            padding-right: FluentTheme.scroll-gutter;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: row.title;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body-compact;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: row.status;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.caption;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if row.choices.length == 0: Text {
+                                text: row.outcome;
+                                color: FluentTheme.text-muted;
+                                font-size: TypeScale.body-compact;
+                                vertical-alignment: center;
+                            }
+
+                            if row.choices.length > 0: ComboBox {
+                                width: 200px;
+                                model: row.choices;
+                                current-index: row.choice;
+                                accessible-label: row.title;
+                                selected(value) => {
+                                    PackModel.choose-item(index, self.current-index);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: FluentTheme.divider;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !PackModel.inspected: Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: PackModel.choose-text;
+            clicked => {
+                PackModel.choose();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: PackModel.cancel-text;
+            clicked => {
+                PackModel.cancel();
+            }
+        }
+
+        DialogButton {
+            text: PackModel.import-text;
+            primary: true;
+            enabled: PackModel.inspected && PackModel.problem == "";
+            clicked => {
+                PackModel.import();
+            }
+        }
+    }
+}
+
+// A song in a group of probable duplicates.
+export struct TidySong {
+    title: string,
+    // Authors and CCLI number, or the file when there are neither.
+    detail: string,
+}
+
+// Songs that are probably the same song, and why.
+export struct TidyGroup {
+    reason: string,
+    songs: [TidySong],
+}
+
+export global TidyModel {
+    in-out property <bool> open;
+    in property <string> dialog-label;
+    in property <string> heading;
+    in property <string> ok-text;
+    in property <string> cancel-text;
+    // Duplicate songs, Authors, Topics, Songbooks.
+    in property <[string]> views;
+    in-out property <int> view;
+    in property <bool> loading;
+    in property <string> empty-text;
+    // The tables' column headings.
+    in property <string> song-heading;
+    in property <[TidyGroup]> groups;
+    in property <string> open-text;
+    in property <string> delete-text;
+    // Authors or topics: name, similar names and how many songs, each
+    // opening to the songs' titles.
+    in property <[TableColumn]> value-columns;
+    in-out property <[TableRow]> values;
+    in-out property <[length]> value-widths;
+    in-out property <int> selected: -1;
+    in property <string> rename-label;
+    in property <string> rename-text;
+    in property <string> merge-text;
+
+    callback close();
+    // Cancel: what was changed while the dialog was open is undone.
+    callback cancelled();
+    callback show-view(view: int);
+    callback open-song(group: int, song: int);
+    callback delete-song(group: int, song: int);
+    callback select-value(row: int);
+    callback rename(row: int, to: string);
+    // Whether `to` names a value already in the list.
+    pure callback is-existing(to: string) -> bool;
+}
+
+// A table's headings, fixed above its rows.
+component TidyHeader inherits Rectangle {
+    in property <string> first;
+    in property <string> last;
+    height: 28px;
+    background: FluentTheme.strip;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.first;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        if root.last != "": Text {
+            text: root.last;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// Tools › Clean up library…: probable duplicate songs, and every author
+// and topic the songs use, each in a table of a fixed height that
+// scrolls under its headings, so the dialog is the same size whatever it
+// holds. Changes happen as they are made; Cancel undoes them all, OK
+// keeps them.
+export component TidyDialog inherits DialogFrame {
+    label: TidyModel.dialog-label;
+    max-card-width: 760px;
+    max-card-height: 680px;
+    fit: false;
+    // Escape is Cancel, Return is OK.
+    dismiss-on-scrim: false;
+    return-accepts: true;
+    dismissed => {
+        TidyModel.cancelled();
+    }
+    accepted => {
+        TidyModel.close();
+    }
+
+    DialogHeader {
+        title: TidyModel.heading;
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 24px;
+        padding-top: 16px;
+        padding-bottom: 20px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            for name[index] in TidyModel.views: Rectangle {
+                property <bool> current: index == TidyModel.view;
+                min-width: view-label.preferred-width + 20px;
+                height: view-label.preferred-height + 10px;
+                border-radius: 4px;
+                background: current ? FluentTheme.drop-fill : (view-touch.has-hover ? FluentTheme.tab-hover : transparent);
+                accessible-role: tab;
+                accessible-label: name;
+                accessible-item-selected: current;
+                view-label := Text {
+                    text: name;
+                    color: current ? FluentTheme.text : FluentTheme.text-muted;
+                    font-size: TypeScale.body-compact;
+                    font-weight: current ? 600 : 400;
+                }
+
+                border-width: view-focus.has-focus ? 2px : 0;
+                border-color: FluentTheme.accent;
+                accessible-action-default => {
+                    TidyModel.show-view(index);
+                }
+                view-touch := TouchArea {
+                    clicked => {
+                        TidyModel.show-view(index);
+                    }
+                }
+
+                view-focus := FocusScope {
+                    // A click goes to the button, not just to focus.
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == " " {
+                            TidyModel.show-view(index);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+        }
+
+        // Duplicate songs: groups of songs, each saying why.
+        if TidyModel.view == 0: Rectangle {
+            vertical-stretch: 1;
+            min-height: 280px;
+            border-radius: FluentTheme.control-radius;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+            clip: true;
+            VerticalLayout {
+                TidyHeader {
+                    first: TidyModel.song-heading;
+                }
+
+                if TidyModel.loading || TidyModel.groups.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    Text {
+                        text: TidyModel.loading ? "…" : TidyModel.empty-text;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body-compact;
+                    }
+                }
+
+                if !TidyModel.loading && TidyModel.groups.length > 0: ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 8px;
+                        padding-right: FluentTheme.scroll-gutter;
+                        spacing: 8px;
+                        alignment: start;
+                        for group[g] in TidyModel.groups: Rectangle {
+                            min-height: group-lines.preferred-height;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: FluentTheme.divider;
+                            accessible-role: groupbox;
+                            accessible-label: group.reason;
+                            group-lines := VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+                                Text {
+                                    text: group.reason;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.caption;
+                                    wrap: word-wrap;
+                                }
+
+                                for song[s] in group.songs: HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        Text {
+                                            text: song.title;
+                                            color: FluentTheme.text;
+                                            font-size: TypeScale.body-compact;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: song.detail;
+                                            color: FluentTheme.text-muted;
+                                            font-size: TypeScale.caption;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    Button {
+                                        text: TidyModel.open-text;
+                                        accessible-label: TidyModel.open-text + " " + song.title;
+                                        clicked => {
+                                            TidyModel.open-song(g, s);
+                                        }
+                                    }
+
+                                    Link {
+                                        text: TidyModel.delete-text;
+                                        accessible-label: TidyModel.delete-text + " " + song.title;
+                                        colour: FluentTheme.critical;
+                                        clicked => {
+                                            TidyModel.delete-song(g, s);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Authors or topics, each opening to its songs.
+        if TidyModel.view > 0: DataTable {
+            vertical-stretch: 1;
+            min-height: 280px;
+            columns: TidyModel.value-columns;
+            rows <=> TidyModel.values;
+            widths <=> TidyModel.value-widths;
+            selected <=> TidyModel.selected;
+            selectable: true;
+            label: TidyModel.views[TidyModel.view];
+            empty-text: TidyModel.loading ? "…" : TidyModel.empty-text;
+            row-chosen(row) => {
+                TidyModel.select-value(row);
+            }
+        }
+
+        // Always there for the names, so the table keeps its height when
+        // one is chosen.
+        if TidyModel.view > 0: HorizontalLayout {
+            property <bool> chosen: TidyModel.selected >= 0 && TidyModel.selected < TidyModel.values.length;
+            property <string> name: self.chosen && TidyModel.values[TidyModel.selected].cells.length > 0 ? TidyModel.values[TidyModel.selected].cells[0] : "";
+            spacing: 8px;
+            rename-field := LineEdit {
+                horizontal-stretch: 1;
+                enabled: parent.chosen;
+                text: parent.name;
+                accessible-label: TidyModel.rename-label;
+                accepted(text) => {
+                    TidyModel.rename(TidyModel.selected, text);
+                }
+            }
+
+            Button {
+                text: TidyModel.is-existing(rename-field.text) ? TidyModel.merge-text : TidyModel.rename-text;
+                enabled: parent.chosen && rename-field.text != "" && rename-field.text != parent.name;
+                clicked => {
+                    TidyModel.rename(TidyModel.selected, rename-field.text);
+                }
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: TidyModel.cancel-text;
+            clicked => {
+                TidyModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: TidyModel.ok-text;
+            primary: true;
+            clicked => {
+                TidyModel.close();
+            }
+        }
+    }
+}
+
+export global CcliModel {
+    in-out property <bool> open;
+    in property <string> dialog-label;
+    in property <string> heading;
+    in property <string> ok-text;
+    in property <string> cancel-text;
+    in property <string> first-label;
+    in property <string> last-label;
+    in property <string> first-placeholder;
+    in property <string> last-placeholder;
+    in-out property <string> first-day;
+    in-out property <string> last-day;
+    // "Licence 123456", or how to set one.
+    in property <string> licence;
+    // "6 songs, 10 uses".
+    in property <string> summary;
+    in property <string> problem;
+    // The table: song, CCLI number, authors, times shown.
+    in property <[TableColumn]> columns;
+    in-out property <[TableRow]> rows;
+    in-out property <[length]> widths;
+    in property <string> table-label;
+    in property <string> empty-text;
+    in property <string> export-text;
+
+    // Whether songs going live are logged (kept on OK), and deleting old
+    // entries (at once).
+    in-out property <bool> tracking;
+    in property <string> tracking-text;
+    in property <string> delete-label;
+    in property <string> delete-placeholder;
+    in property <string> delete-text;
+    // The footer’s button that asks for the day.
+    in property <string> delete-older-text;
+    in-out property <string> delete-before;
+    callback delete();
+    callback accepted();
+    callback close();
+    callback show();
+    callback export();
+    // The times reported for row `row` were typed.
+    callback times-edited(row: int, text: string);
+}
+
+// Library menu › CCLI Usage Report…: the songs shown between two days, in
+// a table of a fixed height, with the log's settings under it. OK keeps
+// the log setting; Cancel leaves it as it was.
+export component CcliDialog inherits DialogFrame {
+    // Whether the day to delete before is being asked for.
+    property <bool> deleting;
+    dismiss-on-scrim: false;
+    label: CcliModel.dialog-label;
+    max-card-width: 760px;
+    max-card-height: 680px;
+    fit: false;
+    return-accepts: true;
+    dismissed => {
+        CcliModel.close();
+    }
+    accepted => {
+        CcliModel.accepted();
+    }
+
+    DialogHeader {
+        title: CcliModel.heading;
+        subtitle: CcliModel.licence;
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 8px;
+        padding-bottom: 20px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: stretch;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: CcliModel.first-label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                }
+
+                LineEdit {
+                    width: 150px;
+                    text <=> CcliModel.first-day;
+                    placeholder-text: CcliModel.first-placeholder;
+                    accessible-label: CcliModel.first-label;
+                    // A whole day (or none) shows its report at once.
+                    edited(text) => {
+                        if text == "" || text.character-count == 10 {
+                            CcliModel.show();
+                        }
+                    }
+                    accepted => {
+                        CcliModel.show();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: CcliModel.last-label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                }
+
+                LineEdit {
+                    width: 150px;
+                    text <=> CcliModel.last-day;
+                    placeholder-text: CcliModel.last-placeholder;
+                    accessible-label: CcliModel.last-label;
+                    edited(text) => {
+                        if text == "" || text.character-count == 10 {
+                            CcliModel.show();
+                        }
+                    }
+                    accepted => {
+                        CcliModel.show();
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // How much it holds, at the foot of the row, by the table.
+            VerticalLayout {
+                alignment: end;
+                Text {
+                    height: 32px;
+                    text: CcliModel.summary;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body-compact;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+
+        // Room kept for a line, so the table stays put.
+        InfoBar {
+            text: CcliModel.problem;
+            severity: InfoSeverity.error;
+            keep-lines: 1;
+        }
+
+        DataTable {
+            vertical-stretch: 1;
+            min-height: 280px;
+            columns: CcliModel.columns;
+            rows <=> CcliModel.rows;
+            widths <=> CcliModel.widths;
+            label: CcliModel.table-label;
+            empty-text: CcliModel.empty-text;
+            cell-edited(row, column, text) => {
+                CcliModel.times-edited(row, text);
+            }
+        }
+
+        // Asked for by Delete older entries…, in the footer.
+        if root.deleting: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: CcliModel.delete-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+            }
+
+            delete-field := LineEdit {
+                width: 150px;
+                text <=> CcliModel.delete-before;
+                placeholder-text: CcliModel.delete-placeholder;
+                accessible-label: CcliModel.delete-label;
+                accepted => {
+                    if self.text != "" {
+                        CcliModel.delete();
+                    }
+                }
+                init => {
+                    self.focus();
+                }
+            }
+
+            DangerButton {
+                text: CcliModel.delete-text;
+                enabled: CcliModel.delete-before != "";
+                clicked => {
+                    CcliModel.delete();
+                }
+            }
+        }
+
+        CheckBox {
+            text: CcliModel.tracking-text;
+            checked <=> CcliModel.tracking;
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: CcliModel.delete-older-text;
+            clicked => {
+                root.deleting = !root.deleting;
+            }
+        }
+
+        DialogButton {
+            text: CcliModel.export-text;
+            enabled: CcliModel.rows.length > 0;
+            clicked => {
+                CcliModel.export();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: CcliModel.cancel-text;
+            clicked => {
+                CcliModel.close();
+            }
+        }
+
+        DialogButton {
+            text: CcliModel.ok-text;
+            primary: true;
+            clicked => {
+                CcliModel.accepted();
+            }
+        }
+    }
+}
+
+// A row of the setup's last step: what was chosen, and the step to go
+// back to for it.
+export struct SetupSummary {
+    label: string,
+    value: string,
+    step: int,
+}
+
+export global SetupModel {
+    in-out property <bool> open;
+    in property <string> dialog-label;
+    // The step names, in order, and the step shown.
+    in property <[string]> steps;
+    in-out property <int> step;
+    // Rust is applying a step (making a library); the buttons wait.
+    in property <bool> busy;
+    // What went wrong applying a step, shown above the buttons.
+    in-out property <string> problem;
+    in property <string> app-name;
+
+    // Welcome.
+    in property <string> welcome-heading;
+    in property <[string]> sample-lines;
+    in property <string> sample-credit;
+
+    // Library: 0 a new library, 1 an Opal library, 2 OpenLP's.
+    in property <string> library-heading;
+    in property <string> library-intro;
+    in-out property <int> library-choice;
+    in property <[string]> library-titles;
+    in property <[string]> library-details;
+    // OpenLP's data was found on this computer.
+    in property <bool> openlp-found;
+    in property <string> found-text;
+    in property <string> new-folder-label;
+    in property <string> open-folder-label;
+    in property <string> openlp-folder-label;
+    in property <string> new-folder;
+    in property <string> open-folder;
+    in property <string> openlp-folder;
+    in property <string> no-folder-text;
+    in property <string> choose-text;
+    // 0 where the new library goes, 1 the library to open, 2 OpenLP's data.
+    callback choose-folder(which: int);
+
+    // Screens.
+    in property <string> screens-heading;
+    in property <string> screens-hint;
+    in property <string> identify-text;
+    callback identify();
+
+    // Theme and Bible.
+    in property <string> theme-heading;
+    in property <string> theme-label;
+    in property <[string]> themes;
+    in-out property <int> theme-index;
+    // The library lacks some of Opal's starter themes.
+    in property <bool> starters-missing;
+    in-out property <bool> add-starters: true;
+    in property <string> starters-text;
+    callback starters-toggled();
+    in property <string> bible-label;
+    in property <[string]> bibles;
+    in-out property <int> bible-index;
+    in property <string> no-bibles-text;
+    in property <string> get-bible-text;
+    callback get-bible();
+
+    // Preferences.
+    in property <string> preferences-heading;
+    in property <string> appearance-label;
+    in property <[string]> appearances;
+    in-out property <int> appearance-index;
+    in property <string> licence-label;
+    in-out property <string> licence;
+    in property <string> optional-text;
+    in property <string> logo-label;
+    in property <string> logo-hint;
+    in property <string> logo-name;
+    in property <string> no-logo-text;
+    callback choose-logo();
+    in property <string> updates-text;
+    in-out property <bool> check-updates: true;
+    in property <string> reopen-text;
+    in-out property <bool> reopen: true;
+    in property <string> remote-text;
+    in property <string> remote-hint;
+    in-out property <bool> remote;
+
+    // Ready.
+    in property <string> ready-heading;
+    in property <[SetupSummary]> summary;
+    in property <string> change-text;
+    in property <string> tour-text;
+    in-out property <bool> tour: true;
+
+    // Buttons.
+    in property <string> later-text;
+    in property <string> back-text;
+    in property <string> next-text;
+    in property <string> start-text;
+    in property <string> finish-text;
+    in property <string> start-tour-text;
+
+    // Next: Rust applies the step and moves on.
+    callback next();
+    callback finish();
+    callback skip();
+}
+
+// A tick, drawn so it takes any colour and size.
+component CheckGlyph inherits Path {
+    in property <brush> colour;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    stroke: root.colour;
+    stroke-width: root.width / 8;
+    stroke-line-cap: round;
+    fill: transparent;
+    commands: "M 3.5 8.5 L 6.5 11.5 L 12.5 4.5";
+    accessible-role: none;
+}
+
+// The left column: where the user is, as a numbered list with ticks for
+// the steps done.
+component SetupSteps inherits Rectangle {
+    background: FluentTheme.strip;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: FluentTheme.divider;
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 24px;
+        spacing: 24px;
+
+        HorizontalLayout {
+            padding-left: 8px;
+            spacing: 10px;
+            Image {
+                width: 24px;
+                height: 24px;
+                source: @image-url("../../../packaging/icons/opal-presenter-256.png");
+                accessible-role: none;
+            }
+
+            Text {
+                text: SetupModel.app-name;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+            accessible-role: list;
+            for name[i] in SetupModel.steps: Rectangle {
+                height: 36px;
+                border-radius: 4px;
+                background: i == SetupModel.step ? FluentTheme.tab-hover : transparent;
+                accessible-role: list-item;
+                accessible-label: name;
+                accessible-item-selected: i == SetupModel.step;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 12px;
+
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: i < SetupModel.step ? FluentTheme.accent : transparent;
+                        border-width: i < SetupModel.step ? 0 : i == SetupModel.step ? 2px : 1px;
+                        border-color: i == SetupModel.step ? FluentTheme.accent : FluentTheme.text-faint;
+
+                        if i < SetupModel.step: CheckGlyph {
+                            width: 14px;
+                            height: 14px;
+                            colour: FluentTheme.on-accent;
+                        }
+
+                        if i >= SetupModel.step: Text {
+                            text: i + 1;
+                            color: i == SetupModel.step ? FluentTheme.accent : FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            font-weight: 600;
+                        }
+                    }
+
+                    Text {
+                        text: name;
+                        color: i <= SetupModel.step ? FluentTheme.text : FluentTheme.text-muted;
+                        font-size: TypeScale.body;
+                        font-weight: i == SetupModel.step ? 600 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+// A step's heading and the line under it, in the shared header.
+component SetupHeading inherits DialogHeader {
+    in property <string> text;
+    in property <string> intro;
+    title: root.text;
+    subtitle: root.intro;
+    padding: 0px;
+}
+
+// A folder: its label, the path in a field that only shows it, and a
+// button that asks for another.
+component FolderField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <int> which;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            horizontal-stretch: 1;
+            read-only: true;
+            text: root.path;
+            placeholder-text: SetupModel.no-folder-text;
+            accessible-label: root.label;
+        }
+
+        Button {
+            text: SetupModel.choose-text;
+            clicked => {
+                SetupModel.choose-folder(root.which);
+            }
+        }
+    }
+}
+
+// A row of the preferences list: its label on the left, the control on
+// the right.
+component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> first;
+    // Gives the label a fixed column, so values in a list line up.
+    in property <length> label-width;
+    min-height: 52px;
+
+    if !root.first: Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 16px;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: root.label-width > 0 ? 0 : 1;
+            min-width: root.label-width;
+            max-width: root.label-width > 0 ? root.label-width : 100000px;
+            spacing: 1px;
+            Text {
+                text: root.label;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+            }
+
+            if root.hint != "": Text {
+                text: root.hint;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                wrap: word-wrap;
+            }
+        }
+
+        @children
+    }
+}
+
+export component SetupDialog inherits DialogFrame {
+    // The same size at every step.
+    fit: false;
+    label: SetupModel.dialog-label;
+    max-card-width: 820px;
+    max-card-height: 580px;
+    // A stray click doesn't lose what was chosen.
+    dismiss-on-scrim: false;
+    return-accepts: !SetupModel.busy;
+    dismissed => {
+        SetupModel.skip();
+    }
+    accepted => {
+        if SetupModel.step < root.last {
+            SetupModel.next();
+        } else {
+            SetupModel.finish();
+        }
+    }
+
+    property <int> last: SetupModel.steps.length - 1;
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+
+        SetupSteps {
+            width: 220px;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 32px;
+                padding-top: 28px;
+                spacing: 18px;
+
+                // Welcome.
+                if SetupModel.step == 0: VerticalLayout {
+                    spacing: 20px;
+                    SetupHeading {
+                        text: SetupModel.welcome-heading;
+                    }
+
+                    // What Opal makes: a slide, drawn here.
+                    Rectangle {
+                        min-height: 150px;
+                        max-height: 250px;
+                        vertical-stretch: 1;
+                        border-radius: FluentTheme.radius;
+                        background: @radial-gradient(circle, #23415a 0%, #101820 80%);
+                        border-width: 1px;
+                        border-color: FluentTheme.card-stroke;
+                        clip: true;
+                        accessible-role: none;
+
+                        VerticalLayout {
+                            alignment: center;
+                            padding: 16px;
+                            spacing: 4px;
+                            for line in SetupModel.sample-lines: Text {
+                                text: line;
+                                color: #ffffff;
+                                font-size: 20px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        Text {
+                            x: 16px;
+                            y: parent.height - self.height - 12px;
+                            text: SetupModel.sample-credit;
+                            color: #ffffffb3;
+                            font-size: TypeScale.caption;
+                        }
+                    }
+                }
+
+                // Library.
+                if SetupModel.step == 1: VerticalLayout {
+                    spacing: 16px;
+                    SetupHeading {
+                        text: SetupModel.library-heading;
+                        intro: SetupModel.library-intro;
+                    }
+
+                    ActionCard {
+                        accessible-role: groupbox;
+                        accessible-label: SetupModel.library-heading;
+                        VerticalLayout {
+                            ActionRow {
+                                icon: Icons.folder-add;
+                                title: SetupModel.library-titles[0];
+                                subtitle: SetupModel.library-details[0];
+                                selected: SetupModel.library-choice == 0;
+                                clicked => {
+                                    SetupModel.library-choice = 0;
+                                }
+                            }
+
+                            ActionRow {
+                                first: false;
+                                icon: Icons.open;
+                                title: SetupModel.library-titles[1];
+                                subtitle: SetupModel.library-details[1];
+                                selected: SetupModel.library-choice == 1;
+                                clicked => {
+                                    SetupModel.library-choice = 1;
+                                }
+                            }
+
+                            ActionRow {
+                                first: false;
+                                icon: Icons.import;
+                                title: SetupModel.library-titles[2];
+                                subtitle: SetupModel.openlp-found ? SetupModel.found-text + " · " + SetupModel.library-details[2] : SetupModel.library-details[2];
+                                selected: SetupModel.library-choice == 2;
+                                clicked => {
+                                    SetupModel.library-choice = 2;
+                                }
+                            }
+                        }
+                    }
+
+                    if SetupModel.library-choice == 2: FolderField {
+                        label: SetupModel.openlp-folder-label;
+                        path: SetupModel.openlp-folder;
+                        which: 2;
+                    }
+
+                    if SetupModel.library-choice != 1: FolderField {
+                        label: SetupModel.new-folder-label;
+                        path: SetupModel.new-folder;
+                        which: 0;
+                    }
+
+                    if SetupModel.library-choice == 1: FolderField {
+                        label: SetupModel.open-folder-label;
+                        path: SetupModel.open-folder;
+                        which: 1;
+                    }
+                }
+
+                // Screens.
+                if SetupModel.step == 2: VerticalLayout {
+                    spacing: 14px;
+                    SetupHeading {
+                        text: SetupModel.screens-heading;
+                    }
+
+                    ScreenArrangement {
+                        height: 170px;
+                    }
+
+                    ScreenRole { }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: SetupModel.identify-text;
+                                clicked => {
+                                    SetupModel.identify();
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: SetupModel.screens-hint;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body-compact;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                // Theme and Bible.
+                if SetupModel.step == 3: VerticalLayout {
+                    spacing: 18px;
+                    SetupHeading {
+                        text: SetupModel.theme-heading;
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: SetupModel.theme-label;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body;
+                        }
+
+                        ComboBox {
+                            model: SetupModel.themes;
+                            current-index <=> SetupModel.theme-index;
+                            enabled: SetupModel.themes.length > 0;
+                            accessible-label: SetupModel.theme-label;
+                        }
+
+                        if SetupModel.starters-missing: CheckBox {
+                            text: SetupModel.starters-text;
+                            checked <=> SetupModel.add-starters;
+                            toggled => {
+                                SetupModel.starters-toggled();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: SetupModel.bible-label;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body;
+                        }
+
+                        if SetupModel.bibles.length > 0: ComboBox {
+                            model: SetupModel.bibles;
+                            current-index <=> SetupModel.bible-index;
+                            accessible-label: SetupModel.bible-label;
+                        }
+
+                        if SetupModel.bibles.length == 0: HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            Text {
+                                text: SetupModel.no-bibles-text;
+                                color: FluentTheme.text-muted;
+                                font-size: TypeScale.body;
+                                vertical-alignment: center;
+                            }
+
+                            Button {
+                                text: SetupModel.get-bible-text;
+                                clicked => {
+                                    SetupModel.get-bible();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Preferences.
+                if SetupModel.step == 4: VerticalLayout {
+                    spacing: 16px;
+                    SetupHeading {
+                        text: SetupModel.preferences-heading;
+                    }
+
+                    Rectangle {
+                        border-radius: FluentTheme.radius;
+                        border-width: 1px;
+                        border-color: FluentTheme.divider;
+                        background: FluentTheme.control;
+
+                        VerticalLayout {
+                            SettingRow {
+                                first: true;
+                                label: SetupModel.appearance-label;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ComboBox {
+                                        width: 180px;
+                                        model: SetupModel.appearances;
+                                        current-index <=> SetupModel.appearance-index;
+                                        accessible-label: SetupModel.appearance-label;
+                                    }
+                                }
+                            }
+
+                            SettingRow {
+                                label: SetupModel.licence-label;
+                                LineEdit {
+                                    width: 180px;
+                                    text <=> SetupModel.licence;
+                                    placeholder-text: SetupModel.optional-text;
+                                    input-type: number;
+                                    accessible-label: SetupModel.licence-label;
+                                }
+                            }
+
+                            SettingRow {
+                                label: SetupModel.logo-label;
+                                hint: SetupModel.logo-hint;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        width: 180px;
+                                        read-only: true;
+                                        text: SetupModel.logo-name;
+                                        placeholder-text: SetupModel.no-logo-text;
+                                        accessible-label: SetupModel.logo-label;
+                                    }
+
+                                    Button {
+                                        text: SetupModel.choose-text;
+                                        clicked => {
+                                            SetupModel.choose-logo();
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingRow {
+                                label: SetupModel.updates-text;
+                                ToggleSwitch {
+                                    checked <=> SetupModel.check-updates;
+                                    accessible-label: SetupModel.updates-text;
+                                }
+                            }
+
+                            SettingRow {
+                                label: SetupModel.reopen-text;
+                                ToggleSwitch {
+                                    checked <=> SetupModel.reopen;
+                                    accessible-label: SetupModel.reopen-text;
+                                }
+                            }
+
+                            SettingRow {
+                                label: SetupModel.remote-text;
+                                hint: SetupModel.remote-hint;
+                                ToggleSwitch {
+                                    checked <=> SetupModel.remote;
+                                    accessible-label: SetupModel.remote-text;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ready.
+                if SetupModel.step == 5: VerticalLayout {
+                    spacing: 20px;
+                    SetupHeading {
+                        text: SetupModel.ready-heading;
+                    }
+
+                    Rectangle {
+                        border-radius: FluentTheme.radius;
+                        border-width: 1px;
+                        border-color: FluentTheme.divider;
+                        background: FluentTheme.control;
+
+                        VerticalLayout {
+                            for row[i] in SetupModel.summary: SettingRow {
+                                first: i == 0;
+                                min-height: 44px;
+                                label: row.label;
+                                label-width: 120px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.value;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Link {
+                                        text: SetupModel.change-text;
+                                        accessible-description: row.label;
+                                        clicked => {
+                                            SetupModel.problem = "";
+                                            SetupModel.step = row.step;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: FluentTheme.radius;
+                        border-width: 1px;
+                        border-color: FluentTheme.divider;
+                        background: FluentTheme.selected;
+
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            CheckBox {
+                                text: SetupModel.tour-text;
+                                checked <=> SetupModel.tour;
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+
+                if SetupModel.problem != "": InfoBar {
+                    severity: InfoSeverity.error;
+                    text: SetupModel.problem;
+                }
+            }
+
+            DialogFooter {
+                if SetupModel.step < root.last: DialogButton {
+                    text: SetupModel.later-text;
+                    enabled: !SetupModel.busy;
+                    clicked => {
+                        SetupModel.skip();
+                    }
+                }
+
+                DialogSpacer { }
+
+                if SetupModel.step > 0: DialogButton {
+                    text: SetupModel.back-text;
+                    enabled: !SetupModel.busy;
+                    clicked => {
+                        SetupModel.problem = "";
+                        SetupModel.step -= 1;
+                    }
+                }
+
+                if SetupModel.step < root.last: DialogButton {
+                    text: SetupModel.next-text;
+                    primary: true;
+                    enabled: !SetupModel.busy;
+                    clicked => {
+                        SetupModel.next();
+                    }
+                }
+
+                if SetupModel.step == root.last: DialogButton {
+                    text: SetupModel.finish-text;
+                    primary: true;
+                    clicked => {
+                        SetupModel.finish();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A token in Remote access's list.
+export struct AccessToken {
+    name: string,
+    // What it can do: "Can run the live output".
+    detail: string,
+    // This computer's own token, which can't be revoked.
+    this-computer: bool,
+}
+
+export global AccessModel {
+    in property <string> heading;
+    // Behind the ⓘ beside the title.
+    in property <string> intro;
+    // Remote control: whether the MCP server runs at all. Off, everything
+    // below it is greyed.
+    in property <string> enabled-text;
+    in property <string> enabled-detail;
+    in property <bool> enabled;
+    callback set-enabled(on: bool);
+    in property <string> network-text;
+    in property <bool> network;
+    // Where other computers connect, or why they can't.
+    in property <string> network-detail;
+    // The address to copy, while other computers can connect.
+    in property <string> address;
+    in property <string> copy-text;
+    in property <string> caution;
+    in property <string> tokens-heading;
+    in property <[AccessToken]> tokens;
+    in property <string> empty-text;
+    in property <string> revoke-text;
+    in property <string> this-computer-text;
+    in property <string> new-token-text;
+
+    // 0: the tokens (in Settings); 1: making a token; 2: the token just
+    // made. The dialog shows for 1 and 2.
+    in-out property <int> stage;
+
+    // New token.
+    in property <string> new-heading;
+    in property <string> name-label;
+    in-out property <string> new-label;
+    in property <string> access-label;
+    in property <[string]> scopes;
+    in-out property <int> new-scope: 1;
+    in property <string> create-text;
+    in property <string> cancel-text;
+
+    // The token just made: its QR code and words, shown once.
+    in property <string> made-name;
+    in property <string> made-scope;
+    in property <image> qr;
+    in property <string> new-intro;
+    in property <string> new-url;
+    in property <string> new-token;
+    in property <string> address-label;
+    in property <string> token-label;
+    in property <string> ok-text;
+
+    callback set-network(on: bool);
+    callback revoke(row: int);
+    callback start-new();
+    callback create();
+    callback done();
+    callback copy(text: string);
+}
+
+// A token's row: its icon, name and access, and Revoke….
+component TokenRow inherits Rectangle {
+    in property <AccessToken> token;
+    in property <bool> first;
+    in property <bool> enabled: true;
+    callback revoke();
+
+    min-height: 56px;
+    accessible-role: list-item;
+    accessible-label: root.token.name;
+    accessible-description: root.token.detail;
+
+    if !root.first: Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 14px;
+
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: root.token.this-computer ? Icons.preview : Icons.key;
+            colorize: FluentTheme.text-muted;
+            accessible-role: none;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.token.name;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            Text {
+                text: root.token.detail;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+
+        // This computer's token stays: a lock says so.
+        if root.token.this-computer: Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: Icons.lock;
+            colorize: FluentTheme.text-faint;
+            accessible-role: none;
+        }
+
+        if !root.token.this-computer: Button {
+            y: (parent.height - self.height) / 2;
+            height: self.preferred-height;
+            text: AccessModel.revoke-text;
+            enabled: root.enabled;
+            accessible-label: AccessModel.revoke-text + " " + root.token.name;
+            clicked => {
+                root.revoke();
+            }
+        }
+    }
+}
+
+// A value shown once, to copy: the new token's address or the token.
+component CopyField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 4px;
+    Text {
+        text: root.label;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+    }
+
+    Rectangle {
+        height: 32px;
+        border-radius: FluentTheme.control-radius;
+        background: FluentTheme.control;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 2px;
+            spacing: 4px;
+            TextInput {
+                horizontal-stretch: 1;
+                // The card's width, not the token's, decides the field's.
+                min-width: 0px;
+                preferred-width: 0px;
+                text: root.value;
+                read-only: true;
+                single-line: true;
+                vertical-alignment: center;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                font-family: Platform.os == OperatingSystemType.windows ? "Consolas" : Platform.os == OperatingSystemType.macos ? "Menlo" : "monospace";
+                selection-background-color: FluentTheme.selected;
+                accessible-label: root.label;
+            }
+
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                height: self.preferred-height;
+                icon: Icons.copy;
+                icon-size: 16px;
+                text: AccessModel.copy-text;
+                spoken-text: AccessModel.copy-text + " " + root.label;
+                clicked => {
+                    AccessModel.copy(root.value);
+                }
+            }
+        }
+    }
+}
+
+// Settings › Integrations › Remote access: remote control on or off,
+// network connections, and the tokens, each with Revoke…; New token… opens
+// the dialog below.
+export component AccessPanel inherits VerticalLayout {
+    spacing: 12px;
+
+        ActionCard {
+            VerticalLayout {
+                ToggleRow {
+                    icon: Icons.remote;
+                    title: AccessModel.enabled-text;
+                    detail: AccessModel.enabled-detail;
+                    checked: AccessModel.enabled;
+                    toggled(on) => {
+                        AccessModel.set-enabled(on);
+                    }
+                }
+
+                ToggleRow {
+                    divided: true;
+                    icon: Icons.network;
+                    title: AccessModel.network-text;
+                    detail: AccessModel.network-detail;
+                    mono-detail: AccessModel.network && AccessModel.address != "";
+                    checked: AccessModel.network;
+                    enabled: AccessModel.enabled;
+                    toggled(on) => {
+                        AccessModel.set-network(on);
+                    }
+                    if AccessModel.network && AccessModel.address != "": IconButton {
+                        y: (parent.height - self.height) / 2;
+                        height: self.preferred-height;
+                        icon: Icons.copy;
+                        icon-size: 16px;
+                        text: AccessModel.copy-text;
+                        clicked => {
+                            AccessModel.copy(AccessModel.address);
+                        }
+                    }
+                }
+            }
+        }
+
+        if AccessModel.network && AccessModel.enabled: InfoBar {
+            severity: InfoSeverity.warning;
+            text: AccessModel.caution;
+        }
+
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            opacity: AccessModel.enabled ? 1 : 0.45;
+            Text {
+                horizontal-stretch: 1;
+                text: AccessModel.tokens-heading;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Button {
+                text: AccessModel.new-token-text;
+                icon: Icons.add;
+                colorize-icon: true;
+                enabled: AccessModel.enabled;
+                clicked => {
+                    AccessModel.start-new();
+                }
+            }
+        }
+
+        ActionCard {
+            opacity: AccessModel.enabled ? 1 : 0.45;
+            if AccessModel.tokens.length == 0: Text {
+                height: 56px;
+                text: AccessModel.empty-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if AccessModel.tokens.length > 0: VerticalLayout {
+                for token[index] in AccessModel.tokens: TokenRow {
+                    token: token;
+                    first: index == 0;
+                    enabled: AccessModel.enabled;
+                    revoke => {
+                        AccessModel.revoke(index);
+                    }
+                }
+            }
+        }
+}
+
+// Making a token (stage 1) and the token just made (stage 2), over
+// Settings' Remote access page.
+export component AccessDialog inherits DialogFrame {
+    label: AccessModel.stage == 1 ? AccessModel.new-heading : AccessModel.made-name;
+    max-card-width: 520px;
+    // Making a token holds what was typed.
+    dismiss-on-scrim: AccessModel.stage != 1;
+    return-accepts: AccessModel.stage != 1 || AccessModel.new-label != "";
+    dismissed => {
+        if AccessModel.stage == 1 {
+            AccessModel.stage = 0;
+        } else {
+            AccessModel.done();
+        }
+    }
+    accepted => {
+        if AccessModel.stage == 1 {
+            AccessModel.create();
+        } else {
+            AccessModel.done();
+        }
+    }
+
+    // A new token: its name and what it can do.
+    if AccessModel.stage == 1: DialogHeader {
+        title: AccessModel.new-heading;
+    }
+
+    if AccessModel.stage == 1: DialogBody {
+        spacing: 6px;
+        Text {
+            text: AccessModel.name-label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+        }
+
+        LineEdit {
+            text <=> AccessModel.new-label;
+            accessible-label: AccessModel.name-label;
+            init => {
+                self.focus();
+            }
+        }
+
+        Text {
+            text: AccessModel.access-label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            height: self.preferred-height + 12px;
+            vertical-alignment: bottom;
+        }
+
+        ActionCard {
+            VerticalLayout {
+                padding: 4px;
+                for scope[index] in AccessModel.scopes: RadioButton {
+                    text: scope;
+                    checked: AccessModel.new-scope == index;
+                    chosen => {
+                        AccessModel.new-scope = index;
+                    }
+                }
+            }
+        }
+    }
+
+    // The token just made, shown only now.
+    if AccessModel.stage == 2: DialogHeader {
+        title: AccessModel.made-name;
+        subtitle: AccessModel.made-scope;
+    }
+
+    if AccessModel.stage == 2: DialogBody {
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 20px;
+            Rectangle {
+                width: 168px;
+                height: 168px;
+                background: white;
+                border-radius: 6px;
+                accessible-role: image;
+                accessible-label: AccessModel.new-url;
+                Image {
+                    width: 156px;
+                    height: 156px;
+                    source: AccessModel.qr;
+                    image-rendering: pixelated;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 12px;
+                alignment: center;
+                horizontal-stretch: 1;
+                CopyField {
+                    label: AccessModel.address-label;
+                    value: AccessModel.new-url;
+                }
+
+                CopyField {
+                    label: AccessModel.token-label;
+                    value: AccessModel.new-token;
+                }
+            }
+        }
+
+        InfoBar {
+            severity: InfoSeverity.informational;
+            text: AccessModel.new-intro;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        if AccessModel.stage == 1: DialogButton {
+            text: AccessModel.cancel-text;
+            clicked => {
+                AccessModel.stage = 0;
+            }
+        }
+
+        if AccessModel.stage == 1: DialogButton {
+            text: AccessModel.create-text;
+            primary: true;
+            enabled: AccessModel.new-label != "";
+            clicked => {
+                AccessModel.create();
+            }
+        }
+
+        if AccessModel.stage == 2: DialogButton {
+            text: AccessModel.ok-text;
+            primary: true;
+            clicked => {
+                AccessModel.done();
+            }
+        }
+    }
+}
+
+
+// A Bible that can be downloaded, as the Get a Bible dialog lists it.
+export struct CatalogueRow {
+    // "Berean Standard Bible (BSB)".
+    name: string,
+    // "English · 2020 · All 66 books".
+    detail: string,
+    // "Public domain" or "CC BY-NC-ND · Bible Society Australia".
+    licence: string,
+    // Already in the library.
+    installed: bool,
+}
+
+export global GetBibleModel {
+    in-out property <bool> open;
+    in property <string> dialog-label;
+    in property <string> heading;
+    in property <string> close-text;
+    in property <string> intro;
+    in property <string> search-placeholder;
+    in property <string> download-text;
+    in property <string> installed-text;
+    in property <string> empty-text;
+    in property <bool> loading;
+    in property <string> loading-text;
+    // What is happening or went wrong: "Downloading the Berean Standard
+    // Bible…", or why the catalogue could not be read.
+    in property <string> status;
+    in property <InfoSeverity> status-severity;
+    // The row being downloaded, or -1.
+    in property <int> downloading: -1;
+    in property <[CatalogueRow]> rows;
+
+    callback close();
+    callback search(text: string);
+    callback download(row: int);
+}
+
+export component GetBibleDialog inherits DialogFrame {
+    // A long list, as tall as the window allows.
+    fit: false;
+    label: GetBibleModel.dialog-label;
+    max-card-width: 720px;
+    dismissed => {
+        GetBibleModel.close();
+    }
+
+    return-accepts: true;
+    accepted => {
+        GetBibleModel.close();
+    }
+
+    DialogHeader {
+        title: GetBibleModel.heading;
+        help: GetBibleModel.intro;
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 16px;
+        padding-bottom: 20px;
+        spacing: 12px;
+
+        LineEdit {
+            placeholder-text: GetBibleModel.search-placeholder;
+            accessible-label: GetBibleModel.search-placeholder;
+            edited(text) => {
+                GetBibleModel.search(text);
+            }
+        }
+
+        if GetBibleModel.loading || GetBibleModel.rows.length == 0: Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: GetBibleModel.loading ? GetBibleModel.loading-text : GetBibleModel.empty-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+        }
+
+        if !GetBibleModel.loading && GetBibleModel.rows.length > 0: ListView {
+            vertical-stretch: 1;
+            accessible-role: list;
+            accessible-label: GetBibleModel.heading;
+            for row[index] in GetBibleModel.rows: Rectangle {
+                height: max(56px, info.preferred-height + 16px);
+                accessible-role: list-item;
+                accessible-label: row.name + ", " + row.detail + ", " + row.licence;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    padding-right: FluentTheme.scroll-gutter;
+                    spacing: 12px;
+                    info := VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: row.name;
+                            color: FluentTheme.text;
+                            font-size: TypeScale.body-compact;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: row.detail;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: row.licence;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            overflow: elide;
+                        }
+                    }
+
+                    if row.installed: Text {
+                        text: GetBibleModel.installed-text;
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.caption;
+                        vertical-alignment: center;
+                    }
+
+                    if !row.installed: Button {
+                        text: GetBibleModel.download-text;
+                        enabled: GetBibleModel.downloading < 0;
+                        accessible-label: GetBibleModel.download-text + " " + row.name;
+                        clicked => {
+                            GetBibleModel.download(index);
+                        }
+                    }
+                }
+            }
+        }
+
+        // How a download is going, or what went wrong, in room kept for
+        // a line, so the list above stays put.
+        InfoBar {
+            text: GetBibleModel.status;
+            severity: GetBibleModel.status-severity;
+            keep-lines: 1;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: GetBibleModel.close-text;
+            primary: true;
+            clicked => {
+                GetBibleModel.close();
+            }
+        }
+    }
+}
+
+// Naming a Bible before it is imported: its name and short name, filled in
+// from what the files say, which may be only a code.
+export global BibleNameModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    // What the files hold, such as "66 books, from Bible_English_NLT.xml".
+    in property <string> summary;
+    in property <string> name-label;
+    in-out property <string> name;
+    in property <string> abbreviation-label;
+    in-out property <string> abbreviation;
+    in property <string> abbreviation-hint;
+    in property <string> licence-text;
+    in property <string> add-text;
+    in property <string> cancel-text;
+    callback accepted();
+    callback cancelled();
+}
+
+export component BibleNameDialog inherits DialogFrame {
+    label: BibleNameModel.heading;
+    max-card-width: 460px;
+    fit: true;
+    return-accepts: BibleNameModel.name != "";
+    dismissed => {
+        BibleNameModel.cancelled();
+    }
+    accepted => {
+        BibleNameModel.accepted();
+    }
+
+    DialogHeader {
+        title: BibleNameModel.heading;
+        subtitle: BibleNameModel.summary;
+    }
+
+    DialogBody {
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: BibleNameModel.name-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+            }
+
+            name := LineEdit {
+                text <=> BibleNameModel.name;
+                accessible-label: BibleNameModel.name-label;
+                init => {
+                    self.focus();
+                    self.select-all();
+                }
+                accepted => {
+                    if BibleNameModel.name != "" {
+                        BibleNameModel.accepted();
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: BibleNameModel.abbreviation-label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    vertical-alignment: center;
+                }
+
+                HelpButton {
+                    text: BibleNameModel.abbreviation-hint;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                LineEdit {
+                    width: 120px;
+                    text <=> BibleNameModel.abbreviation;
+                    accessible-label: BibleNameModel.abbreviation-label;
+                    accepted => {
+                        if BibleNameModel.name != "" {
+                            BibleNameModel.accepted();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        InfoBar {
+            text: BibleNameModel.licence-text;
+            severity: InfoSeverity.warning;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: BibleNameModel.cancel-text;
+            clicked => {
+                BibleNameModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: BibleNameModel.add-text;
+            primary: true;
+            enabled: BibleNameModel.name != "";
+            clicked => {
+                BibleNameModel.accepted();
+            }
+        }
+    }
+}
+
+// A Bible's details, changed after it is imported: its name and
+// abbreviation, the attribution slides show, and its copyright (for the
+// church's records, never shown).
+export global BibleDetailsModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> name-label;
+    in-out property <string> name;
+    in property <string> abbreviation-label;
+    // What the abbreviation, attribution and copyright are for, in help
+    // tips.
+    in property <string> abbreviation-hint;
+    in property <string> attribution-hint;
+    in property <string> copyright-hint;
+    in-out property <string> abbreviation;
+    in property <string> attribution-label;
+    in-out property <string> attribution;
+    in property <string> copyright-label;
+    in-out property <string> copyright;
+    in property <string> save-text;
+    in property <string> cancel-text;
+    callback accepted();
+    callback cancelled();
+}
+
+// A label over its field.
+component DetailsField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> help;
+    in-out property <string> text;
+    in property <bool> focused-first;
+    callback accepted();
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        Text {
+            text: root.label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+        }
+
+        if root.help != "": HelpButton {
+            text: root.help;
+        }
+    }
+
+    field := LineEdit {
+        text <=> root.text;
+        accessible-label: root.label;
+        init => {
+            if root.focused-first {
+                self.focus();
+                self.select-all();
+            }
+        }
+        accepted => {
+            root.accepted();
+        }
+    }
+}
+
+// A label over a box of several lines: Return starts a new line.
+component DetailsArea inherits VerticalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <int> lines: 3;
+    in-out property <string> text;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        Text {
+            text: root.label;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+        }
+
+        if root.help != "": HelpButton {
+            text: root.help;
+        }
+    }
+
+    TextEdit {
+        // Room for its lines, then it scrolls.
+        height: root.lines * 20px + 16px;
+        wrap: word-wrap;
+        font-size: TypeScale.body;
+        text <=> root.text;
+        accessible-label: root.label;
+    }
+}
+
+export component BibleDetailsDialog inherits DialogFrame {
+    label: BibleDetailsModel.heading;
+    max-card-width: 480px;
+    fit: true;
+    // It holds changes: only Cancel or Escape lets them go.
+    dismiss-on-scrim: false;
+    return-accepts: BibleDetailsModel.name != "";
+    dismissed => {
+        BibleDetailsModel.cancelled();
+    }
+    accepted => {
+        BibleDetailsModel.accepted();
+    }
+
+    DialogHeader {
+        title: BibleDetailsModel.heading;
+    }
+
+    DialogBody {
+        DetailsField {
+            label: BibleDetailsModel.name-label;
+            text <=> BibleDetailsModel.name;
+            focused-first: true;
+            accepted => {
+                if BibleDetailsModel.name != "" {
+                    BibleDetailsModel.accepted();
+                }
+            }
+        }
+
+        DetailsField {
+            label: BibleDetailsModel.abbreviation-label;
+            help: BibleDetailsModel.abbreviation-hint;
+            text <=> BibleDetailsModel.abbreviation;
+            accepted => {
+                if BibleDetailsModel.name != "" {
+                    BibleDetailsModel.accepted();
+                }
+            }
+        }
+
+        DetailsArea {
+            label: BibleDetailsModel.attribution-label;
+            help: BibleDetailsModel.attribution-hint;
+            lines: 3;
+            text <=> BibleDetailsModel.attribution;
+        }
+
+        DetailsArea {
+            label: BibleDetailsModel.copyright-label;
+            help: BibleDetailsModel.copyright-hint;
+            lines: 4;
+            text <=> BibleDetailsModel.copyright;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: BibleDetailsModel.cancel-text;
+            clicked => {
+                BibleDetailsModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: BibleDetailsModel.save-text;
+            primary: true;
+            enabled: BibleDetailsModel.name != "";
+            clicked => {
+                BibleDetailsModel.accepted();
+            }
+        }
+    }
+}
+
+// Printing the service: the running order with the parts chosen, printed
+// with the computer's print dialog or saved as a PDF file.
+export global PrintModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> print-text;
+    in property <string> save-text;
+    in property <string> cancel-text;
+    // Each page as it will print, and how many there are; 0 pages while
+    // they are being drawn. The one shown is `page`, from 1.
+    in property <[image]> pictures;
+    in property <int> pages;
+    // The pages can't be drawn on this computer: the preview is hidden.
+    in property <bool> unavailable;
+    in-out property <int> page: 1;
+    in property <string> previous-text;
+    in property <string> next-text;
+    // “Page 1 of 2”.
+    pure callback page-label(page: int, count: int) -> string;
+    // How big the page shows: 1 fits it in the preview, up to 3 times that.
+    in-out property <float> zoom: 1;
+    in property <string> zoom-in-text;
+    in property <string> zoom-out-text;
+    in property <string> fit-text;
+    // The zoom changed: the pages may need drawing sharper.
+    callback zoom-changed();
+
+    // The cards' headings, and the choices with their labels.
+    in property <string> items-text;
+    in property <string> page-text;
+    in-out property <bool> start-times;
+    in property <string> start-times-text;
+    // The service has no planned times, so there are none to print.
+    in property <bool> has-times;
+    in-out property <bool> lengths;
+    in property <string> lengths-text;
+    in-out property <bool> notes;
+    in property <string> notes-text;
+    in-out property <bool> words;
+    in property <string> words-text;
+    in-out property <bool> sections;
+    in property <string> sections-text;
+    in-out property <bool> icons;
+    in property <string> icons-text;
+    in-out property <bool> thumbnails;
+    in property <string> thumbnails-text;
+    in-out property <bool> header;
+    in property <string> header-text;
+    in-out property <bool> page-numbers;
+    in property <string> page-numbers-text;
+    in-out property <bool> dividers;
+    in property <string> dividers-text;
+    // 0 colour, 1 black and white.
+    in-out property <int> colour-index;
+    in property <string> colour-label;
+    in property <[string]> colours;
+    // 0 A4, 1 US Letter.
+    in-out property <int> paper-index;
+    in property <string> paper-label;
+    in property <[string]> papers;
+
+    // A choice changed: the pages are drawn again.
+    callback options-changed();
+    callback print();
+    callback save();
+    callback cancelled();
+}
+
+// One of Print service's choices, on a Fluent check box's 32 px row.
+component PrintChoice inherits CheckBox {
+    min-height: 32px;
+    toggled => {
+        PrintModel.options-changed();
+    }
+}
+
+// The paper or the colour.
+component PrintSelect inherits ComboBox {
+    horizontal-stretch: 0;
+    selected => {
+        PrintModel.options-changed();
+    }
+}
+
+// A card of choices that belong together: a heading, then the choices in
+// small sets, with space between the sets.
+component PrintCard inherits Rectangle {
+    in property <string> heading;
+    background: FluentTheme.control;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: groupbox;
+    accessible-label: root.heading;
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        Text {
+            text: root.heading;
+            color: FluentTheme.text;
+            font-size: TypeScale.subtitle;
+            font-weight: 600;
+            accessible-role: none;
+        }
+
+        @children
+    }
+}
+
+// Print service: the page as it will print, on a well with zoom buttons,
+// and the paper, colour and page arrows under it; beside it, a card for
+// what each item shows and a card for the page. Then Save PDF…, Cancel
+// and Print…. Where the pages can't be drawn, only the cards show, with
+// the paper and colour in the page's card.
+export component PrintDialog inherits DialogFrame {
+    label: PrintModel.heading;
+    max-card-width: PrintModel.unavailable ? 400px : 880px;
+    fit: true;
+    return-accepts: true;
+    dismissed => {
+        PrintModel.cancelled();
+    }
+    accepted => {
+        PrintModel.print();
+    }
+    // ⌘/Ctrl + and − zoom, ⌘/Ctrl 0 fits the page; Page Up and Page Down
+    // turn the pages.
+    other-key(event) => {
+        if PrintModel.unavailable {
+            return reject;
+        }
+        if event.modifiers.control || event.modifiers.meta {
+            if event.text == "=" || event.text == "+" {
+                root.zoom-in();
+                return accept;
+            }
+            if event.text == "-" {
+                root.zoom-out();
+                return accept;
+            }
+            if event.text == "0" {
+                root.zoom-to(1);
+                return accept;
+            }
+        }
+        if event.text == Key.PageUp && PrintModel.page > 1 {
+            PrintModel.page -= 1;
+            return accept;
+        }
+        if event.text == Key.PageDown && PrintModel.page < PrintModel.pages {
+            PrintModel.page += 1;
+            return accept;
+        }
+        reject
+    }
+
+    // The zoom's steps: fit, 150%, 200% and 300% of fit.
+    function zoom-to(zoom: float) {
+        if zoom != PrintModel.zoom {
+            PrintModel.zoom = zoom;
+            PrintModel.zoom-changed();
+        }
+    }
+    function zoom-in() {
+        root.zoom-to(PrintModel.zoom < 1.5 ? 1.5 : PrintModel.zoom < 2 ? 2 : 3);
+    }
+    function zoom-out() {
+        root.zoom-to(PrintModel.zoom > 2 ? 2 : PrintModel.zoom > 1.5 ? 1.5 : 1);
+    }
+
+    DialogHeader {
+        title: PrintModel.heading;
+    }
+
+    DialogBody {
+        HorizontalLayout {
+            spacing: 24px;
+
+            if !PrintModel.unavailable: VerticalLayout {
+                spacing: 12px;
+                horizontal-stretch: 1;
+
+                // The page as it will print, a picture of the PDF's own
+                // page, fitted to the well or zoomed in; it scrolls when
+                // zoomed.
+                well := Rectangle {
+                    // A4 is 1:1.414, US Letter 1:1.294.
+                    property <float> ratio: PrintModel.paper-index == 1 ? 1.294 : 1.414;
+                    property <length> fit-height: min(self.height - 40px, (self.width - 40px) * self.ratio);
+                    property <length> page-height: self.fit-height * PrintModel.zoom;
+                    property <length> page-width: self.page-height / self.ratio;
+                    min-width: 340px;
+                    min-height: 460px;
+                    vertical-stretch: 1;
+                    background: FluentTheme.gap;
+                    border-radius: FluentTheme.radius;
+                    clip: true;
+
+                    // Zooming keeps the middle of the page in the middle.
+                    changed page-height => {
+                        scroller.content-x = min(0px, (scroller.visible-width - scroller.content-width) / 2);
+                        scroller.content-y = min(0px, (scroller.visible-height - scroller.content-height) / 2);
+                    }
+
+                    scroller := ScrollView {
+                        content-width: max(self.visible-width, well.page-width + 40px);
+                        content-height: max(self.visible-height, well.page-height + 40px);
+
+                        Rectangle {
+                            width: well.page-width;
+                            height: well.page-height;
+                            x: (scroller.content-width - self.width) / 2;
+                            y: (scroller.content-height - self.height) / 2;
+                            background: #ffffff;
+                            border-radius: 2px;
+                            border-width: 1px;
+                            border-color: FluentTheme.card-stroke;
+                            drop-shadow-blur: 12px;
+                            drop-shadow-offset-y: 3px;
+                            drop-shadow-color: FluentTheme.card-shadow-near;
+                            clip: true;
+                            accessible-role: image;
+                            accessible-label: PrintModel.page-label(PrintModel.page, PrintModel.pages);
+
+                            if PrintModel.pages > 0: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: PrintModel.pictures[PrintModel.page - 1];
+                                image-fit: contain;
+                                accessible-role: none;
+                            }
+                        }
+                    }
+
+                    // The zoom buttons, floating in the well's corner.
+                    Rectangle {
+                        x: parent.width - self.width - 10px;
+                        y: parent.height - self.height - 10px;
+                        width: zoom-row.preferred-width;
+                        height: zoom-row.preferred-height;
+                        background: FluentTheme.flyout;
+                        border-radius: FluentTheme.radius;
+                        border-width: 1px;
+                        border-color: FluentTheme.card-stroke;
+                        drop-shadow-blur: 8px;
+                        drop-shadow-offset-y: 2px;
+                        drop-shadow-color: FluentTheme.card-shadow-near;
+
+                        zoom-row := HorizontalLayout {
+                            padding: 3px;
+                            spacing: 2px;
+                            IconButton {
+                                icon: Icons.zoom-out;
+                                text: PrintModel.zoom-out-text;
+                                icon-size: 16px;
+                                enabled: PrintModel.zoom > 1;
+                                clicked => {
+                                    root.zoom-out();
+                                }
+                            }
+
+                            IconButton {
+                                icon: Icons.zoom-in;
+                                text: PrintModel.zoom-in-text;
+                                icon-size: 16px;
+                                enabled: PrintModel.zoom < 3;
+                                clicked => {
+                                    root.zoom-in();
+                                }
+                            }
+
+                            IconButton {
+                                icon: Icons.zoom-fit;
+                                text: PrintModel.fit-text;
+                                icon-size: 16px;
+                                enabled: PrintModel.zoom > 1;
+                                clicked => {
+                                    root.zoom-to(1);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // The paper and colour, beside the page they change, and
+                // the page arrows.
+                HorizontalLayout {
+                    spacing: 8px;
+                    PrintSelect {
+                        model: PrintModel.papers;
+                        current-index <=> PrintModel.paper-index;
+                        accessible-label: PrintModel.paper-label;
+                    }
+
+                    PrintSelect {
+                        model: PrintModel.colours;
+                        current-index <=> PrintModel.colour-index;
+                        accessible-label: PrintModel.colour-label;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    IconButton {
+                        icon: Icons.chevron-left;
+                        text: PrintModel.previous-text;
+                        icon-size: 16px;
+                        enabled: PrintModel.page > 1;
+                        clicked => {
+                            PrintModel.page -= 1;
+                        }
+                    }
+
+                    Text {
+                        min-width: 84px;
+                        text: PrintModel.pages > 0 ? PrintModel.page-label(PrintModel.page, PrintModel.pages) : "…";
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.body-compact;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    IconButton {
+                        icon: Icons.chevron-right;
+                        text: PrintModel.next-text;
+                        icon-size: 16px;
+                        enabled: PrintModel.page < PrintModel.pages;
+                        clicked => {
+                            PrintModel.page += 1;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 12px;
+                min-width: 300px;
+                max-width: PrintModel.unavailable ? 100000px : 320px;
+                horizontal-stretch: PrintModel.unavailable ? 1 : 0;
+                alignment: start;
+
+                // What each item shows: its times, its text, its look.
+                PrintCard {
+                    heading: PrintModel.items-text;
+                    VerticalLayout {
+                        PrintChoice {
+                            text: PrintModel.start-times-text;
+                            checked <=> PrintModel.start-times;
+                            enabled: PrintModel.has-times;
+                        }
+
+                        PrintChoice {
+                            text: PrintModel.lengths-text;
+                            checked <=> PrintModel.lengths;
+                            enabled: PrintModel.has-times;
+                        }
+                    }
+
+                    VerticalLayout {
+                        PrintChoice {
+                            text: PrintModel.words-text;
+                            checked <=> PrintModel.words;
+                        }
+
+                        // Under the words, which it names.
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            PrintChoice {
+                                text: PrintModel.sections-text;
+                                checked <=> PrintModel.sections;
+                                enabled: PrintModel.words;
+                            }
+                        }
+
+                        PrintChoice {
+                            text: PrintModel.notes-text;
+                            checked <=> PrintModel.notes;
+                        }
+                    }
+
+                    VerticalLayout {
+                        PrintChoice {
+                            text: PrintModel.icons-text;
+                            checked <=> PrintModel.icons;
+                        }
+
+                        PrintChoice {
+                            text: PrintModel.thumbnails-text;
+                            checked <=> PrintModel.thumbnails;
+                        }
+                    }
+                }
+
+                // Each page: with no preview, the paper and colour too.
+                PrintCard {
+                    heading: PrintModel.page-text;
+                    if PrintModel.unavailable: GridLayout {
+                        spacing-horizontal: 12px;
+                        spacing-vertical: 8px;
+                        Row {
+                            Text {
+                                text: PrintModel.paper-label;
+                                color: FluentTheme.text-muted;
+                                font-size: TypeScale.body;
+                                vertical-alignment: center;
+                            }
+
+                            PrintSelect {
+                                horizontal-stretch: 1;
+                                model: PrintModel.papers;
+                                current-index <=> PrintModel.paper-index;
+                                accessible-label: PrintModel.paper-label;
+                            }
+                        }
+
+                        Row {
+                            Text {
+                                text: PrintModel.colour-label;
+                                color: FluentTheme.text-muted;
+                                font-size: TypeScale.body;
+                                vertical-alignment: center;
+                            }
+
+                            PrintSelect {
+                                horizontal-stretch: 1;
+                                model: PrintModel.colours;
+                                current-index <=> PrintModel.colour-index;
+                                accessible-label: PrintModel.colour-label;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        PrintChoice {
+                            text: PrintModel.header-text;
+                            checked <=> PrintModel.header;
+                        }
+
+                        PrintChoice {
+                            text: PrintModel.page-numbers-text;
+                            checked <=> PrintModel.page-numbers;
+                        }
+
+                        PrintChoice {
+                            text: PrintModel.dividers-text;
+                            checked <=> PrintModel.dividers;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: PrintModel.save-text;
+            clicked => {
+                PrintModel.save();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: PrintModel.cancel-text;
+            clicked => {
+                PrintModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: PrintModel.print-text;
+            primary: true;
+            clicked => {
+                PrintModel.print();
+            }
+        }
+    }
+}
+
+// A question before something is removed, such as deleting a library
+// item: what will happen, then Cancel and the action. Return does it;
+// Escape cancels.
+export global ConfirmModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <string> body;
+    in property <string> confirm-text;
+    in property <string> cancel-text;
+    // A third answer, at the left (such as Don't Save); none when empty.
+    in property <string> alternate-text;
+    // The answer destroys something (deleting, revoking): the confirm
+    // button is red.
+    in property <bool> danger;
+    callback accepted();
+    callback cancelled();
+    callback alternate();
+}
+
+export component ConfirmDialog inherits DialogFrame {
+    label: ConfirmModel.heading;
+    max-card-width: 440px;
+    fit: true;
+    return-accepts: true;
+    dismissed => {
+        ConfirmModel.cancelled();
+    }
+    accepted => {
+        ConfirmModel.accepted();
+    }
+
+    DialogHeader {
+        title: ConfirmModel.heading;
+    }
+
+    if ConfirmModel.body != "": DialogBody {
+        Text {
+            text: ConfirmModel.body;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            wrap: word-wrap;
+        }
+    }
+
+    DialogFooter {
+        if ConfirmModel.alternate-text != "": DialogButton {
+            text: ConfirmModel.alternate-text;
+            clicked => {
+                ConfirmModel.alternate();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: ConfirmModel.cancel-text;
+            clicked => {
+                ConfirmModel.cancelled();
+            }
+        }
+
+        if !ConfirmModel.danger: DialogButton {
+            text: ConfirmModel.confirm-text;
+            primary: true;
+            clicked => {
+                ConfirmModel.accepted();
+            }
+        }
+
+        if ConfirmModel.danger: DangerButton {
+            text: ConfirmModel.confirm-text;
+            clicked => {
+                ConfirmModel.accepted();
+            }
+        }
+    }
+}
+
+export global UnreadableModel {
+    in-out property <bool> open;
+    // "19 files can't be read".
+    in property <string> heading;
+    in property <[TableColumn]> columns;
+    in-out property <[TableRow]> rows;
+    in-out property <[length]> widths;
+    in-out property <int> selected: -1;
+    in property <string> table-label;
+    in property <string> empty-text;
+    in property <string> show-text;
+    in property <string> trash-text;
+    in property <string> copy-text;
+    in property <string> check-text;
+    in property <string> close-text;
+    // The chosen file, else the first.
+    callback show-in-folder();
+    callback trash();
+    callback copy-list();
+    callback check-again();
+    callback close();
+}
+
+// Files the library can't read: each with its problem, in the shared
+// table, and what can be done about them. Show and Move to trash… act on
+// the chosen file (the first, until one is chosen); Copy list copies them
+// all; Check again looks at the library's files afresh.
+export component UnreadableDialog inherits DialogFrame {
+    label: UnreadableModel.heading;
+    max-card-width: 760px;
+    max-card-height: 600px;
+    fit: false;
+    return-accepts: true;
+    dismissed => {
+        UnreadableModel.close();
+    }
+    accepted => {
+        UnreadableModel.close();
+    }
+
+    DialogHeader {
+        title: UnreadableModel.heading;
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 12px;
+        padding-bottom: 20px;
+        spacing: 12px;
+
+        DataTable {
+            vertical-stretch: 1;
+            min-height: 200px;
+            columns: UnreadableModel.columns;
+            rows <=> UnreadableModel.rows;
+            widths <=> UnreadableModel.widths;
+            selected <=> UnreadableModel.selected;
+            selectable: true;
+            label: UnreadableModel.table-label;
+            empty-text: UnreadableModel.empty-text;
+            row-activated(row) => {
+                UnreadableModel.show-in-folder();
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogButton {
+            text: UnreadableModel.copy-text;
+            enabled: UnreadableModel.rows.length > 0;
+            clicked => {
+                UnreadableModel.copy-list();
+            }
+        }
+
+        DialogButton {
+            text: UnreadableModel.check-text;
+            clicked => {
+                UnreadableModel.check-again();
+            }
+        }
+
+        DialogButton {
+            text: UnreadableModel.trash-text;
+            enabled: UnreadableModel.rows.length > 0;
+            clicked => {
+                UnreadableModel.trash();
+            }
+        }
+
+        DialogSpacer { }
+
+        DialogButton {
+            text: UnreadableModel.close-text;
+            primary: true;
+            clicked => {
+                UnreadableModel.close();
+            }
+        }
+    }
+}
+
+// Manage Bibles: the library's Bibles in the shared table (name, short
+// name, language, whether it keeps paragraphs, and which is the default),
+// with an icon toolbar: Add (a menu: download, import a file, or the free
+// Bibles), Set as default, Details… and Remove…. Adding and Details… act
+// at once; the default and removals wait for OK, and Cancel drops them.
+export global BiblesModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <[TableColumn]> columns;
+    in property <[TableRow]> rows;
+    in-out property <[length]> widths;
+    in-out property <int> selected: -1;
+    in property <string> table-label;
+    in property <string> empty-text;
+    // Whether the chosen Bible is the default already.
+    in property <bool> chosen-is-default;
+    in property <string> add-text;
+    in property <[MenuFlyoutItem]> add-menu;
+    in property <string> default-text;
+    in property <string> details-text;
+    in property <string> remove-text;
+    in property <string> more-text;
+    in property <string> cancel-text;
+    in property <string> ok-text;
+    callback add-chosen(index: int);
+    callback selection-changed(row: int);
+    callback set-default(row: int);
+    callback details(row: int);
+    callback remove(row: int);
+    callback cancelled();
+    callback accepted();
+}
+
+export component BiblesDialog inherits DialogFrame {
+    property <bool> has-choice: BiblesModel.selected >= 0 && BiblesModel.selected < BiblesModel.rows.length;
+    label: BiblesModel.heading;
+    max-card-width: 560px;
+    max-card-height: 560px;
+    fit: false;
+    // The default and removals wait for OK: a stray click mustn’t lose them.
+    dismiss-on-scrim: false;
+    return-accepts: true;
+    dismissed => {
+        BiblesModel.cancelled();
+    }
+    accepted => {
+        BiblesModel.accepted();
+    }
+
+    DialogHeader {
+        title: BiblesModel.heading;
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 12px;
+        padding-bottom: 20px;
+        spacing: 12px;
+
+        // The Add menu opens from the button’s own corner, so the places
+        // given to it are this row’s.
+        Rectangle {
+            min-height: toolbar.min-height;
+            preferred-height: toolbar.preferred-height;
+
+            toolbar := HorizontalLayout {
+                alignment: start;
+                add := Button {
+                    text: BiblesModel.add-text;
+                    icon: Icons.add;
+                    colorize-icon: true;
+                    clicked => {
+                        add-menu.open-below(self.x, self.y + self.height);
+                    }
+                }
+            }
+
+            add-menu := MenuFlyout {
+                x: 0;
+                y: 0;
+                items: BiblesModel.add-menu;
+                label: BiblesModel.add-text;
+                window-width: toolbar.width;
+                activated(index) => {
+                    BiblesModel.add-chosen(index);
+                }
+            }
+        }
+
+        // The Bibles, as a card of rows with their actions behind “…”.
+        rows-card := Rectangle {
+            vertical-stretch: 1;
+            min-height: 160px;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            background: FluentTheme.control;
+            clip: true;
+            accessible-role: list;
+            accessible-label: BiblesModel.table-label;
+
+            if BiblesModel.rows.length == 0: Text {
+                text: BiblesModel.empty-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    for row[index] in BiblesModel.rows: Rectangle {
+                        height: 52px;
+                        background: row-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: row.cells[1] + ", " + row.cells[0];
+
+                        if index > 0: Rectangle {
+                            x: 12px;
+                            y: 0;
+                            width: parent.width - 24px;
+                            height: 1px;
+                            background: FluentTheme.divider;
+                        }
+
+                        row-touch := TouchArea {
+                            double-clicked => {
+                                BiblesModel.selected = index;
+                                BiblesModel.details(index);
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 8px;
+                            spacing: 12px;
+                            Text {
+                                width: 56px;
+                                text: row.cells[1];
+                                color: FluentTheme.text;
+                                font-size: TypeScale.body;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: row.cells[0];
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: row.cells[2];
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.caption;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if row.cells[7] != "": Text {
+                                text: row.cells[7];
+                                color: FluentTheme.accent;
+                                font-size: TypeScale.body-compact;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+
+                            VerticalLayout {
+                                padding-right: FluentTheme.scroll-gutter - 8px;
+                                alignment: center;
+                                IconButton {
+                                    icon: Icons.more;
+                                    text: BiblesModel.more-text;
+                                    clicked => {
+                                        BiblesModel.selected = index;
+                                        BiblesModel.selection-changed(index);
+                                        row-menu.open-below(self.absolute-position.x - rows-card.absolute-position.x, self.absolute-position.y - rows-card.absolute-position.y + self.height);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            row-menu := MenuFlyout {
+                x: 0;
+                y: 0;
+                items: [
+                    { text: BiblesModel.default-text, enabled: root.has-choice && !BiblesModel.chosen-is-default },
+                    { text: BiblesModel.details-text, enabled: root.has-choice },
+                    { text: BiblesModel.remove-text, enabled: root.has-choice },
+                ];
+                label: BiblesModel.more-text;
+                window-width: rows-card.width;
+                activated(index) => {
+                    if index == 0 {
+                        BiblesModel.set-default(BiblesModel.selected);
+                    } else if index == 1 {
+                        BiblesModel.details(BiblesModel.selected);
+                    } else {
+                        BiblesModel.remove(BiblesModel.selected);
+                    }
+                }
+            }
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: BiblesModel.cancel-text;
+            clicked => {
+                BiblesModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: BiblesModel.ok-text;
+            primary: true;
+            clicked => {
+                BiblesModel.accepted();
+            }
+        }
+    }
+}
+
+// Adding a plugin from a file (Settings › Integrations › Add plugin…):
+// who made it, and what it can do, before it is added. An update lists
+// only what it can do that the installed version can't.
+export global PluginInstallModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    in property <image> icon;
+    // It has its own icon; otherwise a puzzle piece shows.
+    in property <bool> has-icon;
+    // Its version, author and licence; then a line such as "Not signed".
+    in property <string> details;
+    in property <string> signed-text;
+    // An update: which version it replaces.
+    in property <string> replaces;
+    in property <string> can-heading;
+    in property <[string]> permissions;
+    // An update not signed with the installed version's key.
+    in property <bool> key-changed;
+    in property <string> key-changed-text;
+    in property <string> confirm-text;
+    in property <string> cancel-text;
+    callback accepted();
+    callback cancelled();
+}
+
+export component PluginInstallDialog inherits DialogFrame {
+    label: PluginInstallModel.heading;
+    max-card-width: 460px;
+    fit: true;
+    return-accepts: true;
+    dismissed => {
+        PluginInstallModel.cancelled();
+    }
+    accepted => {
+        PluginInstallModel.accepted();
+    }
+
+    HorizontalLayout {
+        padding: 24px;
+        padding-bottom: 0;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: PluginInstallModel.has-icon ? PluginInstallModel.icon : Icons.puzzle;
+                colorize: FluentTheme.accent;
+                width: 28px;
+                height: 28px;
+                accessible-role: none;
+            }
+        }
+
+        Text {
+            text: PluginInstallModel.heading;
+            color: FluentTheme.text;
+            font-size: TypeScale.title;
+            font-weight: 600;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+
+    DialogBody {
+        spacing: 4px;
+        Text {
+            text: PluginInstallModel.details;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+        }
+
+        if PluginInstallModel.replaces != "": Text {
+            text: PluginInstallModel.replaces;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            padding-top: 2px;
+            padding-bottom: 10px;
+            spacing: 6px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    source: Icons.shield;
+                    colorize: FluentTheme.text-muted;
+                    width: 14px;
+                    height: 14px;
+                    accessible-role: none;
+                }
+            }
+
+            Text {
+                text: PluginInstallModel.signed-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+        }
+
+        if PluginInstallModel.permissions.length > 0: Text {
+            text: PluginInstallModel.can-heading;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            font-weight: 600;
+        }
+
+        for permission in PluginInstallModel.permissions: Text {
+            text: "•  " + permission;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            wrap: word-wrap;
+        }
+
+        if PluginInstallModel.key-changed: InfoBar {
+            severity: InfoSeverity.warning;
+            text: PluginInstallModel.key-changed-text;
+        }
+    }
+
+    DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: PluginInstallModel.cancel-text;
+            clicked => {
+                PluginInstallModel.cancelled();
+            }
+        }
+
+        DialogButton {
+            text: PluginInstallModel.confirm-text;
+            primary: true;
+            clicked => {
+                PluginInstallModel.accepted();
+            }
+        }
+    }
+}

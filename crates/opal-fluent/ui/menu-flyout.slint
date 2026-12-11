@@ -1,0 +1,277 @@
+// A menu drawn by the app rather than the system (Fluent's MenuFlyout),
+// for menus that must open in an exact place, such as upwards from a
+// status bar with its bottom edge just above it.
+//
+// Put it at the window's top-left corner (x 0, y 0), so the places given
+// to `open-above` are the window's own, and call `open-above` with the
+// left edge of what opened it and the top of the bar it sits in. The menu
+// lines its left edge up with the opener's, moving left only to stay
+// inside the window, and its bottom edge sits `gap` above `bottom`.
+// `open-below` opens it downwards instead, its top edge `gap` below `top`
+// (the opener's bottom edge), for a button's menu; the places are then
+// the flyout's own, so put it where the opener's row starts.
+//
+// Up and Down move through the items (skipping separators and items that
+// are off), Home and End go to the first and last, Return or Space chooses
+// and Escape closes. A click beside it closes it. It fades in and grows a
+// little from its bottom-left corner, out of what opened it; it closes at
+// once, and with `Motion.reduce` it only fades. A menu taller than the
+// room above (or below) its opener scrolls, starting at the end nearest
+// the opener, and the highlighted item is kept in view.
+
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+
+// One line of a menu. `separator` draws a line instead (its other fields
+// are ignored), and `heading` names the items under it, in small muted
+// words, and can't be chosen. `checked` shows a tick (for a choice among
+// several, or a switch); `enabled: false` greys it and it can't be chosen.
+// `tooltip`, when not empty, shows on hover: the whole of words the menu
+// may cut short, or why an item is off.
+export struct MenuFlyoutItem {
+    text: string,
+    checked: bool,
+    enabled: bool,
+    separator: bool,
+    heading: bool,
+    tooltip: string,
+}
+
+export component MenuFlyout inherits Rectangle {
+    in property <[MenuFlyoutItem]> items;
+    // What the menu is, for screen readers.
+    in property <string> label;
+    // Room for ticks at the start of each line: on when any item can be
+    // ticked, so the words line up whether ticked or not.
+    in property <bool> checks;
+    // How wide and tall the window is, so the menu stays inside it.
+    in property <length> window-width;
+    in property <length> window-height;
+    // Space between the menu's bottom edge and `bottom`.
+    in property <length> gap: 4px;
+    callback activated(index: int);
+    out property <bool> is-open: popup.is-open;
+
+    property <length> opener-x;
+    property <length> bottom;
+    property <int> highlight: -1;
+    property <length> row-height: 32px;
+    property <length> separator-height: 9px;
+    property <bool> entered;
+    property <bool> below;
+
+    width: 0;
+    height: 0;
+
+    // Opens the menu above `bottom` (the top of the bar its opener sits
+    // in), its left edge at `left` (the opener's left edge).
+    public function open-above(left: length, bottom: length) {
+        root.opener-x = left;
+        root.bottom = bottom;
+        root.below = false;
+        root.highlight = -1;
+        root.entered = false;
+        popup.show();
+    }
+
+    // Opens the menu below `top` (the opener's bottom edge), its left edge
+    // at `left` (the opener's left edge).
+    public function open-below(left: length, top: length) {
+        root.opener-x = left;
+        root.bottom = top;
+        root.below = true;
+        root.highlight = -1;
+        root.entered = false;
+        popup.show();
+    }
+
+    public function close() {
+        popup.close();
+    }
+
+    function choosable(i: int) -> bool {
+        i >= 0 && i < root.items.length && !root.items[i].separator && !root.items[i].heading && root.items[i].enabled
+    }
+
+    // The next item that can be chosen after `from`, going `step` (1 or
+    // -1), looking past up to three that can't (Slint functions have no
+    // loops); `from` itself when there is none.
+    function next(from: int, step: int) -> int {
+        if root.choosable(from + step) {
+            return from + step;
+        }
+        if root.choosable(from + 2 * step) {
+            return from + 2 * step;
+        }
+        if root.choosable(from + 3 * step) {
+            return from + 3 * step;
+        }
+        if root.choosable(from + 4 * step) {
+            return from + 4 * step;
+        }
+        from
+    }
+
+    function choose(index: int) {
+        if root.choosable(index) {
+            popup.close();
+            root.activated(index);
+        }
+    }
+
+    popup := PopupWindow {
+        property <length> card-width: clamp(column.preferred-width, 160px, 400px);
+        // The room between the opener and the window's far edge.
+        property <length> room: root.below ? (root.window-height > 0 ? root.window-height - root.bottom - root.gap - 4px : column.preferred-height) : root.bottom - root.gap - 4px;
+        property <length> card-height: min(column.preferred-height, max(root.row-height + 10px, self.room));
+        width: self.card-width;
+        height: self.card-height;
+        x: max(4px, min(root.opener-x, root.window-width - self.card-width - 4px));
+        y: root.below ? root.bottom + root.gap : max(4px, root.bottom - root.gap - self.card-height);
+        close-policy: close-on-click-outside;
+
+        card := Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: FluentTheme.card-shadow-near;
+            accessible-role: list;
+            accessible-label: root.label;
+
+            opacity: root.entered ? 1 : 0;
+            animate opacity { duration: Motion.fast; easing: cubic-bezier(0, 0, 0, 1); }
+            // Out of what opened it, at the corner nearest it.
+            transform-origin: { x: 0, y: root.below ? 0 : self.height };
+            transform-scale: root.entered || Motion.reduce ? 1 : 0.96;
+            animate transform-scale { duration: Motion.fast; easing: cubic-bezier(0, 0, 0, 1); }
+
+            keys := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        popup.close();
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow {
+                        root.highlight = root.next(root.highlight, 1);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        root.highlight = root.highlight < 0 ? root.next(root.items.length, -1) : root.next(root.highlight, -1);
+                        return accept;
+                    }
+                    if event.text == Key.Home {
+                        root.highlight = root.next(-1, 1);
+                        return accept;
+                    }
+                    if event.text == Key.End {
+                        root.highlight = root.next(root.items.length, -1);
+                        return accept;
+                    }
+                    if event.text == Key.Return || event.text == " " {
+                        root.choose(root.highlight);
+                        return accept;
+                    }
+                    reject
+                }
+                init => {
+                    self.focus();
+                    root.entered = true;
+                }
+
+                scroller := Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: column.preferred-height;
+                    // A menu that opens upwards starts at its end, the part
+                    // nearest what opened it.
+                    init => {
+                        if !root.below {
+                            self.content-y = min(0, self.height - column.preferred-height);
+                        }
+                    }
+
+                    column := VerticalLayout {
+                        width: parent.width;
+                        padding: 4px;
+                        for item[index] in root.items: Rectangle {
+                            property <bool> choosable: !item.separator && !item.heading && item.enabled;
+                            // The highlighted item scrolls into view.
+                            property <bool> lit: index == root.highlight;
+                            changed lit => {
+                                if self.lit {
+                                    if self.y + scroller.content-y < 0 {
+                                        scroller.content-y = -self.y;
+                                    } else if self.y + self.height + scroller.content-y > scroller.height {
+                                        scroller.content-y = scroller.height - self.y - self.height;
+                                    }
+                                }
+                            }
+                            height: item.separator ? root.separator-height : item.heading ? 28px : root.row-height;
+                            // As wide as its words, so the menu fits the widest.
+                            preferred-width: item.separator ? 0 : words.preferred-width + 12px + 16px + (root.checks && !item.heading ? 24px : 0);
+                            border-radius: FluentTheme.control-radius;
+                            background: self.choosable && (index == root.highlight || touch.has-hover) ? FluentTheme.tab-hover : transparent;
+                            accessible-role: list-item;
+                            accessible-label: item.text;
+                            accessible-description: item.tooltip;
+                            accessible-item-selected: item.checked;
+                            accessible-enabled: item.enabled;
+                            accessible-action-default => {
+                                root.choose(index);
+                            }
+
+                            if item.separator: Rectangle {
+                                x: -4px;
+                                width: parent.width + 8px;
+                                height: 1px;
+                                background: FluentTheme.divider;
+                            }
+
+                            if root.checks && item.checked: Image {
+                                x: 12px;
+                                width: 16px;
+                                height: 16px;
+                                source: FluentIcons.checkmark;
+                                colorize: item.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                                accessible-role: none;
+                            }
+
+                            words := Text {
+                                x: 12px + (root.checks && !item.heading ? 24px : 0);
+                                width: parent.width - self.x - 16px;
+                                visible: !item.separator;
+                                text: item.text;
+                                color: item.heading ? FluentTheme.text-muted : item.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                                font-size: item.heading ? TypeScale.caption : TypeScale.body-compact;
+                                font-weight: item.heading ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+
+                            touch := TouchArea {
+                                enabled: parent.choosable || item.tooltip != "";
+                                moved => {
+                                    if parent.choosable {
+                                        root.highlight = index;
+                                    }
+                                }
+                                clicked => {
+                                    root.choose(index);
+                                }
+                            }
+
+                            if item.tooltip != "": Tooltip {
+                                text: @markdown("\{item.tooltip}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "cargo-opal-plugin"
+description = "Make Opal Presenter plugins: cargo opal-plugin new, build, pack, keygen and sign."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+minisign.workspace = true
+opal-plugins.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+opal-plugins.workspace = true

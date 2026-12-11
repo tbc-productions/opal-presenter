@@ -1,0 +1,158 @@
+// Fluent (WinUI 3) colours, type sizes and timings, shared by every
+// control in this library and by the apps that use it.
+
+import { Palette } from "std-widgets.slint";
+
+export global FluentTheme {
+    // Fluent (WinUI 3) colours, so custom controls match Slint's Fluent
+    // widgets beside them.
+    // An app that asks to follow the computer again sets the scheme to
+    // `unknown`; Slint's widgets then follow the computer, but only they
+    // can see its scheme, so read it from the background they chose.
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark
+        || (Palette.color-scheme == ColorScheme.unknown && Palette.background == #1c1c1c);
+    // Whether the system draws a backdrop material (Mica, on Windows 11)
+    // behind the window: the app sets it, and the window's own chrome
+    // (`backdrop-gap`, `backdrop-strip`) is then left clear for it to show.
+    in property <bool> backdrop: false;
+    // Between panels.
+    out property <brush> gap: dark ? #1a1a1a : #e8e8e8;
+    // A panel's surface.
+    out property <brush> panel: dark ? #272727 : #fbfbfb;
+    // A flyout over the panels, such as a help tip: a step lighter in dark.
+    out property <brush> flyout: dark ? #2c2c2c : #fcfcfc;
+    // The rail, the status bar and tab strips.
+    out property <brush> strip: dark ? #202020 : #f3f3f3;
+    // The window's background and its chrome (a rail or status bar): the
+    // gap and strip colours, or clear over a backdrop.
+    out property <brush> backdrop-gap: backdrop ? transparent : gap;
+    out property <brush> backdrop-strip: backdrop ? transparent : strip;
+    // A control at rest, hovered (also any subtle hover) and pressed.
+    out property <brush> control: dark ? #ffffff0f : #ffffffb3;
+    out property <brush> tab-hover: dark ? #ffffff0f : #0000000a;
+    out property <brush> pressed: dark ? #ffffff0a : #00000005;
+    // Lines between table columns and around tables, and every other row.
+    out property <brush> divider: dark ? #ffffff14 : #00000014;
+    out property <brush> zebra: dark ? #ffffff05 : #00000005;
+    out property <brush> text: dark ? #ffffff : #000000e6;
+    out property <brush> text-muted: dark ? #ffffffc9 : #00000099;
+    // Tertiary text only: disabled controls and an empty value standing in
+    // a field ("No logo yet"), 4.5:1 or more on panels in both themes.
+    // Labels, hints and empty states use `text-muted`.
+    out property <brush> text-faint: dark ? #ffffff8a : #0000008f;
+    // The system's accent colour (Fluent's blue by default), and text on it.
+    out property <brush> accent: Palette.accent-background;
+    out property <brush> on-accent: Palette.accent-foreground;
+    // The selected row or slide.
+    out property <brush> selected: dark ? #60cdff26 : #005fb81f;
+    out property <brush> drop-fill: dark ? #60cdff38 : #005fb82e;
+    out property <brush> ghost: dark ? #2c2c2cee : #ffffffee;
+    // Status, in WinUI's system colours: something failed, needs care or
+    // went well. Text and icons use the colour; banners and toasts the fill.
+    out property <color> critical: dark ? #ff99a4 : #c42b1c;
+    out property <color> critical-fill: dark ? #442726 : #fde7e9;
+    out property <color> caution: dark ? #fce100 : #9d5d00;
+    out property <color> caution-fill: dark ? #433519 : #fff4ce;
+    out property <color> success: dark ? #6ccb5f : #0f7b0f;
+    out property <color> success-fill: dark ? #393d1b : #dff6dd;
+    // An info bar's edge: its severity's colour, faint, so the bar reads
+    // as a shape on any panel. Information has a neutral fill and edge,
+    // with its icon in the accent, as Fluent's informational InfoBar.
+    out property <color> critical-stroke: dark ? #ff99a44d : #c42b1c40;
+    out property <color> caution-stroke: dark ? #fce1004d : #9d5d0040;
+    out property <color> success-stroke: dark ? #6ccb5f4d : #0f7b0f40;
+    out property <color> info-fill: dark ? #ffffff0b : #0000000a;
+    out property <color> info-stroke: dark ? #ffffff1a : #00000014;
+    // The dimmed window behind a dialog, and the palette's lighter one (the
+    // Live monitor stays readable behind it).
+    out property <color> smoke: #0000004d;
+    out property <color> smoke-light: #00000026;
+    // A dialog's card: its edge and its two shadows (far and near).
+    out property <color> card-stroke: dark ? #ffffff1a : #0000000f;
+    out property <color> card-shadow-far: dark ? #0000005e : #0000002f;
+    out property <color> card-shadow-near: dark ? #0000005e : #00000026;
+    // The keyboard focus ring: a strong outer line and a thin inner one in
+    // the opposite colour, so it shows on any fill (see FocusRing).
+    out property <color> focus-outer: dark ? #ffffff : #000000e6;
+    out property <color> focus-inner: dark ? #000000b3 : #ffffff;
+    // Panels and dialogs; controls.
+    out property <length> radius: 8px;
+    out property <length> control-radius: 4px;
+    // Room a scrolling list leaves at its right for the scroll bar, which
+    // floats over what it scrolls: buttons at the end of a row stay clear
+    // of it, so they can always be clicked.
+    out property <length> scroll-gutter: 14px;
+}
+
+// The four text sizes. Nothing else uses another size, and no text is
+// smaller than 13px (pictures of content aside); weight and colour carry
+// the rest of the hierarchy. Fluent's type ramp, without its 12px caption,
+// so everything reads at a glance.
+export global TypeScale {
+    // The interface's font: empty for the system's own (SF Pro on macOS,
+    // the desktop's font on Linux). The app names Segoe UI Variable on
+    // Windows, Fluent's font, which Slint wouldn't pick by itself; where
+    // it isn't installed, Slint falls back to the system's.
+    in property <string> family;
+    // Column headers, hints, badges and the status bar: the smallest text,
+    // the same size as dense rows and set apart by colour.
+    out property <length> caption: 13px;
+    // Dense rows: tabs, toolbars, list details, dialog body text.
+    out property <length> body-compact: 13px;
+    // Body text, list titles and the labels beside or above a
+    // field (in `text-muted`).
+    out property <length> body: 14px;
+    // Section headings in dialogs and panels (semibold).
+    out property <length> subtitle: 16px;
+    // Dialog and page titles (semibold).
+    out property <length> title: 20px;
+}
+
+// Motion, in the Fluent (WinUI 3) timings. The app sets `reduce` from the
+// system's setting (and while taking a screenshot). Movement is
+// skipped when it is set; colour and opacity fades stay, shorter.
+//
+// Only pointer feedback and things that explain where something came from
+// move: press, hover, the selection pills and tab underline, dialogs
+// opening, toasts and the highlight on a newly added row. Keyboard
+// selection, live content and scrolling never animate, and nothing waits
+// for an animation.
+//
+// Curves (Slint takes no easing values from a global, so these are
+// written where they are used):
+//   entering, or settling into a new state: cubic-bezier(0, 0, 0, 1)
+//   an indicator travelling between places:  spring(0)  (no bounce)
+//   colour and opacity fades:                ease
+export global Motion {
+    in property <bool> reduce;
+    out property <bool> move: !reduce;
+    out property <duration> faster: 83ms;
+    out property <duration> fast: 167ms;
+    out property <duration> normal: 250ms;
+    out property <duration> fade: reduce ? 83ms : 167ms;
+    // Hover fills fade in this long, on buttons, tabs and links (not on
+    // list rows, which change instantly).
+    out property <duration> hover: 150ms;
+    // A button shrinks to `press-scale` in `faster` and springs back in
+    // `fast`.
+    out property <float> press-scale: 0.96;
+    // An indicator's travel (tab underline, selection pill): none when
+    // motion is reduced.
+    out property <duration> travel: reduce ? 0ms : 250ms;
+    // A dialog's card fading and growing in; its scrim fades in `fast`.
+    out property <duration> dialog: reduce ? 83ms : 200ms;
+    // The toast rising in and fading out.
+    out property <duration> toast-in: reduce ? 83ms : 200ms;
+    out property <duration> toast-out: reduce ? 83ms : 120ms;
+    // A newly added row: lit at once, held, then faded.
+    out property <duration> highlight-hold: 150ms;
+    out property <duration> highlight-fade: 450ms;
+    // How long a right-click's row is drawn chosen before its menu opens
+    // (a menu the system draws holds the window still). Screenshots of a
+    // right-click make it long, to catch the row before the menu.
+    in property <duration> menu-delay: 30ms;
+    // A preview on hover (a style, a theme, a transition) starts only once
+    // the pointer, or the keyboard's focus, has rested on one choice this
+    // long. Leaving puts back what was there at once; choosing never waits.
+    out property <duration> preview-wait: 300ms;
+}

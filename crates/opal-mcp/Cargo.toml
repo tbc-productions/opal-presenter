@@ -1,0 +1,38 @@
+[package]
+name = "opal-mcp"
+description = "MCP server exposing every Opal command, with scoped tokens."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+opal-api.workspace = true
+opal-core.workspace = true
+opal-i18n.workspace = true
+axum.workspace = true
+base64.workspace = true
+opal-dirs.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "net", "macros", "fs"] }
+
+[dev-dependencies]
+opal-output = { path = "../opal-output" }
+opal-render.workspace = true
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "net", "macros"] }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

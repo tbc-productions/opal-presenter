@@ -1,0 +1,74 @@
+/// Opal's plugin interface, version 1.0.
+///
+/// A plugin is a WebAssembly component of the `plugin` world: Opal offers
+/// `host`, and the plugin offers `guest`. JSON goes across as text.
+package opal:plugin@1.0.0;
+
+/// What Opal offers a plugin.
+interface host {
+    /// Runs an Opal command or query by its id (such as `live.next_slide`
+    /// or `service.state`) with its arguments as a JSON object. Returns the
+    /// answer as JSON (`null` for a command that answers nothing), or what
+    /// went wrong. The plugin's scope caps what it may run, and it can't
+    /// run `plugin.*` commands.
+    run: func(id: string, args: string) -> result<string, string>;
+
+    /// The plugin's settings, as a JSON object (defaults filled in).
+    settings: func() -> string;
+
+    /// A value the plugin kept with `set-state`, as JSON.
+    get-state: func(key: string) -> option<string>;
+
+    /// Keeps a JSON value under `key`, or forgets it (`none`). State is
+    /// kept between runs, and goes when the plugin is removed.
+    set-state: func(key: string, value: option<string>);
+
+    /// An HTTPS request.
+    record request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    /// An HTTPS response.
+    record response {
+        status: u16,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    /// Sends an HTTPS request to a host the plugin's manifest lists under
+    /// `permissions.network`. Others are refused.
+    fetch: func(request: request) -> result<response, string>;
+
+    /// How much a log line matters.
+    enum level { debug, info, warning, error }
+
+    /// Writes a line to the plugin's log.
+    log: func(level: level, text: string);
+
+    /// Shows a short message in Opal's window; `problem` shows it as one.
+    notify: func(text: string, problem: bool);
+}
+
+/// What a plugin offers Opal.
+interface guest {
+    /// Called once, when the plugin starts.
+    init: func() -> result<_, string>;
+
+    /// Runs one of the plugin's commands (by its full id) with its
+    /// arguments as a JSON object. Returns what went wrong, if anything, in
+    /// words for the person using Opal.
+    run-command: func(command: string, args: string) -> result<_, string>;
+
+    /// An event the plugin asked for in `contributes.events`, by its API
+    /// name, with the event as JSON.
+    on-event: func(name: string, event: string);
+}
+
+/// A plugin.
+world plugin {
+    import host;
+    export guest;
+}

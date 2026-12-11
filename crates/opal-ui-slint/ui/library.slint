@@ -1,0 +1,2786 @@
+// The library's tabs: Songs, Presentations, Media, Themes and Loops. Each is a dock
+// panel showing one table of items (the Bible tab is its own panel).
+//
+// A tab is a row of controls (New, the search box, then the rest) over a
+// table. The table's header sorts (click) and chooses its columns
+// (right-click, or "Columns"). Media and Presentations have a column of
+// folders beside the table, in a split whose divider is remembered: the
+// folders, the types Media shows, tags, favourites and saved filters;
+// items drag onto a folder to move there. Actions on an item are on the
+// item: a double-click or
+// Return edits it, and its ⋯ button (or a right-click) has the rest. The
+// library's name and anything wrong with it are one quiet line at the
+// bottom.
+//
+// Rust fills `LibraryModel` from the core's queries and events; every
+// action runs a command on the command bus. Tabs are numbered as in
+// `opal_api::LibraryTab::ALL`: songs 0, presentations 1, media 2, themes 3,
+// loops 4.
+
+import { Icons, MenuIcons } from "icons.slint";
+import { Button, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
+import { EditorSplits } from "splits.slint";
+import { ActionCard, ActionRow, EmptyState, FocusRing, IconButton, InfoBar, InfoBarText, InfoSeverity, Link, ProblemMark, SplitView, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { KindColours, OpalColours } from "theme.slint";
+import { DragModel } from "drag.slint";
+import { Thumbnail } from "thumbnail.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// A presentation file being added: its name, what is happening to it
+// ("Slide 4 of 20"), how far it has got (0 to 1, or -1 while not known),
+// and once it has failed, why.
+export struct ImportRow {
+    job: int,
+    name: string,
+    status: string,
+    progress: float,
+    waiting: bool,
+    finished: bool,
+    error: string,
+}
+
+// One of a loop's items, shown under the loop in the Loops tab: its
+// title, its kind (an icon index and colour, see `Icons.kind`, and its
+// name), and its time on screen; `missing` when the library no longer has
+// it.
+export struct LibraryChild {
+    title: string,
+    kind: int,
+    kind-text: string,
+    time: string,
+    missing: bool,
+}
+
+export struct LibraryRow {
+    id: string,
+    title: string,
+    // The values of the columns after the title, in order.
+    cells: [string],
+    // Where the search matched, if not in the title: the whole line, and
+    // it in three parts, the first match apart to be marked. Shown on a
+    // line of its own under the row.
+    snippet: string,
+    snippet-before: string,
+    snippet-match: string,
+    snippet-after: string,
+    // How many rows before this one have that line, and how many loop
+    // items show under the rows before it, for finding where it is.
+    lines-before: int,
+    children-before: int,
+    // The Loops tab: a loop shows its items under it while expanded.
+    expandable: bool,
+    expanded: bool,
+    children: [LibraryChild],
+    // A quiet note after the title, such as Read-only. Empty for none.
+    note: string,
+    // What is wrong with it and what to do, for the mark after its title
+    // (a line each), and whether any of it is an error rather than a
+    // warning. Empty for nothing wrong.
+    problem: string,
+    problem-error: bool,
+    // Whether it can go live (songs, slides and countdowns that can be read).
+    live: bool,
+    favourite: bool,
+    // What it is, for its menu: "song", "slides", "countdown", "web",
+    // "presentation", "picture", "video", "audio", "camera", "theme" or
+    // "style".
+    kind: string,
+    // A theme's look: the first slide of a sample song drawn with it at
+    // 16:9 by the renderer. Empty until drawn.
+    thumbnail: image,
+    // A theme that is the library's default: "Everything", "Songs and
+    // slides" or "Bible passages"; empty otherwise.
+    badge: string,
+    // It is the default theme for songs and slides, or for Bible
+    // passages.
+    for-songs: bool,
+    for-bibles: bool,
+    // For a presentation, its file: "pdf", "powerpoint", "keynote" or
+    // "impress". Empty for anything else.
+    file-type: string,
+    // Media and Presentations: a picture, video or presentation file,
+    // whose thumbnail (in `thumbnail`) shows at the start of its row.
+    // Empty until it arrives; `no-picture` when there is none (a missing
+    // or unreadable file), when its icon shows instead.
+    pictured: bool,
+    no-picture: bool,
+    // One of several items chosen together (with Shift or Command/Ctrl).
+    chosen: bool,
+}
+
+// A column the table shows.
+export struct LibraryColumn {
+    title: string,
+    // Its share of the table's width; the shares add up to 1.
+    share: float,
+    // The shares of the columns after the title, up to and including this
+    // one (0 for the title), for giving the title back the room of columns
+    // a narrow table leaves out.
+    through: float,
+    // 0 unsorted, 1 ascending, 2 descending.
+    sort: int,
+}
+
+// A column that can be shown, for the columns menu.
+export struct LibraryColumnChoice {
+    title: string,
+    shown: bool,
+    // The title, which is always shown.
+    fixed: bool,
+}
+
+// A type in the Media tab's sidebar: chosen (`on`) or not, and how many
+// items are of it. None chosen shows every type.
+export struct LibraryToggle {
+    title: string,
+    on: bool,
+    count: string,
+}
+
+// Something the New menu makes: its kind ("song") and its words.
+export struct LibraryNew {
+    kind: string,
+    title: string,
+}
+
+// A folder in the sidebar: its name, how deep it is, and how many items it
+// holds. In the tree, a folder holding others opens and closes, and one in
+// a closed folder is not shown.
+export struct LibraryFolder {
+    path: string,
+    name: string,
+    depth: int,
+    count: string,
+    selected: bool,
+    parent: bool,
+    open: bool,
+    shown: bool,
+}
+
+// A tag in the sidebar, which filters the table while it is on.
+export struct LibraryTag {
+    name: string,
+    count: string,
+    on: bool,
+    // Not shown while the sidebar shows only the most used tags, or the
+    // filter leaves it out.
+    shown: bool,
+}
+
+// A saved filter in the sidebar; `on` while the table shows just what it
+// saved.
+export struct LibrarySaved {
+    name: string,
+    on: bool,
+}
+
+// What the table is filtered by, as a chip with a way to remove it:
+// "folder" or "tag".
+export struct LibraryChip {
+    label: string,
+    kind: string,
+}
+
+// A custom field to filter by: a list of choices (the first is "Any"), or
+// a value to type.
+export struct LibraryFilter {
+    label: string,
+    choices: [string],
+    selected: int,
+    value: string,
+}
+
+// What one tab shows.
+export struct LibraryTabState {
+    rows: [LibraryRow],
+    columns: [LibraryColumn],
+    column-choices: [LibraryColumnChoice],
+    toggles: [LibraryToggle],
+    new-items: [LibraryNew],
+    favourites: bool,
+    filters: [LibraryFilter],
+    // "Filters" or "Filters (2)".
+    filters-text: string,
+    filters-on: bool,
+    count-text: string,
+    // Shown instead of the table when it is empty.
+    empty-text: string,
+    search-placeholder: string,
+    // Media and Presentations: the sidebar's folders (after "All media"),
+    // tags and saved filters, and what the table is filtered by.
+    folder-tab: bool,
+    all-text: string,
+    all-count: string,
+    all-selected: bool,
+    folders: [LibraryFolder],
+    tags: [LibraryTag],
+    // "Show all 37 tags" or "Show fewer tags"; empty with few tags.
+    more-tags-text: string,
+    // With every tag shown and many of them: a field to narrow them.
+    tag-filter: string,
+    tag-filter-shown: bool,
+    saved: [LibrarySaved],
+    chips: [LibraryChip],
+    // Something is chosen that can be saved as a filter.
+    can-save: bool,
+    // "Move to folder"'s first choice: "No folder".
+    top-text: string,
+    // Media and Presentations: they can show a grid of thumbnails, and
+    // whether they do.
+    has-grid: bool,
+    grid: bool,
+}
+
+export global LibraryModel {
+    // Menu lines (Rust): new items chosen as `id` and their kind;
+    // columns, ticked when shown; folders, indented by depth; the last
+    // two chosen as `id` and their place.
+    pure callback new-lines(list: [LibraryNew], level: int, id: string) -> [MenuChoice];
+    pure callback column-lines(list: [LibraryColumnChoice], level: int, id: string) -> [MenuChoice];
+    pure callback folder-lines(list: [LibraryFolder], level: int, id: string) -> [MenuChoice];
+    // Whether a library is open, and its name.
+    in property <bool> open;
+    in property <string> name;
+
+    in property <[LibraryTabState]> tabs: [{}, {}, {}, {}, {}];
+    // Each tab's selected row, or -1.
+    in property <[int]> selected: [-1, -1, -1, -1, -1];
+    // How many items each tab has chosen (more than one with Shift or
+    // Command/Ctrl).
+    in property <[int]> chosen-counts: [0, 0, 0, 0, 0];
+
+    // Presentation files being added, oldest first, and stopping one
+    // (or dismissing one that has finished).
+    in property <[ImportRow]> imports;
+    in property <string> imports-heading;
+    in property <string> cancel-import-text;
+    in property <string> cancel-all-imports-text;
+    in property <string> dismiss-import-text;
+    callback cancel-import(int);
+    callback cancel-all-imports();
+    callback dismiss-import(int);
+    // Imports from files and other apps (File › Import) running, shown on
+    // a card over the Songs panel. Stopped with cancel-import.
+    in property <[ImportRow]> library-imports;
+    in property <string> library-imports-heading;
+
+    // Problems with the library. Empty text for none.
+    in property <string> conflicts-text;
+    in property <string> unreadable-text;
+    // Opens the dialog that lists them.
+    callback open-unreadable();
+    in property <string> placeholders-text;
+
+    // Text.
+    in property <string> search-label;
+    in property <string> columns-text;
+    in property <string> favourites-text;
+    in property <string> clear-filters-text;
+    in property <string> results-label;
+    in property <string> no-library-text;
+    in property <string> open-text;
+    in property <string> create-text;
+    in property <string> review-text;
+    in property <string> show-unreadable-text;
+    in property <string> new-text;
+    in property <string> edit-text;
+    in property <string> duplicate-text;
+    in property <string> history-text;
+    in property <string> copy-to-text;
+    // The other libraries on this computer that items can be copied to.
+    in property <[string]> copy-targets;
+    in property <string> favourite-text;
+    in property <string> delete-text;
+    in property <string> go-live-text;
+    in property <string> add-to-service-text;
+    in property <string> import-pack-text;
+    // The item menu's own words: "Preview", "Delete…", the Export
+    // submenu with "Opal pack…" and "OpenLyrics…", and "Show in Finder"
+    // (or File Explorer, or folder).
+    in property <string> preview-text;
+    in property <string> delete-menu-text;
+    in property <string> export-text;
+    in property <string> export-pack-text;
+    in property <string> export-openlyrics-text;
+    in property <string> export-slides-text;
+    in property <string> show-in-folder-text;
+    // Themes: Rename…, Use for ▸ (songs and slides, Bible passages,
+    // everything), and the New menu's starter themes.
+    in property <string> rename-text;
+    // The text box's name while renaming, for screen readers.
+    in property <string> rename-label;
+    in property <string> use-for-text;
+    in property <string> use-songs-text;
+    in property <string> use-bibles-text;
+    in property <string> use-everything-text;
+    in property <string> starters-text;
+    in property <[LibraryNew]> starters;
+    // "Convert to PDF" and "Set up slide show…", for
+    // presentations.
+    in property <string> convert-pdf-text;
+    in property <string> set-up-show-text;
+    // Whether PowerPoint is here to open its slide show settings.
+    in property <bool> powerpoint-here;
+    in property <string> actions-label;
+    // "Sorted up", for screen readers.
+    in property <string> ascending-label;
+    in property <string> descending-label;
+    // The folders column: its type toggles' heading, and its divider's
+    // name for screen readers.
+    in property <string> types-label;
+    in property <string> folders-width-label;
+    in property <string> folders-label;
+    in property <string> tags-label;
+    in property <string> saved-label;
+    in property <string> new-folder-text;
+    in property <string> rename-folder-text;
+    in property <string> delete-folder-text;
+    in property <string> move-to-folder-text;
+    in property <string> tags-text;
+    in property <string> save-filter-text;
+    in property <string> delete-saved-text;
+    // "Remove", before a chip's label, for screen readers.
+    in property <string> remove-chip-label;
+    // The folder tree's open and close buttons, and the tag filter's
+    // placeholder.
+    in property <string> open-folder-text;
+    in property <string> close-folder-text;
+    in property <string> tag-filter-text;
+
+    callback search-edited(tab: int, query: string);
+    // Goes up by one to put `query-text` in tab `query-tab`'s search box
+    // (a saved filter chosen).
+    in property <int> query-requests;
+    in property <int> query-tab;
+    in property <string> query-text;
+    // Search as each letter is typed; when false, Return searches.
+    in property <bool> search-as-you-type: true;
+    // The header of column `column` (counting the title as 0) was clicked.
+    callback sort-by(tab: int, column: int);
+    // Column choice `choice` was shown or hidden.
+    callback column-toggled(tab: int, choice: int);
+    // A type chosen in the sidebar: alone, or with Command/Ctrl added or
+    // taken away (`add`).
+    callback toggle-chosen(tab: int, toggle: int, add: bool);
+    callback favourites-toggled(tab: int, on: bool);
+    // Marks the selected item as a favourite, or not.
+    callback set-favourite(tab: int, on: bool);
+    callback filter-chosen(tab: int, filter: int, choice: int);
+    callback filter-edited(tab: int, filter: int, value: string);
+    callback clear-filters(tab: int);
+    // The selection moved to row `index`.
+    callback select(tab: int, index: int);
+    // Choosing with Shift (`extend`: every row from the last one chosen
+    // alone) or Command/Ctrl (`toggle`: adds the row or takes it out).
+    callback choose(tab: int, index: int, extend: bool, toggle: bool);
+    // A row (or tile) that pictures its item has come into view: its
+    // thumbnail is wanted.
+    callback thumbnail-wanted(tab: int, index: int);
+    // Shows a tab as a list or a grid (`library.set_view`).
+    callback set-grid(tab: int, grid: bool);
+    in property <string> grid-text;
+    in property <string> list-text;
+    // Row `index` was double-clicked or Return was pressed on it.
+    callback activate(tab: int, index: int);
+    // "song", "slides", "countdown" or "style".
+    callback new-item(kind: string);
+    // These act on the tab's selected item.
+    callback edit(tab: int);
+    callback duplicate(tab: int);
+    callback show-history(tab: int);
+    callback copy-to(tab: int, target: int);
+    callback delete(tab: int);
+    // A key typed in tab `tab`'s table, as Slint reports it: the row whose
+    // title starts with what was typed, or -1 when it isn't for finding.
+    pure callback typed(tab: int, text: string, control: bool, alt: bool, shift: bool, meta: bool) -> int;
+    // A key pressed in tab `tab`'s table: whether it was Select all
+    // (Command/Ctrl+A), which the table took.
+    pure callback list-key(tab: int, text: string, control: bool, alt: bool, shift: bool, meta: bool) -> bool;
+    callback go-live(tab: int);
+    callback preview(tab: int);
+    callback add-to-service(tab: int);
+    // Add to loop ›: a new library loop of tab `tab`'s chosen items, or
+    // them added to the library's loop `index` (of `loops`), open in the
+    // editor.
+    in property <string> new-loop-from-text;
+    in property <string> add-to-loop-text;
+    in property <[string]> loops;
+    callback new-loop-from(tab: int);
+    // The Loops tab: shows or hides row `index`'s items, and opens item
+    // `child` of it in its own editor.
+    callback toggle-loop(tab: int, index: int);
+    callback open-loop-child(tab: int, index: int, child: int);
+    in property <string> expand-label;
+    callback add-to-library-loop(tab: int, index: int);
+    callback export-pack(tab: int);
+    callback export-openlyrics(tab: int);
+    callback export-slides(tab: int);
+    callback show-in-folder(tab: int);
+    // Starts renaming the selected item in place: its title becomes a
+    // text box (the item menu's Rename, or F2).
+    callback rename(tab: int);
+    // The row being renamed, and its tab; -1 for none.
+    in-out property <int> renaming: -1;
+    in-out property <int> renaming-tab: -1;
+    // Renaming row `index` finished: Return or clicking away keeps `title`
+    // (empty or unchanged keeps the old one).
+    callback renamed(tab: int, index: int, title: string);
+    // Asks tab `focus-tab`'s table to take the keyboard back (after
+    // renaming).
+    in-out property <int> focus-requests;
+    in-out property <int> focus-tab: -1;
+    // The tab whose table has the keyboard, or -1: Edit › Select all
+    // chooses its rows.
+    in-out property <int> keys-tab: -1;
+    // 0 songs and slides, 1 Bible passages, 2 everything.
+    callback use-theme(tab: int, use: int);
+    callback convert-to-pdf(tab: int);
+    callback set-up-show(tab: int);
+    // Goes up by one to open the item menu of tab `menu-tab`'s selected
+    // row, as from the keyboard (for checking it by screenshot).
+    in property <int> menu-requests;
+    in property <int> menu-tab;
+    // Goes up by one to open tab `menu-tab`'s Columns menu (for checking
+    // its ticks by screenshot).
+    in property <int> columns-requests;
+    // The sidebar: folder `folder` (-1 for everything) shows; a tag goes on
+    // or off; a saved filter is applied or deleted. Folder actions take the
+    // folder's place (-1 for the top).
+    callback folder-chosen(tab: int, folder: int);
+    callback new-folder(tab: int, parent: int);
+    callback rename-folder(tab: int, folder: int);
+    callback delete-folder(tab: int, folder: int);
+    callback tag-toggled(tab: int, tag: int);
+    // A folder in the tree opened or closed.
+    callback folder-opened(tab: int, folder: int, open: bool);
+    // Every tag, or only the most used.
+    callback more-tags(tab: int);
+    callback tag-filter-edited(tab: int, text: string);
+    callback saved-chosen(tab: int, saved: int);
+    callback saved-deleted(tab: int, saved: int);
+    callback save-filter(tab: int);
+    callback chip-removed(tab: int, chip: int);
+    // These act on the tab's selected item: into folder `folder` (-1 for
+    // no folder), and its tags.
+    callback move-to-folder(tab: int, folder: int);
+    callback edit-tags(tab: int);
+    callback import-pack();
+    callback review-conflicts();
+    // Each asks for a folder.
+    callback open-library();
+    callback create-library();
+}
+
+// How tall each row of the table is, so the selection can be scrolled into
+// view.
+global LibraryMetrics {
+    out property <length> row-height: 32px;
+    // The line under a row saying where the search matched.
+    out property <length> snippet-height: 18px;
+    // One of a loop's items under it.
+    out property <length> child-height: 28px;
+    // The Themes tab's rows hold a thumbnail.
+    out property <length> theme-row-height: 58px;
+    out property <length> thumbnail-width: 80px;
+    // Media and Presentations: a thumbnail as tall as a row allows, 16:9.
+    out property <length> row-thumbnail-height: 24px;
+    out property <length> row-thumbnail-width: 43px;
+    // The grid: tiles at least this wide, sharing the width; their
+    // thumbnails 16:9, with the title beneath.
+    out property <length> tile-min-width: 160px;
+    out property <length> tile-padding: 8px;
+    out property <length> tile-title-height: 20px;
+    // Room at the end of each row for its ⋯ button, then a gutter for
+    // the scroll bar, so the bar never covers the button.
+    out property <length> button-width: 24px;
+    out property <length> gutter: FluentTheme.scroll-gutter;
+    out property <length> menu-width: self.button-width + self.gutter;
+    out property <length> header-height: 26px;
+    out property <length> cell-padding: 8px;
+    // A narrow table leaves out its last columns, one by one, rather than
+    // squeezing the title below this, or a column below `column-min`.
+    out property <length> title-min: 150px;
+    out property <length> column-min: 80px;
+}
+
+// The icon for an item of `kind` that has no picture.
+global KindIcons {
+    pure public function of(kind: string) -> image {
+        if kind == "audio" {
+            return Icons.speaker;
+        }
+        if kind == "camera" {
+            return Icons.record;
+        }
+        if kind == "picture" {
+            return Icons.blank-logo;
+        }
+        if kind == "video" {
+            return Icons.media;
+        }
+        if kind == "presentation" {
+            return Icons.slide-files;
+        }
+        if kind == "countdown" {
+            return Icons.timer;
+        }
+        if kind == "web" {
+            return Icons.web;
+        }
+        return Icons.presentations;
+    }
+}
+
+// How many columns after the title fit in `width`.
+global LibraryFit {
+    pure public function columns-shown(width: length, count: int) -> int {
+        return max(0, min(count - 1, floor((width - LibraryMetrics.menu-width - LibraryMetrics.title-min) / LibraryMetrics.column-min)));
+    }
+}
+
+// One row of the table: the title (with its star, and where the search
+// matched or what is wrong, quietly after it), then the other columns.
+component ItemRow inherits Rectangle {
+    in property <int> tab;
+    in property <LibraryRow> item;
+    in property <[LibraryColumn]> columns;
+    in property <int> index;
+    in property <bool> selected;
+    callback show-menu(position: Point);
+    // A plain press on an item chosen with others waits for the click, so
+    // the others can be dragged along.
+    property <bool> choose-on-click;
+    // Its title is being renamed in place.
+    property <bool> renaming: LibraryModel.renaming-tab == tab && LibraryModel.renaming == index;
+
+    // The table takes the keyboard back.
+    function give-back-keys() {
+        LibraryModel.focus-tab = tab;
+        LibraryModel.focus-requests += 1;
+    }
+
+    function finish-rename(text: string) {
+        LibraryModel.renamed(tab, index, text);
+        root.give-back-keys();
+    }
+
+    // The row's own line; a match in the words adds a line under it.
+    property <length> line-height: tab == 3 ? LibraryMetrics.theme-row-height : LibraryMetrics.row-height;
+    property <length> snippet-height: item.snippet != "" ? LibraryMetrics.snippet-height : 0;
+    height: root.line-height + root.snippet-height + item.children.length * LibraryMetrics.child-height;
+    border-radius: FluentTheme.control-radius;
+    background: selected || item.chosen ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : mod(index, 2) == 1 ? FluentTheme.zebra : transparent;
+    opacity: drag.dragging ? 0.45 : 1;
+    accessible-role: list-item;
+    accessible-label: item.title;
+    accessible-description: (item.problem != "" ? (item.problem-error ? InfoBarText.error : InfoBarText.warning) + ": " + item.problem + " " : "") + (item.snippet != "" ? item.snippet + ", " : "") + item.note;
+    accessible-item-selected: selected || item.chosen;
+    accessible-item-index: index;
+    accessible-action-default => {
+        LibraryModel.activate(tab, index);
+    }
+
+    // Drags to the service, Preview or Live; a theme to a service entry,
+    // Preview or Live, to show them with it (not styles).
+    drag := DragArea {
+        enabled: tab != 3 || item.kind == "theme";
+        allow-copy: true;
+        data: DragModel.library-data(tab, item.id);
+        drag-finished(action) => {
+            DragModel.finish();
+        }
+
+        touch := TouchArea {
+            clicked => {
+                if root.choose-on-click {
+                    root.choose-on-click = false;
+                    LibraryModel.select(tab, index);
+                }
+            }
+            double-clicked => {
+                LibraryModel.activate(tab, index);
+            }
+            pointer-event(event) => {
+                if event.kind != PointerEventKind.down {
+                    return;
+                }
+                // A press gives the table the keyboard, so Select all and
+                // the arrows work on it next.
+                LibraryModel.focus-tab = tab;
+                LibraryModel.focus-requests += 1;
+                if event.button == PointerEventButton.right {
+                    // Keeps the others chosen when the menu is for one of
+                    // them.
+                    if !item.chosen {
+                        LibraryModel.select(tab, index);
+                    }
+                    root.show-menu({ x: self.mouse-x, y: self.mouse-y });
+                } else if event.button == PointerEventButton.left {
+                    root.choose-on-click = false;
+                    if event.modifiers.shift || event.modifiers.control {
+                        LibraryModel.choose(tab, index, event.modifiers.shift, event.modifiers.control);
+                    } else if item.chosen && LibraryModel.chosen-counts[tab] > 1 {
+                        root.choose-on-click = true;
+                    } else {
+                        LibraryModel.select(tab, index);
+                    }
+                }
+            }
+        }
+    }
+
+    // Media and Presentations: the thumbnail is asked for once the row
+    // shows (the list draws only the rows that can be seen).
+    init => {
+        if item.pictured && item.thumbnail.width == 0 && !item.no-picture {
+            LibraryModel.thumbnail-wanted(tab, index);
+        }
+    }
+    changed item => {
+        if item.pictured && item.thumbnail.width == 0 && !item.no-picture {
+            LibraryModel.thumbnail-wanted(tab, index);
+        }
+    }
+
+    property <length> cells-width: root.width - LibraryMetrics.menu-width;
+    property <int> shown: LibraryFit.columns-shown(root.width, columns.length);
+    // The title, with the room of any columns left out.
+    property <length> title-width: root.cells-width * (1 - (root.shown > 0 ? columns[root.shown].through : 0));
+
+    // Where the search matched, under the title and across every
+    // column, a little in from the title, on one line: the first match
+    // marked, what doesn't fit cut short with "…".
+    if item.snippet != "": HorizontalLayout {
+        // Under the title: past a thumbnail in Media and Presentations.
+        property <length> indent: (tab == 1 || tab == 2 ? 6px + LibraryMetrics.row-thumbnail-width + 4px + 5px : LibraryMetrics.cell-padding) + 12px;
+        x: self.indent;
+        y: root.line-height - 6px;
+        width: root.width - self.indent - LibraryMetrics.menu-width;
+        height: LibraryMetrics.snippet-height;
+        accessible-role: none;
+        Text {
+            max-width: parent.width * 0.4;
+            text: item.snippet-before;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if item.snippet-match != "": Text {
+            max-width: parent.width * 0.5;
+            text: item.snippet-match;
+            color: FluentTheme.text;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0;
+            text: item.snippet-after;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // A loop's items, under it: read-only, each opening its own editor
+    // on a double-click.
+    for child[n] in item.children: Rectangle {
+        // Under the loop's title, past its chevron.
+        x: LibraryMetrics.cell-padding + 24px;
+        y: root.line-height + root.snippet-height + n * LibraryMetrics.child-height;
+        width: root.width - self.x - LibraryMetrics.menu-width;
+        height: LibraryMetrics.child-height;
+        border-radius: FluentTheme.control-radius;
+        background: child-touch.has-hover && !child.missing ? FluentTheme.tab-hover : transparent;
+        accessible-role: list-item;
+        accessible-label: child.title + ", " + child.kind-text + ", " + child.time;
+        accessible-action-default => {
+            if !child.missing {
+                LibraryModel.open-loop-child(tab, index, n);
+            }
+        }
+        child-touch := TouchArea {
+            double-clicked => {
+                if !child.missing {
+                    LibraryModel.open-loop-child(tab, index, n);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                source: Icons.kind(child.kind);
+                colorize: child.missing ? FluentTheme.text-faint : KindColours.of(child.kind);
+                accessible-role: none;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: child.title;
+                color: child.missing ? FluentTheme.text-muted : FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            Text {
+                width: parent.width * 0.3;
+                text: child.kind-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            Text {
+                min-width: 56px;
+                text: child.time;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                accessible-role: none;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        y: 0;
+        height: root.line-height;
+        padding-right: LibraryMetrics.gutter;
+        // The title, kept inside its column: what doesn't fit is cut
+        // short, never drawn over the next column.
+        Rectangle {
+        width: root.title-width;
+        clip: true;
+        HorizontalLayout {
+            padding-left: tab == 3 || tab == 1 || tab == 2 || tab == 4 ? 6px : LibraryMetrics.cell-padding;
+            padding-right: LibraryMetrics.cell-padding;
+            spacing: 5px;
+            // Media and Presentations: its thumbnail, or its kind's icon
+            // in the same room.
+            if tab == 1 || tab == 2: Rectangle {
+                width: LibraryMetrics.row-thumbnail-width + 4px;
+                if item.pictured && !item.no-picture: Thumbnail {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: LibraryMetrics.row-thumbnail-width;
+                    height: LibraryMetrics.row-thumbnail-height;
+                    source: item.thumbnail;
+                    label: item.title;
+                }
+                if !item.pictured || item.no-picture: Image {
+                    x: (LibraryMetrics.row-thumbnail-width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: KindIcons.of(item.kind);
+                    colorize: FluentTheme.text-muted;
+                    accessible-role: none;
+                }
+            }
+            // A theme's thumbnail, or a sample of a style's words.
+            if tab == 3: Rectangle {
+                width: LibraryMetrics.thumbnail-width + 8px;
+                Rectangle {
+                    x: 0;
+                    width: LibraryMetrics.thumbnail-width;
+                    height: LibraryMetrics.thumbnail-width * 9 / 16;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    clip: true;
+                    background: item.kind == "theme" ? #0b1020 : FluentTheme.control;
+                    accessible-role: none;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: item.thumbnail;
+                        image-fit: cover;
+                    }
+
+                    if item.kind != "theme": Text {
+                        text: "Aa";
+                        color: FluentTheme.text-muted;
+                        font-size: TypeScale.subtitle;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    // A hairline edge, so a dark theme stays a shape on a
+                    // dark panel.
+                    Rectangle {
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: FluentTheme.divider;
+                    }
+                }
+            }
+
+            // A loop: a chevron that shows its items, turning to point
+            // down while they show.
+            if item.expandable: Rectangle {
+                width: 24px;
+                Rectangle {
+                    y: (parent.height - 24px) / 2;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: FluentTheme.control-radius;
+                    background: expander.has-hover ? FluentTheme.tab-hover : transparent;
+                    animate background { duration: Motion.hover; easing: ease; }
+                    accessible-role: button;
+                    accessible-label: LibraryModel.expand-label;
+                    accessible-expanded: item.expanded;
+                    accessible-action-default => {
+                        LibraryModel.toggle-loop(tab, index);
+                    }
+                    Image {
+                        source: Icons.chevron-down;
+                        colorize: FluentTheme.text-muted;
+                        width: 12px;
+                        height: 12px;
+                        transform-rotation: item.expanded ? 0deg : -90deg;
+                        animate transform-rotation {
+                            duration: Motion.move ? 150ms : 0ms;
+                            easing: cubic-bezier(0, 0, 0, 1);
+                        }
+                    }
+
+                    expander := TouchArea {
+                        clicked => {
+                            LibraryModel.toggle-loop(tab, index);
+                        }
+                    }
+                }
+            }
+
+            if !root.renaming: Text {
+                text: item.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                max-width: self.preferred-width;
+                // The name keeps its room before the note beside it, but
+                // gives way (cut short) when the column is narrower.
+                min-width: min(self.preferred-width, 24px);
+            }
+
+            // Renaming: the title in a text box, all chosen. Return or
+            // clicking away keeps what was typed; Escape the old name.
+            if root.renaming: VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                rename-field := LineEdit {
+                    height: 28px;
+                    text: item.title;
+                    font-size: TypeScale.body-compact;
+                    accessible-label: LibraryModel.rename-label;
+                    property <bool> done;
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                    accepted(text) => {
+                        root.finish-rename(text);
+                    }
+                    changed has-focus => {
+                        if !self.has-focus && !self.done {
+                            self.done = true;
+                            LibraryModel.renamed(tab, index, self.text);
+                        }
+                    }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
+                            self.done = true;
+                            LibraryModel.renaming = -1;
+                            LibraryModel.renaming-tab = -1;
+                            root.give-back-keys();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+
+            // Something wrong with it: the message is in its tooltip.
+            if item.problem != "" && !root.renaming: ProblemMark {
+                y: (parent.height - self.height) / 2;
+                text: item.problem;
+                error: item.problem-error;
+            }
+
+            if item.favourite && !root.renaming: Image {
+                source: Icons.star-filled;
+                colorize: OpalColours.held;
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: image;
+                accessible-label: LibraryModel.favourite-text;
+            }
+
+            if !root.renaming: Text {
+                horizontal-stretch: 1;
+                min-width: 0;
+                max-width: root.title-width * 0.4;
+                // Too narrow to read, it would be only an ellipsis.
+                opacity: self.width < 32px ? 0 : 1;
+                text: item.note;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        }
+
+        for cell[n] in item.cells: Rectangle {
+            visible: n < root.shown;
+            width: n < root.shown ? root.cells-width * columns[n + 1].share : 0;
+            if cell != "@use-for": Text {
+                x: LibraryMetrics.cell-padding;
+                width: parent.width - LibraryMetrics.cell-padding * 2;
+                text: cell;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // A theme's Use for: an icon for songs and presentations, one
+            // for Bible passages, named for screen readers and in a
+            // tooltip.
+            if cell == "@use-for" && (item.for-songs || item.for-bibles): Rectangle {
+                x: LibraryMetrics.cell-padding;
+                width: (item.for-songs ? 16px : 0) + (item.for-bibles ? 16px : 0) + (item.for-songs && item.for-bibles ? 6px : 0);
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: AccessibleRole.text;
+                accessible-label: item.for-songs && item.for-bibles ? LibraryModel.use-everything-text : item.for-songs ? LibraryModel.use-songs-text : LibraryModel.use-bibles-text;
+                if item.for-songs: Image {
+                    x: 0;
+                    source: Icons.songs;
+                    colorize: FluentTheme.text-muted;
+                    width: 16px;
+                    height: 16px;
+                    accessible-role: none;
+                }
+
+                if item.for-bibles: Image {
+                    x: item.for-songs ? 22px : 0;
+                    source: Icons.bible;
+                    colorize: FluentTheme.text-muted;
+                    width: 16px;
+                    height: 16px;
+                    accessible-role: none;
+                }
+
+                Tooltip {
+                    text: @markdown("\{parent.accessible-label}");
+                }
+            }
+        }
+
+        // The item's menu, under the pointer and on the selected row.
+        // Always in place, faded in, so it keeps the pointer (its own
+        // hover covers the row's) and never flickers.
+        Rectangle {
+            width: LibraryMetrics.button-width;
+            more := IconButton {
+                property <bool> shown: selected || touch.has-hover || self.has-hover || self.has-focus;
+                opacity: self.shown ? 1 : 0;
+                animate opacity { duration: Motion.reduce ? 0ms : Motion.hover; easing: ease; }
+                width: 24px;
+                height: 24px;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.more;
+                icon-size: 16px;
+                text: LibraryModel.actions-label;
+                // The menu is for this row: it shows on any row under the
+                // pointer, not only the chosen one, so choose it first.
+                clicked => {
+                    if !item.chosen {
+                        LibraryModel.select(tab, index);
+                    }
+                    root.show-menu({ x: root.width - 30px, y: root.height });
+                }
+            }
+        }
+    }
+}
+
+// One item in the grid: its thumbnail (or its kind's icon), with its title
+// beneath. Clicks, drags and its menu work as a row's do.
+component GridTile inherits Rectangle {
+    in property <int> tab;
+    in property <LibraryRow> item;
+    in property <int> index;
+    in property <bool> selected;
+    // It can be seen, so its thumbnail is wanted.
+    in property <bool> on-screen;
+    callback show-menu(position: Point);
+    // A plain press on an item chosen with others waits for the click, so
+    // the others can be dragged along.
+    property <bool> choose-on-click;
+
+    border-radius: FluentTheme.radius;
+    background: selected || item.chosen ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    opacity: drag.dragging ? 0.45 : 1;
+    accessible-role: list-item;
+    accessible-label: item.title;
+    accessible-description: (item.problem != "" ? (item.problem-error ? InfoBarText.error : InfoBarText.warning) + ": " + item.problem + " " : "") + item.note;
+    accessible-item-selected: selected || item.chosen;
+    accessible-item-index: index;
+    accessible-action-default => {
+        LibraryModel.activate(tab, index);
+    }
+
+    function want() {
+        if root.on-screen && item.pictured && item.thumbnail.width == 0 && !item.no-picture {
+            LibraryModel.thumbnail-wanted(tab, index);
+        }
+    }
+    init => {
+        root.want();
+    }
+    changed on-screen => {
+        root.want();
+    }
+    changed item => {
+        root.want();
+    }
+
+    drag := DragArea {
+        allow-copy: true;
+        data: DragModel.library-data(tab, item.id);
+        drag-finished(action) => {
+            DragModel.finish();
+        }
+
+        touch := TouchArea {
+            clicked => {
+                if root.choose-on-click {
+                    root.choose-on-click = false;
+                    LibraryModel.select(tab, index);
+                }
+            }
+            double-clicked => {
+                LibraryModel.activate(tab, index);
+            }
+            pointer-event(event) => {
+                if event.kind != PointerEventKind.down {
+                    return;
+                }
+                // A press gives the table the keyboard, so Select all and
+                // the arrows work on it next.
+                LibraryModel.focus-tab = tab;
+                LibraryModel.focus-requests += 1;
+                if event.button == PointerEventButton.right {
+                    // Keeps the others chosen when the menu is for one of
+                    // them.
+                    if !item.chosen {
+                        LibraryModel.select(tab, index);
+                    }
+                    root.show-menu({ x: self.mouse-x, y: self.mouse-y });
+                } else if event.button == PointerEventButton.left {
+                    root.choose-on-click = false;
+                    if event.modifiers.shift || event.modifiers.control {
+                        LibraryModel.choose(tab, index, event.modifiers.shift, event.modifiers.control);
+                    } else if item.chosen && LibraryModel.chosen-counts[tab] > 1 {
+                        root.choose-on-click = true;
+                    } else {
+                        LibraryModel.select(tab, index);
+                    }
+                }
+            }
+        }
+    }
+
+    property <length> picture-width: root.width - LibraryMetrics.tile-padding * 2;
+
+    Thumbnail {
+        x: LibraryMetrics.tile-padding;
+        y: LibraryMetrics.tile-padding;
+        width: root.picture-width;
+        height: root.picture-width * 9 / 16;
+        source: item.thumbnail;
+        no-picture: !item.pictured || item.no-picture;
+        icon: KindIcons.of(item.kind);
+        label: item.title;
+    }
+
+    HorizontalLayout {
+        x: LibraryMetrics.tile-padding;
+        y: LibraryMetrics.tile-padding + root.picture-width * 9 / 16 + 4px;
+        width: root.picture-width;
+        height: LibraryMetrics.tile-title-height;
+        spacing: 4px;
+        Text {
+            horizontal-stretch: item.problem != "" ? 0 : 1;
+            min-width: 0;
+            max-width: item.problem != "" ? self.preferred-width : 100000px;
+            text: item.title;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // Something wrong with it, right after its title: the message is
+        // in its tooltip.
+        if item.problem != "": ProblemMark {
+            y: (parent.height - self.height) / 2;
+            text: item.problem;
+            error: item.problem-error;
+        }
+        if item.problem != "": Rectangle {
+            horizontal-stretch: 1;
+        }
+        if item.favourite: Image {
+            source: Icons.star-filled;
+            colorize: OpalColours.held;
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+            accessible-role: image;
+            accessible-label: LibraryModel.favourite-text;
+        }
+    }
+}
+
+// The table's header: click a column to sort by it (again to reverse it),
+// right-click to choose the columns.
+component Header inherits Rectangle {
+    in property <int> tab;
+    in property <[LibraryColumn]> columns;
+    callback choose-columns(position: Point);
+
+    height: LibraryMetrics.header-height;
+    background: transparent;
+
+    TouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.choose-columns({ x: self.mouse-x, y: self.mouse-y });
+            }
+        }
+    }
+
+    HorizontalLayout {
+        // Placed, so the columns follow the header's width rather than set it.
+        x: 0;
+        width: root.width;
+        height: root.height;
+        padding-right: LibraryMetrics.menu-width;
+        alignment: start;
+        for column[n] in columns: Rectangle {
+            property <int> shown: LibraryFit.columns-shown(root.width, columns.length);
+            visible: n <= self.shown;
+            width: n > self.shown ? 0 : n == 0 ? (root.width - LibraryMetrics.menu-width) * (1 - (self.shown > 0 ? columns[self.shown].through : 0)) : (root.width - LibraryMetrics.menu-width) * column.share;
+            accessible-role: button;
+            accessible-label: column.title + (column.sort == 1 ? ", " + LibraryModel.ascending-label : column.sort == 2 ? ", " + LibraryModel.descending-label : "");
+            accessible-action-default => {
+                LibraryModel.sort-by(tab, n);
+            }
+            background: cell-touch.has-hover ? FluentTheme.tab-hover : transparent;
+
+            cell-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    LibraryModel.sort-by(tab, n);
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: LibraryMetrics.cell-padding;
+                padding-right: LibraryMetrics.cell-padding;
+                spacing: 4px;
+                Text {
+                    text: column.title;
+                    color: column.sort != 0 ? FluentTheme.text : FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    font-weight: 400;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if column.sort != 0: Image {
+                    source: column.sort == 1 ? Icons.move-up : Icons.move-down;
+                    colorize: FluentTheme.text-muted;
+                    width: 12px;
+                    height: 12px;
+                    y: (parent.height - self.height) / 2;
+                    accessible-role: none;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            // A line between columns.
+            if n > 0: Rectangle {
+                x: 0;
+                width: 1px;
+                y: 6px;
+                height: parent.height - 12px;
+                background: FluentTheme.divider;
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+component Table inherits Rectangle {
+    in property <int> tab;
+    in property <LibraryTabState> state;
+    callback choose-columns(position: Point);
+    callback show-menu(position: Point);
+
+    // Keyboard: Up and Down move the selection (with Shift, choosing
+    // several), Home and End go to the ends, Select all (Command/Ctrl+A,
+    // always) chooses every row shown, Return edits, Delete
+    // deletes (after asking; there is Undo too), and the Menu key or
+    // Shift+F10 opens the item's menu.
+    forward-focus: keys;
+    accessible-role: table;
+    accessible-label: LibraryModel.results-label;
+    border-radius: FluentTheme.control-radius;
+    border-width: keys.has-focus ? 1px : 0;
+    border-color: FluentTheme.accent;
+    clip: true;
+
+    public function focus-table() {
+        keys.focus();
+    }
+
+    // Opens the selected row's menu under its title, as the Menu key and
+    // Shift+F10 do.
+    public function show-selected-menu() {
+        if root.selected < 0 || root.selected >= state.rows.length {
+            return;
+        }
+        // Scrolled to, not chosen again: any others chosen stay chosen.
+        root.scroll-to(root.selected);
+        if state.grid {
+            root.show-menu({
+                x: mod(root.selected, root.tiles-across) * root.tile-width + LibraryMetrics.tile-padding * 2,
+                y: (floor(root.selected / root.tiles-across) + 1) * root.tile-height + tiles.content-y,
+            });
+            return;
+        }
+        root.show-menu({
+            x: LibraryMetrics.cell-padding * 2,
+            y: LibraryMetrics.header-height + root.row-top(root.selected) + root.row-height + view.content-y,
+        });
+    }
+
+    function show(index: int) {
+        root.go(index, false);
+    }
+
+    // Moves the keys to row `index`; with Shift (`extend`), choosing every
+    // row from the last one chosen alone.
+    function go(index: int, extend: bool) {
+        if index < 0 || index >= state.rows.length {
+            return;
+        }
+        if extend {
+            LibraryModel.choose(tab, index, true, false);
+        } else {
+            LibraryModel.select(tab, index);
+        }
+        root.scroll-to(index);
+    }
+
+    // Scrolls row `index` into view.
+    function scroll-to(index: int) {
+        // Scroll it into view.
+        if state.grid {
+            let top = floor(index / root.tiles-across) * root.tile-height;
+            if top + tiles.content-y < 0 {
+                tiles.content-y = -top;
+            } else if top + root.tile-height + tiles.content-y > tiles.visible-height {
+                tiles.content-y = tiles.visible-height - top - root.tile-height;
+            }
+            return;
+        }
+        let top = root.row-top(index);
+        let bottom = top + root.row-height + (state.rows[index].snippet != "" ? LibraryMetrics.snippet-height : 0) + state.rows[index].children.length * LibraryMetrics.child-height;
+        if top + view.content-y < 0 {
+            view.content-y = -top;
+        } else if bottom + view.content-y > view.visible-height {
+            view.content-y = view.visible-height - bottom;
+        }
+    }
+
+    // Where row `index` starts in the list: rows with a search's line
+    // under them are taller.
+    pure function row-top(index: int) -> length {
+        index * root.row-height + state.rows[index].lines-before * LibraryMetrics.snippet-height + state.rows[index].children-before * LibraryMetrics.child-height
+    }
+
+    // The grid: as many tiles across as fit, sharing the width.
+    property <int> tiles-across: max(1, floor((root.width - 4px) / LibraryMetrics.tile-min-width));
+    property <length> tile-width: (root.width - 4px) / root.tiles-across;
+    property <length> tile-height: (root.tile-width - LibraryMetrics.tile-padding * 2) * 9 / 16 + LibraryMetrics.tile-padding * 2 + 4px + LibraryMetrics.tile-title-height;
+    // The grid's tiles that are made: from a row above the view to a row
+    // below it.
+    property <int> first-tile: max(0, floor(-tiles.content-y / root.tile-height) - 1) * root.tiles-across;
+    property <int> tiles-made: max(0, min(state.rows.length - root.first-tile, (ceil(tiles.visible-height / root.tile-height) + 2) * root.tiles-across));
+
+    property <int> selected: LibraryModel.selected[tab];
+    property <length> row-height: tab == 3 ? LibraryMetrics.theme-row-height : LibraryMetrics.row-height;
+
+    // Renaming finished: the keyboard comes back to the table.
+    property <int> focus-requests: LibraryModel.focus-requests;
+    changed focus-requests => {
+        if LibraryModel.focus-tab == root.tab {
+            keys.focus();
+        }
+    }
+
+    // A request to open the item menu from outside (the screenshot
+    // harness).
+    in property <int> menu-requests;
+    changed menu-requests => {
+        if LibraryModel.menu-tab == root.tab {
+            root.show-selected-menu();
+        }
+    }
+
+    VerticalLayout {
+        if !state.grid: Header {
+            tab: tab;
+            columns: state.columns;
+            choose-columns(position) => {
+                root.choose-columns({ x: position.x, y: position.y });
+            }
+        }
+
+        keys := FocusScope {
+            vertical-stretch: 1;
+            changed has-focus => {
+                if self.has-focus {
+                    LibraryModel.keys-tab = tab;
+                } else if LibraryModel.keys-tab == tab {
+                    LibraryModel.keys-tab = -1;
+                }
+            }
+            key-pressed(event) => {
+                // In the grid, Left and Right go along a row, Up and Down
+                // between rows.
+                if state.grid && event.text == Key.RightArrow {
+                    root.go(min(state.rows.length - 1, root.selected + 1), event.modifiers.shift);
+                    return accept;
+                }
+                if state.grid && event.text == Key.LeftArrow {
+                    root.go(max(0, root.selected - 1), event.modifiers.shift);
+                    return accept;
+                }
+                if state.grid && event.text == Key.DownArrow {
+                    root.go(min(state.rows.length - 1, root.selected < 0 ? 0 : root.selected + root.tiles-across), event.modifiers.shift);
+                    return accept;
+                }
+                if state.grid && event.text == Key.UpArrow {
+                    root.go(max(0, root.selected - root.tiles-across), event.modifiers.shift);
+                    return accept;
+                }
+                // The Loops tab: Right shows a loop's items, Left hides
+                // them.
+                if root.selected >= 0 && state.rows[root.selected].expandable && ((event.text == Key.RightArrow && !state.rows[root.selected].expanded) || (event.text == Key.LeftArrow && state.rows[root.selected].expanded)) {
+                    LibraryModel.toggle-loop(tab, root.selected);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.go(root.selected + 1, event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.go(max(0, root.selected - 1), event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    root.go(0, event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.go(state.rows.length - 1, event.modifiers.shift);
+                    return accept;
+                }
+                if event.text == Key.Return && root.selected >= 0 {
+                    LibraryModel.activate(tab, root.selected);
+                    return accept;
+                }
+                if event.text == Key.F2 && root.selected >= 0 && !state.grid && LibraryModel.chosen-counts[tab] <= 1 {
+                    LibraryModel.rename(tab);
+                    return accept;
+                }
+                if (event.text == Key.Delete || event.text == Key.Backspace) && root.selected >= 0 {
+                    LibraryModel.delete(tab);
+                    return accept;
+                }
+                // The item's menu: the Menu key, or Shift+F10.
+                if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                    root.show-selected-menu();
+                    return accept;
+                }
+                // Select all: always Command/Ctrl+A.
+                if LibraryModel.list-key(tab, event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
+                    return accept;
+                }
+                // Typing the start of a title goes to it.
+                let found = LibraryModel.typed(tab, event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
+                if found >= 0 {
+                    root.show(found);
+                    return accept;
+                }
+                reject
+            }
+
+            tiles := ScrollView {
+                visible: state.grid;
+                accessible-role: list;
+                accessible-label: LibraryModel.results-label;
+                content-height: ceil(state.rows.length / root.tiles-across) * root.tile-height;
+                content-width: self.visible-width;
+                // Only the tiles that can be seen (and a row either side)
+                // are made, so thousands of items cost no more than a
+                // screenful: tile `n` shows item `first-tile + n`.
+                for n in state.grid ? root.tiles-made : 0: GridTile {
+                    property <int> at: root.first-tile + n;
+                    x: mod(self.at, root.tiles-across) * root.tile-width;
+                    y: floor(self.at / root.tiles-across) * root.tile-height;
+                    width: root.tile-width;
+                    height: root.tile-height;
+                    tab: tab;
+                    item: state.rows[self.at];
+                    index: self.at;
+                    selected: self.at == root.selected;
+                    // Tiles in the row either side of the view ask for
+                    // their thumbnails too, so they are there on arrival.
+                    on-screen: true;
+                    show-menu(position) => {
+                        root.show-menu({ x: self.x + position.x, y: self.y + tiles.content-y + position.y });
+                    }
+                }
+            }
+
+            view := ListView {
+                visible: !state.grid;
+                for row[index] in state.grid ? [] : state.rows: ItemRow {
+                    tab: tab;
+                    item: row;
+                    columns: state.columns;
+                    index: index;
+                    selected: index == root.selected;
+                    show-menu(position) => {
+                        root.show-menu({ x: position.x, y: self.y + view.content-y + LibraryMetrics.header-height + position.y });
+                    }
+                }
+            }
+        }
+    }
+
+    if state.rows.length == 0: EmptyState {
+        y: LibraryMetrics.header-height;
+        width: parent.width;
+        height: parent.height - LibraryMetrics.header-height;
+        icon: [Icons.songs, Icons.presentations, Icons.media, Icons.themes][tab];
+        title: state.empty-text;
+    }
+}
+
+component FilterEditor inherits VerticalLayout {
+    in property <int> tab;
+    in property <LibraryFilter> filter;
+    in property <int> index;
+
+    spacing: 2px;
+    Text {
+        text: filter.label;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        overflow: elide;
+    }
+
+    if filter.choices.length > 0: ComboBox {
+        model: filter.choices;
+        current-index: filter.selected;
+        accessible-label: filter.label;
+        selected(value) => {
+            LibraryModel.filter-chosen(tab, index, self.current-index);
+        }
+    }
+
+    if filter.choices.length == 0: LineEdit {
+        text: filter.value;
+        accessible-label: filter.label;
+        edited(value) => {
+            LibraryModel.filter-edited(tab, index, value);
+        }
+    }
+}
+
+component NoLibrary inherits EmptyState {
+    icon: Icons.library;
+    title: LibraryModel.no-library-text;
+
+    ActionCard {
+        ActionRow {
+            icon: Icons.folder;
+            title: LibraryModel.open-text;
+            compact: root.width < 300px;
+            clicked => {
+                LibraryModel.open-library();
+            }
+        }
+
+        ActionRow {
+            first: false;
+            icon: Icons.folder-add;
+            title: LibraryModel.create-text;
+            compact: root.width < 300px;
+            clicked => {
+                LibraryModel.create-library();
+            }
+        }
+    }
+}
+
+// A problem with the library, as one quiet line with what to do about it.
+// One file being added: its name, then what is happening with a bar, or
+// why it failed. Its button stops it, or once finished, puts it away.
+component ImportLine inherits VerticalLayout {
+    in property <ImportRow> file;
+    spacing: 4px;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.file.name + ", " + (root.file.error != "" ? root.file.error : root.file.status);
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.file.name;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        Text {
+            text: root.file.error != "" ? "" : root.file.status;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        IconButton {
+            width: 28px;
+            height: 28px;
+            icon: Icons.dismiss;
+            icon-size: 14px;
+            text: root.file.finished ? LibraryModel.dismiss-import-text : LibraryModel.cancel-import-text;
+            clicked => {
+                if root.file.finished {
+                    LibraryModel.dismiss-import(root.file.job);
+                } else {
+                    LibraryModel.cancel-import(root.file.job);
+                }
+            }
+        }
+    }
+
+    // The bar and a failure share one place, with room kept for a line
+    // of the failure, so nothing moves when it comes. (The card covers
+    // the table, so a longer one pushes nothing.)
+    Rectangle {
+        min-height: failure.min-height;
+        preferred-height: failure.preferred-height;
+        failure := InfoBar {
+            text: root.file.error;
+            severity: InfoSeverity.error;
+            keep-lines: 1;
+        }
+
+        if root.file.error == "" && !root.file.waiting: ProgressIndicator {
+            y: 4px;
+            height: 4px;
+            width: parent.width;
+            progress: max(0, root.file.progress);
+            indeterminate: root.file.progress < 0 && !root.file.finished;
+        }
+    }
+}
+
+// Imports running, as a card over the bottom of a library panel
+// (presentation files over Presentations, File › Import over Songs): it
+// covers the table rather than pushing it up.
+component ImportCard inherits Rectangle {
+    in property <[ImportRow]> rows;
+    in property <string> heading;
+    // Whether Stop all shows when more than one is running.
+    in property <bool> stop-all;
+    clip: true;
+    background: FluentTheme.flyout;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: FluentTheme.card-shadow-far;
+    accessible-role: AccessibleRole.list;
+    accessible-label: root.heading;
+
+    // Clicks stop here, not in the table below.
+    TouchArea { }
+
+    VerticalLayout {
+        padding: 12px;
+        padding-top: 6px;
+        spacing: 6px;
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: root.heading;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+
+            if root.stop-all && root.rows.length > 1: Link {
+                text: LibraryModel.cancel-all-imports-text;
+                clicked => {
+                    LibraryModel.cancel-all-imports();
+                }
+            }
+        }
+
+        ScrollView {
+            // Up to four files show; the rest scroll.
+            preferred-height: min(4, root.rows.length) * 72px;
+            VerticalLayout {
+                padding-right: FluentTheme.scroll-gutter;
+                spacing: 4px;
+                for row in root.rows: ImportLine {
+                    height: 68px;
+                    file: row;
+                }
+            }
+        }
+    }
+}
+
+component Notice inherits HorizontalLayout {
+    in property <string> message;
+    in property <string> action;
+    in property <bool> alert: true;
+    callback clicked();
+
+    spacing: 6px;
+    Rectangle {
+        width: 6px;
+        height: 6px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 3px;
+        background: root.alert ? FluentTheme.caution : FluentTheme.text-muted;
+    }
+
+    Text {
+        text: root.message;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+        accessible-role: text;
+        accessible-label: root.message;
+    }
+
+    if root.action != "": Link {
+        text: root.action;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// One row of the sidebar: an icon, a name and a quiet count. Takes focus
+// (Tab), runs on Return or Space, opens its menu with the Menu key or
+// Shift+F10 or a right-click. A folder row also takes dragged items.
+component SidebarRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> count;
+    in property <bool> selected;
+    // A tag that is on shows a tick, so it doesn't rely on colour.
+    in property <bool> checkable;
+    in property <int> depth;
+    // In a tree: room for the open and close button, and whether there is
+    // one (`expandable`) and the row is open.
+    in property <bool> tree;
+    in property <bool> expandable;
+    in property <bool> open;
+    in property <string> open-text;
+    in property <string> close-text;
+    callback opened(open: bool);
+    // The tab whose library rows may drop here; -1 for none.
+    in property <int> drop-tab: -1;
+    callback clicked();
+    callback show-menu(position: Point);
+    callback dropped(data: data-transfer);
+    // Whether Command/Ctrl was held for the last click (or Return or
+    // Space), to add to a choice rather than replace it.
+    out property <bool> adding;
+
+    height: 28px;
+    border-radius: FluentTheme.control-radius;
+    // A switch (a type, a tag, favourites) shows its tick, not a fill.
+    background: drop.has-drag && root.takes ? FluentTheme.drop-fill : root.selected && !root.checkable ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    border-width: focus.has-focus ? 2px : drop.has-drag && root.takes ? 1px : 0;
+    border-color: focus.has-focus ? FluentTheme.text : FluentTheme.accent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.count;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checkable && root.selected;
+    accessible-item-selected: !root.checkable && root.selected;
+    accessible-expandable: root.expandable;
+    accessible-expanded: root.expandable && root.open;
+    accessible-action-default => {
+        root.clicked();
+    }
+    accessible-action-expand => {
+        if root.expandable {
+            root.opened(!root.open);
+        }
+    }
+
+    property <bool> takes: root.drop-tab >= 0 && DragModel.info.library-tab == root.drop-tab;
+
+    drop := DropArea {
+        can-drop(event) => {
+            DragModel.track(event.data, { x: self.absolute-position.x + event.position.x, y: self.absolute-position.y + event.position.y });
+            DragModel.gap = -1;
+            // Library rows offer a copy (they stay in the library); here
+            // it moves the item's file.
+            root.takes ? DragAction.copy : DragAction.none
+        }
+        dropped(event) => {
+            root.dropped(event.data);
+            DragModel.finish();
+            DragAction.copy
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.adding = event.modifiers.control;
+            }
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.show-menu({ x: self.mouse-x, y: self.mouse-y });
+            }
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.adding = event.modifiers.control;
+                root.clicked();
+                return accept;
+            }
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                root.show-menu({ x: 16px, y: root.height });
+                return accept;
+            }
+            // Right opens a folder, Left closes it.
+            if root.expandable && event.text == Key.RightArrow && !root.open {
+                root.opened(true);
+                return accept;
+            }
+            if root.expandable && event.text == Key.LeftArrow && root.open {
+                root.opened(false);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: (root.tree ? 2px : 8px) + root.depth * 14px;
+        padding-right: 8px;
+        spacing: root.tree ? 4px : 8px;
+        if root.tree: Rectangle {
+            width: 18px;
+            if root.expandable: chevron := Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: FluentTheme.control-radius;
+                background: open-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                Image {
+                    source: Icons.chevron-right;
+                    colorize: FluentTheme.text-muted;
+                    width: 12px;
+                    height: 12px;
+                    // Points down while open.
+                    transform-rotation: root.open ? 90deg : 0deg;
+                }
+
+                open-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.opened(!root.open);
+                    }
+                }
+
+                Tooltip {
+                    text: @markdown("\{root.open ? root.close-text : root.open-text}");
+                }
+            }
+        }
+
+        Image {
+            source: root.icon;
+            colorize: root.selected ? FluentTheme.accent : FluentTheme.text-muted;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.checkable && root.selected: Image {
+            source: Icons.ok;
+            colorize: FluentTheme.accent;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.count;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// A heading over a group of sidebar rows, with an optional button.
+component SidebarHeading inherits HorizontalLayout {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> action;
+    callback clicked();
+
+    padding-left: 8px;
+    padding-top: 10px;
+    spacing: 4px;
+    height: 34px;
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+    }
+
+    if root.action != "": IconButton {
+        icon: root.icon;
+        icon-size: 16px;
+        text: root.action;
+        width: 24px;
+        height: 24px;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The sidebar of the Media and Presentations tabs: every item, then the
+// folders (each drop target), the tags in use and the saved filters.
+component LibrarySidebar inherits Rectangle {
+    in property <int> tab;
+    in property <LibraryTabState> state;
+    // A folder or saved filter was chosen (the narrow panel closes it).
+    callback chose();
+
+
+    folder-menu := ChoiceMenu {
+        property <int> folder: -1;
+        choices: [
+            { id: "new", text: LibraryModel.new-folder-text, icon: MenuIcons.folder-add },
+            { id: "rename", text: LibraryModel.rename-folder-text, icon: MenuIcons.edit, hidden: folder-menu.folder < 0 },
+            { separator: true, hidden: folder-menu.folder < 0 },
+            { id: "delete", text: LibraryModel.delete-folder-text, icon: MenuIcons.delete, hidden: folder-menu.folder < 0 },
+        ];
+        chosen(id) => {
+            if id == "new" {
+                LibraryModel.new-folder(tab, folder-menu.folder);
+            } else if id == "rename" {
+                LibraryModel.rename-folder(tab, folder-menu.folder);
+            } else if id == "delete" {
+                LibraryModel.delete-folder(tab, folder-menu.folder);
+            }
+        }
+    }
+
+    saved-menu := ChoiceMenu {
+        property <int> saved: -1;
+        choices: [{ id: "delete", text: LibraryModel.delete-saved-text, icon: MenuIcons.delete }];
+        chosen(id) => {
+            LibraryModel.saved-deleted(tab, saved-menu.saved);
+        }
+    }
+
+    // A row's menu opens a moment after the row is chosen, so the row is
+    // drawn chosen first (a menu the system draws holds the window still).
+    property <Point> menu-pending-at;
+    property <bool> menu-pending-saved;
+    function open-menu(folder: int, at: Point) {
+        folder-menu.folder = folder;
+        root.menu-pending-at = at;
+        root.menu-pending-saved = false;
+        menu-timer.running = true;
+    }
+    menu-timer := Timer {
+        interval: Motion.menu-delay;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.menu-pending-saved {
+                saved-menu.open(root.menu-pending-at);
+            } else {
+                folder-menu.open(root.menu-pending-at);
+            }
+        }
+    }
+
+    function menu-at(row: Point, at: Point) -> Point {
+        { x: row.x - root.absolute-position.x + at.x, y: row.y - root.absolute-position.y + at.y }
+    }
+
+    ScrollView {
+        VerticalLayout {
+            padding: 4px;
+            padding-right: FluentTheme.scroll-gutter;
+            padding-top: 0;
+            spacing: 1px;
+            alignment: start;
+
+            SidebarHeading {
+                text: LibraryModel.folders-label;
+                icon: Icons.folder-add;
+                action: LibraryModel.new-folder-text;
+                clicked => {
+                    LibraryModel.new-folder(tab, -1);
+                }
+            }
+
+            all := SidebarRow {
+                icon: tab == 2 ? Icons.media : Icons.presentations;
+                text: state.all-text;
+                count: state.all-count;
+                selected: state.all-selected;
+                drop-tab: tab;
+                clicked => {
+                    LibraryModel.folder-chosen(tab, -1);
+                    root.chose();
+                }
+                // A right-click chooses the row first, then opens its menu.
+                show-menu(at) => {
+                    LibraryModel.folder-chosen(tab, -1);
+                    root.open-menu(-1, root.menu-at(self.absolute-position, at));
+                }
+                dropped(data) => {
+                    DragModel.dropped-in-folder(data, tab, -1);
+                }
+            }
+
+            // The folder tree: folders in a closed folder take no room.
+            VerticalLayout {
+            for folder[n] in state.folders: Rectangle {
+                height: folder.shown ? 29px : 0;
+                visible: folder.shown;
+                SidebarRow {
+                y: 0;
+                height: 28px;
+                icon: folder.open ? Icons.open : Icons.folder;
+                text: folder.name;
+                count: folder.count;
+                depth: folder.depth;
+                tree: true;
+                expandable: folder.parent;
+                open: folder.open;
+                open-text: LibraryModel.open-folder-text;
+                close-text: LibraryModel.close-folder-text;
+                opened(open) => {
+                    LibraryModel.folder-opened(tab, n, open);
+                }
+                selected: folder.selected;
+                drop-tab: tab;
+                clicked => {
+                    LibraryModel.folder-chosen(tab, n);
+                    root.chose();
+                }
+                show-menu(at) => {
+                    LibraryModel.folder-chosen(tab, n);
+                    root.open-menu(n, root.menu-at(self.absolute-position, at));
+                }
+                dropped(data) => {
+                    DragModel.dropped-in-folder(data, tab, n);
+                }
+            }
+            }
+            }
+
+            // The kinds of item the table shows (Media): a click shows one
+            // kind (again, every kind), Command/Ctrl-click adds or takes
+            // one away. A chosen kind fills as a folder does.
+            if state.toggles.length > 0: SidebarHeading {
+                text: LibraryModel.types-label;
+            }
+
+            for toggle[n] in state.toggles: SidebarRow {
+                // In MEDIA_TOGGLES' order: pictures, videos, sound, live feeds.
+                icon: n == 0 ? Icons.blank-logo : n == 1 ? Icons.media : n == 2 ? Icons.speaker : Icons.record;
+                text: toggle.title;
+                count: toggle.count;
+                selected: toggle.on;
+                clicked => {
+                    LibraryModel.toggle-chosen(tab, n, self.adding);
+                }
+            }
+
+            if state.tags.length > 0: SidebarHeading {
+                text: LibraryModel.tags-label;
+            }
+
+            // Many tags: a field narrows them once every tag shows.
+            if state.tag-filter-shown: LineEdit {
+                height: 28px;
+                // Never wider than the sidebar.
+                min-width: 40px;
+                text: state.tag-filter;
+                placeholder-text: LibraryModel.tag-filter-text;
+                accessible-label: LibraryModel.tag-filter-text;
+                edited(value) => {
+                    LibraryModel.tag-filter-edited(tab, value);
+                }
+            }
+
+            // Only the most used tags (and those on) until every tag is
+            // asked for; hidden tags take no room.
+            VerticalLayout {
+            for tag[n] in state.tags: Rectangle {
+                height: tag.shown ? 29px : 0;
+                visible: tag.shown;
+                SidebarRow {
+                y: 0;
+                height: 28px;
+                icon: Icons.tag;
+                text: tag.name;
+                count: tag.count;
+                selected: tag.on;
+                checkable: true;
+                clicked => {
+                    LibraryModel.tag-toggled(tab, n);
+                }
+                }
+            }
+            }
+
+            if state.more-tags-text != "": SidebarRow {
+                icon: Icons.more;
+                text: state.more-tags-text;
+                clicked => {
+                    LibraryModel.more-tags(tab);
+                }
+            }
+
+            // Only the favourites, while on.
+            Rectangle {
+                height: 8px;
+            }
+
+            SidebarRow {
+                icon: state.favourites ? Icons.star-filled : Icons.star;
+                text: LibraryModel.favourites-text;
+                selected: state.favourites;
+                checkable: true;
+                clicked => {
+                    LibraryModel.favourites-toggled(tab, !state.favourites);
+                }
+            }
+
+            if state.saved.length > 0: SidebarHeading {
+                text: LibraryModel.saved-label;
+            }
+
+            for saved[n] in state.saved: SidebarRow {
+                icon: Icons.saved-filter;
+                text: saved.name;
+                selected: saved.on;
+                clicked => {
+                    LibraryModel.saved-chosen(tab, n);
+                    root.chose();
+                }
+                show-menu(at) => {
+                    LibraryModel.saved-chosen(tab, n);
+                    saved-menu.saved = n;
+                    root.menu-pending-at = root.menu-at(self.absolute-position, at);
+                    root.menu-pending-saved = true;
+                    menu-timer.running = true;
+                }
+            }
+        }
+    }
+}
+
+// What the table is filtered by: a chip for the folder and each tag, each
+// with × to remove it, then "Save filter…".
+component ChipRow inherits VerticalLayout {
+    in property <int> tab;
+    in property <LibraryTabState> state;
+
+    padding-left: 8px;
+    padding-right: 8px;
+    padding-bottom: 4px;
+
+    FlexboxLayout {
+        spacing: 4px;
+        for chip[n] in state.chips: Rectangle {
+            height: 24px;
+            preferred-width: chip-row.preferred-width;
+            max-width: 200px;
+            border-radius: 12px;
+            background: FluentTheme.drop-fill;
+            border-width: chip-focus.has-focus ? 2px : 0;
+            border-color: FluentTheme.text;
+
+            chip-row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 4px;
+                spacing: 4px;
+                Image {
+                    source: chip.kind == "folder" ? Icons.folder : Icons.tag;
+                    colorize: FluentTheme.text-muted;
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                Text {
+                    text: chip.label;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body-compact;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: remove.has-hover ? FluentTheme.tab-hover : transparent;
+                    accessible-role: button;
+                    accessible-label: LibraryModel.remove-chip-label + " " + chip.label;
+                    accessible-action-default => {
+                        LibraryModel.chip-removed(tab, n);
+                    }
+                    Image {
+                        source: Icons.dismiss;
+                        colorize: FluentTheme.text-muted;
+                        width: 10px;
+                        height: 10px;
+                    }
+
+                    remove := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            LibraryModel.chip-removed(tab, n);
+                        }
+                    }
+                }
+            }
+
+            chip-focus := FocusScope {
+                focus-on-click: false;
+                key-pressed(event) => {
+                    if event.text == Key.Backspace || event.text == Key.Delete || event.text == Key.Return || event.text == " " {
+                        LibraryModel.chip-removed(tab, n);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+
+        if state.can-save: Link {
+            height: 24px;
+            text: LibraryModel.save-filter-text;
+            clicked => {
+                LibraryModel.save-filter(tab);
+            }
+        }
+    }
+}
+
+// One of the library's tabs.
+export component LibraryPanel inherits Rectangle {
+    in property <int> tab;
+    property <LibraryTabState> state: LibraryModel.tabs[tab];
+    property <bool> filters-open;
+    // The folders column: 0 shown when the panel is wide enough for it,
+    // 1 opened by the operator (whatever the width), 2 closed by them.
+    property <int> sidebar-choice;
+    property <bool> sidebar-shown: state.folder-tab && (root.sidebar-choice == 1 || (root.sidebar-choice == 0 && root.width >= 420px));
+    background: FluentTheme.panel;
+
+    if !LibraryModel.open: NoLibrary {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    new-menu := ChoiceMenu {
+        choices: Menus.join([
+            LibraryModel.new-lines(state.new-items, 0, "new:"),
+            // Themes: a copy of one of Opal's starter themes.
+            [{ id: "starters", text: LibraryModel.starters-text, hidden: tab != 3 }],
+            LibraryModel.new-lines(LibraryModel.starters, 1, "new:"),
+            [
+                { separator: true },
+                { id: "pack", text: LibraryModel.import-pack-text },
+            ],
+        ]);
+        chosen(id) => {
+            if id.starts-with("new:") {
+                LibraryModel.new-item(id.replace-all("new:", ""));
+            } else if id == "pack" {
+                LibraryModel.import-pack();
+            }
+        }
+    }
+
+    columns-menu := ChoiceMenu {
+        choices: LibraryModel.column-lines(state.column-choices, 0, "column:");
+        chosen(id) => {
+            LibraryModel.column-toggled(tab, id.replace-all("column:", "").to-float());
+        }
+    }
+
+    // The item's menu, in the order operators know: Edit; Preview, Go
+    // live, Add to service; Delete; then what suits the kind of item.
+    item-menu := ChoiceMenu {
+        property <int> selected: LibraryModel.selected[tab];
+        property <LibraryRow> picked: selected >= 0 && selected < state.rows.length ? state.rows[selected] : { };
+        property <bool> live: picked.live;
+        // Themes and styles are not shown on their own.
+        property <bool> showable: picked.kind != "theme" && picked.kind != "style";
+        // Copies of a picture, a video or a presentation would be the
+        // same file again.
+        property <bool> copyable: picked.kind != "presentation" && picked.kind != "picture" && picked.kind != "video" && picked.kind != "audio" && picked.kind != "camera";
+        // Songs and custom slides, which other programs can read as
+        // OpenLyrics.
+        property <bool> lyrics: picked.kind == "song" || picked.kind == "slides";
+        // Items with a file of their own to show.
+        property <bool> has-file: picked.kind == "presentation" || picked.kind == "picture" || picked.kind == "video" || picked.kind == "audio";
+        // What a loop can show: custom slides, countdowns, web pages,
+        // presentations, pictures and videos.
+        property <bool> loopable: picked.kind == "slides" || picked.kind == "countdown" || picked.kind == "web" || picked.kind == "presentation" || picked.kind == "picture" || picked.kind == "video";
+        // PowerPoint, Keynote and Impress files can be made into PDFs;
+        // PowerPoint files have PowerPoint's own slide show settings.
+        property <bool> convertible: picked.kind == "presentation" && picked.file-type != "pdf" && picked.file-type != "";
+        property <bool> powerpoint: picked.file-type == "powerpoint" && LibraryModel.powerpoint-here;
+        // Several items chosen: only what can act on them all is on.
+        property <bool> several: LibraryModel.chosen-counts[tab] > 1;
+        choices: Menus.join([
+            [
+                { id: "edit", text: LibraryModel.edit-text, icon: MenuIcons.edit, disabled: item-menu.several },
+                { id: "rename", text: LibraryModel.rename-text, icon: MenuIcons.rename, disabled: item-menu.several || state.grid },
+                { separator: true, hidden: !item-menu.showable },
+                { id: "preview", text: LibraryModel.preview-text, icon: MenuIcons.preview, disabled: !item-menu.live || item-menu.several, hidden: !item-menu.showable },
+                { id: "go-live", text: LibraryModel.go-live-text, icon: MenuIcons.live, disabled: !item-menu.live || item-menu.several, hidden: !item-menu.showable },
+                { id: "add-to-service", text: LibraryModel.add-to-service-text, icon: MenuIcons.add-to-service, disabled: !item-menu.live && !item-menu.several, hidden: !item-menu.showable },
+                // A new loop of the items chosen (those a loop can show), or
+                // them added to one of the library's loops.
+                { separator: true, hidden: !item-menu.loopable },
+                { id: "loop", text: LibraryModel.add-to-loop-text, hidden: !item-menu.loopable },
+                { id: "new-loop", text: LibraryModel.new-loop-from-text, icon: MenuIcons.repeat, level: 1 },
+                { separator: true, level: 1 },
+            ],
+            Menus.list(LibraryModel.loops, 1, "loop:"),
+            [
+                { separator: true },
+                { id: "delete", text: LibraryModel.delete-menu-text, icon: MenuIcons.delete },
+                // A theme: what it is the default for.
+                { separator: true, hidden: item-menu.picked.kind != "theme" },
+                { id: "use", text: LibraryModel.use-for-text, icon: MenuIcons.checkmark, disabled: item-menu.several, hidden: item-menu.picked.kind != "theme" },
+                { id: "use:0", text: LibraryModel.use-songs-text, checkable: true, checked: item-menu.picked.for-songs, level: 1 },
+                { id: "use:1", text: LibraryModel.use-bibles-text, checkable: true, checked: item-menu.picked.for-bibles, level: 1 },
+                { id: "use:2", text: LibraryModel.use-everything-text, checkable: true, checked: item-menu.picked.badge != "" && item-menu.picked.for-songs && (item-menu.picked.for-bibles || item-menu.picked.badge == LibraryModel.use-everything-text), level: 1 },
+                { separator: true, hidden: !state.folder-tab },
+                { id: "move", text: LibraryModel.move-to-folder-text, icon: MenuIcons.move-to-folder, hidden: !state.folder-tab },
+                { id: "top", text: state.top-text, level: 1 },
+            ],
+            LibraryModel.folder-lines(state.folders, 1, "folder:"),
+            [
+                { id: "tags", text: LibraryModel.tags-text, icon: MenuIcons.tag, hidden: !state.folder-tab },
+                { separator: true },
+                { id: "duplicate", text: LibraryModel.duplicate-text, icon: MenuIcons.copy, disabled: item-menu.several, hidden: !item-menu.copyable },
+                // Copies in another library on this computer.
+                { id: "copy-to", text: LibraryModel.copy-to-text, hidden: LibraryModel.copy-targets.length == 0 },
+            ],
+            Menus.list(LibraryModel.copy-targets, 1, "copy:"),
+            [
+                { id: "history", text: LibraryModel.history-text, icon: MenuIcons.history, disabled: item-menu.several },
+                { id: "export", text: LibraryModel.export-text, icon: MenuIcons.export },
+                { id: "export-pack", text: LibraryModel.export-pack-text, level: 1 },
+                { id: "export-openlyrics", text: LibraryModel.export-openlyrics-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },
+                { id: "export-slides", text: LibraryModel.export-slides-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },
+                { id: "convert", text: LibraryModel.convert-pdf-text, icon: MenuIcons.pdf, disabled: item-menu.several, hidden: !item-menu.convertible },
+                { id: "set-up-show", text: LibraryModel.set-up-show-text, icon: MenuIcons.settings, disabled: item-menu.several, hidden: !item-menu.powerpoint },
+                { id: "show-in-folder", text: LibraryModel.show-in-folder-text, icon: MenuIcons.open, hidden: !item-menu.has-file && !item-menu.several },
+                { id: "favourite", text: LibraryModel.favourite-text, checkable: true, checked: item-menu.picked.favourite },
+            ],
+        ]);
+        chosen(id) => {
+            if id == "edit" {
+                LibraryModel.edit(tab);
+            } else if id == "rename" {
+                LibraryModel.rename(tab);
+            } else if id == "preview" {
+                LibraryModel.preview(tab);
+            } else if id == "go-live" {
+                LibraryModel.go-live(tab);
+            } else if id == "add-to-service" {
+                LibraryModel.add-to-service(tab);
+            } else if id == "new-loop" {
+                LibraryModel.new-loop-from(tab);
+            } else if id.starts-with("loop:") {
+                LibraryModel.add-to-library-loop(tab, id.replace-all("loop:", "").to-float());
+            } else if id == "delete" {
+                LibraryModel.delete(tab);
+            } else if id.starts-with("use:") {
+                LibraryModel.use-theme(tab, id.replace-all("use:", "").to-float());
+            } else if id == "top" {
+                LibraryModel.move-to-folder(tab, -1);
+            } else if id.starts-with("folder:") {
+                LibraryModel.move-to-folder(tab, id.replace-all("folder:", "").to-float());
+            } else if id == "tags" {
+                LibraryModel.edit-tags(tab);
+            } else if id == "duplicate" {
+                LibraryModel.duplicate(tab);
+            } else if id.starts-with("copy:") {
+                LibraryModel.copy-to(tab, id.replace-all("copy:", "").to-float());
+            } else if id == "history" {
+                LibraryModel.show-history(tab);
+            } else if id == "export-pack" {
+                LibraryModel.export-pack(tab);
+            } else if id == "export-openlyrics" {
+                LibraryModel.export-openlyrics(tab);
+            } else if id == "export-slides" {
+                LibraryModel.export-slides(tab);
+            } else if id == "convert" {
+                LibraryModel.convert-to-pdf(tab);
+            } else if id == "set-up-show" {
+                LibraryModel.set-up-show(tab);
+            } else if id == "show-in-folder" {
+                LibraryModel.show-in-folder(tab);
+            } else if id == "favourite" {
+                LibraryModel.set-favourite(tab, !item-menu.picked.favourite);
+            }
+        }
+    }
+
+    // The item menu opens a moment after the row it is for is chosen, so
+    // the row is drawn chosen first: a menu the system draws holds the
+    // window still while it is open.
+    property <Point> item-menu-at;
+    function open-item-menu(at: Point) {
+        root.item-menu-at = at;
+        item-menu-timer.running = true;
+    }
+    item-menu-timer := Timer {
+        interval: Motion.menu-delay;
+        running: false;
+        triggered => {
+            self.running = false;
+            item-menu.open(root.item-menu-at);
+        }
+    }
+
+    property <int> chosen: LibraryModel.selected[tab];
+    property <bool> has-choice: chosen >= 0 && chosen < state.rows.length;
+    property <bool> can-show: has-choice && state.rows[chosen].live;
+
+    // Everything fits in a panel of ordinary size, with the table taking
+    // what is left; a very short panel scrolls instead of cutting things
+    // off.
+    if LibraryModel.open: scroll := ScrollView {
+        content := VerticalLayout {
+            height: max(scroll.visible-height, self.min-height);
+            width: scroll.visible-width;
+            padding-left: 4px;
+            padding-right: 4px;
+
+            HorizontalLayout {
+                padding: 4px;
+                padding-top: 8px;
+                spacing: 2px;
+                // New first, then the search, then the rest.
+                if state.new-items.length > 0: IconButton {
+                    icon: Icons.add;
+                    text: LibraryModel.new-text;
+                    clicked => {
+                        // The Loops tab makes one kind: a new loop at once.
+                        if tab == 4 {
+                            LibraryModel.new-item("loop");
+                            return;
+                        }
+                        new-menu.open({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height });
+                    }
+                }
+
+                LineEdit {
+                    property <int> query-requests: LibraryModel.query-requests;
+                    changed query-requests => {
+                        if LibraryModel.query-tab == root.tab {
+                            self.text = LibraryModel.query-text;
+                        }
+                    }
+                    horizontal-stretch: 1;
+                    min-width: 60px;
+                    placeholder-text: state.search-placeholder;
+                    accessible-label: LibraryModel.search-label;
+                    // What the table was last searched for.
+                    property <string> searched;
+                    edited(text) => {
+                        if LibraryModel.search-as-you-type || text == "" {
+                            self.searched = text;
+                            LibraryModel.search-edited(tab, text);
+                        }
+                    }
+                    // Down moves to the table; Return searches (when not
+                    // searching as you type), then edits the first match.
+                    key-pressed(event) => {
+                        if event.text == Key.Return && self.text != self.searched {
+                            self.searched = self.text;
+                            LibraryModel.search-edited(tab, self.text);
+                            return accept;
+                        }
+                        if event.text == Key.DownArrow && state.rows.length > 0 {
+                            if LibraryModel.selected[tab] < 0 {
+                                LibraryModel.select(tab, 0);
+                            }
+                            table.focus-table();
+                            return accept;
+                        }
+                        if event.text == Key.Return && state.rows.length > 0 {
+                            LibraryModel.activate(tab, max(0, LibraryModel.selected[tab]));
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                Rectangle {
+                    width: 4px;
+                }
+
+                // In Media and Presentations, the favourites are in the
+                // folders column.
+                if !state.folder-tab: IconButton {
+                    icon: state.favourites ? Icons.star-filled : Icons.star;
+                    text: LibraryModel.favourites-text;
+                    checked: state.favourites;
+                    clicked => {
+                        LibraryModel.favourites-toggled(tab, !state.favourites);
+                    }
+                }
+
+                // Media and Presentations: the folders column, shown or
+                // folded away to this button.
+                if state.folder-tab: IconButton {
+                    icon: Icons.sidebar;
+                    text: LibraryModel.folders-label;
+                    checked: root.sidebar-shown;
+                    clicked => {
+                        root.sidebar-choice = root.sidebar-shown ? 2 : 1;
+                    }
+                }
+
+                if state.filters.length > 0: IconButton {
+                    icon: Icons.filter;
+                    text: state.filters-text;
+                    checked: root.filters-open || state.filters-on;
+                    clicked => {
+                        root.filters-open = !root.filters-open;
+                    }
+                }
+
+                // Media and Presentations: a list or a grid of thumbnails.
+                if state.has-grid: IconButton {
+                    icon: state.grid ? Icons.heading : Icons.grid;
+                    text: state.grid ? LibraryModel.list-text : LibraryModel.grid-text;
+                    clicked => {
+                        LibraryModel.set-grid(tab, !state.grid);
+                    }
+                }
+
+                IconButton {
+                    enabled: !state.grid;
+                    icon: Icons.columns;
+                    text: LibraryModel.columns-text;
+                    // A request to open the menu (for screenshots).
+                    property <int> requests: LibraryModel.columns-requests;
+                    changed requests => {
+                        if LibraryModel.menu-tab == root.tab {
+                            self.clicked();
+                        }
+                    }
+                    clicked => {
+                        columns-menu.open({ x: self.absolute-position.x - root.absolute-position.x, y: self.absolute-position.y - root.absolute-position.y + self.height });
+                    }
+                }
+
+            }
+
+            // Media and Presentations: the folders column beside the table,
+            // its width remembered on this computer. Elsewhere, the table
+            // alone.
+            folders-split := SplitView {
+                vertical-stretch: 1;
+                // Folded away (by the operator, or because the panel is
+                // narrow), the table has the panel.
+                single: !root.sidebar-shown;
+                sized-start: true;
+                default-size: 168px;
+                min-size: 120px;
+                max-size: 360px;
+                other-min: min(180px, max(80px, root.width - 128px));
+                gap: 8px;
+                size <=> EditorSplits.library-folders;
+                label: LibraryModel.folders-width-label;
+                resized(size) => {
+                    EditorSplits.resized("library-folders", size);
+                }
+
+                if !folders-split.single: LibrarySidebar {
+                    x: 0;
+                    width: folders-split.start-width;
+                    height: parent.height;
+                    tab: tab;
+                    state: state;
+                }
+
+                VerticalLayout {
+                    x: folders-split.single ? 0 : folders-split.end-x;
+                    width: folders-split.single ? parent.width : folders-split.end-width;
+                    height: parent.height;
+                    // What the table is filtered by, and saving it.
+                    if state.folder-tab && (state.chips.length > 0 || state.can-save): ChipRow {
+                        tab: tab;
+                        state: state;
+                    }
+
+                    if root.filters-open && state.filters.length > 0: VerticalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-bottom: 4px;
+                        spacing: 6px;
+                        for filter[index] in state.filters: FilterEditor {
+                            tab: tab;
+                            filter: filter;
+                            index: index;
+                        }
+
+                        if state.filters-on: HorizontalLayout {
+                            alignment: end;
+                            Link {
+                                text: LibraryModel.clear-filters-text;
+                                clicked => {
+                                    LibraryModel.clear-filters(tab);
+                                }
+                            }
+                        }
+                    }
+
+                    table := Table {
+                        vertical-stretch: 1;
+                        // Its width comes from the panel, never from its columns.
+                        min-width: 120px;
+                        preferred-width: 120px;
+                        horizontal-stretch: 1;
+                        menu-requests: LibraryModel.menu-requests;
+                        min-height: LibraryMetrics.header-height + LibraryMetrics.row-height * 2;
+                        tab: tab;
+                        state: state;
+                        choose-columns(position) => {
+                            columns-menu.open({ x: self.absolute-position.x - root.absolute-position.x + position.x, y: self.absolute-position.y - root.absolute-position.y + position.y });
+                        }
+                        show-menu(position) => {
+                            root.open-item-menu({ x: self.absolute-position.x - root.absolute-position.x + position.x, y: self.absolute-position.y - root.absolute-position.y + position.y });
+                        }
+                    }
+                }
+            }
+
+            // Anything wrong with the library, one quiet line each.
+            if LibraryModel.conflicts-text != "" || LibraryModel.unreadable-text != "" || LibraryModel.placeholders-text != "": VerticalLayout {
+                padding-left: 10px;
+                padding-right: 8px;
+                padding-top: 4px;
+                spacing: 2px;
+                if LibraryModel.conflicts-text != "": Notice {
+                    message: LibraryModel.conflicts-text;
+                    action: LibraryModel.review-text;
+                    clicked => {
+                        LibraryModel.review-conflicts();
+                    }
+                }
+
+                // The files are listed in a dialog of their own.
+                if LibraryModel.unreadable-text != "": Notice {
+                    message: LibraryModel.unreadable-text;
+                    action: LibraryModel.show-unreadable-text;
+                    clicked => {
+                        LibraryModel.open-unreadable();
+                    }
+                }
+
+                if LibraryModel.placeholders-text != "": Notice {
+                    message: LibraryModel.placeholders-text;
+                    alert: false;
+                }
+            }
+
+            // What to do with the chosen item, and which library this is.
+            Toolbar {
+                top-line: true;
+                IconButton {
+                    icon: Icons.add-to-service;
+                    text: LibraryModel.add-to-service-text;
+                    enabled: root.can-show;
+                    clicked => {
+                        LibraryModel.add-to-service(tab);
+                    }
+                }
+
+                IconButton {
+                    icon: Icons.live;
+                    text: LibraryModel.go-live-text;
+                    enabled: root.can-show;
+                    clicked => {
+                        LibraryModel.go-live(tab);
+                    }
+                }
+
+                ToolbarSeparator { }
+
+                IconButton {
+                    icon: Icons.edit;
+                    text: LibraryModel.edit-text;
+                    enabled: root.has-choice;
+                    clicked => {
+                        LibraryModel.edit(tab);
+                    }
+                }
+
+                IconButton {
+                    icon: Icons.delete;
+                    text: LibraryModel.delete-text;
+                    enabled: root.has-choice;
+                    clicked => {
+                        LibraryModel.delete(tab);
+                    }
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: state.count-text;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+            }
+        }
+    }
+
+    // Presentation files being added, over the bottom of the table.
+    if tab == 1 && LibraryModel.open && LibraryModel.imports.length > 0: ImportCard {
+        rows: LibraryModel.imports;
+        heading: LibraryModel.imports-heading;
+        stop-all: true;
+        x: 8px;
+        width: parent.width - 16px;
+        height: min(self.preferred-height, parent.height * 0.6);
+        // Above the toolbar (44px).
+        y: parent.height - 44px - self.height - 8px;
+    }
+
+    // Songs and more being imported (File › Import), over the Songs table.
+    if tab == 0 && LibraryModel.open && LibraryModel.library-imports.length > 0: ImportCard {
+        rows: LibraryModel.library-imports;
+        heading: LibraryModel.library-imports-heading;
+        x: 8px;
+        width: parent.width - 16px;
+        height: min(self.preferred-height, parent.height * 0.6);
+        // Above the toolbar (44px).
+        y: parent.height - 44px - self.height - 8px;
+    }
+}

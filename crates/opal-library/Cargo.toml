@@ -1,0 +1,37 @@
+[package]
+name = "opal-library"
+description = "Library folders: item files, migrations, assets, search index, sync-conflict handling and packaged exports."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3.workspace = true
+gethostname.workspace = true
+imagesize.workspace = true
+notify.workspace = true
+opal-bible.workspace = true
+opal-model.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+imagesize.workspace = true
+fluent-syntax.workspace = true
+proptest.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

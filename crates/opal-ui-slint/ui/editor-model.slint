@@ -1,0 +1,817 @@
+// The editor's state, filled from Rust: the item being edited
+// (`EditorModel`) and the look of the slides it changes (`SlideModel`).
+// Rust holds the draft; every change comes back as a callback.
+
+import { ChangeMarks, ThemeStop, ThemeText } from "theme-editor.slint";
+import { GalleryItem } from "@opal-fluent/ribbon.slint";
+import { OrderPill } from "order-field.slint";
+import { PlacedBox } from "box-editor.slint";
+
+// Every word the editor's ribbon shows, from Fluent: its tabs, its groups'
+// names and its buttons' labels and tooltips.
+export struct RibbonLabels {
+    ribbon: string,
+    tab-home: string,
+    tab-insert: string,
+    tab-design: string,
+    tab-transitions: string,
+    tab-layout: string,
+    tab-chords: string,
+    tab-review: string,
+    group-undo: string,
+    group-clipboard: string,
+    group-font: string,
+    group-styles: string,
+    group-editing: string,
+    group-slides: string,
+    group-symbols: string,
+    group-apply-to: string,
+    group-themes: string,
+    group-slide-text: string,
+    group-slide-look: string,
+    group-transition: string,
+    group-timing: string,
+    group-words: string,
+    group-size: string,
+    group-arrange: string,
+    group-layout: string,
+    group-chords: string,
+    group-transpose: string,
+    group-proofing: string,
+    paste: string,
+    cut: string,
+    copy: string,
+    grow: string,
+    shrink: string,
+    change-case: string,
+    find: string,
+    find-label: string,
+    replace-label: string,
+    find-previous: string,
+    find-next: string,
+    replace-one: string,
+    replace-all: string,
+    section: string,
+    new-slide: string,
+    optional-break: string,
+    date: string,
+    chord-name: string,
+    insert-chord: string,
+    symbol: string,
+    background: string,
+    effects: string,
+    footer: string,
+    footer-options: string,
+    typography: string,
+    paragraph: string,
+    outline: string,
+    outline-options: string,
+    shadow: string,
+    shadow-options: string,
+    slide-font: string,
+    slide-size: string,
+    preview: string,
+    direction: string,
+    duration: string,
+    seconds: string,
+    position: string,
+    line-spacing: string,
+    width: string,
+    height: string,
+    margins: string,
+    rotate: string,
+    opacity: string,
+    slide-layout: string,
+    show-chords: string,
+    transpose-down: string,
+    transpose-up: string,
+    spelling: string,
+    all-themes: string,
+    all-styles: string,
+    all-transitions: string,
+    search-themes: string,
+    search-styles: string,
+    search-transitions: string,
+    edit-in-theme: string,
+    song-details: string,
+    font: string,
+    size: string,
+}
+
+
+export struct EditorIssue {
+    error: bool,
+    message: string,
+    place: string,
+}
+
+export struct EditorAuthor {
+    name: string,
+    role: int,
+}
+
+// A key and tempo a song is also played in.
+export struct KeyRow {
+    key: string,
+    // "66 BPM", or empty.
+    tempo: string,
+    note: string,
+    // Its remove button's name for screen readers.
+    remove-label: string,
+}
+
+export struct EditorBook {
+    name: string,
+    entry: string,
+}
+
+export struct EditorTab {
+    title: string,
+    index: int,
+    // A dot on the page's button: something there needs attention, said
+    // in `attention`.
+    attention: string,
+}
+
+export global EditorModel {
+    // Whether an item is open, and what to show when none is.
+    in property <bool> open;
+    in property <string> empty-text;
+    // "song", "slides", "style", "theme" or "countdown".
+    in property <string> kind;
+    in property <string> heading;
+    in property <[EditorTab]> tabs;
+    in-out property <int> tab;
+    in property <bool> read-only;
+    in property <string> status;
+    in property <bool> status-is-error;
+    in property <bool> can-save;
+    in property <bool> has-changes;
+    // A message above the tabs, with up to two buttons.
+    in property <string> banner;
+    // The banner is information rather than a warning (a loop changed
+    // for this service only).
+    in property <bool> banner-info;
+    in property <string> banner-first;
+    in property <string> banner-second;
+
+    // Details.
+    in property <string> title;
+    in property <string> copyright;
+    in property <string> notes;
+    in property <bool> favourite;
+    // What a theme is for (its place in `theme-uses`): the items that may
+    // choose it. A Bible theme's sample is a passage.
+    in property <int> theme-use;
+    // A countdown: what it counts (0 down to a time, 1 for a length, 2 a
+    // clock), the time ("10:30") or length ("5:00"), and its words.
+    in property <int> countdown-mode;
+    in property <[string]> countdown-modes;
+    in property <string> countdown-until;
+    in property <string> countdown-length;
+    in property <string> countdown-heading;
+    in property <string> countdown-finished;
+    in property <string> countdown-mode-label;
+    in property <string> countdown-until-label;
+    in property <string> countdown-length-label;
+    in property <string> countdown-length-problem;
+    // The length, and the time it counts down to (seconds after
+    // midnight), in seconds; -1 for none.
+    in property <int> countdown-length-seconds: -1;
+    in property <int> countdown-until-seconds: -1;
+    in property <string> countdown-heading-label;
+    in property <string> countdown-finished-label;
+    in property <string> countdown-finished-help;
+    in property <string> ccli;
+    in property <[string]> keys;
+    in property <int> key-index;
+    in property <string> tempo;
+    // The song's other keys and tempos, and whether it has a key or tempo
+    // of its own (the first line).
+    in property <[KeyRow]> other-keys;
+    in property <bool> has-main-key;
+    // Custom slides' folder in the Presentations tab ("" for none) and
+    // their tags.
+    in property <[string]> folders;
+    in property <int> folder-index;
+    in property <[string]> tags;
+    // What a theme is the library's default for: songs and slides, and
+    // Bible passages.
+    in property <[bool]> default-for;
+    // The footer the song's details make, as a song's slides show it.
+    in property <string> footer-preview;
+
+    // A song's lists, each added to from one box: authors (with what each
+    // wrote), songbooks (with the song's number in each), topics and
+    // alternative titles.
+    in property <[EditorAuthor]> authors;
+    in property <[string]> roles;
+    in property <[EditorBook]> songbooks;
+    in property <[string]> topics;
+    in property <[string]> alternative-titles;
+    // What the box of list `suggest-list` might be completing to, from
+    // what the library already has.
+    in property <string> suggest-list;
+    in property <[string]> suggestions;
+    // Types `suggest-typed` into list `suggest-list`'s box and shows its
+    // suggestions each time it changes (for checking them by screenshot).
+    in property <int> suggest-request;
+    in property <string> suggest-typed;
+    // A note under a list's box (a name already on the song), for list
+    // `list-message-list`.
+    in property <string> list-message-list;
+    in property <string> list-message;
+    // Several names typed at once: asked about before adding them all.
+    in-out property <bool> multiple-open;
+    in property <string> multiple-heading;
+    in property <[string]> multiple-names;
+
+    // The sheets. Typing changes these; Rust sets them when the draft
+    // changes some other way.
+    in-out property <string> words-text;
+    // Moves the words sheet's cursor to `jump-offset` each time
+    // `jump-request` changes.
+    in property <int> jump-offset;
+    in property <int> jump-request;
+
+    in property <[string]> section-types;
+    // The slide under the words' cursor, drawn with the item's theme.
+    in property <image> slide-picture;
+    in property <bool> has-slide-picture;
+    in property <string> slide-picture-label;
+    // When the slide's words flow onto more than one slide: which part is
+    // drawn ("1 of 2"), and the same said in full for screen readers.
+    in property <string> slide-part;
+    in property <string> slide-part-label;
+    // The words page's two dividers (beside the words, and before the
+    // Properties column), for screen readers.
+    in property <string> words-width-label;
+    in property <string> insert-type-label;
+    in property <string> insert-section-text;
+    in property <string> new-slide-text;
+    in property <string> optional-break-text;
+    // Insert › Date: the service's date in each format, and its time
+    // (empty without one), with the character each is typed as.
+    in property <string> date-text;
+    in property <[string]> date-choices;
+    in property <[string]> date-codes;
+    in property <string> date-time;
+    in property <string> date-time-code;
+
+    // The section the words' cursor is in (-1 for none), for its
+    // properties: its heading, type and short name.
+    in property <int> current-section: -1;
+    in property <string> section-heading;
+    in property <int> section-type-index;
+    in property <string> section-id;
+    in property <[string]> styles;
+    in-out property <int> style-index;
+    // Whether the formatting buttons apply where the cursor is (it is in
+    // a slide's words), and which marks the words there have: bold,
+    // italic, underline, strikethrough, superscript, subscript, all caps,
+    // small caps.
+    in property <bool> can-format;
+    in property <[bool]> marks-on;
+    // The words’ own colour, highlight, size (in points) and
+    // font where the cursor is; empty where the theme decides.
+    in property <string> run-colour;
+    in property <string> run-highlight;
+    in property <string> run-size;
+    // The theme's size for the words at the cursor, in points: what the
+    // words show at without a size of their own.
+    in property <float> words-points: 61;
+    in property <string> run-font;
+    // The themes to choose from (the first is the library's default) and
+    // the item's.
+    in property <[string]> themes;
+    in property <int> theme-index;
+
+    // Arrangements.
+    in-out property <int> variation;
+    in property <[string]> variation-keys;
+    in property <int> variation-key-index;
+    in property <[string]> first-languages;
+    in property <int> first-language-index;
+    in property <[string]> second-languages;
+    in property <int> second-language-index;
+    // Every section, as "V1  Verse 1", for adding to an order.
+    in property <[string]> order-tags;
+
+    // A style's marks: bold, italic, underline, strikethrough, superscript
+    // and subscript, each 0 (not set), 1 (on) or 2 (off).
+    in property <[int]> flags;
+    in property <[string]> flag-labels;
+    in property <[string]> flag-choices;
+    in property <string> colour;
+    in property <string> highlight;
+    in property <string> size;
+    in property <string> font;
+    // A style's weight (its place in the theme editor's weights, -1 for
+    // not set), capitals (0 not set, then as typed, all caps, small caps),
+    // and letter spacing (percent of the size) and line spacing ("" for
+    // not set).
+    in property <int> style-weight-index: -1;
+    in property <int> style-caps;
+    in property <string> letter-spacing;
+    in property <string> line-height;
+    in property <styled-text> style-preview;
+
+    in property <[EditorIssue]> issues;
+    in property <string> issues-text;
+
+    // Text.
+    in property <string> save-text;
+    in property <string> revert-text;
+    in property <string> close-text;
+    in property <string> more-text;
+    in property <string> tabs-label;
+    in property <string> issues-label;
+    in property <string> title-label;
+    in property <string> notes-label;
+    in property <string> favourite-text;
+    in property <string> theme-use-label;
+    in property <[string]> theme-uses;
+    in property <string> song-information-label;
+    in property <string> alternative-titles-label;
+    in property <string> authors-label;
+    in property <string> author-role-label;
+    in property <string> copyright-label;
+    in property <string> ccli-label;
+    // A title slide before the song's words: the computer's setting, show
+    // or don't show.
+    in property <string> cover-label;
+    in property <[string]> covers;
+    in property <int> cover-index;
+    in property <string> key-label;
+    in property <string> tempo-label;
+    in property <string> songbooks-label;
+    in property <string> songbook-entry-label;
+    in property <string> topics-label;
+    in property <string> add-text;
+    in property <string> add-all-text;
+    in property <string> titles-topics-label;
+    in property <string> keys-tempos-label;
+    in property <string> footer-label;
+    in property <string> no-authors-text;
+    in property <string> add-author-text;
+    in property <string> add-title-text;
+    in property <string> add-topic-text;
+    in property <string> add-tag-text;
+    in property <string> song-key-chip;
+    in property <string> note-placeholder;
+    in property <string> add-key-text;
+    in property <string> remove-key-text;
+    in property <string> organise-label;
+    in property <string> folder-label;
+    in property <string> tags-label;
+    in property <string> default-for-label;
+    in property <[string]> default-for-choices;
+    in property <string> remove-text;
+    in property <string> words-label;
+    in property <string> sheet-help;
+    in property <string> help-text;
+    in property <string> section-label;
+    in property <string> section-heading-label;
+    in property <string> section-type-label;
+    in property <string> section-id-label;
+    in property <string> theme-label;
+    in property <string> format-label;
+    in property <string> undo-text;
+    in property <string> redo-text;
+    // Whether the item has a change to undo, and one to redo.
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <string> bold-text;
+    in property <string> italic-text;
+    in property <string> underline-text;
+    in property <string> strikethrough-text;
+    in property <string> superscript-text;
+    in property <string> subscript-text;
+    in property <string> all-caps-text;
+    in property <string> small-caps-text;
+    in property <string> clear-formatting-text;
+    in property <string> styles-label;
+    in property <string> style-preview-label;
+    in property <string> colour-label;
+    in property <string> highlight-label;
+    in property <string> colour-hint;
+    in property <string> size-label;
+    in property <string> points-unit;
+    in property <string> size-hint;
+    in property <string> font-label;
+    // The fonts a style can use: Opal's own, then this computer's.
+    in property <[string]> fonts;
+    // The ⋯ menu: export and import.
+    in property <string> export-openlyrics-text;
+    in property <string> export-package-text;
+    in property <string> export-theme-text;
+    in property <string> import-song-text;
+    // Import song…: a song copied, or read from a document, checked in
+    // its own window; with the sparkle while the language model helps.
+    in property <string> import-copied-text;
+    in property <bool> language-model-ready;
+    in property <string> import-theme-text;
+
+    // The window: its title, the header's fields and buttons, and the
+    // question asked before closing with changes.
+    in property <string> window-title;
+    in property <string> cancel-text;
+    in property <string> pages-label;
+    // The History page, at the foot of the pages: shown for a library
+    // item (not a service entry's own copy), as page 6.
+    in property <bool> history-shown;
+    in property <string> history-text;
+    in-out property <bool> guard-open;
+    in property <string> guard-heading;
+    in property <string> guard-text;
+    in property <string> discard-text;
+
+    // The default arrangement's order as typed tags (`V1 C1 V2 C1`), and
+    // what is wrong with it: 0 information, 1 caution, 2 error.
+    in property <string> verse-order;
+    in property <[OrderPill]> verse-order-pills;
+    in property <string> verse-order-spoken;
+    in property <string> verse-order-label;
+    in property <string> verse-order-help;
+    in property <string> verse-order-message;
+    in property <int> verse-order-level;
+    in property <string> add-to-order-text;
+
+    // Chords: whether the sheets show them, whether the song can be
+    // transposed (it has chords or a key), and the key the transpose
+    // control shows (written in the chosen notation; empty for none).
+    in property <bool> chords-shown: true;
+    in property <bool> can-transpose;
+    in property <string> transpose-key;
+    in property <string> chords-show-text;
+    in property <string> chords-hide-text;
+    in property <string> transpose-label;
+    in property <string> transpose-up-text;
+    in property <string> transpose-down-text;
+    in property <string> no-key-text;
+    // The © button beside the copyright field, and a count that moves the
+    // cursor into the field (after the ©) each time it changes.
+    in property <string> copyright-symbol-text;
+    in property <int> copyright-focus;
+    in property <int> copyright-cursor;
+
+    // A key press nothing in the window used: Rust runs the command bound
+    // to it, if it is an editor command. Returns whether it ran one.
+    pure callback key-pressed(text: string, control: bool, alt: bool, shift: bool, meta: bool) -> bool;
+    callback toggle-chords();
+    // Up (1) or down (-1) a semitone: the whole song, or (`arrangement`)
+    // the chosen arrangement's key.
+    callback transpose(semitones: int, arrangement: bool);
+    callback insert-copyright();
+
+    callback save();
+    callback revert();
+    // Undo and Redo of every change to the item: typing, formatting,
+    // details and how slides look.
+    callback undo();
+    callback redo();
+    callback close();
+    // Cancel or the window's close button: asks first when there are
+    // changes.
+    callback cancel();
+    // The answer: 0 save, 1 discard, 2 keep editing.
+    callback guard-chosen(choice: int);
+    // An order was typed: the default arrangement's (`arrangement` -1) or
+    // that arrangement's.
+    callback verse-order-edited(arrangement: int, text: string);
+    callback banner-clicked(button: int);
+    callback tab-chosen(index: int);
+    callback issue-clicked(index: int);
+    // "export-openlyrics", "export-package", "export-theme", "import".
+    callback menu-chosen(action: string);
+
+    callback title-edited(text: string);
+    callback favourite-toggled(on: bool);
+    callback theme-use-chosen(index: int);
+    callback countdown-mode-chosen(mode: int);
+    // "copyright", "ccli", "tempo", "colour", "highlight", "size" or
+    // "font".
+    callback text-edited(field: string, text: string);
+    callback key-chosen(index: int);
+    callback cover-chosen(index: int);
+    // A key and tempo added: the key's place in `keys`, the tempo as
+    // typed and the note.
+    callback other-key-added(key: int, tempo: string, note: string);
+    // -1 clears the song's own key and tempo.
+    callback other-key-removed(index: int);
+    callback folder-chosen(index: int);
+    callback default-for-toggled(index: int, on: bool);
+    // The lists: what was typed in list `list`'s box (with an author's
+    // role, or a songbook's number), for adding; a removal; a changed role
+    // or number; the box's text as it is typed, for suggestions; and the
+    // answer about adding several at once.
+    callback list-add(list: string, text: string, role: int, entry: string);
+    callback list-remove(list: string, index: int);
+    callback author-role-chosen(index: int, role: int);
+    callback songbook-entry-edited(index: int, entry: string);
+    callback list-typed(list: string, text: string);
+    callback multiple-chosen(add: bool);
+
+    callback sheet-edited(where: int, text: string);
+    // Puts a new section of type `type` (its place in `section-types`), a
+    // new slide, or an optional break into the words at the cursor.
+    callback insert-section(type: int);
+    // Automatic numbering of new sections (`editor.toggle_section_numbering`).
+    in property <bool> section-numbering: true;
+    in property <string> section-numbering-label;
+    callback section-numbering-toggled();
+    callback insert-slide();
+    callback insert-break();
+    callback sheet-cursor(where: int, anchor: int, cursor: int);
+    // "bold", "italic", "underline", "strikethrough", "superscript",
+    // "subscript", "all-caps", "small-caps", "style" (with `style-index`)
+    // or "clear", for the selection in sheet `where`.
+    callback format(where: int, change: string);
+    // The pointer (or the keyboard) rested on style `index` of the gallery:
+    // it shows on the selection until -1, which puts the words back.
+    callback style-peek(index: int);
+    // Whether words are selected (Cut and Copy), and whether the clipboard
+    // holds text (Paste). Slint can't read the clipboard, so Opal checks
+    // when the words get the keyboard and after Cut or Copy.
+    in-out property <bool> words-selected;
+    in-out property <bool> clipboard-has-text: true;
+    callback check-clipboard();
+    // The selection's "colour", "highlight", "size" or "font" was set
+    // (empty for the theme's).
+    callback format-value(where: int, property: string, value: string);
+    callback theme-chosen(index: int);
+    callback section-heading-edited(section: int, text: string);
+    callback section-type-chosen(section: int, index: int);
+    callback section-renamed(section: int, id: string);
+
+    callback variation-chosen(index: int);
+    // "add", "duplicate", "default", "up", "down" or "remove".
+    // Adds section `index` (its place in `order-tags`) to the end of an
+    // order: the default arrangement's (`arrangement` -1) or that one's.
+    callback order-tag-added(arrangement: int, index: int);
+    // The order's pills changed: a tag typed, a pill removed or dragged.
+    callback order-pill-added(arrangement: int, tag: string);
+    callback order-pill-removed(arrangement: int, index: int);
+    callback order-pill-moved(arrangement: int, from: int, to: int);
+    callback variation-key-chosen(index: int);
+    callback languages-chosen(first: int, second: int);
+
+    callback flag-chosen(flag: int, choice: int);
+
+    // The ribbon on the words page: its words, the tab showing, and the
+    // galleries' choices.
+    in property <RibbonLabels> ribbon;
+    in-out property <string> ribbon-tab: "home";
+    in property <[GalleryItem]> style-items;
+    in property <[GalleryItem]> theme-items;
+    // How many of each the expander's search shows.
+    in property <int> style-shown;
+    in property <int> theme-shown;
+    // Something was typed in the search box of a gallery's expander
+    // ("styles", "themes" or "transitions").
+    callback gallery-searched(gallery: string, text: string);
+    // Points at a theme in the gallery (-1 for none): the slide beside the
+    // words shows it with that theme until the pointer leaves.
+    callback theme-peek(index: int);
+    // Opens the item's theme in the editor.
+    callback edit-theme();
+    // Under the slide beside the words: which slide it is, and its Theme.
+    in property <string> slide-caption;
+    // Goes to the item's details (the copyright).
+    callback show-details();
+
+    // Something done to the words sheet from outside it, each time
+    // `sheet-request` changes: "cut", "copy", "paste", "type" (types
+    // `sheet-text` at the cursor) or "select" (selects from `sheet-from`
+    // to `sheet-to`).
+    in-out property <int> sheet-request;
+    in-out property <string> sheet-action;
+    in-out property <string> sheet-text;
+    in-out property <int> sheet-from;
+    in-out property <int> sheet-to;
+
+    // Find and replace in the words: what to find and what to put instead,
+    // and what came of it ("No matches", "3 replaced").
+    in-out property <string> find-text;
+    in-out property <string> replace-text;
+    in property <string> find-message;
+    callback find(forwards: bool);
+    callback replace-one();
+    callback replace-all();
+    // Selects the next misspelt word after the cursor.
+    callback next-misspelling();
+}
+
+// The text box of the slide's words: where it sits (one of nine places),
+// its size and margins as percentages of its area, how far it is turned
+// and how see-through it is.
+export struct SlideBox {
+    anchor-x: float,
+    anchor-y: float,
+    width: float,
+    height: float,
+    margin-x: float,
+    margin-y: float,
+    rotation: float,
+    opacity: float,
+}
+
+// The background's effects, as percentages (blur of the screen's shorter
+// side, the rest 100 for none).
+export struct SlideEffects {
+    blur: float,
+    brightness: float,
+    contrast: float,
+    saturation: float,
+    greyscale: float,
+    noise: float,
+}
+
+// Every word the slide properties show, from Fluent.
+export struct SlideLabels {
+    apply-to: string,
+    reset-scope: string,
+    // A group's restore button: its tooltip, and what a screen reader
+    // says for each group.
+    restore: string,
+    restore-text-box: string,
+    restore-typography: string,
+    restore-background: string,
+    restore-effects: string,
+    restore-slide: string,
+    restore-footer: string,
+    footer-group: string,
+    footer-text: string,
+    text-box: string,
+    typography: string,
+    background: string,
+    effects: string,
+    slide: string,
+    anchor: string,
+    width: string,
+    height: string,
+    margin-across: string,
+    margin-down: string,
+    rotation: string,
+    opacity: string,
+    blur: string,
+    brightness: string,
+    contrast: string,
+    saturation: string,
+    greyscale: string,
+    noise: string,
+    effects-help: string,
+    footer: string,
+    layout: string,
+    no-words: string,
+    boxes: string,
+    reset-place: string,
+    reset-place-tip: string,
+}
+
+// The properties of the slide itself, for the slide the words' cursor is
+// in, its section or every slide (`scope`: 0, 1 or 2). Rust fills it from
+// the item's changes to its Theme; each control's change goes back as a
+// callback, which runs `editor.change_slide`.
+export global SlideModel {
+    in property <SlideLabels> labels;
+    // Whether the item is a song or slides with a slide to show.
+    in property <bool> available;
+    // "This slide", the section's heading, and "Whole song" (or "All
+    // slides").
+    in property <[string]> scopes;
+    in-out property <int> scope;
+    // Whether anything is changed at the scope (or under it).
+    in property <bool> can-reset;
+    in property <ChangeMarks> marks;
+    // The groups with changes at the scope, as ",name,name,".
+    in property <string> changed-groups;
+
+    in property <bool> has-words;
+    in property <SlideBox> box;
+    // A custom slide's text boxes, placed by hand on one slide (fractions
+    // of the slide): whether they can be (custom slides that can be
+    // changed), the chosen box and the others, the lines a dragged box
+    // sits on and where it is, and whether the chosen box is placed on
+    // this slide (so Reset to theme has something to do).
+    in property <bool> placeable;
+    in property <PlacedBox> place;
+    in property <bool> place-shown;
+    in property <[PlacedBox]> place-others;
+    in property <[float]> place-guides-x;
+    in property <[float]> place-guides-y;
+    in property <string> place-readout;
+    in property <bool> placed;
+    pure callback place-grab-at(PlacedBox, float, float, length, length) -> int;
+    callback place-press(float, float, length, length) -> int;
+    callback place-drag(int, float, float, bool, bool, bool, bool);
+    callback place-nudge(float, float);
+    callback place-next(bool) -> bool;
+    // A Position field typed (0 X, 1 Y, 2 width, 3 height, in percent).
+    callback place-typed(int, float);
+    callback place-reset();
+    in property <ThemeText> text;
+    in property <[string]> fonts;
+
+    // The background: "theme" (as the Theme has it), "colour", "gradient",
+    // "picture" or "video"; the kinds offered and the one chosen.
+    in property <[string]> kinds;
+    in property <int> kind;
+    in property <string> code: "theme";
+    in property <color> bg-colour;
+    in property <string> bg-hex;
+    in property <float> bg-alpha: 1;
+    in property <int> gradient-type;
+    in property <float> gradient-angle;
+    in property <float> gradient-centre-x: 0.5;
+    in property <float> gradient-centre-y: 0.5;
+    in property <[ThemeStop]> stops;
+    in property <bool> gradient-animated;
+    in property <int> gradient-motion;
+    in property <float> gradient-duration: 12;
+    in property <string> media-name;
+    // The whole name, when `media-name` is shortened.
+    in property <string> media-title;
+    in property <int> fit;
+    in property <float> focus-x: 0.5;
+    in property <float> focus-y: 0.5;
+    // A video background's part to play, as typed times, and what is
+    // wrong with them.
+    in property <string> video-start;
+    in property <string> video-end;
+    in property <string> video-problem;
+    callback video-time-edited(string, string);
+
+    // Effects, and whether there is a picture, video or gradient for them
+    // to change.
+    in property <SlideEffects> effects;
+    in property <bool> has-backdrop;
+
+    in property <bool> footer: true;
+    // Custom slides' own footer text: the only footer they show.
+    in-out property <string> footer-text;
+    // The Theme's layouts (masters), and the one the slide uses.
+    in property <[string]> layouts;
+    in property <int> layout;
+
+    callback scope-chosen(int);
+    callback reset-scope();
+    callback reset(string);
+    // Restores a group (by name) for the chosen scope.
+    callback reset-group(string);
+    callback anchor-chosen(float, float);
+    callback box-changed(string, float, bool);
+    callback text-number(string, float, bool);
+    callback text-flag(string, bool);
+    callback text-choice(string, int);
+    callback text-colour(string, string, float);
+    callback kind-chosen(int);
+    callback bg-colour-picked(string, float);
+    callback gradient-type-chosen(int);
+    callback gradient-angle-changed(float, bool);
+    callback gradient-centre-set(float, float);
+    callback stop-colour-picked(int, string, float);
+    callback stop-moved(int, float, bool);
+    callback add-stop();
+    callback remove-stop(int);
+    callback gradient-animated-toggled(bool);
+    callback gradient-motion-chosen(int);
+    callback gradient-duration-changed(float, bool);
+    callback choose-media();
+    callback fit-chosen(int);
+    callback focus-set(float, float);
+    callback effect-changed(string, float, bool);
+    callback footer-toggled(bool);
+    callback footer-text-edited(string);
+    callback layout-chosen(int);
+
+    // Every key whose value differs from the Theme on this slide, at any
+    // scope, as ",key,key,": the ribbon marks their buttons.
+    in property <string> changed-keys;
+    // The song's footer as the slide shows it, for songs (set in the
+    // theme and the song's details).
+    in property <string> footer-preview;
+
+    // The transition into the slide: the first choice is the Theme's.
+    in property <[GalleryItem]> transition-items;
+    in property <int> transition-shown;
+    in property <int> transition;
+    in property <float> transition-seconds;
+    // The ways the chosen transition can go (none for most).
+    in property <[string]> directions;
+    in property <int> direction;
+    callback transition-chosen(int);
+    callback transition-seconds-changed(float, bool);
+    callback direction-chosen(int);
+    // Plays the transition into the slide beside the words.
+    callback preview-transition();
+    // The pointer rested on transition `index` of the gallery (0 the
+    // theme's): it plays once on the slide. -1 stops it.
+    callback transition-peek(int);
+    // The transition playing: its frames, one at a time, and how long
+    // each shows.
+    in property <[image]> frames;
+    in-out property <int> frame: -1;
+    in property <duration> frame-time: 40ms;
+}
+

@@ -1,0 +1,360 @@
+// The text style editor's ribbon: one tab, Home, with undo, the style's
+// font, marks and colours, and Clear, above a preview of the style.
+
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { NumberField } from "@opal-fluent/widgets.slint";
+import { WeightPicker } from "@opal-fluent/weight-picker.slint";
+import { RibbonButton, RibbonGroup, RibbonSeparator, RibbonSize, RibbonStack, RibbonStrip, RibbonTabs } from "@opal-fluent/ribbon.slint";
+import { Icons } from "icons.slint";
+import { EditorModel } from "editor-model.slint";
+import { ThemeEditorModel } from "theme-editor.slint";
+
+import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+// The style's size, as a fraction of the words' (1 for the same).
+global StyleSize {
+    out property <bool> set: EditorModel.size.is-float();
+    out property <float> now: self.set ? EditorModel.size.to-float() : 1;
+
+    // Ten per cent larger or smaller, from 10% to 500%.
+    public function step(by: float) {
+        EditorModel.text-edited("size", clamp(round((self.now + by) * 10) / 10, 0.1, 5));
+    }
+}
+
+// One of a style's on-or-off marks (bold, italic…), as a ribbon toggle.
+// A click turns it on, or back to not set; its menu also offers Off, for
+// a style that takes a mark away (not bold within a bold theme), shown
+// struck through.
+component StyleFlag inherits Rectangle {
+    in property <int> flag;
+    in property <image> icon;
+    // 0 not set, 1 on, 2 off.
+    property <int> state: EditorModel.flags[root.flag];
+    property <string> name: EditorModel.flag-labels[root.flag];
+    width: button.min-width;
+    height: 28px;
+
+    ChoiceMenu {
+        right-click: !EditorModel.read-only;
+        choices: Menus.ticked-list(EditorModel.flag-choices, root.state, 0, "flag:");
+        chosen(id) => {
+            EditorModel.flag-chosen(root.flag, id.replace-all("flag:", "").to-float());
+        }
+
+        button := RibbonButton {
+            icon: root.icon;
+            label: root.name;
+            tip: root.name + ": " + EditorModel.flag-choices[root.state];
+            size: RibbonSize.icon;
+            checked: root.state == 1;
+            enabled: !EditorModel.read-only;
+            clicked => {
+                EditorModel.flag-chosen(root.flag, root.state == 0 ? 1 : 0);
+            }
+        }
+    }
+
+    if root.state == 2: Rectangle {
+        x: 7px;
+        y: (parent.height - 1.5px) / 2;
+        width: parent.width - 14px;
+        height: 1.5px;
+        transform-rotation: -45deg;
+        background: FluentTheme.critical;
+    }
+}
+
+component HomeTab inherits HorizontalLayout {
+    alignment: start;
+    spacing: 0;
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-undo;
+        RibbonStack {
+            RibbonButton {
+                icon: Icons.undo;
+                label: EditorModel.undo-text;
+                enabled: EditorModel.can-undo;
+                clicked => {
+                    EditorModel.undo();
+                }
+            }
+
+            RibbonButton {
+                icon: Icons.redo;
+                label: EditorModel.redo-text;
+                enabled: EditorModel.can-redo;
+                clicked => {
+                    EditorModel.redo();
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: EditorModel.ribbon.group-font;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 2px;
+                height: 32px;
+                FontPicker {
+                    width: 160px;
+                    fonts: EditorModel.fonts;
+                    current: EditorModel.font;
+                    placeholder: ThemeEditorModel.ribbon.font-same;
+                    enabled: !EditorModel.read-only;
+                    label: EditorModel.font-label;
+                    chosen(index, name) => {
+                        EditorModel.text-edited("font", name);
+                    }
+                }
+
+                // The font's own weights; its menu takes the weight away.
+                weight-menu := ChoiceMenu {
+                    width: 118px;
+                    right-click: !EditorModel.read-only && EditorModel.style-weight-index >= 0;
+                    choices: [{ id: "clear", text: EditorModel.flag-choices[0] }];
+                    chosen(id) => {
+                        EditorModel.text-edited("weight", "");
+                    }
+
+                    WeightPicker {
+                        width: 118px;
+                        height: 32px;
+                        names: ThemeEditorModel.weights;
+                        weights: ThemeEditorModel.weight-values;
+                        family: ThemeEditorModel.weight-family;
+                        current-index: EditorModel.style-weight-index;
+                        placeholder: ThemeEditorModel.ribbon.font-same;
+                        enabled: !EditorModel.read-only;
+                        label: ThemeEditorModel.labels.weight;
+                        chosen(index) => {
+                            EditorModel.text-edited("weight", ThemeEditorModel.weight-values[index]);
+                        }
+                    }
+                }
+
+                NumberField {
+                    value: StyleSize.now * 100;
+                    empty: !StyleSize.set;
+                    can-clear: true;
+                    minimum: 10;
+                    maximum: 500;
+                    step: 5;
+                    unit: "%";
+                    field-width: 44px;
+                    read-only: EditorModel.read-only;
+                    label: EditorModel.size-label;
+                    edited(v) => {
+                        EditorModel.text-edited("size", round(v) / 100);
+                    }
+                    cleared => {
+                        EditorModel.text-edited("size", "");
+                    }
+                }
+
+                RibbonButton {
+                    icon: Icons.grow;
+                    label: ThemeEditorModel.ribbon.larger;
+                    size: RibbonSize.icon;
+                    enabled: !EditorModel.read-only && StyleSize.now < 5;
+                    clicked => {
+                        StyleSize.step(0.1);
+                    }
+                }
+
+                RibbonButton {
+                    icon: Icons.shrink;
+                    label: ThemeEditorModel.ribbon.smaller;
+                    size: RibbonSize.icon;
+                    enabled: !EditorModel.read-only && StyleSize.now > 0.1;
+                    clicked => {
+                        StyleSize.step(-0.1);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 2px;
+                height: 28px;
+                alignment: start;
+                StyleFlag {
+                    flag: 0;
+                    icon: Icons.bold;
+                }
+
+                StyleFlag {
+                    flag: 1;
+                    icon: Icons.italic;
+                }
+
+                StyleFlag {
+                    flag: 2;
+                    icon: Icons.underline;
+                }
+
+                StyleFlag {
+                    flag: 3;
+                    icon: Icons.strikethrough;
+                }
+
+                StyleFlag {
+                    flag: 4;
+                    icon: Icons.superscript;
+                }
+
+                StyleFlag {
+                    flag: 5;
+                    icon: Icons.subscript;
+                }
+
+                // All caps and small caps, each on or not set; on together
+                // they can't be, so turning one on turns the other off.
+                for caps[i] in [
+                    { icon: Icons.all-caps, value: "all", on: EditorModel.style-caps == 2 },
+                    { icon: Icons.small-caps, value: "small", on: EditorModel.style-caps == 3 },
+                ]: RibbonButton {
+                    icon: caps.icon;
+                    label: ThemeEditorModel.caps[i + 1];
+                    size: RibbonSize.icon;
+                    checked: caps.on;
+                    enabled: !EditorModel.read-only;
+                    clicked => {
+                        EditorModel.text-edited("caps", caps.on ? "" : caps.value);
+                    }
+                }
+
+                Rectangle {
+                    width: 9px;
+                    Rectangle {
+                        width: 1px;
+                        height: 18px;
+                        background: FluentTheme.divider;
+                    }
+                }
+
+                ColourPicker {
+                    compact: true;
+                    icon: Icons.text-colour;
+                    hex: EditorModel.colour;
+                    can-clear: true;
+                    enabled: !EditorModel.read-only;
+                    label: EditorModel.colour-label;
+                    picked(hex) => {
+                        EditorModel.text-edited("colour", hex);
+                    }
+                    changed(hex) => {
+                        EditorModel.text-edited("colour", hex);
+                    }
+                }
+
+                ColourPicker {
+                    compact: true;
+                    icon: Icons.highlight;
+                    hex: EditorModel.highlight;
+                    can-clear: true;
+                    enabled: !EditorModel.read-only;
+                    label: EditorModel.highlight-label;
+                    picked(hex) => {
+                        EditorModel.text-edited("highlight", hex);
+                    }
+                    changed(hex) => {
+                        EditorModel.text-edited("highlight", hex);
+                    }
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    // Letter and line spacing, each empty to leave it to the theme.
+    RibbonGroup {
+        label: ThemeEditorModel.ribbon.spacing;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            for field[row] in [
+                { label: ThemeEditorModel.labels.letter-spacing, value: EditorModel.letter-spacing },
+                { label: ThemeEditorModel.labels.line-height, value: EditorModel.line-height },
+            ]: HorizontalLayout {
+                height: 32px;
+                spacing: 6px;
+                Text {
+                    width: 84px;
+                    text: field.label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                NumberField {
+                    value: field.value.is-float() ? field.value.to-float() : (row == 0 ? 0 : 1.2);
+                    empty: !field.value.is-float();
+                    can-clear: true;
+                    minimum: row == 0 ? -20 : 0.6;
+                    maximum: row == 0 ? 100 : 3;
+                    step: row == 0 ? 1 : 0.05;
+                    decimals: row == 0 ? 0 : 2;
+                    unit: row == 0 ? "%" : "";
+                    field-width: 44px;
+                    read-only: EditorModel.read-only;
+                    label: field.label;
+                    edited(v) => {
+                        EditorModel.text-edited(row == 0 ? "letter-spacing" : "line-height", v);
+                    }
+                    cleared => {
+                        EditorModel.text-edited(row == 0 ? "letter-spacing" : "line-height", "");
+                    }
+                }
+            }
+        }
+    }
+
+    RibbonSeparator { }
+
+    RibbonGroup {
+        label: ThemeEditorModel.ribbon.group-text-style;
+        RibbonButton {
+            icon: Icons.clear-formatting;
+            label: ThemeEditorModel.ribbon.clear;
+            size: RibbonSize.large;
+            enabled: !EditorModel.read-only;
+            clicked => {
+                EditorModel.text-edited("clear", "");
+            }
+        }
+    }
+}
+
+export component StyleRibbon inherits VerticalLayout {
+    spacing: 0;
+
+    RibbonTabs {
+        label: EditorModel.ribbon.ribbon;
+        current: "home";
+        titles: [EditorModel.ribbon.tab-home];
+        ids: ["home"];
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    RibbonStrip {
+        HomeTab { }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}

@@ -1,0 +1,38 @@
+{
+  "format": "opal.plugin",
+  "formatVersion": 1,
+  "id": "org.opalpresenter.service-notes",
+  "version": "1.0.0",
+  "name": "@name",
+  "description": "@description",
+  "author": { "name": "Opal Presenter" },
+  "website": "https://github.com/tbc-productions/opal-presenter",
+  "licence": "MIT OR Apache-2.0",
+  "opal": ">=0.1, <2",
+  "permissions": {
+    "commands": "read",
+    "network": ["api.example.org"]
+  },
+  "contributes": {
+    "commands": [
+      { "id": "org.opalpresenter.service-notes.count", "title": "@count" },
+      { "id": "org.opalpresenter.service-notes.check-feed", "title": "@check-feed" }
+    ],
+    "menus": [
+      { "place": "tools", "command": "org.opalpresenter.service-notes.count" },
+      { "place": "tools", "command": "org.opalpresenter.service-notes.check-feed" }
+    ],
+    "events": ["live_slide_changed"],
+    "settings": {
+      "type": "object",
+      "properties": {
+        "feed": {
+          "type": "string",
+          "title": "@feed",
+          "description": "@feed-description",
+          "default": "https://api.example.org/notes.json"
+        }
+      }
+    }
+  }
+}

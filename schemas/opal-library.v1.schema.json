@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tbc-productions/opal-presenter/master/schemas/opal-library.v1.schema.json",
+  "title": "Opal library manifest (library.opal-library), version 1 (draft)",
+  "description": "Draft schema. Unknown properties are allowed everywhere so newer files stay readable.",
+  "type": "object",
+  "required": ["format", "version", "id"],
+  "properties": {
+    "format": { "const": "opal-library" },
+    "version": { "type": "integer", "minimum": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "name": { "type": "string" },
+    "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+    "themes": {
+      "type": "object",
+      "properties": {
+        "default": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "bible": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }
+      }
+    },
+    "savedFilters": { "type": "array", "items": { "$ref": "#/$defs/savedFilter" } },
+    "languages": { "type": "array", "items": { "$ref": "#/$defs/language" } },
+    "shared": { "type": "boolean" },
+    "versionsToKeep": { "type": "integer", "minimum": 0, "maximum": 50 },
+    "requireContributorName": { "type": "boolean" }
+  },
+  "$defs": {
+    "language": {
+      "type": "object",
+      "required": ["tag", "name"],
+      "properties": {
+        "tag": { "type": "string", "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*-x(-[A-Za-z0-9]{1,8})+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 }
+      }
+    },
+    "savedFilter": {
+      "type": "object",
+      "required": ["name", "tab"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "tab": { "type": "string", "description": "media or presentations" },
+        "query": { "type": "string" },
+        "folder": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "types": { "type": "array", "items": { "type": "string" } },
+        "favourites": { "type": "boolean" }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["key", "type"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*:[A-Za-z0-9_.-]+$" },
+        "label": { "type": "string" },
+        "type": { "enum": ["text", "number", "date", "choice", "tags"] },
+        "choices": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "enum": ["song", "slides", "media", "presentation", "theme", "style", "service", "countdown", "web", "camera", "loop"]
+          },
+          "uniqueItems": true
+        }
+      },
+      "if": { "properties": { "type": { "const": "choice" } } },
+      "then": { "required": ["choices"], "properties": { "choices": { "minItems": 1 } } }
+    }
+  }
+}

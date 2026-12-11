@@ -1,0 +1,180 @@
+// Compare libraries: what another library on this computer has that the
+// open one hasn't, or the other way round, in the shared data table. A
+// click ticks a row; Copy copies the ticked items across. Rust fills
+// `CompareLibrariesModel` from `library.compare` and runs
+// `library.copy_items`.
+
+import { Button, ComboBox, LineEdit } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogSpacer } from "@opal-fluent/widgets.slint";
+import { Segmented } from "theme-editor.slint";
+
+export global CompareLibrariesModel {
+    in-out property <bool> open;
+    in property <string> heading;
+    // "Compare My library with"
+    in property <string> with-label;
+    // The other libraries that can be reached, by name.
+    in property <[string]> others;
+    in-out property <int> other;
+    // "In St Peter’s shared, not here" and "In My library, not there".
+    in property <[string]> directions;
+    in-out property <int> direction;
+    // "All" and the kinds present.
+    in property <[string]> kinds;
+    in-out property <int> kind;
+    in-out property <string> query;
+    in property <string> search-placeholder;
+    in property <[TableColumn]> columns;
+    in-out property <[TableRow]> rows;
+    in-out property <[length]> widths;
+    in property <string> empty-text;
+    // "3 items chosen · 24.6 MB to copy"
+    in property <string> count-text;
+    // "Copy 3 items to My library"
+    in property <string> copy-text;
+    in property <bool> can-copy;
+    in property <bool> busy;
+    in property <string> close-text;
+    callback choose-other(int);
+    callback choose-direction(int);
+    callback choose-kind(int);
+    callback search(string);
+    callback tick(int);
+    callback copy();
+    callback close();
+}
+
+export component CompareLibrariesDialog inherits DialogFrame {
+    fit: false;
+    max-card-width: 920px;
+    label: CompareLibrariesModel.heading;
+    dismissed => {
+        CompareLibrariesModel.close();
+    }
+
+    VerticalLayout {
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: CompareLibrariesModel.heading;
+                    color: FluentTheme.text;
+                    font-size: TypeScale.title;
+                    font-weight: 600;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: CompareLibrariesModel.with-label;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    vertical-alignment: center;
+                }
+
+                ComboBox {
+                    width: 240px;
+                    model: CompareLibrariesModel.others;
+                    current-index: CompareLibrariesModel.other;
+                    accessible-label: CompareLibrariesModel.with-label;
+                    selected => {
+                        CompareLibrariesModel.choose-other(self.current-index);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            // Which way round, then the kinds and search.
+            HorizontalLayout {
+                spacing: 4px;
+                Segmented {
+                    width: 420px;
+                    items: CompareLibrariesModel.directions;
+                    current: CompareLibrariesModel.direction;
+                    label: CompareLibrariesModel.heading;
+                    chosen(i) => {
+                        CompareLibrariesModel.choose-direction(i);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                ComboBox {
+                    width: 150px;
+                    model: CompareLibrariesModel.kinds;
+                    current-index: CompareLibrariesModel.kind;
+                    selected => {
+                        CompareLibrariesModel.choose-kind(self.current-index);
+                    }
+                }
+
+                LineEdit {
+                    width: 220px;
+                    text: CompareLibrariesModel.query;
+                    placeholder-text: CompareLibrariesModel.search-placeholder;
+                    accessible-label: CompareLibrariesModel.search-placeholder;
+                    edited(text) => {
+                        CompareLibrariesModel.search(text);
+                    }
+                }
+            }
+
+            DataTable {
+                vertical-stretch: 1;
+                columns: CompareLibrariesModel.columns;
+                rows <=> CompareLibrariesModel.rows;
+                widths <=> CompareLibrariesModel.widths;
+                selectable: true;
+                empty-text: CompareLibrariesModel.empty-text;
+                label: CompareLibrariesModel.heading;
+                row-chosen(row) => {
+                    CompareLibrariesModel.tick(row);
+                }
+                row-activated(row) => {
+                    CompareLibrariesModel.tick(row);
+                }
+            }
+        }
+
+        DialogFooter {
+            Text {
+                text: CompareLibrariesModel.count-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            DialogSpacer { }
+            DialogButton {
+                text: CompareLibrariesModel.close-text;
+                clicked => {
+                    CompareLibrariesModel.close();
+                }
+            }
+
+            DialogButton {
+                text: CompareLibrariesModel.copy-text;
+                primary: true;
+                enabled: CompareLibrariesModel.can-copy && !CompareLibrariesModel.busy;
+                clicked => {
+                    CompareLibrariesModel.copy();
+                }
+            }
+        }
+    }
+}
