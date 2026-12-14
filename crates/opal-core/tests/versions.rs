@@ -103,7 +103,10 @@ async fn saves_are_kept_with_who_made_them() {
 
     let versions = setup
         .core
-        .ask(ListVersions { id: id.clone() })
+        .ask(ListVersions {
+            id: id.clone(),
+            library: None,
+        })
         .await
         .unwrap();
     assert_eq!(versions.versions_to_keep, 10);
@@ -118,6 +121,7 @@ async fn saves_are_kept_with_who_made_them() {
         .ask(GetVersion {
             id: id.clone(),
             version: newest.version.clone(),
+            library: None,
         })
         .await
         .unwrap();
@@ -128,6 +132,7 @@ async fn saves_are_kept_with_who_made_them() {
         .ask(GetVersion {
             id: id.clone(),
             version: "nothing.opal".into(),
+            library: None,
         })
         .await;
     assert!(matches!(missing, Err(ApiError::VersionNotFound { .. })));
@@ -156,7 +161,10 @@ async fn an_earlier_version_can_be_made_current_or_copied() {
 
     let versions = setup
         .core
-        .ask(ListVersions { id: id.clone() })
+        .ask(ListVersions {
+            id: id.clone(),
+            library: None,
+        })
         .await
         .unwrap();
     assert_eq!(versions.versions.len(), 2);
@@ -185,7 +193,10 @@ async fn an_earlier_version_can_be_made_current_or_copied() {
     assert_eq!(setup.title(&id).await, "Morning song");
     let versions = setup
         .core
-        .ask(ListVersions { id: id.clone() })
+        .ask(ListVersions {
+            id: id.clone(),
+            library: None,
+        })
         .await
         .unwrap();
     assert!(versions.versions[0].current);
@@ -217,7 +228,11 @@ async fn a_library_can_require_a_name() {
         .await
         .unwrap();
     setup.retitle(&id, "Vision").await.unwrap();
-    let versions = setup.core.ask(ListVersions { id }).await.unwrap();
+    let versions = setup
+        .core
+        .ask(ListVersions { id, library: None })
+        .await
+        .unwrap();
     assert_eq!(versions.versions_to_keep, 5);
 
     let too_many = setup
@@ -267,7 +282,10 @@ async fn versions_compare_by_detail_and_section() {
 
     let versions = setup
         .core
-        .ask(ListVersions { id: id.clone() })
+        .ask(ListVersions {
+            id: id.clone(),
+            library: None,
+        })
         .await
         .unwrap();
     let first = versions.versions.last().unwrap().version.clone();
@@ -277,6 +295,7 @@ async fn versions_compare_by_detail_and_section() {
             id: id.clone(),
             version: first.clone(),
             other: None,
+            library: None,
         })
         .await
         .unwrap();
@@ -299,6 +318,7 @@ async fn versions_compare_by_detail_and_section() {
             id,
             version: first.clone(),
             other: Some(first),
+            library: None,
         })
         .await
         .unwrap();
@@ -442,5 +462,144 @@ async fn turning_sharing_off_needs_a_name_and_is_logged() {
             vec!["Sam", "shared", "off"],
             vec!["Sam", "require_name", "off"],
         ]
+    );
+}
+
+/// The arrangements copying item `id` from the open library to `to`
+/// would find differing.
+async fn differing(setup: &Setup, id: &str, to: &str) -> opal_api::ArrangementDifferences {
+    setup
+        .core
+        .ask(opal_api::DifferingArrangements {
+            items: vec![id.to_owned()],
+            to: to.to_owned(),
+            from: None,
+            version: None,
+        })
+        .await
+        .unwrap()
+}
+
+/// How many versions of item `id` the library at `library` keeps.
+async fn kept(setup: &Setup, id: &str, library: &str) -> usize {
+    setup
+        .core
+        .ask(ListVersions {
+            id: id.to_owned(),
+            library: Some(library.to_owned()),
+        })
+        .await
+        .unwrap()
+        .versions
+        .len()
+}
+
+/// Sets item `id`'s "youth" arrangement (the open library's) to `key`.
+async fn set_youth(setup: &Setup, id: &str, key: &str) {
+    let mut item = setup
+        .core
+        .ask(GetItem { id: id.into() })
+        .await
+        .unwrap()
+        .item;
+    if item["content"]["variations"].is_null() {
+        item["content"]["variations"] = serde_json::json!([]);
+    }
+    let variations = item["content"]["variations"].as_array_mut().unwrap();
+    variations.retain(|v| v["id"] != "youth");
+    variations.push(serde_json::json!({"id": "youth", "name": "Youth band", "key": key}));
+    setup.core.dispatch(SaveItem { item }).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_arrangement_that_differs_is_asked_about_and_another_library_is_read() {
+    use opal_api::{ArrangementChoice, ArrangementKeep, CopyItems, GetItemPreview};
+    let setup = Setup::new("arrangements").await;
+    let id = setup
+        .song("Morning has broken\nLike the first morning")
+        .await;
+    set_youth(&setup, &id, "G").await;
+    let church = setup.library();
+    let shared = setup.dir.0.join("Shared").to_string_lossy().into_owned();
+    setup
+        .core
+        .dispatch(CreateLibrary {
+            path: shared.clone(),
+            name: "Shared".into(),
+        })
+        .await
+        .unwrap();
+    let copy = |to: &str, from: Option<&str>, arrangements: Vec<ArrangementChoice>| CopyItems {
+        items: vec![id.clone()],
+        to: to.into(),
+        from: from.map(Into::into),
+        add_anyway: false,
+        version: None,
+        arrangements,
+    };
+    setup
+        .core
+        .dispatch(copy(&shared, Some(&church), Vec::new()))
+        .await
+        .unwrap();
+    set_youth(&setup, &id, "A").await;
+
+    let stopped = setup.core.dispatch(copy(&church, None, Vec::new())).await;
+    assert!(
+        matches!(stopped, Err(ApiError::ArrangementsDiffer { ref library, count: 1, .. }) if library == "Church"),
+        "{stopped:?}"
+    );
+    let found = differing(&setup, &id, &church).await;
+    assert_eq!(
+        (found.to.as_str(), found.from.as_str()),
+        ("Church", "Shared")
+    );
+    assert_eq!(found.arrangements.len(), 1);
+    assert_eq!(found.arrangements[0].mine.key.as_deref(), Some("G"));
+    assert_eq!(found.arrangements[0].copied.key.as_deref(), Some("A"));
+
+    // The other library is read without opening it.
+    let preview = setup
+        .core
+        .ask(GetItemPreview {
+            id: id.clone(),
+            library: Some(church.clone()),
+            arrangement: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(preview.title, "Morning song");
+    assert!(
+        preview
+            .slides
+            .iter()
+            .any(|slide| slide.contains("Morning has broken"))
+    );
+    let before = kept(&setup, &id, &church).await;
+
+    setup
+        .core
+        .dispatch(copy(
+            &church,
+            None,
+            vec![ArrangementChoice {
+                item: id.clone(),
+                arrangement: "youth".into(),
+                keep: ArrangementKeep::Copied,
+            }],
+        ))
+        .await
+        .unwrap();
+    assert!(
+        differing(&setup, &id, &church)
+            .await
+            .arrangements
+            .is_empty(),
+        "the copied one is used"
+    );
+    assert_eq!(
+        kept(&setup, &id, &church).await,
+        before + 1,
+        "the earlier one stays in History"
     );
 }

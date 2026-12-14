@@ -62,6 +62,7 @@ zbus.workspace = true
 
 [dev-dependencies]
 i-slint-backend-testing.workspace = true
+opal-library.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
 
 [[test]]

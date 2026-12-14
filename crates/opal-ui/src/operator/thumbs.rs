@@ -85,6 +85,7 @@ impl Operator {
                         .ask(opal_api::GetThumbnail {
                             id: key.0.clone(),
                             index: Some(key.1),
+                            library: None,
                         })
                         .await;
                     let pixels = match answer.ok().and_then(|thumbnail| thumbnail.path) {
@@ -150,7 +151,7 @@ const DECODERS: usize = 2;
 
 /// Reads and decodes a thumbnail's PNG on one of the decoding threads, so
 /// a screenful arriving at once never holds up the interface.
-async fn decode(path: std::path::PathBuf) -> Option<Pixels> {
+pub(super) async fn decode(path: std::path::PathBuf) -> Option<Pixels> {
     use std::sync::{Arc, Mutex, OnceLock, mpsc};
     static JOBS: OnceLock<Option<mpsc::Sender<Decode>>> = OnceLock::new();
     let jobs = JOBS.get_or_init(|| {

@@ -128,6 +128,19 @@ history-different = different text
 ## Copy to library
 
 copy-lookalike-heading = Add anyway?
+arrangement-differs-heading = { $name } is different in { $library }
+arrangement-differs-body = { $title } in { $library } has its own { $name } arrangement.
+arrangement-differs-key = Key { $key }
+arrangement-differs-keep-both = Keep both
+arrangement-differs-keep-both-note = Adds “{ $name } (from { $library })”
+arrangement-differs-use-copied = Use the copied one
+arrangement-differs-use-copied-note = Mine stays in History
+arrangement-differs-keep-mine = Keep mine
+arrangement-differs-same = { $count ->
+    [one] Do the same for the other arrangement that differs
+   *[other] Do the same for the other { $count } arrangements that differ
+}
+arrangement-differs-ok = OK
 copy-add-anyway = Add anyway
 copy-done = Copied to { $library }.
 copy-added = { $count ->
@@ -172,7 +185,7 @@ compare-copy = { $count ->
 
 ## What’s new
 
-whats-new-heading = What’s new
+whats-new-heading = What’s new in { $library }
 whats-new-library = Shared library
 whats-new-library-count = { $library } ({ $count })
 whats-new-kind = Type
@@ -181,16 +194,19 @@ whats-new-by = By
 whats-new-when = When
 whats-new-new = New
 whats-new-updated = Updated
-whats-new-arrangement = New arrangement
 whats-new-nothing = Nothing new
 whats-new-no-shared = No shared libraries
 whats-new-count = { $count ->
-    [one] 1 change
-   *[other] { $count } changes
-}
-whats-new-chosen = { $count ->
-    [one] 1 item chosen
-   *[other] { $count } items chosen
+    [one] 1 item
+   *[other] { $count } items
 }
 whats-new-copy = Copy to library
+whats-new-copy-to = Copy to { $library }
+whats-new-copy-arrangement = Copy arrangement to { $library }
+whats-new-copied = Copied to { $library }
+whats-new-history = History…
+whats-new-back = Previous slide
+whats-new-forward = Next slide
+whats-new-position = { $at } of { $count }
+whats-new-no-picture = No picture
 whats-new-open = Open { $library }

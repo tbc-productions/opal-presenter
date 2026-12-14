@@ -357,6 +357,10 @@ error-lookalike-found = { $count ->
     [one] { $library } already has “{ $theirs }”. Add anyway to keep both.
    *[other] { $count } items look like ones in { $library }. Add anyway to keep both.
 }
+error-arrangements-differ = { $count ->
+    [one] { $library } has its own “{ $arrangement }” for { $title }. Choose which to keep.
+   *[other] { $count } arrangements differ in { $library }. Choose which to keep.
+}
 error-version-not-found = Version not found. Choose another in History.
 error-no-theme-to-blank-to = No theme to blank to. Blank to black or logo instead.
 error-no-presentation-app = { $kind ->
@@ -731,6 +735,10 @@ command-loop-set-item = Loop item properties
     .description = Change a loop item’s settings.
 command-library-compare = Compare libraries
     .description = Compare the open library with another.
+command-library-differing-arrangements = Arrangements that differ
+    .description = List arrangements a copy would find different in the other library.
+command-library-item-preview = Item preview
+    .description = Get the words or file an item shows, for a preview.
 command-library-list-changes = What’s new list
     .description = List others’ recent changes in shared libraries.
 command-library-show-changes = What’s new

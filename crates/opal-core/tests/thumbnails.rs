@@ -112,7 +112,15 @@ async fn items_picture_their_files() {
     let thumbnail = |id: &str, index: Option<u32>| {
         let core = core.clone();
         let id = id.to_owned();
-        async move { core.ask(GetThumbnail { id, index }).await.unwrap() }
+        async move {
+            core.ask(GetThumbnail {
+                id,
+                index,
+                library: None,
+            })
+            .await
+            .unwrap()
+        }
     };
 
     // A picture: drawn once, kept in the cache folder, not the library.
@@ -281,6 +289,7 @@ async fn custom_slides_are_drawn_whole_in_their_theme() {
             core.ask(GetThumbnail {
                 id,
                 index: Some(index),
+                library: None,
             })
             .await
             .unwrap()

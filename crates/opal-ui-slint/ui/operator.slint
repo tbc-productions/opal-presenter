@@ -31,6 +31,7 @@ import { LibrariesModel } from "libraries.slint";
 import { HistoryDialog, HistoryModel } from "history.slint";
 import { CompareLibrariesDialog, CompareLibrariesModel } from "compare-libraries.slint";
 import { WhatsNewDialog, WhatsNewModel } from "whats-new.slint";
+import { ArrangementChoiceDialog, ArrangementChoiceModel } from "arrangement-choice.slint";
 import { TourAnchor, TourModel, TourOverlay } from "tour.slint";
 
 // One part of the status bar.
@@ -1457,7 +1458,7 @@ export component OperatorWindow inherits Window {
             keys.focus();
         }
     }
-    property <bool> dialog-open: TourModel.open || SetupModel.open || AccessModel.stage != 0 || ConflictModel.open || PackModel.open || TidyModel.open || CcliModel.open || GetBibleModel.open || BibleNameModel.open || BibleDetailsModel.open || BiblesModel.open || SettingsModel.open || AboutModel.open || ShortcutsModel.open || ItemDetailsModel.open || HistoryModel.open || CompareLibrariesModel.open || WhatsNewModel.open;
+    property <bool> dialog-open: TourModel.open || SetupModel.open || AccessModel.stage != 0 || ConflictModel.open || PackModel.open || TidyModel.open || CcliModel.open || GetBibleModel.open || BibleNameModel.open || BibleDetailsModel.open || BiblesModel.open || SettingsModel.open || AboutModel.open || ShortcutsModel.open || ItemDetailsModel.open || HistoryModel.open || CompareLibrariesModel.open || WhatsNewModel.open || ArrangementChoiceModel.open;
     changed dialog-open => {
         if !self.dialog-open {
             keys.focus();
@@ -1732,17 +1733,24 @@ export component OperatorWindow inherits Window {
             height: root.height;
         }
 
-        if HistoryModel.open: HistoryDialog {
-            width: root.width;
-            height: root.height;
-        }
-
         if CompareLibrariesModel.open: CompareLibrariesDialog {
             width: root.width;
             height: root.height;
         }
 
         if WhatsNewModel.open: WhatsNewDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Above What's new, which opens it.
+        if HistoryModel.open: HistoryDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Above the windows that copy.
+        if ArrangementChoiceModel.open: ArrangementChoiceDialog {
             width: root.width;
             height: root.height;
         }

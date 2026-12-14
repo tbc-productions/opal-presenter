@@ -78,6 +78,9 @@ export global HistoryModel {
     in property <string> compare-text;
     in property <string> make-current-text;
     in property <string> copy-to-text;
+    // Another library's history (from What's new): only looked at, so
+    // nothing is made current, copied or saved from it.
+    in property <bool> looking-only;
     in property <string> save-copy-text;
     in property <string> more-text;
     in property <string> close-text;
@@ -642,7 +645,7 @@ component VersionBar inherits Rectangle {
             }
         }
 
-        VerticalLayout {
+        if !HistoryModel.looking-only: VerticalLayout {
             alignment: center;
             Button {
                 text: HistoryModel.make-current-text;
@@ -653,7 +656,7 @@ component VersionBar inherits Rectangle {
             }
         }
 
-        if HistoryModel.copy-targets.length > 0: VerticalLayout {
+        if HistoryModel.copy-targets.length > 0 && !HistoryModel.looking-only: VerticalLayout {
             alignment: center;
             MenuButton {
                 icon: Icons.copy;
@@ -665,7 +668,7 @@ component VersionBar inherits Rectangle {
             }
         }
 
-        VerticalLayout {
+        if !HistoryModel.looking-only: VerticalLayout {
             alignment: center;
             IconButton {
                 icon: Icons.more;

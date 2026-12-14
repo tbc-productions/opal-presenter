@@ -685,6 +685,7 @@ impl Operator {
                                     from: None,
                                     add_anyway: false,
                                     version: None,
+                                    arrangements: Vec::new(),
                                 }
                                 .into(),
                             );

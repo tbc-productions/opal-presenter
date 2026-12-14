@@ -1,0 +1,205 @@
+// Copying a song whose arrangement differs: the arrangement in each
+// library side by side (name, key, sections in order), then what to do
+// with it: keep both, use the copied one or keep mine. One arrangement at
+// a time; "Do the same" applies the choice to the rest. Rust fills
+// `ArrangementChoiceModel` from `library.differing_arrangements` and
+// copies again with the choices (`library.copy_items`).
+
+import { CheckBox } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, RadioButton } from "@opal-fluent/widgets.slint";
+
+// One library's arrangement.
+export struct ArrangementSide {
+    library: string,
+    name: string,
+    // "Key G", or empty.
+    detail: string,
+    // Its sections in order, by label.
+    order: [string],
+}
+
+// One answer: what it does, and a line under it.
+export struct ArrangementOption {
+    text: string,
+    note: string,
+}
+
+export global ArrangementChoiceModel {
+    in-out property <bool> open;
+    // "Youth band is different in My library"
+    in property <string> heading;
+    // "Amazing Grace in My library has its own Youth band arrangement."
+    in property <string> body;
+    in property <ArrangementSide> mine;
+    in property <ArrangementSide> copied;
+    in property <[ArrangementOption]> options;
+    in-out property <int> choice;
+    // "Do the same for the other 2 arrangements that differ", or empty
+    // when this is the only one left.
+    in property <string> same-text;
+    in-out property <bool> same;
+    in property <string> ok-text;
+    in property <string> cancel-text;
+    callback ok();
+    callback cancel();
+}
+
+// A section label in the order.
+component Chip inherits Rectangle {
+    in property <string> text;
+    height: 22px;
+    min-width: 30px;
+    border-radius: 4px;
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.caption;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// One library's side: its name, the arrangement, its key and order.
+component Side inherits Rectangle {
+    in property <ArrangementSide> side;
+    horizontal-stretch: 1;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: FluentTheme.panel;
+    accessible-role: groupbox;
+    accessible-label: root.side.library + ", " + root.side.name + (root.side.detail != "" ? ", " + root.side.detail : "");
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        Text {
+            text: root.side.library;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.side.name;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        if root.side.detail != "": Text {
+            text: root.side.detail;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+        }
+
+        // The order wraps onto as many lines as it needs.
+        chips := Rectangle {
+            property <length> chip: 34px;
+            property <int> per-line: max(1, floor((self.width + 4px) / (self.chip + 4px)));
+            min-height: ceil(root.side.order.length / self.per-line) * 26px + 4px;
+            for label[n] in root.side.order: Chip {
+                x: mod(n, chips.per-line) * (chips.chip + 4px);
+                y: 4px + floor(n / chips.per-line) * 26px;
+                width: chips.chip;
+                text: label;
+            }
+        }
+    }
+}
+
+export component ArrangementChoiceDialog inherits DialogFrame {
+    label: ArrangementChoiceModel.heading;
+    max-card-width: 560px;
+    return-accepts: true;
+    dismiss-on-scrim: false;
+    dismissed => {
+        ArrangementChoiceModel.cancel();
+    }
+    accepted => {
+        ArrangementChoiceModel.ok();
+    }
+
+    VerticalLayout {
+        DialogHeader {
+            title: ArrangementChoiceModel.heading;
+        }
+
+        DialogBody {
+            Text {
+                text: ArrangementChoiceModel.body;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                Side {
+                    side: ArrangementChoiceModel.mine;
+                }
+
+                Side {
+                    side: ArrangementChoiceModel.copied;
+                }
+            }
+
+            VerticalLayout {
+                accessible-role: list;
+                accessible-label: ArrangementChoiceModel.heading;
+                for option[n] in ArrangementChoiceModel.options: VerticalLayout {
+                    RadioButton {
+                        text: option.text;
+                        checked: ArrangementChoiceModel.choice == n;
+                        chosen => {
+                            ArrangementChoiceModel.choice = n;
+                        }
+                    }
+
+                    if option.note != "": HorizontalLayout {
+                        // Under the choice's words, past the circle.
+                        padding-left: 28px;
+                        Text {
+                            text: option.note;
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.caption;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            if ArrangementChoiceModel.same-text != "": CheckBox {
+                text: ArrangementChoiceModel.same-text;
+                checked <=> ArrangementChoiceModel.same;
+            }
+        }
+
+        DialogFooter {
+            DialogSpacer { }
+            DialogButton {
+                text: ArrangementChoiceModel.cancel-text;
+                clicked => {
+                    ArrangementChoiceModel.cancel();
+                }
+            }
+
+            DialogButton {
+                text: ArrangementChoiceModel.ok-text;
+                primary: true;
+                clicked => {
+                    ArrangementChoiceModel.ok();
+                }
+            }
+        }
+    }
+}

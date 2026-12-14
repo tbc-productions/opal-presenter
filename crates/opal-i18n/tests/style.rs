@@ -103,6 +103,8 @@ const PROPER_WORDS: &[&str] = &[
     "Preview",
     "Live",
     "Settings",
+    // An item's History page, named as Preview and Live are.
+    "History",
 ];
 
 /// A capitalised word after the first in a short label (one with no

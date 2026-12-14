@@ -1,6 +1,8 @@
 //! Copy to library: outcomes, history, arrangements and lookalikes.
 
-use opal_library::transfer::{CopyOutcome, CopyResult, copy_items};
+use opal_library::transfer::{
+    ArrangementKeep, CopyChoices, CopyOutcome, CopyResult, copy_items, differing_arrangements,
+};
 
 use crate::support::{Fixture, TempDir, song};
 
@@ -8,6 +10,7 @@ fn copied(result: CopyResult) -> Vec<CopyOutcome> {
     match result {
         CopyResult::Copied { items, .. } => items.into_iter().map(|item| item.outcome).collect(),
         CopyResult::Lookalikes(found) => panic!("unexpected lookalikes: {found:?}"),
+        CopyResult::ArrangementsDiffer(found) => panic!("unexpected arrangements: {found:?}"),
     }
 }
 
@@ -31,7 +34,7 @@ fn copies_add_then_match_then_add_versions() {
         None,
         "My library",
         &staging.0,
-        false,
+        &CopyChoices::default(),
     )
     .unwrap();
     assert_eq!(copied(first), [CopyOutcome::Added]);
@@ -53,7 +56,7 @@ fn copies_add_then_match_then_add_versions() {
         None,
         "My library",
         &staging.0,
-        false,
+        &CopyChoices::default(),
     )
     .unwrap();
     assert_eq!(copied(again), [CopyOutcome::AlreadyCurrent]);
@@ -68,7 +71,7 @@ fn copies_add_then_match_then_add_versions() {
         None,
         "My library",
         &staging.0,
-        false,
+        &CopyChoices::default(),
     )
     .unwrap();
     assert_eq!(copied(newer), [CopyOutcome::AddedVersion]);
@@ -94,7 +97,16 @@ fn a_lookalike_stops_the_copy_until_added_anyway() {
         .save_item(song("Amazing Grace", "That saved a wretch"))
         .unwrap();
 
-    let stopped = copy_items(&source, &mut target, &[id], None, "Home", &staging.0, false).unwrap();
+    let stopped = copy_items(
+        &source,
+        &mut target,
+        &[id],
+        None,
+        "Home",
+        &staging.0,
+        &CopyChoices::default(),
+    )
+    .unwrap();
     let CopyResult::Lookalikes(found) = stopped else {
         panic!("expected a lookalike");
     };
@@ -102,7 +114,19 @@ fn a_lookalike_stops_the_copy_until_added_anyway() {
     assert!(!found[0].same_ccli);
     assert!(target.read_item(&id).is_err(), "nothing was copied");
 
-    let added = copy_items(&source, &mut target, &[id], None, "Home", &staging.0, true).unwrap();
+    let added = copy_items(
+        &source,
+        &mut target,
+        &[id],
+        None,
+        "Home",
+        &staging.0,
+        &CopyChoices {
+            add_anyway: true,
+            ..CopyChoices::default()
+        },
+    )
+    .unwrap();
     assert_eq!(copied(added), [CopyOutcome::Added]);
 }
 
@@ -187,7 +211,7 @@ fn a_chosen_version_is_copied_alone() {
         Some(&graces),
         "My library",
         &staging.0,
-        false,
+        &CopyChoices::default(),
     )
     .unwrap();
     assert_eq!(copied(result), [CopyOutcome::Added]);
@@ -213,9 +237,137 @@ fn a_chosen_version_is_copied_alone() {
             Some(&graces),
             "My library",
             &staging.0,
-            false,
+            &CopyChoices::default(),
         )
         .is_err(),
         "a version is for one item"
+    );
+}
+
+/// A song with arrangement "youth" named "Youth band", in `key`, showing
+/// its one verse `times` times.
+fn with_youth(item: &opal_model::Item, key: &str, times: usize) -> opal_model::Item {
+    let mut item = item.clone();
+    if let Some(lyrics) = item.body.lyrics_mut() {
+        let youth: opal_model::Variation = serde_json::from_value(serde_json::json!({
+            "id": "youth",
+            "name": "Youth band",
+            "key": key,
+            "order": vec!["v1"; times],
+        }))
+        .unwrap();
+        lyrics.variations.retain(|v| v.id.as_str() != "youth");
+        lyrics.variations.push(youth);
+    }
+    item
+}
+
+fn youth_of(
+    library: &opal_library::Library,
+    id: &opal_model::ItemId,
+) -> Vec<(String, Option<String>)> {
+    let item = library.read_item(id).unwrap().item;
+    item.body
+        .lyrics()
+        .unwrap()
+        .variations
+        .iter()
+        .filter(|v| v.name.starts_with("Youth band"))
+        .map(|v| (v.name.clone(), v.key.clone()))
+        .collect()
+}
+
+#[test]
+fn an_arrangement_that_differs_waits_for_a_choice() {
+    let home = Fixture::new("transfer-arrangement-home");
+    let shared = Fixture::new("transfer-arrangement-shared");
+    let staging = TempDir::new("transfer-arrangement-staging");
+    let mut source = home.create();
+    let mut target = shared.create();
+    let base = song("Amazing Grace", "How sweet the sound");
+    let id = base.id;
+    target.save_item(with_youth(&base, "G", 2)).unwrap();
+    source.save_item(with_youth(&base, "A", 3)).unwrap();
+
+    let found = differing_arrangements(&source, &target, &[id], None).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].arrangement, "youth");
+    assert_eq!(found[0].mine.key.as_deref(), Some("G"));
+    assert_eq!(found[0].copied.key.as_deref(), Some("A"));
+    assert_eq!(found[0].copied.order, ["v1", "v1", "v1"]);
+
+    let stopped = copy_items(
+        &source,
+        &mut target,
+        &[id],
+        None,
+        "Home",
+        &staging.0,
+        &CopyChoices::default(),
+    )
+    .unwrap();
+    assert!(matches!(stopped, CopyResult::ArrangementsDiffer(ref rows) if rows.len() == 1));
+    assert_eq!(
+        youth_of(&target, &id),
+        [("Youth band".into(), Some("G".into()))]
+    );
+
+    let choose = |keep| CopyChoices {
+        arrangements: [((id, "youth".to_owned()), keep)].into(),
+        ..CopyChoices::default()
+    };
+    copied(
+        copy_items(
+            &source,
+            &mut target,
+            &[id],
+            None,
+            "Home",
+            &staging.0,
+            &choose(ArrangementKeep::Mine),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        youth_of(&target, &id),
+        [("Youth band".into(), Some("G".into()))]
+    );
+
+    copied(
+        copy_items(
+            &source,
+            &mut target,
+            &[id],
+            None,
+            "Home",
+            &staging.0,
+            &choose(ArrangementKeep::Both),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        youth_of(&target, &id),
+        [
+            ("Youth band".into(), Some("G".into())),
+            ("Youth band (from Home)".into(), Some("A".into()))
+        ]
+    );
+
+    target.save_item(with_youth(&base, "G", 2)).unwrap();
+    copied(
+        copy_items(
+            &source,
+            &mut target,
+            &[id],
+            None,
+            "Home",
+            &staging.0,
+            &choose(ArrangementKeep::Copied),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        youth_of(&target, &id),
+        [("Youth band".into(), Some("A".into()))]
     );
 }
