@@ -269,6 +269,23 @@ command-commands-list = List commands
 command-output-screenshot = Screenshot output
     .description = Capture what an output is showing.
 
+## MCP tools, one per area, shown by assistants
+
+mcp-tool-live = Live
+mcp-tool-preview = Preview
+mcp-tool-output = Outputs
+mcp-tool-service = Service
+mcp-tool-library = Library
+mcp-tool-loop = Loops
+mcp-tool-editor = Editor
+mcp-tool-theme = Themes
+mcp-tool-bible = Bibles
+mcp-tool-layout = Layout
+mcp-tool-settings = Settings
+mcp-tool-plugin = Plugins
+mcp-tool-app = App
+mcp-tool-plugin-command = Plugin commands
+
 ## Blank modes
 
 blank-mode-black = Black

@@ -7,7 +7,9 @@
 //!
 //! The tool list is the same registry the app uses, so tools show up even
 //! if the app starts after the client; calls made while the app is not
-//! running return an error saying so.
+//! running return an error saying so. It is the list with developer mode
+//! off, and without the plugin command tool: plugin commands run through
+//! `plugin.run`.
 //!
 //! This is a developer and power-user tool, so its own messages are not
 //! translated.
@@ -78,7 +80,7 @@ fn main() -> ExitCode {
 async fn bridge() -> Result<(), Box<dyn std::error::Error>> {
     let text = Localiser::new(DEFAULT_LOCALE, &[COMMANDS_FTL])?;
     let bridge = Bridge {
-        tools: opal_mcp::tools::tools(Scope::Edit, &text),
+        tools: opal_mcp::tools::tools(Scope::Edit, false, &text),
         app: Mutex::new(None),
     };
     let service = bridge.serve(rmcp::transport::stdio()).await?;

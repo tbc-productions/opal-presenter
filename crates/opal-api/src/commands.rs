@@ -1228,7 +1228,8 @@ define_api! {
         }
 
         /// Runs a command a plugin adds (`plugin.list` lists them, with
-        /// their arguments). Over MCP each is also a tool of its own.
+        /// their arguments). Over MCP they also run through the
+        /// `plugin_command` tool.
         RunPlugin {
             id: "plugin.run",
             fluent: "command-plugin-run",

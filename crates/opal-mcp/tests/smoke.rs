@@ -32,11 +32,18 @@ async fn connect(url: &str, token: &str) -> RunningService<RoleClient, ()> {
     ().serve(transport).await.expect("the client connects")
 }
 
-async fn call(client: &RunningService<RoleClient, ()>, name: &str, args: Value) -> CallToolResult {
-    let mut params = CallToolRequestParams::new(name.to_owned());
-    if let Value::Object(args) = args {
-        params.arguments = Some(args);
+/// Runs the command or query `id` through its area's tool.
+async fn call(client: &RunningService<RoleClient, ()>, id: &str, args: Value) -> CallToolResult {
+    let tool = opal_mcp::tools::group_of(id)
+        .expect("a tool offers it")
+        .name;
+    let mut params = CallToolRequestParams::new(tool);
+    let mut arguments = serde_json::Map::new();
+    arguments.insert("command".into(), Value::from(id));
+    if !args.is_null() {
+        arguments.insert("params".into(), args);
     }
+    params.arguments = Some(arguments);
     client
         .peer()
         .call_tool(params)
@@ -80,44 +87,60 @@ async fn an_assistant_steps_through_slides_and_takes_a_screenshot() {
 
     let tools = client.peer().list_all_tools().await.unwrap();
     let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
-    for expected in [
-        "live_load_slides",
-        "live_next_slide",
-        "live_previous_slide",
-        "live_blank",
-        "output_screenshot",
-        "layout_move_panel",
-    ] {
+    for expected in ["live", "output", "layout", "service", "library"] {
         assert!(
             names.contains(&expected),
             "{expected} is missing from {names:?}"
         );
     }
-    let next = tools.iter().find(|t| t.name == "live_next_slide").unwrap();
-    assert_eq!(next.title.as_deref(), Some("Next slide"));
+    assert!(tools.len() <= 25, "{names:?}");
+    let live = tools.iter().find(|t| t.name == "live").unwrap();
+    assert_eq!(live.title.as_deref(), Some("Live"));
+    let commands = &live.input_schema["properties"]["command"]["enum"];
+    for expected in ["live.load_slides", "live.next_slide", "live.blank"] {
+        assert!(
+            commands.as_array().unwrap().contains(&json!(expected)),
+            "{expected} is missing from {commands}"
+        );
+    }
+
+    // A short name and arguments beside `command` work too.
+    let mut params = CallToolRequestParams::new("live");
+    params.arguments = Some(
+        json!({ "command": "load_slides", "slides": ["One"] })
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    let by_short_name = client.peer().call_tool(params).await.unwrap();
+    assert_eq!(
+        envelope(&by_short_name)["status"],
+        "ok",
+        "{by_short_name:?}"
+    );
 
     // Load, step forward and back.
     let loaded = call(
         &client,
-        "live_load_slides",
+        "live.load_slides",
         json!({ "slides": ["Amazing grace", "How sweet the sound", "That saved a wretch like me"] }),
     )
     .await;
     assert_eq!(envelope(&loaded)["status"], "ok", "{loaded:?}");
-    call(&client, "live_next_slide", json!({})).await;
-    call(&client, "live_next_slide", Value::Null).await;
-    call(&client, "live_previous_slide", json!({})).await;
-    let state = envelope(&call(&client, "live_state", json!({})).await);
+    call(&client, "live.next_slide", json!({})).await;
+    call(&client, "live.next_slide", Value::Null).await;
+    call(&client, "live.previous_slide", json!({})).await;
+    let state = envelope(&call(&client, "live.state", json!({})).await);
     assert_eq!(state["result"]["index"], 1);
 
     // Errors come back as envelopes the assistant can read.
-    let missing = call(&client, "live_go_to_slide", json!({ "index": 9 })).await;
+    let missing = call(&client, "live.go_to_slide", json!({ "index": 9 })).await;
     assert_eq!(missing.is_error, Some(true));
     assert_eq!(envelope(&missing)["error"]["code"], "slide_out_of_range");
 
     // A screenshot is an image.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let shot = call(&client, "output_screenshot", json!({})).await;
+    let shot = call(&client, "output.screenshot", json!({})).await;
     if outputs.can_render() {
         assert_eq!(envelope(&shot)["result"]["width"], 960);
         assert!(
@@ -137,11 +160,11 @@ async fn an_assistant_steps_through_slides_and_takes_a_screenshot() {
     }
 
     // Blank and unblank.
-    call(&client, "live_blank", json!({})).await;
-    let state = envelope(&call(&client, "live_state", json!({})).await);
+    call(&client, "live.blank", json!({})).await;
+    let state = envelope(&call(&client, "live.state", json!({})).await);
     assert_eq!(state["result"]["blank"], "black");
-    call(&client, "live_unblank", json!({})).await;
-    let state = envelope(&call(&client, "live_state", json!({})).await);
+    call(&client, "live.unblank", json!({})).await;
+    let state = envelope(&call(&client, "live.state", json!({})).await);
     assert_eq!(state["result"]["blank"], Value::Null);
 
     client.cancel().await.unwrap();
@@ -186,9 +209,17 @@ async fn tokens_are_required_and_scopes_respected() {
     tokio::spawn(async move { axum::serve(listener, app).await });
     let client = connect(&format!("http://{address}/mcp"), "read-only-token").await;
     let tools = client.peer().list_all_tools().await.unwrap();
-    assert!(tools.iter().any(|t| t.name == "live_state"));
-    assert!(tools.iter().all(|t| t.name != "live_next_slide"));
-    let denied = call(&client, "live_next_slide", json!({})).await;
+    let live = tools
+        .iter()
+        .find(|t| t.name == "live")
+        .expect("live.state is read");
+    let commands = live.input_schema["properties"]["command"]["enum"]
+        .as_array()
+        .unwrap();
+    assert!(commands.contains(&json!("live.state")));
+    assert!(!commands.contains(&json!("live.next_slide")));
+    assert!(tools.iter().all(|t| t.name != "theme"), "theme only edits");
+    let denied = call(&client, "live.next_slide", json!({})).await;
     assert_eq!(envelope(&denied)["error"]["code"], "permission_denied");
     client.cancel().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);

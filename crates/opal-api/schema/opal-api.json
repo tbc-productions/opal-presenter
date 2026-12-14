@@ -18527,7 +18527,7 @@
       "args_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Runs a command a plugin adds (`plugin.list` lists them, with\ntheir arguments). Over MCP each is also a tool of its own.\n\nCommand id: `plugin.run`.",
+        "description": "Runs a command a plugin adds (`plugin.list` lists them, with\ntheir arguments). Over MCP they also run through the\n`plugin_command` tool.\n\nCommand id: `plugin.run`.",
         "properties": {
           "args": {
             "default": null,

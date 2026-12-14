@@ -80,19 +80,26 @@ async fn connect(config: &Path) -> RunningService<RoleClient, ()> {
     ().serve(transport).await.expect("the client connects")
 }
 
-/// Calls a tool and returns its result, failing the test on an error.
-async fn call(client: &RunningService<RoleClient, ()>, name: &str, args: Value) -> Value {
-    let mut params = CallToolRequestParams::new(name.to_owned());
-    if let Value::Object(args) = args {
-        params.arguments = Some(args);
-    }
+/// Runs the command or query `id` through its area's tool and returns its
+/// result, failing the test on an error.
+async fn call(client: &RunningService<RoleClient, ()>, id: &str, args: Value) -> Value {
+    let tool = opal_mcp::tools::group_of(id)
+        .expect("a tool offers it")
+        .name;
+    let mut params = CallToolRequestParams::new(tool);
+    params.arguments = Some(
+        json!({ "command": id, "params": args })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    );
     let result: CallToolResult = client
         .peer()
         .call_tool(params)
         .await
         .expect("the call is answered");
     let envelope = result.structured_content.expect("results are structured");
-    assert_eq!(envelope["status"], "ok", "{name}: {envelope}");
+    assert_eq!(envelope["status"], "ok", "{id}: {envelope}");
     envelope["result"].clone()
 }
 
@@ -116,19 +123,19 @@ async fn opal_comes_back_whole_after_being_killed() {
     let client = connect(&dirs.config()).await;
     call(
         &client,
-        "library_create",
+        "library.create",
         json!({"path": library.to_string_lossy(), "name": "Church"}),
     )
     .await;
     call(
         &client,
-        "settings_set_ccli_licence",
+        "settings.set_ccli_licence",
         json!({"licence": "123456"}),
     )
     .await;
     let mut ids = Vec::new();
     for n in 0..5 {
-        let receipt = call(&client, "library_save_item", json!({"item": song(n)})).await;
+        let receipt = call(&client, "library.save_item", json!({"item": song(n)})).await;
         let id = receipt["events"]
             .as_array()
             .unwrap()
@@ -138,22 +145,22 @@ async fn opal_comes_back_whole_after_being_killed() {
             .unwrap();
         ids.push(id);
     }
-    call(&client, "service_new", json!({"title": "Sunday"})).await;
+    call(&client, "service.new", json!({"title": "Sunday"})).await;
     for id in &ids {
-        call(&client, "service_add", json!({"item": id})).await;
+        call(&client, "service.add", json!({"item": id})).await;
     }
-    let state = call(&client, "service_state", json!({})).await;
+    let state = call(&client, "service.state", json!({})).await;
     let first = state["service"]["entries"][0]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    call(&client, "live_go_to_entry", json!({"entry": first})).await;
-    call(&client, "live_next_slide", json!({})).await;
+    call(&client, "live.go_to_entry", json!({"entry": first})).await;
+    call(&client, "live.next_slide", json!({})).await;
     // Let the unsaved service be kept safe, then keep working until the
     // moment it dies.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     for n in 5..25 {
-        call(&client, "library_save_item", json!({"item": song(n)})).await;
+        call(&client, "library.save_item", json!({"item": song(n)})).await;
     }
     drop(client);
     opal.kill().expect("Opal is killed");
@@ -164,18 +171,18 @@ async fn opal_comes_back_whole_after_being_killed() {
     // The library it had open is open again, whole.
     let found = call(
         &client,
-        "library_search",
+        "library.search",
         json!({"query": "", "kinds": ["song"], "sort": "title", "limit": 100}),
     )
     .await;
     assert_eq!(found["total"], 25, "every song saved before the crash");
     // The unsaved service is back, marked as recovered.
-    let state = call(&client, "service_state", json!({})).await;
+    let state = call(&client, "service.state", json!({})).await;
     assert_eq!(state["service"]["title"], "Sunday");
     assert_eq!(state["service"]["entries"].as_array().unwrap().len(), 5);
     assert_eq!(state["service"]["recovered"], true);
     // This computer's settings survived.
-    let settings = call(&client, "settings_get", json!({})).await;
+    let settings = call(&client, "settings.get", json!({})).await;
     assert_eq!(settings["ccli_licence"], "123456");
     drop(client);
     again.kill().ok();

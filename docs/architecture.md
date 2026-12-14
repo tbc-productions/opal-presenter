@@ -43,8 +43,8 @@ Every user-visible action is a typed `Command` (changes something) or `Query`
 - Tests fail the build if any command lacks its Fluent text, an MCP mapping or
   a UI binding (the last two through `Registry::uncovered`, in
   `crates/opal-mcp/tests/coverage.rs` and `crates/opal-ui/tests/coverage.rs`).
-  A command has an MCP mapping when it has a generated tool whose name leads
-  back to it and whose input schema is the registry's. It has a UI binding
+  A command has an MCP mapping when exactly one generated tool offers it,
+  with the registry's argument schema. It has a UI binding
   when the command palette can run it: its title and description resolve,
   the palette knows how to ask for every required argument (a choice list, a
   number, text or JSON, each with a `palette-arg-*` label), and its default
@@ -890,12 +890,32 @@ holds up the live output; problems show in `obs.state`.
   to a free one). `GET /events` streams the core's events as server-sent
   events. Clients that only speak stdio run `opal-mcp-stdio`, which forwards
   to the running app.
-- **Tools** are generated from `opal-api`: one per command or query, named
-  after its id (`live_next_slide`), with the registry's argument schema as
-  the input schema and results as envelopes. Screenshots come back as image
-  content. Once there are hundreds of commands, areas will be grouped into
-  fewer tools (for example `live_control`, `service_edit`,
-  `library_search`); `opal_mcp::tools::tool_name` alone decides names.
+- **Tools** are generated from `opal-api`, one per area, because many
+  clients cope with only a few dozen tools. `opal_mcp::tools::GROUPS` maps
+  areas (the part of an id before the first dot) to tools: `live` (with
+  `alerts`), `preview`, `output` (with `obs`), `service`, `library` (with
+  `item`), `loop` (with `loops`), `editor` (with `spelling`), `theme`,
+  `bible`, `layout` (with `palette`), `settings` (with `ccli`,
+  `language_model` and `mcp`), `plugin`, and `app` (with `commands` and
+  `edit`). A new area must join one; a test fails until it does.
+  - A call names the command in full and gives its arguments:
+    `{"command": "live.go_to_slide", "params": {"index": 2}}`. A short name
+    (`go_to_slide` on `live`) and arguments beside `command` work too, and
+    any tool runs any command named in full.
+  - Each tool's input schema has `command` (an enum of its ids) and
+    `params` (`anyOf` every command's argument schema, titled with its id,
+    with shared `$defs` moved to the top). There is no `anyOf`, `oneOf` or
+    `allOf` at the top of a schema: some clients refuse it.
+  - The description is the area's purpose and one line per command: its
+    doc text, whether it can be undone, and its scope. The title is
+    Fluent's `mcp-tool-<name>`.
+  - A tool lists only the commands the token's scope grants, and is left
+    out if there are none; developer commands are listed only in developer
+    mode. `readOnlyHint` is set only when every listed command is a query.
+  - Plugin commands of plugins that are on are one more tool,
+    `plugin_command`, which runs them through `plugin.run`. Clients hear
+    `tools/list_changed` when plugins or developer mode change.
+  - Results are envelopes. Screenshots come back as image content.
 - **Resources** expose library items, services and live state, and a screenshot
   tool returns any output as a PNG.
 - **Service assembly:** an assistant builds a service from lyrics or an

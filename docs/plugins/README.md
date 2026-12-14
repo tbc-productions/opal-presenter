@@ -110,7 +110,9 @@ and services).
 - [`crates/opal-api/schema/opal-api.json`](../../crates/opal-api/schema/opal-api.json)
   lists every command and query under `entries`, with its arguments as
   JSON Schema, what it answers and its scope. Every event is under `event`.
-- An assistant connected over MCP sees the same list as tools.
+- An assistant connected over MCP sees the same list, grouped by area into
+  tools (`live`, `service` and so on). Plugin commands run through the
+  `plugin_command` tool.
 
 ## Good plugins
 
