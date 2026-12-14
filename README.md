@@ -1,7 +1,6 @@
 # Opal Presenter
 
-Presentation software for churches: songs, Bible passages, slides, images,
-video, presentations and countdowns, across several screens at once.
+Presentation software for churches: songs, Bible passages, slides, images, video, presentations and countdowns, on an audience screen and a stage display.
 
 Opal Presenter is written in Rust and runs on macOS (Apple Silicon),
 Windows and Linux. It is free software under the
@@ -12,18 +11,16 @@ Windows and Linux. It is free software under the
 - **A library you own.** A library is a folder of readable files. Keep it in
   Dropbox, OneDrive, iCloud, Syncthing or on a network drive. Send any song,
   slide set or service as a single file.
-- **Song variations.** Keep several versions of a song together, such as a
-  short version or a bilingual one.
+- **Song arrangements.** Keep several arrangements of a song together, such as a short version or a bilingual one.
 - **Looks right on every screen.** Themes fit any aspect ratio and size, from
   4:3 projectors to ultrawide LED walls, without stretched or cut-off text.
 - **Multiple outputs.** An audience screen, a stage display for the band, and fill and key outputs for a vision mixer.
-- **Bring your library with you.** Import everything from OpenLP, songs from
-  EasyWorship, and songs in OpenLyrics, ChordPro and other formats.
+- **Bring your library with you.** Import songs, Bibles, themes, media and services from OpenLP, songs from EasyWorship, and songs in OpenLyrics, ChordPro and other formats.
 - **Bibles offline.** Download openly licensed translations or import Bible
   files. Passages fit themselves onto slides.
 - **Every kind of media.** Pictures, video, sound, live camera feeds, web
   pages, countdowns and clocks.
-- **Presentations.** Show PowerPoint, Keynote and PDF files from the service.
+- **Presentations.** Show PowerPoint, Keynote, LibreOffice Impress and PDF files from the service.
 - **Loops.** Play a set of items one after another, such as notices before
   the service.
 - **CCLI and SongSelect.** Keep a song usage report for your licence, and
