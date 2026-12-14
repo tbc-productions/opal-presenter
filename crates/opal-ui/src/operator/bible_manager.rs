@@ -60,9 +60,9 @@ fn can_install(shown: &[&BibleSummary]) -> bool {
         .any(|(_, _, name)| !shown.iter().any(|bible| bible.name == *name))
 }
 
-/// The table's rows: name, abbreviation, language, paragraphs, the words
-/// of Jesus, headings, footnotes and whether it's the default (marked, with
-/// a badge).
+/// The table's rows: abbreviation, name, language, books, paragraphs, the
+/// words of Jesus, headings, footnotes and whether it's the default
+/// (marked, with a badge).
 pub(super) fn rows(
     bibles: &[&BibleSummary],
     default: Option<&str>,
@@ -75,9 +75,10 @@ pub(super) fn rows(
         .map(|bible| {
             let is_default = default == Some(bible.id.as_str());
             let cells: Vec<SharedString> = vec![
-                bible.name.as_str().into(),
                 bible.abbreviation.as_str().into(),
+                bible.name.as_str().into(),
                 bible.language.as_deref().map_or_default(language).into(),
+                bible.books.to_string().into(),
                 if bible.paragraphs { yes } else { no }.into(),
                 if bible.words_of_jesus { yes } else { no }.into(),
                 if bible.headings { yes } else { no }.into(),
@@ -109,14 +110,15 @@ impl Operator {
         model.set_cancel_text(t("bibles-cancel"));
         model.set_ok_text(t("bibles-ok"));
         model.set_columns(ModelRc::new(VecModel::from(vec![
-            column(t("bibles-column-name"), 0.0, false, 3),
-            column(t("bibles-column-short"), 96.0, false, 0),
-            column(t("bibles-column-language"), 110.0, false, 1),
-            column(t("bibles-column-paragraphs"), 96.0, false, 1),
-            column(t("bibles-column-words-of-jesus"), 104.0, false, 1),
-            column(t("bibles-column-headings"), 88.0, false, 1),
-            column(t("bibles-column-notes"), 88.0, false, 1),
-            column(t("bibles-column-default"), 80.0, false, 1),
+            column(t("bibles-column-short"), 104.0, false, 3),
+            column(t("bibles-column-name"), 0.0, false, 0),
+            column(t("bibles-column-language"), 100.0, false, 0),
+            column(t("bibles-column-books"), 64.0, true, 0),
+            column(t("bibles-column-paragraphs"), 92.0, false, 1),
+            column(t("bibles-column-words-of-jesus"), 100.0, false, 1),
+            column(t("bibles-column-headings"), 84.0, false, 1),
+            column(t("bibles-column-notes"), 84.0, false, 1),
+            column(t("bibles-column-default"), 72.0, false, 1),
         ])));
         self.show_add_menu(true);
         self.window
@@ -443,6 +445,7 @@ mod tests {
             words_of_jesus: false,
             headings: false,
             notes: false,
+            books: 66,
         }
     }
 
@@ -479,9 +482,10 @@ mod tests {
         assert_eq!(
             cells(&table[0]),
             [
-                "World English Bible",
                 "WEB",
+                "World English Bible",
                 "English",
+                "66",
                 "Yes",
                 "Yes",
                 "No",
@@ -490,7 +494,7 @@ mod tests {
             ]
         );
         assert!(!table[0].marked);
-        assert_eq!(cells(&table[1])[3..], ["No", "No", "No", "No", "Default"]);
+        assert_eq!(cells(&table[1])[4..], ["No", "No", "No", "No", "Default"]);
         assert!(table[1].marked);
     }
 }

@@ -1321,6 +1321,11 @@ impl CoreHandle {
             Query::ListLibraries(_) => boxed(|| self.libraries())
                 .await
                 .map(QueryResponse::ListLibraries),
+            Query::GetLibraryStats(opal_api::GetLibraryStats { path }) => {
+                boxed(|| self.library_stats(&path))
+                    .await
+                    .map(QueryResponse::GetLibraryStats)
+            }
             Query::GetBibleUsage(opal_api::GetBibleUsage { bible }) => {
                 let (default, open, recent) = boxed(|| {
                     self.read(|state| {

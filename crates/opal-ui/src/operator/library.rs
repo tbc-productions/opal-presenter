@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{Operator, spawn};
+pub(super) use imports::grouped;
 
 pub(super) mod folders;
 mod imports;

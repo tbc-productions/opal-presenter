@@ -1220,7 +1220,7 @@ impl Library {
             );
             if path.is_dir() {
                 let mut found = Vec::new();
-                walk(&self.root, path, &mut found, &mut 0);
+                walk(&self.root, path, &mut found, &mut 0, true);
                 candidates.extend(found.into_iter().map(|(rel, _)| rel));
             } else if is_item_file(&rel) {
                 candidates.insert(rel);
@@ -1301,6 +1301,7 @@ impl Library {
             &self.root.clone(),
             &mut found,
             &mut placeholders,
+            true,
         );
         let mut report = ScanReport {
             files: found.len(),
@@ -1698,8 +1699,15 @@ pub(crate) fn is_item_file(relative: &str) -> bool {
 
 /// Finds item files under `dir`, skipping hidden folders and files, an
 /// old `services` folder and symbolic links to folders. Counts iCloud
-/// placeholders and removes Opal's own temporary files left by a crash.
-fn walk(root: &Path, dir: &Path, found: &mut Vec<(String, Metadata)>, placeholders: &mut usize) {
+/// placeholders and, when `tidy`, removes Opal's own temporary files left
+/// by a crash.
+pub(crate) fn walk(
+    root: &Path,
+    dir: &Path,
+    found: &mut Vec<(String, Metadata)>,
+    placeholders: &mut usize,
+    tidy: bool,
+) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -1715,7 +1723,7 @@ fn walk(root: &Path, dir: &Path, found: &mut Vec<(String, Metadata)>, placeholde
         if name.starts_with('.') {
             if name.ends_with(".opal.icloud") {
                 *placeholders += 1;
-            } else if name.ends_with(TEMP_SUFFIX) {
+            } else if tidy && name.ends_with(TEMP_SUFFIX) {
                 remove_if_stale(&path);
             }
             continue;
@@ -1726,7 +1734,7 @@ fn walk(root: &Path, dir: &Path, found: &mut Vec<(String, Metadata)>, placeholde
             if dir == root && name == "services" {
                 continue;
             }
-            walk(root, &path, found, placeholders);
+            walk(root, &path, found, placeholders, tidy);
         } else if let Some(rel) = relative(root, &path)
             && is_item_file(&rel)
             && let Ok(metadata) = fs::metadata(&path)

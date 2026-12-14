@@ -59,7 +59,8 @@ as they are now. An entry keeps a copy of the item only when
   "alert_style": {
     "position": "bottom",
     "text_colour": "#FFFFFF",
-    "background": "#101418E6",
+    "background": "#101418",
+    "background_opacity": 90.0,
     "font": null,
     "size": 6.0,
     "scroll": false,
@@ -91,7 +92,8 @@ is optional when read; a missing field takes the default shown above.
 |---|---|---|
 | `position` | `"top"`, `"middle"` or `"bottom"` | Where the band sits, inside the output's safe area. |
 | `text_colour` | `#RRGGBB` | The words' colour. |
-| `background` | `#RRGGBB` or `#RRGGBBAA` | The band's colour; with alpha, the slide shows through. |
+| `background` | `#RRGGBB` | The band's colour. |
+| `background_opacity` | number, 0 to 100 | How opaque the band is, as a percentage; below 100 the slide shows through. |
 | `font` | string or null | The font family; null for the default. |
 | `size` | number, 2 to 20 | The words' height as a percentage of the output's height. The band is 2.2 times as tall. |
 | `scroll` | boolean | The words cross the band from right to left instead of standing still. |

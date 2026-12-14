@@ -381,6 +381,24 @@ fn setting_rows(plugin: &PluginInfo) -> Vec<crate::PluginSetting> {
     rows.into_iter().map(|(_, _, row)| row).collect()
 }
 
+/// A plugin's settings rows in runs, in order: each run of switches is
+/// drawn in one card, and each run of other settings as rows.
+fn setting_groups(rows: &[crate::PluginSetting]) -> Vec<crate::PluginSettingGroup> {
+    let mut groups: Vec<crate::PluginSettingGroup> = Vec::new();
+    for (at, row) in rows.iter().enumerate() {
+        let toggles = row.kind == "toggle";
+        match groups.last_mut() {
+            Some(group) if group.toggles == toggles => group.count += 1,
+            _ => groups.push(crate::PluginSettingGroup {
+                toggles,
+                start: i32::try_from(at).unwrap_or(i32::MAX),
+                count: 1,
+            }),
+        }
+    }
+    groups
+}
+
 /// A row's value as the plugin's settings hold it.
 fn row_value(plugin: &PluginInfo, row: &crate::PluginSetting) -> serde_json::Value {
     use serde_json::Value;
@@ -430,9 +448,14 @@ impl Operator {
                     details.push(plugin.licence.clone());
                 }
                 details.push(signed_text(&self.text, plugin));
+                let rows = setting_rows(plugin);
                 crate::PluginPage {
                     id: plugin.id.as_str().into(),
                     name: plugin.name.as_str().into(),
+                    on_text: self
+                        .text
+                        .text_with("plugin-on", &[("name", &plugin.name)])
+                        .into(),
                     description: plugin.description.as_str().into(),
                     icon: plugin_icon(plugin).unwrap_or_default(),
                     has_icon: plugin_icon(plugin).is_some(),
@@ -446,7 +469,8 @@ impl Operator {
                             .text_with("plugin-update-available", &[("version", &plugin.update)])
                             .into()
                     },
-                    settings: ModelRc::new(VecModel::from(setting_rows(plugin))),
+                    groups: ModelRc::new(VecModel::from(setting_groups(&rows))),
+                    settings: ModelRc::new(VecModel::from(rows)),
                 }
             })
             .collect();

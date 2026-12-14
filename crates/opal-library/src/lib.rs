@@ -71,6 +71,7 @@ pub mod pack;
 pub mod removals;
 mod search;
 pub mod settings_log;
+mod stats;
 mod tidy;
 pub mod transfer;
 mod trash;
@@ -86,7 +87,7 @@ pub use cache::CACHE_FILE;
 pub use conflict::{Conflict, ConflictFile, ConflictKind, Resolution};
 pub use error::{FileProblem, LibraryError};
 pub use files::{asset_path, file_hash};
-pub use folders::{FolderInfo, FolderRoot, folder_name, folder_of, folder_path};
+pub use folders::{FolderInfo, FolderRoot, folder_name, folder_of, folder_path, natural_key};
 pub use index::INDEX_FILE;
 pub use library::{
     Change, Clock, Edits, FileEdit, ItemEntry, ItemSummary, Library, Options, Outcome, ReadItem,
@@ -100,6 +101,7 @@ pub use pack::{
     PackItem, PackLimits, PackPreview, PackReader, SERVICE_FORMAT, StyleChoice,
 };
 pub use search::{COLUMNS, SearchHit, SearchQuery, SearchResults, Sort, item_type};
+pub use stats::{FolderStats, folder_stats};
 pub use tidy::{DuplicateGroup, SharedField, SharedValue, song_fingerprint};
 pub use trash::{KEEP_DAYS, TRASH_DIR};
 pub use watch::{Batch, Watcher};

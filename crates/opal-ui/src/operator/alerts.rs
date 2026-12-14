@@ -59,6 +59,19 @@ fn size_percent(size: f64) -> i32 {
     percent.clamp(2, 20)
 }
 
+/// The style's band opacity as the whole percentage the page shows.
+fn opacity_percent(opacity: f64) -> i32 {
+    #[allow(clippy::cast_possible_truncation, reason = "0 to 100")]
+    let percent = opacity.round() as i32;
+    percent.clamp(0, 100)
+}
+
+/// `text` on one line, its runs of spaces and line breaks made single
+/// spaces, as alerts are shown.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The font alerts are drawn in unless another is chosen.
 const DEFAULT_FONT: &str = "Inter";
 
@@ -91,9 +104,13 @@ impl Operator {
         }
 
         let style = self.window.global::<AlertStyleModel<'_>>();
+        // The faint slide behind the sample alert: another slide's first
+        // line, as the alert is the first slide's.
+        let slides = crate::text::sample_slides(&self.text);
         style.set_sample_words(
-            crate::text::sample_slides(&self.text)
-                .first()
+            slides
+                .get(1)
+                .or(slides.first())
                 .and_then(|slide| slide.lines().next())
                 .unwrap_or_default()
                 .into(),
@@ -108,7 +125,7 @@ impl Operator {
         ])));
         style.set_text_colour_label(t("alert-style-text-colour"));
         style.set_background_label(t("alert-style-background"));
-        style.set_background_hint(t("alert-style-background-hint"));
+        style.set_background_opacity_label(t("alert-style-background-opacity"));
         style.set_font_label(t("alert-style-font"));
         style.set_size_label(t("alert-style-size"));
         style.set_scroll_text(t("alert-style-scroll"));
@@ -116,7 +133,10 @@ impl Operator {
         style.set_seconds_label(t("alert-style-seconds"));
         style.set_seconds_hint(t("alert-style-seconds-hint"));
         style.set_preview_label(t("alert-style-preview"));
-        style.set_sample(t("alert-style-sample"));
+        // On one line, as alerts are shown.
+        let sample = one_line(&self.text.text("sample-alert"));
+        style.set_sample_letters(i32::try_from(sample.chars().count()).unwrap_or(i32::MAX));
+        style.set_sample(sample.into());
     }
 
     pub(super) fn connect_alerts(&self) {
@@ -198,17 +218,7 @@ impl Operator {
         style.on_background_edited(move |text| {
             opal_crash::guard(|| {
                 with(&|o| {
-                    // The colour picker gives the colour alone: the band keeps
-                    // how see-through it was.
-                    let mut text = text.to_string();
-                    let before = o.alerts.borrow().style.background.clone();
-                    if text.len() == 7 && before.len() == 9 && before.is_ascii() {
-                        text.push_str(&before[7..]);
-                        o.window
-                            .global::<AlertStyleModel<'_>>()
-                            .set_background(text.as_str().into());
-                    }
-                    if let Some(colour) = colour(&text, true) {
+                    if let Some(colour) = colour(&text, false) {
                         o.window
                             .global::<AlertStyleModel<'_>>()
                             .set_band_swatch(colour.into());
@@ -437,6 +447,7 @@ impl Operator {
         model.set_position(position_index(style.position));
         model.set_text_colour(style.text_colour.as_str().into());
         model.set_background(style.background.as_str().into());
+        model.set_background_opacity(opacity_percent(style.background_opacity));
         // Opal's own font unless another is chosen.
         model.set_font(
             style
@@ -493,6 +504,8 @@ impl Operator {
         let model = self.window.global::<AlertStyleModel<'_>>();
         let text_colour = model.get_text_colour().trim().to_ascii_uppercase();
         let background = model.get_background().trim().to_ascii_uppercase();
+        // A band colour with alpha from an earlier file still reads; the
+        // colour picker gives #RRGGBB.
         if colour(&text_colour, false).is_none() || colour(&background, true).is_none() {
             return Err(());
         }
@@ -501,6 +514,7 @@ impl Operator {
             position: position_of(model.get_position()),
             text_colour,
             background,
+            background_opacity: f64::from(model.get_background_opacity()),
             font: (!font.is_empty() && font != DEFAULT_FONT).then_some(font),
             size: f64::from(model.get_size()),
             scroll: model.get_scroll(),
@@ -509,8 +523,10 @@ impl Operator {
         };
         let opened = self.alerts.borrow().style.clone();
         let opened_size = f64::from(size_percent(opened.size));
+        let opened_opacity = f64::from(opacity_percent(opened.background_opacity));
         let same = AlertStyle {
             size: opened_size,
+            background_opacity: opened_opacity,
             ..opened.clone()
         } == draft;
         if same {
@@ -524,6 +540,10 @@ impl Operator {
                     .map(|()| draft.text_colour.clone()),
                 background: changed(draft.background != opened.background)
                     .map(|()| draft.background.clone()),
+                background_opacity: changed(
+                    (draft.background_opacity - opened_opacity).abs() > f64::EPSILON,
+                )
+                .map(|()| draft.background_opacity),
                 font: changed(draft.font != opened.font)
                     .map(|()| draft.font.clone().unwrap_or_default()),
                 size: changed((draft.size - opened_size).abs() > f64::EPSILON).map(|()| draft.size),
@@ -565,5 +585,15 @@ mod tests {
         }
         assert_eq!(size_percent(5.5), 6);
         assert_eq!(size_percent(40.0), 20);
+        assert_eq!(opacity_percent(89.6), 90);
+        assert_eq!(opacity_percent(140.0), 100);
+    }
+
+    #[test]
+    fn the_sample_shows_on_one_line() {
+        assert_eq!(
+            one_line("Be Thou my vision, O Lord of my heart;\n  Naught be all else"),
+            "Be Thou my vision, O Lord of my heart; Naught be all else"
+        );
     }
 }

@@ -1780,6 +1780,7 @@ impl Lane {
                         words_of_jesus: entry.info.words_of_jesus,
                         headings: entry.info.headings,
                         notes: entry.info.notes,
+                        books: u32::try_from(entry.books).unwrap_or(u32::MAX),
                     })
                     .collect(),
             })),

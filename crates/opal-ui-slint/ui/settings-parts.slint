@@ -1,0 +1,135 @@
+// The pieces Settings' pages are made of, shared by the pages drawn in
+// other files (Libraries, Screens): a card per section, and a row per
+// setting with its label in a column of its own.
+
+import { Button } from "std-widgets.slint";
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { HelpButton } from "@opal-fluent/widgets.slint";
+
+// One page's card: a heading, then its settings. A card can have one
+// button at the end of its heading (`action-text`), for adding to what
+// the card lists.
+export component Card inherits Rectangle {
+    in property <string> heading;
+    // Help about the card as a whole, in a tip after its heading.
+    in property <string> help;
+    in property <string> action-text;
+    in property <image> action-icon;
+    in property <bool> action-enabled: true;
+    callback action();
+    background: FluentTheme.control;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: groupbox;
+    accessible-label: root.heading;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.heading;
+                color: FluentTheme.text;
+                font-size: TypeScale.subtitle;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.help != "": VerticalLayout {
+                alignment: center;
+                HelpButton {
+                    text: root.help;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if root.action-text != "": Button {
+                text: root.action-text;
+                icon: root.action-icon;
+                colorize-icon: true;
+                enabled: root.action-enabled;
+                clicked => {
+                    root.action();
+                }
+            }
+        }
+
+        @children
+    }
+}
+
+// A label to the left of its field, with a help button after it when
+// there's `help`.
+//
+// The label sits at the top, level with the field's first line (a field
+// is 32 px tall), so it lines up with the first of several controls
+// stacked beside it too. A row with no label (and no help) puts its
+// field in the fields' column without taking a field's height.
+export component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <length> label-width: 170px;
+    spacing: 12px;
+    VerticalLayout {
+        width: root.label-width;
+        alignment: start;
+        HorizontalLayout {
+            height: root.label == "" && root.help == "" ? 0px : 32px;
+            spacing: 4px;
+            Text {
+                text: root.label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.help != "": VerticalLayout {
+                alignment: center;
+                HelpButton {
+                    text: root.help;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    @children
+}
+
+// A small heading over a group of settings inside a card, with a help
+// button after it when there's `help`.
+export component Subheading inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> help;
+    spacing: 4px;
+    padding-top: 4px;
+    Text {
+        text: root.text;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.help != "": VerticalLayout {
+        alignment: center;
+        HelpButton {
+            text: root.help;
+        }
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}

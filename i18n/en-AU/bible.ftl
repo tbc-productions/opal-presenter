@@ -55,15 +55,10 @@ get-bible-added = { $name } added
 
 # Naming a Bible before it is imported.
 bible-name-heading = Add a Bible
-# $books is a number; $file is the chosen file's name.
-bible-name-summary = { $books ->
-    [one] 1 book
-   *[other] { $books } books
-}, from { $file }
-bible-name-summary-files = { $books ->
-    [one] 1 book
-   *[other] { $books } books
-}, from { $count } files
+# $file is the chosen file's name.
+bible-name-summary = From { $file }.
+# $count is how many files were chosen.
+bible-name-summary-files = From { $count } files.
 # $names lists books the file has that Opal can't place among the 66.
 bible-name-unplaced = Unrecognised books keep the file’s names: { $names }.
 bible-name-name = Name
@@ -119,6 +114,7 @@ bibles-more = More options
 bibles-column-name = Name
 bibles-column-short = Abbreviation
 bibles-column-language = Language
+bibles-column-books = Books
 bibles-column-paragraphs = Paragraphs
 bibles-column-words-of-jesus = Jesus’ words
 bibles-column-headings = Headings

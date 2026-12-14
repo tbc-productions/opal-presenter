@@ -5,7 +5,7 @@
 // `settings.set_alert_style` commands.
 
 import { Button, CheckBox, ComboBox, LineEdit, StandardListView } from "std-widgets.slint";
-import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { Flyout, HelpButton, IconButton, Link } from "@opal-fluent/widgets.slint";
 import { OpalColours } from "theme.slint";
 import { Icons } from "icons.slint";
@@ -71,7 +71,7 @@ export global AlertStyleModel {
     in property <[string]> positions;
     in property <string> text-colour-label;
     in property <string> background-label;
-    in property <string> background-hint;
+    in property <string> background-opacity-label;
     in property <string> font-label;
     in property <string> size-label;
     in property <string> scroll-text;
@@ -79,12 +79,17 @@ export global AlertStyleModel {
     in property <string> seconds-label;
     in property <string> seconds-hint;
     in property <string> preview-label;
+    // The sample alert, on one line as alerts are, and how many letters it
+    // has (for how long scrolling words take to cross).
     in property <string> sample;
+    in property <int> sample-letters;
 
     // The draft: what OK applies.
     in-out property <int> position;
     in-out property <string> text-colour;
     in-out property <string> background;
+    // Percent: 100 is solid.
+    in-out property <int> background-opacity: 90;
     in-out property <string> font;
     // The fonts offered: Opal's own, then this computer's.
     in property <[string]> fonts;
@@ -318,10 +323,28 @@ export component AlertsDialog inherits Flyout {
     }
 }
 
-// A small screen with the alert's band on it, as the style would show it.
+// A small screen with the alert's band on it, as the style would show it:
+// still words wrapped and shrunk to fit the band, or scrolling words on one
+// line crossing it from right to left at about the speed outputs use. With
+// reduced motion, scrolling words stand still at the band's start.
 export component AlertPreview inherits Rectangle {
     property <float> fraction: AlertStyleModel.size / 100;
     property <length> band-height: min(root.height, root.height * root.fraction * 2.2);
+    // How tall the words are on this small screen.
+    property <length> words-size: max(6px, root.height * root.fraction);
+    // Still words keep 4% of the band clear at each end.
+    property <length> inset: root.width * 0.04;
+    property <length> room: root.width - 2 * root.inset;
+    // How wide the sample is on one line, per pixel of text size.
+    property <float> line-width: measure.preferred-width / 100px;
+    // Still words shrink until they fit the band: the largest size at
+    // which they wrap onto one to four lines inside it.
+    property <length> still-size: min(root.words-size, max(root.fits(1), root.fits(2), root.fits(3), root.fits(4)));
+
+    pure function fits(lines: int) -> length {
+        // Wrapping leaves some of each line empty.
+        min(root.band-height / (lines * 1.2), root.room * lines * 0.9 / max(0.01, root.line-width))
+    }
 
     width: 320px;
     height: 180px;
@@ -333,10 +356,21 @@ export component AlertPreview inherits Rectangle {
     accessible-role: image;
     accessible-label: AlertStyleModel.preview-label;
 
+    measure := Text {
+        visible: false;
+        text: AlertStyleModel.sample;
+        font-family: AlertStyleModel.font;
+        font-size: 100px;
+        font-weight: 600;
+        accessible-role: none;
+    }
+
     // A slide behind it, faintly.
     Text {
-        y: root.height * 0.32;
-        width: root.width;
+        x: root.width * 0.08;
+        y: root.height * 0.22;
+        width: root.width * 0.84;
+        wrap: word-wrap;
         text: AlertStyleModel.sample-words;
         color: #ffffff59;
         font-size: root.height * 0.09;
@@ -348,18 +382,52 @@ export component AlertPreview inherits Rectangle {
     Rectangle {
         y: AlertStyleModel.position == 0 ? 0 : AlertStyleModel.position == 1 ? (root.height - root.band-height) / 2 : root.height - root.band-height;
         height: root.band-height;
-        background: AlertStyleModel.band-swatch;
-        Text {
-            x: AlertStyleModel.scroll ? root.width * 0.18 : (parent.width - self.width) / 2;
-            width: AlertStyleModel.scroll ? self.preferred-width : min(self.preferred-width, parent.width * 0.92);
+        clip: true;
+
+        Rectangle {
+            background: AlertStyleModel.band-swatch;
+            opacity: clamp(AlertStyleModel.background-opacity, 0, 100) / 100;
+        }
+
+        if !AlertStyleModel.scroll: Text {
+            x: root.inset;
+            width: root.room;
+            height: parent.height;
             text: AlertStyleModel.sample;
             color: AlertStyleModel.text-swatch;
             font-family: AlertStyleModel.font;
-            font-size: max(6px, root.height * root.fraction);
+            font-size: max(4px, root.still-size);
+            font-weight: 600;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        if AlertStyleModel.scroll: Text {
+            // Seconds for one crossing, worked out as outputs do: about 9
+            // for the screen's width, plus the words' own width at that
+            // speed, on a 16:9 screen.
+            property <float> pass-ms: clamp(9000 * (1 + AlertStyleModel.sample-letters * 0.5 * root.fraction * 9 / 16), 4000, 600000);
+            property <duration> started;
+            // How far through the crossing; read only while moving, so the
+            // preview doesn't redraw every frame with reduced motion.
+            property <float> progress: Motion.reduce ? 0 : mod((animation-tick() - self.started) / 1ms, self.pass-ms) / self.pass-ms;
+
+            init => {
+                self.started = animation-tick();
+            }
+
+            x: Motion.reduce ? root.inset : root.width - self.progress * (root.width + self.width);
+            width: self.preferred-width;
+            height: parent.height;
+            text: AlertStyleModel.sample;
+            color: AlertStyleModel.text-swatch;
+            font-family: AlertStyleModel.font;
+            font-size: root.words-size;
             font-weight: 600;
             vertical-alignment: center;
-            height: parent.height;
-            overflow: AlertStyleModel.scroll ? clip : elide;
             accessible-role: none;
         }
     }

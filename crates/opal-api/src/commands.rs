@@ -18,14 +18,14 @@ use crate::{
     ConflictAction, ConflictList, CopyrightSeparator, CrashReports, DockTarget, Duplicates,
     EditorSplit, EditorState, EndOfItem, EntryLoop, EntrySlides, FieldFilter, FolderList,
     FolderTab, ItemDetails, ItemFromFile, ItemTheme, ItemVersion, ItemVersions, Keying,
-    LanguageModelStatus, LayoutState, LibraryComparison, LibraryList, LibraryState, LibraryTab,
-    LiveState, McpAccess, MediaAction, ObsMoment, ObsState, OrderPreview, OutputId, OutputList,
-    OutputRegion, PackContents, PackItemChoice, PackStyleChoice, PanelId, PassageStatus,
-    PassageText, PresentationApps, PreviewState, PrintOptions, ReferenceSeparators, Scope,
-    Screenshot, SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport,
-    SharedChanges, SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole,
-    SpellingLanguages, TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour,
-    UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
+    LanguageModelStatus, LayoutState, LibraryComparison, LibraryList, LibraryState, LibraryStats,
+    LibraryTab, LiveState, McpAccess, MediaAction, ObsMoment, ObsState, OrderPreview, OutputId,
+    OutputList, OutputRegion, PackContents, PackItemChoice, PackStyleChoice, PanelId,
+    PassageStatus, PassageText, PresentationApps, PreviewState, PrintOptions, ReferenceSeparators,
+    Scope, Screenshot, SearchResults, SearchSort, ServiceDay, ServiceState, Settings,
+    SettingsImport, SharedChanges, SharedField, SharedValues, SlideFollow, SongDraft, SongMatches,
+    SoundRole, SpellingLanguages, TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail,
+    Tour, UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -2363,9 +2363,12 @@ define_api! {
                 /// The words' colour, `#RRGGBB`.
                 #[serde(default)]
                 text_colour: Option<String>,
-                /// The band's colour, `#RRGGBB` or `#RRGGBBAA`.
+                /// The band's colour, `#RRGGBB`.
                 #[serde(default)]
                 background: Option<String>,
+                /// How opaque the band is, as a percentage (0 to 100).
+                #[serde(default)]
+                background_opacity: Option<f64>,
                 /// The font family; an empty string for Opal's own.
                 #[serde(default)]
                 font: Option<String>,
@@ -4754,6 +4757,20 @@ define_api! {
             shortcuts: [],
             output: LibraryList,
             args: {},
+        }
+
+        /// How many items a library this computer knows holds, and how
+        /// much room its folder takes, read without opening it.
+        GetLibraryStats {
+            id: "library.stats",
+            fluent: "command-library-stats",
+            scope: Read,
+            shortcuts: [],
+            output: LibraryStats,
+            args: {
+                /// The library's folder, as `library.list` gives it.
+                path: String,
+            },
         }
 
         /// Returns the open library: its name, folder, how many items it

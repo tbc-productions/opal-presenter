@@ -1567,8 +1567,8 @@ impl Operator {
     /// windows.
     fn install_fluent(&self) {
         use crate::{
-            ColourTools, FontTools, GalleryItem, GalleryTools, HelpTips, InfoBarText, MenuChoice,
-            Menus, ParsedColour, TagTools, TimeFields, ToggleText,
+            ColourTools, ComboTools, FieldTextTools, GalleryItem, GalleryTools, HelpTips,
+            InfoBarText, MenuChoice, Menus, ParsedColour, TagTools, TimeFields, ToggleText,
         };
         let fluent = self.fluent_texts();
         opal_fluent::install!(self.window, fluent, opal_crash::guard);

@@ -53,16 +53,18 @@ pub enum AlertPosition {
 
 /// How alerts look on audience outputs, and how long they stay
 /// (`settings.set_alert_style`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(default)]
 pub struct AlertStyle {
     /// Where the band sits.
     pub position: AlertPosition,
     /// The words' colour, `#RRGGBB`.
     pub text_colour: String,
-    /// The band's colour, `#RRGGBB`, or `#RRGGBBAA` to let the slide show
-    /// through.
+    /// The band's colour, `#RRGGBB`.
     pub background: String,
+    /// How opaque the band is, as a percentage (0 to 100): below 100 the
+    /// slide shows through.
+    pub background_opacity: f64,
     /// The font family; null for Opal's own.
     pub font: Option<String>,
     /// How tall the words are, as a percentage of the screen's height (2
@@ -84,13 +86,78 @@ impl Default for AlertStyle {
         Self {
             position: AlertPosition::Bottom,
             text_colour: "#FFFFFF".into(),
-            background: "#101418E6".into(),
+            background: "#101418".into(),
+            background_opacity: 90.0,
             font: None,
             size: 6.0,
             scroll: false,
             repeat: 1,
             seconds: 0,
         }
+    }
+}
+
+/// [`AlertStyle`] as settings files hold it. Older files gave the band's
+/// transparency as two more digits on its colour (`#RRGGBBAA`); reading
+/// one moves them into `background_opacity`.
+#[derive(Deserialize)]
+#[serde(default)]
+struct StoredAlertStyle {
+    position: AlertPosition,
+    text_colour: String,
+    background: String,
+    background_opacity: Option<f64>,
+    font: Option<String>,
+    size: f64,
+    scroll: bool,
+    repeat: u32,
+    seconds: u32,
+}
+
+impl Default for StoredAlertStyle {
+    fn default() -> Self {
+        let style = AlertStyle::default();
+        Self {
+            position: style.position,
+            text_colour: style.text_colour,
+            background: style.background,
+            background_opacity: None,
+            font: style.font,
+            size: style.size,
+            scroll: style.scroll,
+            repeat: style.repeat,
+            seconds: style.seconds,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AlertStyle {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let stored = StoredAlertStyle::deserialize(deserializer)?;
+        let mut background = stored.background;
+        let mut background_opacity = stored.background_opacity;
+        let digits = background.strip_prefix('#').unwrap_or(&background);
+        if digits.len() == 8
+            && digits.chars().all(|c| c.is_ascii_hexdigit())
+            && let Ok(alpha) = u8::from_str_radix(&digits[6..], 16)
+        {
+            let alpha = (f64::from(alpha) / 255.0 * 100.0).round();
+            let kept = background_opacity.unwrap_or(100.0);
+            background_opacity = Some((kept * alpha / 100.0).round());
+            background = format!("#{}", &digits[..6]);
+        }
+        Ok(Self {
+            position: stored.position,
+            text_colour: stored.text_colour,
+            background,
+            background_opacity: background_opacity
+                .unwrap_or_else(|| Self::default().background_opacity),
+            font: stored.font,
+            size: stored.size,
+            scroll: stored.scroll,
+            repeat: stored.repeat,
+            seconds: stored.seconds,
+        })
     }
 }
 
@@ -180,5 +247,24 @@ mod tests {
         assert!(style.scroll);
         assert_eq!(style.repeat, 1);
         assert!(!style.is_default());
+        // Older settings without an opacity take the default.
+        assert!((style.background_opacity - 90.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn an_older_colour_with_transparency_moves_into_the_opacity() {
+        let style: AlertStyle = serde_json::from_str(r##"{"background": "#101418E6"}"##).unwrap();
+        assert_eq!(style.background, "#101418");
+        assert!((style.background_opacity - 90.0).abs() < f64::EPSILON);
+
+        let both: AlertStyle =
+            serde_json::from_str(r##"{"background": "#10141880", "background_opacity": 50}"##)
+                .unwrap();
+        assert_eq!(both.background, "#101418");
+        assert!((both.background_opacity - 25.0).abs() < f64::EPSILON);
+
+        let plain: AlertStyle = serde_json::from_str(r##"{"background": "#8A1C1C"}"##).unwrap();
+        assert_eq!(plain.background, "#8A1C1C");
+        assert!((plain.background_opacity - 90.0).abs() < f64::EPSILON);
     }
 }

@@ -32,7 +32,7 @@ alert-style-middle = Middle
 alert-style-bottom = Bottom
 alert-style-text-colour = Text colour
 alert-style-background = Background colour
-alert-style-background-hint = Add two digits for transparency, such as #101418E6.
+alert-style-background-opacity = Background opacity
 alert-style-font = Font
 alert-style-size = Text size
 alert-style-scroll = Scroll text
@@ -40,7 +40,6 @@ alert-style-repeat = Times to scroll
 alert-style-seconds = Hide after
 alert-style-seconds-hint = 0 keeps an alert up until you hide it.
 alert-style-preview = Preview
-alert-style-sample = Parents of 42 to the nursery
 
 ## The command palette
 

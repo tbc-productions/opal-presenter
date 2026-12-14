@@ -463,6 +463,7 @@ settings-window-backdrop = Show the Mica backdrop
 settings-window-backdrop-hint = If panels show black, turn this off.
 settings-logo = Logo
 settings-logo-hint = Shown when you blank to the logo.
+settings-logo-image = Image
 # The picture chosen for the logo is another kind, such as a GIF or HEIC.
 settings-logo-format = Logo must be a PNG or JPEG. Choose another image.
 settings-logo-fit = Size
@@ -523,9 +524,15 @@ settings-service-name = Name
 settings-service-folder = Default folder
 settings-service-folder-choose = Choose…
 settings-service-folder-title = Choose the folder for services
-# In the help tip after Name. $placeholders lists the
-# words in braces, such as “{date}, {time}”.
-settings-service-name-hint = Codes: { $placeholders }
+# The pills under Name, each putting its part of the date or time in
+# the name.
+settings-service-name-field-weekday = Weekday
+settings-service-name-field-date = Date
+settings-service-name-field-day = Day
+settings-service-name-field-month = Month
+settings-service-name-field-year = Year
+settings-service-name-field-time = Time
+settings-service-name-field-time-of-day = Time of day
 settings-live = Preview and Live
 settings-at-end = At the last slide
 settings-at-end-stay = Stay on the last slide
@@ -566,6 +573,8 @@ settings-footer-label = Footer template
 settings-reference = Reference line
 settings-reference-label = Reference line template
 settings-footer-example = Example
+settings-template = Template
+settings-template-fields = Fields
 settings-footer-reset = Reset to default
 settings-footer-field-title = Title
 settings-footer-field-passage = Passage
@@ -617,8 +626,8 @@ settings-presentation-app = { $installed ->
     [yes] { $app }
    *[no] { $app } (not installed)
 }
-settings-presentation-apps-hint = LibreOffice is used only to convert presentations.
-settings-powerpoint = PowerPoint
+settings-presentation-apps-hint = LibreOffice Impress is used only to convert presentations.
+settings-powerpoint = Microsoft PowerPoint
 settings-powerpoint-timings = Use each slide’s own timings
 settings-powerpoint-presenter = Show Presenter View
 settings-powerpoint-builds = Click the current slide for the next animation
@@ -630,6 +639,7 @@ settings-obs-password = Password
 settings-obs-password-hint = Unchanged
 settings-obs-source = Text source
 settings-obs-help = Opal switches OBS to the scene you choose for what’s live, and can send the words on screen to a text source for your stream.
+settings-obs-on = Connect to OBS
 settings-obs-on-detail = Switch scenes and send lyrics to OBS.
 settings-obs-scenes = Scenes
 settings-obs-scenes-help = The OBS scene to switch to when each goes live. Leave one empty to stay on the current scene.
@@ -667,6 +677,7 @@ plugin-updates-found = { $count ->
 plugin-updates-none = Your plugins are up to date.
 plugin-updates-unchecked = Couldn’t check some plugins for updates. Check your connection.
 plugin-stopped = “{ $name }” stopped working and was turned off.
+plugin-on = Use { $name }
 plugin-settings = Settings
 plugin-website = Website
 plugin-remove-heading = Remove “{ $name }”?
@@ -691,6 +702,8 @@ settings-remote = Remote access
 settings-remote-hint = Let assistants and remote apps control Opal.
 settings-library = Libraries
 settings-library-name = Name
+settings-library-items = Items
+settings-library-size = Size
 settings-library-folder = Folder
 settings-library-current = Open now
 settings-library-missing = Missing
@@ -705,6 +718,7 @@ settings-library-import = Import Opal file…
 settings-library-moved = Library moved
 settings-library-removed = Library removed from list. Its files are kept.
 settings-library-exported = Library exported
+settings-library-all = All libraries
 settings-library-your-name = Your name
 settings-library-your-name-help = Shown in item history and shared libraries.
 settings-library-shared = Shared library

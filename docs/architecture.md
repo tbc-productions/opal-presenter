@@ -537,8 +537,8 @@ the row header in place of the section's key.
 **Alerts.** `live.show_alert` puts a short message over audience outputs
 (not stage displays), even while blanked: a band across the safe
 area at the top, middle or bottom, in this computer's alert style
-(`settings.set_alert_style`: colours, font, size, scrolling, repeats and
-time). Frequent messages are saved on this computer (`alerts.save`, kept
+(`settings.set_alert_style`: colours, opacity, font, size, scrolling,
+repeats and time). Frequent messages are saved on this computer (`alerts.save`, kept
 in `settings.json`; see [format/settings.md](format/settings.md)) with `<>`
 where a name or number goes, filled from `value` when shown. The core's
 alert desk (`opal-core/src/alerts.rs`) holds the showing alert and those

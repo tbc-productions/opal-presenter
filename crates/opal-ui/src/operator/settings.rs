@@ -18,7 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::editor::SECTION_TYPES;
 use super::sections;
-use super::{Operator, spawn, strings};
+use super::{Operator, spawn};
 use crate::{AboutModel, LiveModel, SettingsModel};
 
 /// What a Settings reset button puts back.
@@ -271,6 +271,7 @@ impl Operator {
         ]));
         model.set_logo_heading(t("settings-logo"));
         model.set_logo_hint(t("settings-logo-hint"));
+        model.set_logo_image_label(t("settings-logo-image"));
         model.set_logo_fit_label(t("settings-logo-fit"));
         model.set_logo_fits(list(&[
             "settings-logo-fit-stretch",
@@ -334,21 +335,20 @@ impl Operator {
         model.set_item_transition_label(t("settings-item-transition"));
         model.set_transitions_heading(t("settings-transitions-heading"));
         model.set_service_name_label(t("settings-service-name"));
-        model.set_service_name_hint(
-            self.text
-                .text_with(
-                    "settings-service-name-hint",
-                    &[(
-                        "placeholders",
-                        &opal_core::service_name::PLACEHOLDERS
-                            .iter()
-                            .map(|p| format!("{{{p}}}"))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    )],
-                )
-                .into(),
-        );
+        model.set_service_name_fields(insert_fields(
+            opal_core::service_name::PLACEHOLDERS
+                .iter()
+                .map(|code| {
+                    (
+                        self.text.text(&format!(
+                            "settings-service-name-field-{}",
+                            code.replace(' ', "-")
+                        )),
+                        format!("{{{code}}}"),
+                    )
+                })
+                .collect(),
+        ));
         model.set_theme_heading(t("settings-theme"));
         model.set_song_theme_label(t("settings-song-theme"));
         model.set_theme_level_label(t("settings-theme-level"));
@@ -381,38 +381,24 @@ impl Operator {
         model.set_footer_label(t("settings-footer-label"));
         model.set_footer_standard(t(opal_model::theme::Footer::TEMPLATE_FLUENT));
         model.set_footer_example_label(t("settings-footer-example"));
+        model.set_template_label(t("settings-template"));
+        model.set_fields_label(t("settings-template-fields"));
         model.set_footer_reset_text(t("settings-footer-reset"));
-        model.set_footer_fields(list(
-            &opal_model::theme::Footer::FIELDS
-                .iter()
-                .map(|field| format!("settings-footer-field-{field}"))
-                .collect::<Vec<_>>()
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-        ));
-        model.set_footer_tokens(strings(
-            opal_model::theme::Footer::FIELDS
-                .iter()
-                .map(|field| format!("{{{field}}}"))
-                .collect(),
-        ));
         model.set_bible_footer_standard(opal_model::theme::Footer::BIBLE_TEMPLATE.into());
         model.set_bible_reference_standard(
             opal_model::theme::Footer::BIBLE_REFERENCE_TEMPLATE.into(),
         );
         model.set_reference_heading(t("settings-reference"));
         model.set_reference_label(t("settings-reference-label"));
-        model.set_bible_footer_fields(strings(
+        model.set_bible_footer_fields(insert_fields(
             opal_model::theme::Footer::BIBLE_FIELDS
                 .iter()
-                .map(|field| self.text.text(&format!("settings-footer-field-{field}")))
-                .collect(),
-        ));
-        model.set_bible_footer_tokens(strings(
-            opal_model::theme::Footer::BIBLE_FIELDS
-                .iter()
-                .map(|field| format!("{{{field}}}"))
+                .map(|field| {
+                    (
+                        self.text.text(&format!("settings-footer-field-{field}")),
+                        format!("{{{field}}}"),
+                    )
+                })
                 .collect(),
         ));
         model.set_section_colours_heading(t("settings-section-colours"));
@@ -543,7 +529,6 @@ impl Operator {
                 .into()
             })
         });
-        self.connect_footer_fields(&model);
         let weak = self.this.clone();
         let with = move |f: &dyn Fn(&Operator)| {
             if let Some(operator) = weak.upgrade() {
@@ -664,8 +649,13 @@ impl Operator {
     /// Names each presentation app, saying when it is not installed.
     fn show_presentation_apps(&self, apps: &[opal_api::PresentationAppInfo]) {
         let model = self.window.global::<SettingsModel<'_>>();
+        let installed =
+            |app: PresentationApp| apps.iter().any(|info| info.app == app && info.installed);
+        model.set_powerpoint_installed(installed(PresentationApp::Powerpoint));
+        model.set_keynote_installed(installed(PresentationApp::Keynote));
+        model.set_libreoffice_installed(installed(PresentationApp::Libreoffice));
         let name = |app: PresentationApp, title: &str| -> SharedString {
-            let installed = apps.iter().any(|info| info.app == app && info.installed);
+            let installed = installed(app);
             self.text
                 .text_with(
                     "settings-presentation-app",
@@ -676,9 +666,9 @@ impl Operator {
                 )
                 .into()
         };
-        model.set_powerpoint_text(name(PresentationApp::Powerpoint, "PowerPoint"));
-        model.set_keynote_text(name(PresentationApp::Keynote, "Keynote"));
-        model.set_libreoffice_text(name(PresentationApp::Libreoffice, "LibreOffice"));
+        model.set_powerpoint_text(name(PresentationApp::Powerpoint, "Microsoft PowerPoint"));
+        model.set_keynote_text(name(PresentationApp::Keynote, "Apple Keynote"));
+        model.set_libreoffice_text(name(PresentationApp::Libreoffice, "LibreOffice Impress"));
     }
 
     /// Opens the dialog with the settings as they are now.
@@ -1041,95 +1031,16 @@ impl Operator {
             .filter(|field| !template.contains(&format!("{{{field}}}")))
             .collect();
         let model = self.window.global::<SettingsModel<'_>>();
-        model.set_footer_fields(ModelRc::new(VecModel::from(
+        model.set_footer_fields(insert_fields(
             left.iter()
                 .map(|field| {
-                    SharedString::from(self.text.text(&format!("settings-footer-field-{field}")))
+                    (
+                        self.text.text(&format!("settings-footer-field-{field}")),
+                        format!("{{{field}}}"),
+                    )
                 })
-                .collect::<Vec<_>>(),
-        )));
-        model.set_footer_tokens(ModelRc::new(VecModel::from(
-            left.iter()
-                .map(|field| SharedString::from(format!("{{{field}}}")))
-                .collect::<Vec<_>>(),
-        )));
-    }
-
-    /// The footer's field pills: what a drag carries, typed in where they
-    /// are clicked or dropped.
-    fn connect_footer_fields(&self, model: &SettingsModel<'_>) {
-        let weak_model = self.window.as_weak();
-        model.on_footer_field_data(move |index| {
-            opal_crash::guard(|| {
-                let token = weak_model.upgrade().and_then(|window| {
-                    window
-                        .global::<SettingsModel<'_>>()
-                        .get_footer_tokens()
-                        .row_data(usize::try_from(index).ok()?)
-                });
-                let label = weak_model.upgrade().and_then(|window| {
-                    window
-                        .global::<SettingsModel<'_>>()
-                        .get_footer_fields()
-                        .row_data(usize::try_from(index).ok()?)
-                });
-                let mut data = slint::DataTransfer::default();
-                data.set_user_data(std::rc::Rc::new(FooterField(
-                    token.map_or_else(String::new, |t| t.to_string()),
-                    label.map_or_else(String::new, |l| l.to_string()),
-                )));
-                data
-            })
-        });
-        model.on_footer_field_of(|data| {
-            opal_crash::guard(|| {
-                data.user_data()
-                    .and_then(|any| any.downcast_ref::<FooterField>().map(|f| f.0.clone()))
-                    .unwrap_or_default()
-                    .into()
-            })
-        });
-        let weak = self.window.as_weak();
-        model.on_footer_type(move |text, at_end| {
-            opal_crash::guard(|| {
-                if let Some(window) = weak.upgrade() {
-                    let now = window.global::<SettingsModel<'_>>().get_footer();
-                    let spaced = at_end && !now.is_empty() && !now.ends_with(char::is_whitespace);
-                    let text = if spaced {
-                        format!(" {text}")
-                    } else {
-                        text.to_string()
-                    };
-                    type_text(window.window(), &text);
-                }
-            });
-        });
-        let weak = self.window.as_weak();
-        model.on_footer_dropped(move |text, x, y| {
-            opal_crash::guard(|| {
-                let weak = weak.clone();
-                // Once the drop is over: a click where it landed puts the
-                // cursor there, then the field is typed.
-                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    opal_crash::guard(|| {
-                        if let Some(window) = weak.upgrade() {
-                            use slint::platform::{PointerEventButton, WindowEvent};
-                            let position = slint::LogicalPosition::new(x, y);
-                            let window = window.window();
-                            window.dispatch_event(WindowEvent::PointerPressed {
-                                position,
-                                button: PointerEventButton::Left,
-                            });
-                            window.dispatch_event(WindowEvent::PointerReleased {
-                                position,
-                                button: PointerEventButton::Left,
-                            });
-                            type_text(window, &text);
-                        }
-                    });
-                });
-            });
-        });
+                .collect(),
+        ));
     }
 
     /// Chooses the folder services are saved in to begin with; it is set
@@ -1625,31 +1536,21 @@ fn service_name_example(pattern: &str, day: i32, time: &str) -> String {
     opal_core::service_name::name(pattern, at)
 }
 
+/// A field text box's pills: each pill's words and the code it puts in.
+fn insert_fields(fields: Vec<(String, String)>) -> ModelRc<crate::InsertField> {
+    ModelRc::new(VecModel::from(
+        fields
+            .into_iter()
+            .map(|(label, code)| crate::InsertField {
+                label: label.into(),
+                code: code.into(),
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
 /// The template to save: blank lines at the ends dropped, and nothing for
 /// a template with no words.
-/// A footer field's code and its pill's words, carried by a drag from its
-/// pill.
-struct FooterField(String, String);
-
-/// The words of the footer field pill `data` is a drag of, for the drag's
-/// ghost; `None` for any other drag.
-pub(super) fn footer_field_label(data: &slint::DataTransfer) -> Option<String> {
-    data.user_data()
-        .and_then(|any| any.downcast_ref::<FooterField>().map(|f| f.1.clone()))
-}
-
-/// Types `text` into whatever has the keyboard in `window`, as if typed,
-/// so a text field puts it at its cursor and its Undo takes it out.
-fn type_text(window: &slint::Window, text: &str) {
-    use slint::platform::WindowEvent;
-    if text.is_empty() {
-        return;
-    }
-    let text = slint::SharedString::from(text);
-    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-    window.dispatch_event(WindowEvent::KeyReleased { text });
-}
-
 fn footer_template(typed: &str) -> String {
     let lines: Vec<&str> = typed.lines().map(str::trim_end).collect();
     let text = lines.join("\n");

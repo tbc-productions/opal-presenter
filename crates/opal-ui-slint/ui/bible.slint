@@ -12,6 +12,7 @@ import { ActionCard, ActionRow, EmptyState, IconButton, InfoSeverity, Toolbar } 
 import { TourAnchor } from "tour.slint";
 import { Icons } from "icons.slint";
 import { DragModel } from "drag.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 
 // A Bible that ships with Opal, as the empty Bible panel lists it.
 export struct BundledBible {
@@ -273,14 +274,14 @@ export component BiblePanel inherits Rectangle {
 
         HorizontalLayout {
             spacing: 4px;
-            ComboBox {
+            EditableComboBox {
                 horizontal-stretch: 1;
-                model: BibleModel.bibles;
+                items: BibleModel.bibles;
                 current-index: BibleModel.bible-index;
-                accessible-label: BibleModel.bible-label;
-                selected(value) => {
-                    BibleModel.bible-index = self.current-index;
-                    BibleModel.bible-chosen(self.current-index);
+                label: BibleModel.bible-label;
+                chosen(index, name) => {
+                    BibleModel.bible-index = index;
+                    BibleModel.bible-chosen(index);
                 }
             }
 
@@ -577,14 +578,14 @@ export component BiblePanel inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            ComboBox {
+            EditableComboBox {
                 horizontal-stretch: 1;
-                model: BibleModel.second-choices;
+                items: BibleModel.second-choices;
                 current-index: BibleModel.second-index;
-                accessible-label: BibleModel.second-label;
-                selected(value) => {
-                    BibleModel.second-index = self.current-index;
-                    BibleModel.second-chosen(self.current-index);
+                label: BibleModel.second-label;
+                chosen(index, name) => {
+                    BibleModel.second-index = index;
+                    BibleModel.second-chosen(index);
                 }
             }
         }

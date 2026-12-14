@@ -10,6 +10,7 @@ import { MenuFlyout, MenuFlyoutItem } from "@opal-fluent/menu-flyout.slint";
 import { Icons } from "icons.slint";
 import { ScreenArrangement, ScreenRole } from "screens.slint";
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 export { DialogFrame } from "@opal-fluent/widgets.slint";
 
 // One of the files that share an item's id.
@@ -1534,11 +1535,14 @@ export component SetupDialog inherits DialogFrame {
                             font-size: TypeScale.body;
                         }
 
-                        ComboBox {
-                            model: SetupModel.themes;
-                            current-index <=> SetupModel.theme-index;
+                        EditableComboBox {
+                            items: SetupModel.themes;
+                            current-index: SetupModel.theme-index;
                             enabled: SetupModel.themes.length > 0;
-                            accessible-label: SetupModel.theme-label;
+                            label: SetupModel.theme-label;
+                            chosen(index, name) => {
+                                SetupModel.theme-index = index;
+                            }
                         }
 
                         if SetupModel.starters-missing: CheckBox {
@@ -1558,10 +1562,13 @@ export component SetupDialog inherits DialogFrame {
                             font-size: TypeScale.body;
                         }
 
-                        if SetupModel.bibles.length > 0: ComboBox {
-                            model: SetupModel.bibles;
-                            current-index <=> SetupModel.bible-index;
-                            accessible-label: SetupModel.bible-label;
+                        if SetupModel.bibles.length > 0: EditableComboBox {
+                            items: SetupModel.bibles;
+                            current-index: SetupModel.bible-index;
+                            label: SetupModel.bible-label;
+                            chosen(index, name) => {
+                                SetupModel.bible-index = index;
+                            }
                         }
 
                         if SetupModel.bibles.length == 0: HorizontalLayout {
@@ -1985,100 +1992,77 @@ component CopyField inherits VerticalLayout {
     }
 }
 
-// Settings › Integrations › Remote access: remote control on or off,
-// network connections, and the tokens, each with Revoke…; New token… opens
-// the dialog below.
+// Settings › Integrations › Remote access: remote control on or off, and
+// network connections. The tokens, each with Revoke…, are a section of
+// their own (`AccessTokens`); New token… opens the dialog below.
 export component AccessPanel inherits VerticalLayout {
     spacing: 12px;
 
-        ActionCard {
-            VerticalLayout {
-                ToggleRow {
-                    icon: Icons.remote;
-                    title: AccessModel.enabled-text;
-                    detail: AccessModel.enabled-detail;
-                    checked: AccessModel.enabled;
-                    toggled(on) => {
-                        AccessModel.set-enabled(on);
-                    }
-                }
-
-                ToggleRow {
-                    divided: true;
-                    icon: Icons.network;
-                    title: AccessModel.network-text;
-                    detail: AccessModel.network-detail;
-                    mono-detail: AccessModel.network && AccessModel.address != "";
-                    checked: AccessModel.network;
-                    enabled: AccessModel.enabled;
-                    toggled(on) => {
-                        AccessModel.set-network(on);
-                    }
-                    if AccessModel.network && AccessModel.address != "": IconButton {
-                        y: (parent.height - self.height) / 2;
-                        height: self.preferred-height;
-                        icon: Icons.copy;
-                        icon-size: 16px;
-                        text: AccessModel.copy-text;
-                        clicked => {
-                            AccessModel.copy(AccessModel.address);
-                        }
-                    }
-                }
+    ActionCard {
+        ToggleRow {
+            icon: Icons.remote;
+            title: AccessModel.enabled-text;
+            detail: AccessModel.enabled-detail;
+            checked: AccessModel.enabled;
+            toggled(on) => {
+                AccessModel.set-enabled(on);
             }
         }
 
-        if AccessModel.network && AccessModel.enabled: InfoBar {
-            severity: InfoSeverity.warning;
-            text: AccessModel.caution;
-        }
-
-        HorizontalLayout {
-            padding-top: 8px;
-            spacing: 8px;
-            opacity: AccessModel.enabled ? 1 : 0.45;
-            Text {
-                horizontal-stretch: 1;
-                text: AccessModel.tokens-heading;
-                color: FluentTheme.text;
-                font-size: TypeScale.body;
-                font-weight: 600;
-                vertical-alignment: center;
+        ToggleRow {
+            divided: true;
+            icon: Icons.network;
+            title: AccessModel.network-text;
+            detail: AccessModel.network-detail;
+            mono-detail: AccessModel.network && AccessModel.address != "";
+            checked: AccessModel.network;
+            enabled: AccessModel.enabled;
+            toggled(on) => {
+                AccessModel.set-network(on);
             }
-
-            Button {
-                text: AccessModel.new-token-text;
-                icon: Icons.add;
-                colorize-icon: true;
-                enabled: AccessModel.enabled;
+            if AccessModel.network && AccessModel.address != "": IconButton {
+                y: (parent.height - self.height) / 2;
+                height: self.preferred-height;
+                icon: Icons.copy;
+                icon-size: 16px;
+                text: AccessModel.copy-text;
                 clicked => {
-                    AccessModel.start-new();
+                    AccessModel.copy(AccessModel.address);
                 }
             }
         }
+    }
 
-        ActionCard {
-            opacity: AccessModel.enabled ? 1 : 0.45;
-            if AccessModel.tokens.length == 0: Text {
-                height: 56px;
-                text: AccessModel.empty-text;
-                color: FluentTheme.text-muted;
-                font-size: TypeScale.body-compact;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+    if AccessModel.network && AccessModel.enabled: InfoBar {
+        severity: InfoSeverity.warning;
+        text: AccessModel.caution;
+    }
+}
 
-            if AccessModel.tokens.length > 0: VerticalLayout {
-                for token[index] in AccessModel.tokens: TokenRow {
-                    token: token;
-                    first: index == 0;
-                    enabled: AccessModel.enabled;
-                    revoke => {
-                        AccessModel.revoke(index);
-                    }
+// Settings › Remote access › Tokens: each token, with Revoke….
+export component AccessTokens inherits VerticalLayout {
+    ActionCard {
+        opacity: AccessModel.enabled ? 1 : 0.45;
+        if AccessModel.tokens.length == 0: Text {
+            height: 56px;
+            text: AccessModel.empty-text;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body-compact;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if AccessModel.tokens.length > 0: VerticalLayout {
+            for token[index] in AccessModel.tokens: TokenRow {
+                token: token;
+                first: index == 0;
+                enabled: AccessModel.enabled;
+                revoke => {
+                    AccessModel.revoke(index);
                 }
             }
         }
+    }
 }
 
 // Making a token (stage 1) and the token just made (stage 2), over
@@ -2409,8 +2393,9 @@ export global BibleNameModel {
     in property <string> language-label;
     in property <[string]> languages;
     in-out property <int> language-index: -1;
-    // What the files mark (paragraphs, the words of Jesus, headings and
-    // footnotes), each with Yes or No.
+    // What the files hold, as Manage Bibles' columns: their books, then
+    // Yes or No for each mark (paragraphs, the words of Jesus, headings
+    // and footnotes).
     in property <[string]> mark-names;
     in property <[string]> mark-values;
     in property <string> licence-text;
@@ -2507,14 +2492,17 @@ export component BibleNameDialog inherits DialogFrame {
                 font-size: TypeScale.body;
             }
 
-            ComboBox {
-                model: BibleNameModel.languages;
-                current-index <=> BibleNameModel.language-index;
-                accessible-label: BibleNameModel.language-label;
+            EditableComboBox {
+                items: BibleNameModel.languages;
+                current-index: BibleNameModel.language-index;
+                label: BibleNameModel.language-label;
+                chosen(index, name) => {
+                    BibleNameModel.language-index = index;
+                }
             }
         }
 
-        // What the files mark, as Manage Bibles lists it.
+        // What the files hold, as Manage Bibles lists it.
         GridLayout {
             spacing-horizontal: 12px;
             spacing-vertical: 4px;
@@ -3419,11 +3407,12 @@ export component UnreadableDialog inherits DialogFrame {
     }
 }
 
-// Manage Bibles: the library's Bibles in the shared table (name, short
-// name, language, whether it keeps paragraphs, and which is the default),
-// with an icon toolbar: Add (a menu: download, import a file, or the free
-// Bibles), Set as default, Details… and Remove…. Adding and Details… act
-// at once; the default and removals wait for OK, and Cancel drops them.
+// Manage Bibles: the library's Bibles in the shared table (abbreviation,
+// name, language, books, what they mark, and which is the default), with
+// Add (a menu: download, import a file, or Opal's own Bibles) above it and
+// each Bible's Set as default, Details… and Remove… behind its “…”. Adding
+// and Details… act at once; the default and removals wait for OK, and
+// Cancel drops them.
 export global BiblesModel {
     in-out property <bool> open;
     in property <string> heading;
@@ -3455,7 +3444,7 @@ export global BiblesModel {
 export component BiblesDialog inherits DialogFrame {
     property <bool> has-choice: BiblesModel.selected >= 0 && BiblesModel.selected < BiblesModel.rows.length;
     label: BiblesModel.heading;
-    max-card-width: 560px;
+    max-card-width: 1000px;
     max-card-height: 560px;
     fit: false;
     // The default and removals wait for OK: a stray click mustn’t lose them.
@@ -3510,105 +3499,30 @@ export component BiblesDialog inherits DialogFrame {
             }
         }
 
-        // The Bibles, as a card of rows with their actions behind “…”.
+        // The Bibles in the shared table: what each holds, and its actions
+        // behind its “…”.
         rows-card := Rectangle {
             vertical-stretch: 1;
-            min-height: 160px;
-            border-radius: FluentTheme.radius;
-            border-width: 1px;
-            border-color: FluentTheme.card-stroke;
-            background: FluentTheme.control;
-            clip: true;
-            accessible-role: list;
-            accessible-label: BiblesModel.table-label;
+            min-height: 200px;
 
-            if BiblesModel.rows.length == 0: Text {
-                text: BiblesModel.empty-text;
-                color: FluentTheme.text-muted;
-                font-size: TypeScale.body-compact;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-
-            ScrollView {
-                VerticalLayout {
-                    alignment: start;
-                    for row[index] in BiblesModel.rows: Rectangle {
-                        height: 52px;
-                        background: row-touch.has-hover ? FluentTheme.tab-hover : transparent;
-                        accessible-role: list-item;
-                        accessible-label: row.cells[1] + ", " + row.cells[0];
-
-                        if index > 0: Rectangle {
-                            x: 12px;
-                            y: 0;
-                            width: parent.width - 24px;
-                            height: 1px;
-                            background: FluentTheme.divider;
-                        }
-
-                        row-touch := TouchArea {
-                            double-clicked => {
-                                BiblesModel.selected = index;
-                                BiblesModel.details(index);
-                            }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 8px;
-                            spacing: 12px;
-                            Text {
-                                width: 56px;
-                                text: row.cells[1];
-                                color: FluentTheme.text;
-                                font-size: TypeScale.body;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                Text {
-                                    text: row.cells[0];
-                                    color: FluentTheme.text;
-                                    font-size: TypeScale.body;
-                                    overflow: elide;
-                                }
-
-                                Text {
-                                    text: row.cells[2];
-                                    color: FluentTheme.text-muted;
-                                    font-size: TypeScale.caption;
-                                    overflow: elide;
-                                }
-                            }
-
-                            if row.cells[7] != "": Text {
-                                text: row.cells[7];
-                                color: FluentTheme.accent;
-                                font-size: TypeScale.body-compact;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-
-                            VerticalLayout {
-                                padding-right: FluentTheme.scroll-gutter - 8px;
-                                alignment: center;
-                                IconButton {
-                                    icon: Icons.more;
-                                    text: BiblesModel.more-text;
-                                    clicked => {
-                                        BiblesModel.selected = index;
-                                        BiblesModel.selection-changed(index);
-                                        row-menu.open-below(self.absolute-position.x - rows-card.absolute-position.x, self.absolute-position.y - rows-card.absolute-position.y + self.height);
-                                    }
-                                }
-                            }
-                        }
-                    }
+            DataTable {
+                columns: BiblesModel.columns;
+                rows: BiblesModel.rows;
+                widths <=> BiblesModel.widths;
+                selected <=> BiblesModel.selected;
+                selectable: true;
+                empty-text: BiblesModel.empty-text;
+                label: BiblesModel.table-label;
+                row-menu-label: BiblesModel.more-text;
+                row-chosen(row) => {
+                    BiblesModel.selection-changed(row);
+                }
+                row-activated(row) => {
+                    BiblesModel.details(row);
+                }
+                row-menu(row, x, y) => {
+                    BiblesModel.selection-changed(row);
+                    row-menu.open-below(x, y);
                 }
             }
 

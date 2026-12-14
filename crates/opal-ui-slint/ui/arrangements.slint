@@ -13,6 +13,7 @@ import { EditorModel } from "editor-model.slint";
 import { VerseOrder } from "verse-order.slint";
 
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 // An arrangement in the list.
 export struct ArrangementEntry {
     name: string,
@@ -385,14 +386,15 @@ component ArrangementFields inherits HorizontalLayout {
             text: ArrangementModel.language-label;
         }
 
-        first := ComboBox {
+        EditableComboBox {
             width: 170px;
-            model: EditorModel.first-languages;
+            items: EditorModel.first-languages;
             current-index: EditorModel.first-language-index;
             enabled: root.editable;
-            accessible-label: ArrangementModel.language-label;
-            selected(value) => {
-                EditorModel.languages-chosen(self.current-index, second.current-index);
+            label: ArrangementModel.language-label;
+            chosen(index, name) => {
+                EditorModel.first-language-index = index;
+                EditorModel.languages-chosen(index, EditorModel.second-language-index);
             }
         }
     }
@@ -406,14 +408,15 @@ component ArrangementFields inherits HorizontalLayout {
             }
         }
 
-        second := ComboBox {
+        EditableComboBox {
             width: 170px;
-            model: EditorModel.second-languages;
+            items: EditorModel.second-languages;
             current-index: EditorModel.second-language-index;
             enabled: root.editable;
-            accessible-label: ArrangementModel.shown-with-label;
-            selected(value) => {
-                EditorModel.languages-chosen(first.current-index, self.current-index);
+            label: ArrangementModel.shown-with-label;
+            chosen(index, name) => {
+                EditorModel.second-language-index = index;
+                EditorModel.languages-chosen(EditorModel.first-language-index, index);
             }
         }
     }

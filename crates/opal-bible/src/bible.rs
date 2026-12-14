@@ -824,6 +824,16 @@ impl Bible {
     ///
     /// As [`Bible::read`].
     pub fn read_info<R: Read + Seek>(input: R) -> Result<BibleInfo, BibleError> {
+        Self::read_summary(input).map(|(info, _)| info)
+    }
+
+    /// Reads a file's details and how many books it has, without reading
+    /// the books.
+    ///
+    /// # Errors
+    ///
+    /// As [`Bible::read`].
+    pub fn read_summary<R: Read + Seek>(input: R) -> Result<(BibleInfo, usize), BibleError> {
         let mut zip = zip::ZipArchive::new(input)?;
         let manifest: Manifest = read_json(&mut zip, "bible.json")?;
         if manifest.format != FORMAT {
@@ -835,7 +845,7 @@ impl Bible {
         if manifest.version > VERSION {
             return Err(BibleError::TooNew(manifest.version));
         }
-        Ok(manifest.info)
+        Ok((manifest.info, manifest.books.len()))
     }
 
     /// Reads an `.opal-bible` file.

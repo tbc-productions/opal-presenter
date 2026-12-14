@@ -319,7 +319,7 @@ impl Operator {
 }
 
 /// A count with its thousands grouped: 1,450.
-fn grouped(n: u64) -> String {
+pub(in crate::operator) fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, digit) in digits.chars().enumerate() {

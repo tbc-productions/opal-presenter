@@ -625,6 +625,7 @@ fn alert_overlay(alert: &api::ShownAlert, safe: SafeArea) -> opal_render::Overla
         },
         text: style.text_colour.clone(),
         band: style.background.clone(),
+        band_opacity: (style.background_opacity.clamp(0.0, 100.0) / 100.0) as f32,
         font: style.font.clone(),
         size: (style.size / 100.0) as f32,
     };

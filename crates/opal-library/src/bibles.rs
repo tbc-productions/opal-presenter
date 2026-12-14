@@ -23,6 +23,8 @@ pub struct BibleEntry {
     pub id: String,
     /// Its details.
     pub info: BibleInfo,
+    /// How many books it has.
+    pub books: usize,
 }
 
 impl Library {
@@ -56,8 +58,8 @@ impl Library {
                     .to_str()?
                     .to_owned();
                 let file = std::fs::File::open(&path).ok()?;
-                let info = Bible::read_info(std::io::BufReader::new(file)).ok()?;
-                Some(BibleEntry { id, info })
+                let (info, books) = Bible::read_summary(std::io::BufReader::new(file)).ok()?;
+                Some(BibleEntry { id, info, books })
             })
             .collect();
         bibles.sort_by_key(|bible| bible.info.name.to_lowercase());
@@ -209,6 +211,7 @@ impl Library {
             .map_err(|error| LibraryError::io(Path::new(&path), error))?;
         Ok(BibleEntry {
             id,
+            books: bible.books.len(),
             info: bible.info,
         })
     }

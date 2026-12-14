@@ -516,10 +516,11 @@ fn list_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// A key that sorts folder paths as people expect: folder by folder,
-/// ignoring case and accents, with numbers by value (`Week 2` before
-/// `Week 10`).
-fn natural_key(path: &str) -> Vec<Vec<(String, u64)>> {
+/// A key that sorts folder paths, or names, as people expect: folder by
+/// folder, ignoring case and accents, with numbers by value (`Week 2`
+/// before `Week 10`).
+#[must_use]
+pub fn natural_key(path: &str) -> Vec<Vec<(String, u64)>> {
     path.split('/')
         .map(|name| {
             let folded = crate::search::fold(name);

@@ -193,7 +193,7 @@ export global EditorModel {
     // Custom slides' folder in the Presentations tab ("" for none) and
     // their tags.
     in property <[string]> folders;
-    in property <int> folder-index;
+    in-out property <int> folder-index;
     in property <[string]> tags;
     // What a theme is the library's default for: songs and slides, and
     // Bible passages.
@@ -291,9 +291,9 @@ export global EditorModel {
     in property <[string]> variation-keys;
     in property <int> variation-key-index;
     in property <[string]> first-languages;
-    in property <int> first-language-index;
+    in-out property <int> first-language-index;
     in property <[string]> second-languages;
-    in property <int> second-language-index;
+    in-out property <int> second-language-index;
     // Every section, as "V1  Verse 1", for adding to an order.
     in property <[string]> order-tags;
 

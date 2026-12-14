@@ -289,6 +289,9 @@ pub struct BibleSummary {
     /// Whether it has footnotes.
     #[serde(default)]
     pub notes: bool,
+    /// How many books it has.
+    #[serde(default)]
+    pub books: u32,
 }
 
 /// What Bible files hold (`bible.inspect`), before they are imported.
@@ -692,6 +695,18 @@ pub struct ItemVersion {
 pub struct LibraryList {
     /// The libraries, in the order they were first opened here.
     pub libraries: Vec<KnownLibrary>,
+}
+
+/// The answer to `library.stats`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryStats {
+    /// Its item files: every `*.opal` file outside hidden folders, as the
+    /// library finds them when it opens. Kept versions, the trash and
+    /// Bibles aren't items.
+    pub items: u32,
+    /// The bytes in every file in its folder, including the items' files,
+    /// kept versions, the trash and Bibles.
+    pub bytes: u64,
 }
 
 /// The answer to `library.state`.

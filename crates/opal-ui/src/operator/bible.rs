@@ -1410,10 +1410,10 @@ impl Operator {
         let summary = match file {
             Some(file) => self
                 .text
-                .text_with("bible-name-summary", &[("books", &books), ("file", &file)]),
+                .text_with("bible-name-summary", &[("file", &file)]),
             None => self.text.text_with(
                 "bible-name-summary-files",
-                &[("books", &books), ("count", &paths.len().to_string())],
+                &[("count", &paths.len().to_string())],
             ),
         };
         let summary = if info.unrecognised_books.is_empty() {
@@ -1426,7 +1426,7 @@ impl Operator {
                     ("count", &info.unrecognised_books.len().to_string()),
                 ],
             );
-            format!("{summary}. {unplaced}")
+            format!("{summary} {unplaced}")
         };
         *self.bible_naming.borrow_mut() = paths;
         let (tags, chosen) = bible_languages(info.language.as_deref());
@@ -1444,11 +1444,13 @@ impl Operator {
             self.text
                 .text(if marked { "bibles-yes" } else { "bibles-no" })
         };
+        // In Manage Bibles' order, two to a row.
         let marks = [
-            ("bibles-column-headings", info.headings),
-            ("bibles-column-notes", info.notes),
-            ("bibles-column-words-of-jesus", info.words_of_jesus),
-            ("bibles-column-paragraphs", info.paragraphs),
+            ("bibles-column-books", books),
+            ("bibles-column-paragraphs", yes_no(info.paragraphs)),
+            ("bibles-column-words-of-jesus", yes_no(info.words_of_jesus)),
+            ("bibles-column-headings", yes_no(info.headings)),
+            ("bibles-column-notes", yes_no(info.notes)),
         ];
         let model = self.window.global::<BibleNameModel<'_>>();
         model.set_summary(summary.into());
@@ -1459,7 +1461,9 @@ impl Operator {
         model.set_mark_names(strings(
             marks.iter().map(|(id, _)| self.text.text(id)).collect(),
         ));
-        model.set_mark_values(strings(marks.iter().map(|(_, on)| yes_no(*on)).collect()));
+        model.set_mark_values(strings(
+            marks.iter().map(|(_, value)| value.clone()).collect(),
+        ));
         model.set_open(true);
     }
 

@@ -30,6 +30,7 @@ import { LiveModel } from "panels.slint";
 import { Thumbnail } from "thumbnail.slint";
 
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 // The size of thumbnails in the running order: as wide as two icons, so
 // rows keep their height.
 global ServiceMetrics {
@@ -1802,26 +1803,28 @@ export component ServicePropertiesDialog inherits DialogFrame {
 
                 PropertyRow {
                     label: ServiceModel.bible-label;
-                    ComboBox {
+                    EditableComboBox {
                         horizontal-stretch: 1;
-                        model: ServiceModel.bible-names;
-                        current-index <=> ServiceModel.passage-bible;
-                        accessible-label: ServiceModel.bible-label;
-                        selected(value) => {
-                            ServiceModel.bible-chosen(self.current-index);
+                        items: ServiceModel.bible-names;
+                        current-index: ServiceModel.passage-bible;
+                        label: ServiceModel.bible-label;
+                        chosen(index, name) => {
+                            ServiceModel.passage-bible = index;
+                            ServiceModel.bible-chosen(index);
                         }
                     }
                 }
 
                 PropertyRow {
                     label: ServiceModel.second-bible-label;
-                    ComboBox {
+                    EditableComboBox {
                         horizontal-stretch: 1;
-                        model: ServiceModel.second-bible-names;
-                        current-index <=> ServiceModel.second-bible;
-                        accessible-label: ServiceModel.second-bible-label;
-                        selected(value) => {
-                            ServiceModel.second-bible-chosen(self.current-index);
+                        items: ServiceModel.second-bible-names;
+                        current-index: ServiceModel.second-bible;
+                        label: ServiceModel.second-bible-label;
+                        chosen(index, name) => {
+                            ServiceModel.second-bible = index;
+                            ServiceModel.second-bible-chosen(index);
                         }
                     }
                 }
@@ -1897,14 +1900,15 @@ export component ServicePropertiesDialog inherits DialogFrame {
                 // feeds and presentations made in other apps).
                 if ServiceModel.selected-themed: PropertyRow {
                     label: ServiceModel.theme-label;
-                    ComboBox {
+                    EditableComboBox {
                         horizontal-stretch: 1;
-                        model: ServiceModel.entry-themes;
-                        current-index <=> ServiceModel.entry-theme;
-                        accessible-label: ServiceModel.theme-label;
+                        items: ServiceModel.entry-themes;
+                        current-index: ServiceModel.entry-theme;
+                        label: ServiceModel.theme-label;
                         accessible-description: ServiceModel.entry-theme-hint;
-                        selected(value) => {
-                            ServiceModel.entry-theme-chosen(self.current-index);
+                        chosen(index, name) => {
+                            ServiceModel.entry-theme = index;
+                            ServiceModel.entry-theme-chosen(index);
                         }
                     }
                 }
@@ -2079,26 +2083,28 @@ export component ServiceThemesDialog inherits DialogFrame {
     DialogBody {
         PropertyRow {
             label: ServiceModel.songs-theme-label;
-            ComboBox {
+            EditableComboBox {
                 horizontal-stretch: 1;
-                model: ServiceModel.themes;
-                current-index <=> ServiceModel.service-theme;
-                accessible-label: ServiceModel.songs-theme-label;
-                selected(value) => {
-                    ServiceModel.service-theme-chosen(self.current-index);
+                items: ServiceModel.themes;
+                current-index: ServiceModel.service-theme;
+                label: ServiceModel.songs-theme-label;
+                chosen(index, name) => {
+                    ServiceModel.service-theme = index;
+                    ServiceModel.service-theme-chosen(index);
                 }
             }
         }
 
         PropertyRow {
             label: ServiceModel.bible-theme-label;
-            ComboBox {
+            EditableComboBox {
                 horizontal-stretch: 1;
-                model: ServiceModel.bible-themes;
-                current-index <=> ServiceModel.bible-theme;
-                accessible-label: ServiceModel.bible-theme-label;
-                selected(value) => {
-                    ServiceModel.bible-theme-chosen(self.current-index);
+                items: ServiceModel.bible-themes;
+                current-index: ServiceModel.bible-theme;
+                label: ServiceModel.bible-theme-label;
+                chosen(index, name) => {
+                    ServiceModel.bible-theme = index;
+                    ServiceModel.bible-theme-chosen(index);
                 }
             }
         }

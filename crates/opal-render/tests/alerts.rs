@@ -63,6 +63,7 @@ fn render(
 fn red_band() -> AlertLook {
     AlertLook {
         band: "#C00000".into(),
+        band_opacity: 1.0,
         text: "#FFFFFF".into(),
         ..AlertLook::default()
     }
@@ -125,6 +126,24 @@ fn the_band_goes_where_the_style_says() {
         let words: usize = white_columns(&image).iter().sum();
         assert!(words > 200, "{place:?}: only {words} white pixels");
     }
+}
+
+#[test]
+fn a_see_through_band_lets_the_picture_show() {
+    let mut renderer = renderer_or_skip!();
+    let red = |band_opacity: f32, renderer: &mut HeadlessRenderer| {
+        let look = AlertLook {
+            band_opacity,
+            ..red_band()
+        };
+        render(renderer, &look, None, Duration::ZERO).pixel(2, HEIGHT - 4)[0]
+    };
+    let solid = red(1.0, &mut renderer);
+    let half = red(0.5, &mut renderer);
+    let none = red(0.0, &mut renderer);
+    assert!(solid > 180, "solid band: red {solid}");
+    assert!(half > 40 && half + 30 < solid, "half band: red {half}");
+    assert!(none < 10, "no band: red {none}");
 }
 
 #[test]
