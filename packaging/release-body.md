@@ -1,4 +1,14 @@
-# Opal Presenter 0.1.0
+# Opal Presenter 0.1.1
+
+## What’s new
+
+- Assistants connected over MCP now see 11 to 14 tools instead of about
+  287, so more MCP clients can use Opal.
+- Adding a Bible asks for its language, starting with the one its files
+  give, and shows whether they mark paragraphs, the words of Jesus,
+  headings and footnotes.
+- Install Bibles is off once all of Opal’s own Bibles are installed.
+- Print’s buttons stay in view on a short window.
 
 ## Download
 
