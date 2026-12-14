@@ -1175,6 +1175,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "headings": {
+            "default": false,
+            "description": "Whether it has section headings.",
+            "type": "boolean"
+          },
           "language": {
             "description": "Its language, or null.",
             "type": [
@@ -1186,6 +1191,16 @@
             "description": "The translation's name as the files give it, or empty. When they\ngive only a code naming a well-known translation, such as\n\"ENGLISHNLT\", that translation's name (\"New Living Translation\").",
             "type": "string"
           },
+          "notes": {
+            "default": false,
+            "description": "Whether it has footnotes.",
+            "type": "boolean"
+          },
+          "paragraphs": {
+            "default": false,
+            "description": "Whether it marks where paragraphs and lines of poetry start.",
+            "type": "boolean"
+          },
           "unrecognised_books": {
             "default": [],
             "description": "The names of books the files have that Opal could not place among\nthe 66 (such as books of the deuterocanon); they are kept under\nthese names. Empty when every book was placed.",
@@ -1193,6 +1208,11 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "words_of_jesus": {
+            "default": false,
+            "description": "Whether it marks the words of Jesus.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1201,7 +1221,11 @@
           "language",
           "attribution",
           "books",
-          "unrecognised_books"
+          "unrecognised_books",
+          "paragraphs",
+          "words_of_jesus",
+          "headings",
+          "notes"
         ],
         "title": "BibleFileInfo",
         "type": "object"
@@ -1238,6 +1262,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "books": {
+                "default": 0,
+                "description": "How many books it has.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
               },
               "copyright": {
                 "default": null,
@@ -1293,7 +1324,8 @@
               "paragraphs",
               "words_of_jesus",
               "headings",
-              "notes"
+              "notes",
+              "books"
             ],
             "type": "object"
           }
@@ -12136,6 +12168,55 @@
       "title_key": "command-library-state",
       "undoable": false
     },
+    "library.stats": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "How many items a library this computer knows holds, and how\nmuch room its folder takes, read without opening it.\n\nQuery id: `library.stats`.",
+        "properties": {
+          "path": {
+            "description": "The library's folder, as `library.list` gives it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "GetLibraryStats",
+        "type": "object"
+      },
+      "description_key": "command-library-stats.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.stats`.",
+        "properties": {
+          "bytes": {
+            "description": "The bytes in every file in its folder, including the items' files,\nkept versions, the trash and Bibles.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "description": "Its item files: every `*.opal` file outside hidden folders, as the\nlibrary finds them when it opens. Kept versions, the trash and\nBibles aren't items.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "bytes"
+        ],
+        "title": "LibraryStats",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-stats",
+      "undoable": false
+    },
     "library.tags": {
       "area": "library",
       "args_schema": {
@@ -14282,9 +14363,15 @@
             "description": "How alerts look on audience outputs, and how long they stay\n(`settings.set_alert_style`).",
             "properties": {
               "background": {
-                "default": "#101418E6",
-                "description": "The band's colour, `#RRGGBB`, or `#RRGGBBAA` to let the slide show\nthrough.",
+                "default": "#101418",
+                "description": "The band's colour, `#RRGGBB`.",
                 "type": "string"
+              },
+              "background_opacity": {
+                "default": 90.0,
+                "description": "How opaque the band is, as a percentage (0 to 100): below 100 the\nslide shows through.",
+                "format": "double",
+                "type": "number"
               },
               "font": {
                 "default": null,
@@ -14334,6 +14421,7 @@
               "position",
               "text_colour",
               "background",
+              "background_opacity",
               "font",
               "size",
               "scroll",
@@ -18527,7 +18615,7 @@
       "args_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Runs a command a plugin adds (`plugin.list` lists them, with\ntheir arguments). Over MCP each is also a tool of its own.\n\nCommand id: `plugin.run`.",
+        "description": "Runs a command a plugin adds (`plugin.list` lists them, with\ntheir arguments). Over MCP they also run through the\n`plugin_command` tool.\n\nCommand id: `plugin.run`.",
         "properties": {
           "args": {
             "default": null,
@@ -23725,9 +23813,15 @@
             "description": "How alerts look on audience outputs, and how long they stay\n(`settings.set_alert_style`).",
             "properties": {
               "background": {
-                "default": "#101418E6",
-                "description": "The band's colour, `#RRGGBB`, or `#RRGGBBAA` to let the slide show\nthrough.",
+                "default": "#101418",
+                "description": "The band's colour, `#RRGGBB`.",
                 "type": "string"
+              },
+              "background_opacity": {
+                "default": 90.0,
+                "description": "How opaque the band is, as a percentage (0 to 100): below 100 the\nslide shows through.",
+                "format": "double",
+                "type": "number"
               },
               "font": {
                 "default": null,
@@ -23777,6 +23871,7 @@
               "position",
               "text_colour",
               "background",
+              "background_opacity",
               "font",
               "size",
               "scroll",
@@ -25418,9 +25513,18 @@
         "properties": {
           "background": {
             "default": null,
-            "description": "The band's colour, `#RRGGBB` or `#RRGGBBAA`.",
+            "description": "The band's colour, `#RRGGBB`.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "background_opacity": {
+            "default": null,
+            "description": "How opaque the band is, as a percentage (0 to 100).",
+            "format": "double",
+            "type": [
+              "number",
               "null"
             ]
           },
@@ -31641,9 +31745,15 @@
         "description": "How alerts look on audience outputs, and how long they stay\n(`settings.set_alert_style`).",
         "properties": {
           "background": {
-            "default": "#101418E6",
-            "description": "The band's colour, `#RRGGBB`, or `#RRGGBBAA` to let the slide show\nthrough.",
+            "default": "#101418",
+            "description": "The band's colour, `#RRGGBB`.",
             "type": "string"
+          },
+          "background_opacity": {
+            "default": 90.0,
+            "description": "How opaque the band is, as a percentage (0 to 100): below 100 the\nslide shows through.",
+            "format": "double",
+            "type": "number"
           },
           "font": {
             "default": null,
@@ -31693,6 +31803,7 @@
           "position",
           "text_colour",
           "background",
+          "background_opacity",
           "font",
           "size",
           "scroll",

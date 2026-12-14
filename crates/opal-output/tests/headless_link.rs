@@ -567,7 +567,8 @@ async fn a_styled_alert_scrolls_across_the_top() {
     core.dispatch(SetAlertStyle {
         position: Some(AlertPosition::Top),
         text_colour: Some("#FFFFFF".into()),
-        background: Some("#8A1C1CF2".into()),
+        background: Some("#8A1C1C".into()),
+        background_opacity: Some(95.0),
         font: None,
         size: Some(7.0),
         scroll: Some(true),

@@ -5131,28 +5131,33 @@ fn alert_style(
         command: command.to_owned(),
         problem,
     };
-    let colour = |colour: Option<String>, alpha: bool| -> Result<Option<String>, ApiError> {
+    let colour = |colour: Option<String>| -> Result<Option<String>, ApiError> {
         let Some(colour) = colour.map(|c| c.trim().to_ascii_uppercase()) else {
             return Ok(None);
         };
-        if crate::alerts::is_colour(&colour, alpha) {
+        if crate::alerts::is_colour(&colour, false) {
             Ok(Some(colour))
         } else {
-            Err(invalid(format!(
-                "`{colour}` is not a colour like #1A2B3C{}",
-                if alpha { " or #1A2B3CE6" } else { "" }
-            )))
+            Err(invalid(format!("`{colour}` is not a colour like #1A2B3C")))
         }
     };
     let mut style = current.clone();
     if let Some(position) = change.position {
         style.position = position;
     }
-    if let Some(text_colour) = colour(change.text_colour, false)? {
+    if let Some(text_colour) = colour(change.text_colour)? {
         style.text_colour = text_colour;
     }
-    if let Some(background) = colour(change.background, true)? {
+    if let Some(background) = colour(change.background)? {
         style.background = background;
+    }
+    if let Some(opacity) = change.background_opacity {
+        if !(0.0..=100.0).contains(&opacity) {
+            return Err(invalid(
+                "background_opacity must be between 0 and 100".into(),
+            ));
+        }
+        style.background_opacity = opacity;
     }
     if let Some(font) = change.font {
         let font = font.trim();

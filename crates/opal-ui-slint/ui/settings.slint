@@ -3,19 +3,22 @@
 // until OK; Cancel forgets the changes. Rust fills `SettingsModel`, and on
 // OK runs a command for each setting that changed.
 
-import { AboutSlint, Button, CheckBox, ComboBox, LineEdit, ProgressIndicator, ScrollView, TextEdit } from "std-widgets.slint";
+import { AboutSlint, Button, ComboBox, LineEdit, ProgressIndicator, ScrollView, TextEdit } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
-import { ActionCard, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FocusRing, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NavItem, NavPill, NumberField, ToggleRow, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { ActionCard, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, IconButton, InfoBar, InfoSeverity, Link, NavItem, NavPill, NumberField, SliderField, ToggleRow, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { Icons } from "icons.slint";
 import { ClockFormat } from "clock-format.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 import { ScreenArrangement, ScreenRole, ScreensModel } from "screens.slint";
-import { LibrariesTable } from "libraries.slint";
-import { AccessModel, AccessPanel } from "dialogs.slint";
+import { LibrariesPage } from "libraries.slint";
+import { AccessModel, AccessPanel, AccessTokens } from "dialogs.slint";
+import { Card, Row, Subheading } from "settings-parts.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { AlertPreview, AlertStyleModel } from "alerts.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
+import { FieldTextBox, InsertField } from "@opal-fluent/field-text-box.slint";
 
 // An integration, as Settings › Integrations lists it.
 export struct IntegrationEntry {
@@ -47,10 +50,20 @@ export struct PluginSetting {
     decimals: int,
 }
 
+// A run of a plugin's settings, in its page's order: `count` settings
+// from `start`, all switches (`toggles`, drawn in one card) or none.
+export struct PluginSettingGroup {
+    toggles: bool,
+    start: int,
+    count: int,
+}
+
 // A plugin's page, indented under Integrations: page 12 is the first.
 export struct PluginPage {
     id: string,
     name: string,
+    // Its switch's title: “Use” and its name.
+    on-text: string,
     description: string,
     icon: image,
     // It has its own icon; otherwise a puzzle piece shows.
@@ -62,6 +75,7 @@ export struct PluginPage {
     // “Version 1.2.0 is available.”, or empty.
     update: string,
     settings: [PluginSetting],
+    groups: [PluginSettingGroup],
 }
 
 // A row in Settings' page list.
@@ -107,6 +121,7 @@ export global SettingsModel {
     in property <string> reopen-text;
     in property <string> logo-heading;
     in property <string> logo-hint;
+    in property <string> logo-image-label;
     in property <string> choose-text;
     in property <string> remove-text;
     in property <string> no-logo-text;
@@ -130,7 +145,8 @@ export global SettingsModel {
     in property <[string]> service-days;
     in property <string> service-at-text;
     in property <string> service-name-label;
-    in property <string> service-name-hint;
+    // The codes a service's name can hold, as pills.
+    in property <[InsertField]> service-name-fields;
     in property <string> theme-heading;
     in property <string> song-theme-label;
     in property <string> theme-level-label;
@@ -159,10 +175,13 @@ export global SettingsModel {
     in property <string> footer-standard;
     in property <string> footer-example-label;
     in property <string> footer-insert-label;
+    // The template box's label, and its field pills' (for screen
+    // readers), on every footer.
+    in property <string> template-label;
+    in property <string> fields-label;
     in property <string> footer-reset-text;
     // The fields offered: their names and what they insert.
-    in property <[string]> footer-fields;
-    in property <[string]> footer-tokens;
+    in property <[InsertField]> footer-fields;
     in-out property <string> footer;
     // Bible passages' footer template, its standard one, its field pills
     // (words and what they type) and what it gives for a sample passage.
@@ -173,25 +192,13 @@ export global SettingsModel {
     in property <string> reference-label;
     pure callback bible-reference-example(string) -> string;
     in property <string> bible-footer-standard;
-    in property <[string]> bible-footer-fields;
-    in property <[string]> bible-footer-tokens;
+    in property <[InsertField]> bible-footer-fields;
     pure callback bible-footer-example(string) -> string;
     // The footer the template gives for a sample song, with the licence
     // number as typed.
     pure callback footer-example(string, string) -> string;
     // Whether the template is Opal's standard one, written out.
     pure callback footer-is-standard(string) -> bool;
-    // A field dragged from its pill: what it carries, and the field's
-    // code a drag carries (empty for anything else).
-    pure callback footer-field-data(int) -> data-transfer;
-    pure callback footer-field-of(data-transfer) -> string;
-    // Types `text` into the footer field, which has the keyboard, so it
-    // goes in at the cursor and Undo takes it out again; `at-end` when it
-    // goes after what is there (with a space before it).
-    callback footer-type(string, bool);
-    // A field dropped on the footer at this point in the window: the
-    // cursor goes there, then the field is typed.
-    callback footer-dropped(string, length, length);
     in property <string> section-colours-heading;
     in property <string> restore-defaults-text;
     in property <string> colour-label;
@@ -229,6 +236,12 @@ export global SettingsModel {
     in-out property <bool> use-powerpoint;
     in-out property <bool> use-keynote;
     in-out property <bool> use-libreoffice;
+    // Whether each presentation app is on this computer. One that isn't
+    // shows Off and can't be turned on; the saved choice is kept for when
+    // it's installed.
+    in property <bool> powerpoint-installed: true;
+    in property <bool> keynote-installed: true;
+    in property <bool> libreoffice-installed: true;
     in-out property <bool> slide-timings;
     in-out property <bool> presenter-view;
     in-out property <bool> click-builds;
@@ -242,6 +255,7 @@ export global SettingsModel {
     in property <string> remote-heading;
     in property <string> remote-hint;
     in property <string> obs-help;
+    in property <string> obs-on-text;
     in property <string> obs-on-detail;
     in property <string> obs-source-help;
     // The scene for each moment (ObsMoment's order), as typed.
@@ -507,123 +521,15 @@ export global SettingsModel {
     callback accept();
 }
 
-// One page's card: a heading, then its settings.
-component Card inherits Rectangle {
-    in property <string> heading;
-    // Help about the card as a whole, in a tip after its heading.
-    in property <string> help;
-    background: FluentTheme.control;
-    border-radius: FluentTheme.radius;
-    border-width: 1px;
-    border-color: FluentTheme.divider;
-    accessible-role: groupbox;
-    accessible-label: root.heading;
-
-    VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
-        HorizontalLayout {
-            spacing: 6px;
-            alignment: start;
-            Text {
-                text: root.heading;
-                color: FluentTheme.text;
-                font-size: TypeScale.subtitle;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-
-            if root.help != "": HelpButton {
-                text: root.help;
-            }
-        }
-
-        @children
-    }
-}
-
-// A label to the left of its field, with a help button after it when
-// there's `help`.
-//
-// The label sits at the top, level with the field's first line (a field
-// is 32 px tall), so it lines up with the first of several controls
-// stacked beside it too.
-component Row inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> help;
-    in property <length> label-width: 170px;
-    spacing: 12px;
-    VerticalLayout {
-        width: root.label-width;
-        alignment: start;
-        HorizontalLayout {
-            height: 32px;
-            spacing: 4px;
-            Text {
-                text: root.label;
-                color: FluentTheme.text-muted;
-                font-size: TypeScale.body;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            if root.help != "": VerticalLayout {
-                alignment: center;
-                HelpButton {
-                    text: root.help;
-                }
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-        }
-    }
-
-    @children
-}
-
-// A check box with a help button after its text.
-component Check inherits HorizontalLayout {
-    in property <string> text;
-    in property <string> help;
-    in-out property <bool> checked;
-    in property <bool> enabled: true;
-    spacing: 4px;
-    CheckBox {
-        horizontal-stretch: 0;
-        text: root.text;
-        enabled: root.enabled;
-        checked <=> root.checked;
-    }
-
-    if root.help != "": HelpButton {
-        text: root.help;
-    }
-
-    Rectangle {
-        horizontal-stretch: 1;
-    }
-}
-
 // A section type's colour, in the colour picker.
-component ColourRow inherits HorizontalLayout {
+component ColourRow inherits Row {
     in property <int> index;
     in property <string> name;
     in property <string> hex;
-
-    spacing: 12px;
-    Text {
-        width: 120px;
-        text: root.name;
-        color: FluentTheme.text-muted;
-        font-size: TypeScale.body;
-        vertical-alignment: center;
-        overflow: elide;
-    }
+    label: root.name;
 
     ColourPicker {
-        width: 150px;
+        width: 220px;
         label: root.name;
         hex: root.hex;
         picked(hex) => {
@@ -636,175 +542,6 @@ component ColourRow inherits HorizontalLayout {
 
     Rectangle {
         horizontal-stretch: 1;
-    }
-}
-
-// A field a template can use: a small pill that adds it where the cursor
-// is (or at the end), or can be dragged into the text.
-component FieldChip inherits Rectangle {
-    in property <string> text;
-    in property <data-transfer> data;
-    callback clicked();
-    height: 24px;
-    width: label.preferred-width + 20px;
-    border-radius: 12px;
-    background: touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
-    border-width: 1px;
-    border-color: FluentTheme.divider;
-    animate background { duration: 150ms; easing: ease; }
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-action-default => {
-        root.clicked();
-    }
-    forward-focus: focus;
-
-    label := Text {
-        text: root.text;
-        color: FluentTheme.text;
-        font-size: TypeScale.caption;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    DragArea {
-        allow-copy: true;
-        data: root.data;
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                root.clicked();
-            }
-        }
-    }
-
-    focus := FocusScope {
-        // A click leaves the keyboard in the footer, so the field goes in
-        // at its cursor.
-        focus-on-click: false;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == " " {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-    }
-
-    FocusRing {
-        shown: focus.has-focus;
-        radius: 12px;
-    }
-}
-
-// The footer template: text typed as in any field, with Undo, that the
-// field pills type into and drop into.
-component FooterBox inherits Rectangle {
-    in property <string> label;
-    in-out property <string> text;
-    // Changing this resets the field to `standard`.
-    in property <int> reset-request;
-    in property <string> standard;
-
-    changed reset-request => {
-        root.reset(root.standard);
-    }
-
-    // Reset types the standard template over the whole field: two steps in
-    // the field's own history (the old text out, the new in), which Undo
-    // and Redo take together while nothing else has been typed since.
-    property <bool> reset-on-top;
-    property <bool> reset-undone;
-
-    // Replaces the whole template with `template`, as one step to undo.
-    public function reset(template: string) {
-        input.focus();
-        input.set-selection-offsets(0, 1000000);
-        SettingsModel.footer-type(template, false);
-        root.reset-on-top = true;
-        root.reset-undone = false;
-    }
-
-    // Types `field` at the cursor, or at the end when the keyboard is
-    // elsewhere.
-    public function insert(field: string) {
-        let at-end = !input.has-focus;
-        if at-end {
-            input.focus();
-            // Past the end: the cursor goes to the end.
-            input.set-selection-offsets(1000000, 1000000);
-        }
-        SettingsModel.footer-type(field, at-end);
-    }
-
-    border-radius: FluentTheme.control-radius;
-    background: FluentTheme.control;
-    border-width: 1px;
-    border-color: input.has-focus || drop.has-drag ? FluentTheme.accent : FluentTheme.divider;
-
-    keys := FocusScope {
-        focus-on-click: false;
-        focus-on-tab-navigation: false;
-        capture-key-pressed(event) => {
-            if !event.modifiers.control || (event.text != "z" && event.text != "Z" && event.text != "y") {
-                return reject;
-            }
-            let redo = event.modifiers.shift || event.text == "y";
-            if !redo && root.reset-on-top {
-                input.undo();
-                input.undo();
-                root.reset-on-top = false;
-                root.reset-undone = true;
-                return accept;
-            }
-            if redo && root.reset-undone {
-                input.redo();
-                input.redo();
-                root.reset-undone = false;
-                root.reset-on-top = true;
-                return accept;
-            }
-            reject
-        }
-
-    scroll := Flickable {
-        // A drag selects text rather than scrolling.
-        mouse-drag-pan-enabled: false;
-        x: 10px;
-        y: 6px;
-        width: parent.width - 20px;
-        height: parent.height - 12px;
-        content-width: max(self.width, input.preferred-width);
-        content-height: max(self.height, input.preferred-height);
-        input := TextInput {
-            width: max(scroll.width, self.preferred-width);
-            height: max(scroll.height, self.preferred-height);
-            text <=> root.text;
-            single-line: false;
-            wrap: no-wrap;
-            color: FluentTheme.text;
-            font-size: TypeScale.body-compact;
-            selection-background-color: FluentTheme.selected;
-            accessible-role: text-input;
-            accessible-label: root.label;
-            edited => {
-                // Typing (or Undo inside the field's own steps) leaves the
-                // reset behind.
-                root.reset-on-top = false;
-                root.reset-undone = false;
-            }
-        }
-    }
-    }
-
-    drop := DropArea {
-        can-drop(event) => {
-            SettingsModel.footer-field-of(event.data) != "" ? DragAction.copy : DragAction.none
-        }
-        dropped(event) => {
-            SettingsModel.footer-dropped(SettingsModel.footer-field-of(event.data), self.absolute-position.x + event.position.x, self.absolute-position.y + event.position.y);
-            DragAction.copy
-        }
     }
 }
 
@@ -956,34 +693,60 @@ export component SettingsDialog inherits DialogFrame {
                                 label: SettingsModel.licence-label;
                                 help: SettingsModel.licence-hint;
                                 LineEdit {
+                                    width: 260px;
                                     text <=> SettingsModel.licence;
                                     accessible-label: SettingsModel.licence-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }
 
                         if SettingsModel.page == 0 && SettingsModel.shows(1): Card {
                             heading: SettingsModel.startup-heading;
-                            CheckBox {
-                                text: SettingsModel.reopen-text;
-                                checked <=> SettingsModel.reopen;
-                            }
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.open;
+                                    title: SettingsModel.reopen-text;
+                                    checked: SettingsModel.reopen;
+                                    toggled(on) => {
+                                        SettingsModel.reopen = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.check-updates-text;
-                                help: SettingsModel.check-updates-hint;
-                                checked <=> SettingsModel.check-updates;
-                            }
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.download;
+                                    title: SettingsModel.check-updates-text;
+                                    detail: SettingsModel.check-updates-hint;
+                                    checked: SettingsModel.check-updates;
+                                    toggled(on) => {
+                                        SettingsModel.check-updates = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.check-plugin-updates-text;
-                                help: SettingsModel.check-plugin-updates-hint;
-                                checked <=> SettingsModel.check-plugin-updates;
-                            }
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.puzzle;
+                                    title: SettingsModel.check-plugin-updates-text;
+                                    detail: SettingsModel.check-plugin-updates-hint;
+                                    checked: SettingsModel.check-plugin-updates;
+                                    toggled(on) => {
+                                        SettingsModel.check-plugin-updates = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.confirm-quit-text;
-                                checked <=> SettingsModel.confirm-quit;
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.power;
+                                    title: SettingsModel.confirm-quit-text;
+                                    checked: SettingsModel.confirm-quit;
+                                    toggled(on) => {
+                                        SettingsModel.confirm-quit = on;
+                                    }
+                                }
                             }
                         }
 
@@ -1001,12 +764,6 @@ export component SettingsDialog inherits DialogFrame {
                                 Rectangle {
                                     horizontal-stretch: 1;
                                 }
-                            }
-
-                            if SettingsModel.window-backdrop-available: Check {
-                                text: SettingsModel.window-backdrop-text;
-                                help: SettingsModel.window-backdrop-hint;
-                                checked <=> SettingsModel.window-backdrop;
                             }
 
                             Row {
@@ -1045,49 +802,81 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            Check {
-                                text: SettingsModel.search-as-you-type-text;
-                                checked <=> SettingsModel.search-as-you-type;
-                            }
+                            // Spelling last, so the language it is checked
+                            // in follows it.
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.search;
+                                    title: SettingsModel.search-as-you-type-text;
+                                    checked: SettingsModel.search-as-you-type;
+                                    toggled(on) => {
+                                        SettingsModel.search-as-you-type = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.spelling-text;
-                                help: SettingsModel.spelling-hint;
-                                enabled: SettingsModel.spelling-available;
-                                checked <=> SettingsModel.spelling;
+                                if SettingsModel.window-backdrop-available: ToggleRow {
+                                    divided: true;
+                                    icon: Icons.themes;
+                                    title: SettingsModel.window-backdrop-text;
+                                    detail: SettingsModel.window-backdrop-hint;
+                                    checked: SettingsModel.window-backdrop;
+                                    toggled(on) => {
+                                        SettingsModel.window-backdrop = on;
+                                    }
+                                }
+
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.file;
+                                    title: SettingsModel.developer-mode-text;
+                                    detail: SettingsModel.developer-mode-hint;
+                                    checked: SettingsModel.developer-mode;
+                                    toggled(on) => {
+                                        SettingsModel.developer-mode = on;
+                                    }
+                                }
+
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.spelling;
+                                    title: SettingsModel.spelling-text;
+                                    detail: SettingsModel.spelling-hint;
+                                    enabled: SettingsModel.spelling-available;
+                                    checked: SettingsModel.spelling;
+                                    toggled(on) => {
+                                        SettingsModel.spelling = on;
+                                    }
+                                }
                             }
 
                             Row {
                                 label: SettingsModel.spelling-language-label;
-                                ComboBox {
+                                EditableComboBox {
                                     width: 220px;
-                                    model: SettingsModel.spelling-languages;
-                                    current-index <=> SettingsModel.spelling-language;
+                                    items: SettingsModel.spelling-languages;
+                                    current-index: SettingsModel.spelling-language;
                                     enabled: SettingsModel.spelling-available && SettingsModel.spelling;
-                                    accessible-label: SettingsModel.spelling-language-label;
+                                    label: SettingsModel.spelling-language-label;
+                                    chosen(index, name) => {
+                                        SettingsModel.spelling-language = index;
+                                    }
                                 }
 
                                 Rectangle {
                                     horizontal-stretch: 1;
                                 }
                             }
-
-                            Check {
-                                text: SettingsModel.developer-mode-text;
-                                help: SettingsModel.developer-mode-hint;
-                                checked <=> SettingsModel.developer-mode;
-                            }
                         }
 
                         // Screens: where they are, and what each is for.
-                        if SettingsModel.page == 1 && SettingsModel.shows(3): ScreenArrangement { }
+                        if SettingsModel.page == 1 && SettingsModel.shows(3): Card {
+                            heading: ScreensModel.label;
+                            ScreenArrangement { }
+                        }
 
                         if SettingsModel.page == 1 && SettingsModel.shows(3): Card {
                             heading: ScreensModel.cards.length > 0 ? ScreensModel.cards[ScreensModel.selected].name : SettingsModel.screen-heading;
-                            ScreenRole { }
-
-                            HorizontalLayout {
-                                alignment: start;
+                            ScreenRole {
                                 Button {
                                     text: SettingsModel.identify-text;
                                     clicked => {
@@ -1100,7 +889,9 @@ export component SettingsDialog inherits DialogFrame {
                         if SettingsModel.page == 1 && SettingsModel.shows(4): Card {
                             heading: SettingsModel.safe-heading;
                             help: SettingsModel.safe-hint;
-                            // Two to a line where there is room.
+                            // Two to a line where there is room: four short
+                            // insets of one margin, read together as a grid,
+                            // so their labels are narrower than a row's.
                             safe-grid := FlexboxLayout {
                                 spacing-horizontal: 24px;
                                 spacing-vertical: 10px;
@@ -1129,8 +920,8 @@ export component SettingsDialog inherits DialogFrame {
                         if SettingsModel.page == 1 && SettingsModel.shows(5): Card {
                             heading: SettingsModel.logo-heading;
                             help: SettingsModel.logo-hint;
-                            HorizontalLayout {
-                                spacing: 8px;
+                            Row {
+                                label: SettingsModel.logo-image-label;
                                 Text {
                                     horizontal-stretch: 1;
                                     text: SettingsModel.logo == "" ? SettingsModel.no-logo-text : SettingsModel.logo-name != "" ? SettingsModel.logo-name : SettingsModel.file-name(SettingsModel.logo);
@@ -1197,7 +988,7 @@ export component SettingsDialog inherits DialogFrame {
                             Row {
                                 label: SettingsModel.service-day-label;
                                 ComboBox {
-                                    width: 160px;
+                                    width: 220px;
                                     model: SettingsModel.service-days;
                                     current-index <=> SettingsModel.service-day;
                                     accessible-label: SettingsModel.service-day-label;
@@ -1232,19 +1023,21 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: SettingsModel.service-name-label;
-                                help: SettingsModel.service-name-hint;
-                                LineEdit {
+                                FieldTextBox {
                                     horizontal-stretch: 1;
+                                    single-line: true;
                                     text <=> SettingsModel.service-name;
-                                    accessible-label: SettingsModel.service-name-label;
+                                    fields: SettingsModel.service-name-fields;
+                                    label: SettingsModel.service-name-label;
+                                    fields-label: SettingsModel.fields-label;
                                 }
                             }
 
                             // The name a service made now gets, as it is
                             // typed.
-                            HorizontalLayout {
-                                padding-left: 182px;
+                            Row {
                                 Text {
+                                    horizontal-stretch: 1;
                                     text: SettingsModel.service-name-example(SettingsModel.service-name, SettingsModel.service-day, ClockFormat.time-of-day(max(0, SettingsModel.service-time-seconds)));
                                     color: FluentTheme.text-muted;
                                     font-size: TypeScale.caption;
@@ -1281,7 +1074,7 @@ export component SettingsDialog inherits DialogFrame {
                             Row {
                                 label: SettingsModel.item-transition-label;
                                 ComboBox {
-                                    width: 200px;
+                                    width: 220px;
                                     model: SettingsModel.item-transitions;
                                     current-index <=> SettingsModel.item-transition;
                                     accessible-label: SettingsModel.item-transition-label;
@@ -1364,6 +1157,8 @@ export component SettingsDialog inherits DialogFrame {
                             heading: SettingsModel.live-heading;
                             Row {
                                 label: SettingsModel.at-end-label;
+                                // Wider than a row's usual 220 px: the
+                                // choices are short sentences.
                                 ComboBox {
                                     width: 300px;
                                     model: SettingsModel.at-end-choices;
@@ -1376,23 +1171,41 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            CheckBox {
-                                text: SettingsModel.unblank-go-live-text;
-                                checked <=> SettingsModel.unblank-go-live;
-                            }
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.show;
+                                    title: SettingsModel.unblank-go-live-text;
+                                    checked: SettingsModel.unblank-go-live;
+                                    toggled(on) => {
+                                        SettingsModel.unblank-go-live = on;
+                                    }
+                                }
 
-                            CheckBox {
-                                text: SettingsModel.unblank-click-text;
-                                checked <=> SettingsModel.unblank-click;
-                            }
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.blank-black;
+                                    title: SettingsModel.unblank-click-text;
+                                    checked: SettingsModel.unblank-click;
+                                    toggled(on) => {
+                                        SettingsModel.unblank-click = on;
+                                    }
+                                }
 
-                            CheckBox {
-                                text: SettingsModel.preview-next-text;
-                                checked <=> SettingsModel.preview-next;
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.next;
+                                    title: SettingsModel.preview-next-text;
+                                    checked: SettingsModel.preview-next;
+                                    toggled(on) => {
+                                        SettingsModel.preview-next = on;
+                                    }
+                                }
                             }
 
                             Row {
                                 label: SettingsModel.follow-label;
+                                // As wide as At the last slide's, whose
+                                // choices are as long.
                                 ComboBox {
                                     width: 300px;
                                     model: SettingsModel.follow-choices;
@@ -1408,15 +1221,26 @@ export component SettingsDialog inherits DialogFrame {
 
                         if SettingsModel.page == 2 && SettingsModel.shows(10): Card {
                             heading: SettingsModel.clicking-heading;
-                            CheckBox {
-                                text: SettingsModel.click-previews-text;
-                                checked <=> SettingsModel.click-previews;
-                            }
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.preview;
+                                    title: SettingsModel.click-previews-text;
+                                    checked: SettingsModel.click-previews;
+                                    toggled(on) => {
+                                        SettingsModel.click-previews = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.double-click-live-text;
-                                help: SettingsModel.double-click-hint;
-                                checked <=> SettingsModel.double-click-live;
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.live;
+                                    title: SettingsModel.double-click-live-text;
+                                    detail: SettingsModel.double-click-hint;
+                                    checked: SettingsModel.double-click-live;
+                                    toggled(on) => {
+                                        SettingsModel.double-click-live = on;
+                                    }
+                                }
                             }
                         }
 
@@ -1427,7 +1251,7 @@ export component SettingsDialog inherits DialogFrame {
                                 label: SettingsModel.theme-level-label;
                                 help: SettingsModel.theme-level-hints[SettingsModel.theme-level];
                                 ComboBox {
-                                    width: 160px;
+                                    width: 220px;
                                     model: SettingsModel.theme-levels;
                                     current-index <=> SettingsModel.theme-level;
                                     accessible-label: SettingsModel.theme-level-label;
@@ -1442,20 +1266,36 @@ export component SettingsDialog inherits DialogFrame {
 
                         if SettingsModel.page == 3 && SettingsModel.shows(12): Card {
                             heading: SettingsModel.words-heading;
-                            Check {
-                                text: SettingsModel.song-capitals-text;
-                                checked <=> SettingsModel.song-capitals;
-                            }
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.change-case;
+                                    title: SettingsModel.song-capitals-text;
+                                    checked: SettingsModel.song-capitals;
+                                    toggled(on) => {
+                                        SettingsModel.song-capitals = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.update-service-text;
-                                checked <=> SettingsModel.update-service;
-                            }
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.refresh;
+                                    title: SettingsModel.update-service-text;
+                                    checked: SettingsModel.update-service;
+                                    toggled(on) => {
+                                        SettingsModel.update-service = on;
+                                    }
+                                }
 
-                            Check {
-                                text: SettingsModel.song-cover-text;
-                                help: SettingsModel.song-cover-hint;
-                                checked <=> SettingsModel.song-cover;
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.words;
+                                    title: SettingsModel.song-cover-text;
+                                    detail: SettingsModel.song-cover-hint;
+                                    checked: SettingsModel.song-cover;
+                                    toggled(on) => {
+                                        SettingsModel.song-cover = on;
+                                    }
+                                }
                             }
                         }
 
@@ -1463,15 +1303,21 @@ export component SettingsDialog inherits DialogFrame {
                             heading: SettingsModel.footer-heading;
                             help: SettingsModel.footer-hint;
 
-                            HorizontalLayout {
-                                spacing: 8px;
-                                footer-edit := FooterBox {
+                            Row {
+                                label: SettingsModel.template-label;
+                                FieldTextBox {
                                     horizontal-stretch: 1;
-                                    height: 112px;
+                                    text-height: 112px;
                                     text <=> SettingsModel.footer;
+                                    fields: SettingsModel.footer-fields;
                                     label: SettingsModel.footer-label;
-                                    reset-request: SettingsModel.footer-reset-request;
-                                    standard: SettingsModel.footer-standard;
+                                    fields-label: SettingsModel.fields-label;
+                                    // A confirmed reset types the standard
+                                    // template over the field.
+                                    property <int> reset-request: SettingsModel.footer-reset-request;
+                                    changed reset-request => {
+                                        self.replace(SettingsModel.footer-standard);
+                                    }
                                     changed text => {
                                         SettingsModel.footer-changed(self.text);
                                     }
@@ -1493,30 +1339,22 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            // The fields not yet in the template, which
-                            // add themselves to it.
-                            if SettingsModel.footer-fields.length > 0: FlexboxLayout {
-                                spacing: 6px;
-                                for field[i] in SettingsModel.footer-fields: FieldChip {
-                                    text: field;
-                                    data: SettingsModel.footer-field-data(i);
-                                    clicked => {
-                                        footer-edit.insert(SettingsModel.footer-tokens[i]);
-                                    }
-                                }
-                            }
-
                             // The footer as a sample song shows it.
                             Row {
                                 label: SettingsModel.footer-example-label;
-                                label-width: 80px;
-                                Text {
+                                // Its first line level with the label, which sits in a
+                                // field's height.
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    text: SettingsModel.footer-example(SettingsModel.footer, SettingsModel.licence);
-                                    color: FluentTheme.text;
-                                    font-size: TypeScale.body;
-                                    wrap: word-wrap;
-                                    accessible-role: text;
+                                    padding-top: 6px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: SettingsModel.footer-example(SettingsModel.footer, SettingsModel.licence);
+                                        color: FluentTheme.text;
+                                        font-size: TypeScale.body;
+                                        wrap: word-wrap;
+                                        accessible-role: text;
+                                    }
                                 }
                             }
                         }
@@ -1539,33 +1377,40 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            CheckBox {
-                                text: SettingsModel.editor-chords-text;
-                                checked <=> SettingsModel.editor-chords;
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.chords;
+                                    title: SettingsModel.editor-chords-text;
+                                    checked: SettingsModel.editor-chords;
+                                    toggled(on) => {
+                                        SettingsModel.editor-chords = on;
+                                    }
+                                }
                             }
                         }
 
                         if SettingsModel.page == 3 && SettingsModel.shows(15): Card {
                             heading: SettingsModel.section-colours-heading;
 
-                            FlexboxLayout {
-                                spacing-horizontal: 24px;
-                                spacing-vertical: 10px;
-                                for name[i] in SettingsModel.section-names: ColourRow {
-                                    width: 290px;
-                                    index: i;
-                                    name: name;
-                                    hex: SettingsModel.section-hexes[i];
-                                }
+                            for name[i] in SettingsModel.section-names: ColourRow {
+                                index: i;
+                                name: name;
+                                hex: SettingsModel.section-hexes[i];
                             }
 
-                            HorizontalLayout {
-                                alignment: start;
-                                Button {
-                                    text: SettingsModel.restore-defaults-text;
+                            // Every type's colour back, after them all.
+                            Row {
+                                IconButton {
+                                    icon: Icons.reset;
+                                    label: SettingsModel.restore-defaults-text;
+                                    text: self.label;
                                     clicked => {
                                         SettingsModel.ask-reset("section-colours");
                                     }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }
@@ -1590,24 +1435,46 @@ export component SettingsDialog inherits DialogFrame {
                             Row {
                                 label: SettingsModel.verse-layout-label;
                                 ComboBox {
-                                    horizontal-stretch: 1;
+                                    width: 220px;
                                     model: SettingsModel.verse-layouts;
                                     current-index <=> SettingsModel.verse-layout;
                                     accessible-label: SettingsModel.verse-layout-label;
                                 }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
                             }
 
-                            CheckBox {
-                                text: SettingsModel.verse-numbers-text;
-                                checked <=> SettingsModel.verse-numbers;
-                            }
-
-                            // Shown, but off, without verse numbers, so
+                            // New chapters and the numbers' style are
+                            // shown, but off, without verse numbers, so
                             // nothing below moves when they're switched.
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.slide-number;
+                                    title: SettingsModel.verse-numbers-text;
+                                    checked: SettingsModel.verse-numbers;
+                                    toggled(on) => {
+                                        SettingsModel.verse-numbers = on;
+                                    }
+                                }
+
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.bible;
+                                    title: SettingsModel.new-chapters-text;
+                                    enabled: SettingsModel.verse-numbers;
+                                    checked: SettingsModel.new-chapters;
+                                    toggled(on) => {
+                                        SettingsModel.new-chapters = on;
+                                    }
+                                }
+                            }
+
                             Row {
                                 label: SettingsModel.verse-brackets-label;
                                 ComboBox {
-                                    width: 120px;
+                                    width: 220px;
                                     enabled: SettingsModel.verse-numbers;
                                     model: SettingsModel.bracket-styles;
                                     current-index <=> SettingsModel.verse-brackets;
@@ -1618,12 +1485,6 @@ export component SettingsDialog inherits DialogFrame {
                                     horizontal-stretch: 1;
                                 }
                             }
-
-                            CheckBox {
-                                enabled: SettingsModel.verse-numbers;
-                                text: SettingsModel.new-chapters-text;
-                                checked <=> SettingsModel.new-chapters;
-                            }
                         }
 
                         // How references are written and read.
@@ -1633,7 +1494,7 @@ export component SettingsDialog inherits DialogFrame {
                             Row {
                                 label: SettingsModel.book-names-label;
                                 ComboBox {
-                                    width: 260px;
+                                    width: 220px;
                                     model: SettingsModel.book-name-choices;
                                     current-index <=> SettingsModel.book-names;
                                     accessible-label: SettingsModel.book-names-label;
@@ -1709,15 +1570,19 @@ export component SettingsDialog inherits DialogFrame {
                         if SettingsModel.page == 4 && SettingsModel.shows(18): Card {
                             heading: SettingsModel.reference-heading;
 
-                            HorizontalLayout {
-                                spacing: 8px;
-                                bible-reference-edit := FooterBox {
+                            Row {
+                                label: SettingsModel.template-label;
+                                FieldTextBox {
                                     horizontal-stretch: 1;
-                                    height: 72px;
+                                    text-height: 72px;
                                     text <=> SettingsModel.bible-reference;
+                                    fields: SettingsModel.bible-footer-fields;
                                     label: SettingsModel.reference-label;
-                                    reset-request: SettingsModel.bible-reference-reset-request;
-                                    standard: SettingsModel.bible-reference-standard;
+                                    fields-label: SettingsModel.fields-label;
+                                    property <int> reset-request: SettingsModel.bible-reference-reset-request;
+                                    changed reset-request => {
+                                        self.replace(SettingsModel.bible-reference-standard);
+                                    }
                                 }
 
                                 VerticalLayout {
@@ -1733,26 +1598,21 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            FlexboxLayout {
-                                spacing: 6px;
-                                for field[i] in SettingsModel.bible-footer-fields: FieldChip {
-                                    text: field;
-                                    clicked => {
-                                        bible-reference-edit.insert(SettingsModel.bible-footer-tokens[i]);
-                                    }
-                                }
-                            }
-
                             Row {
                                 label: SettingsModel.footer-example-label;
-                                label-width: 80px;
-                                Text {
+                                // Its first line level with the label, which sits in a
+                                // field's height.
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    text: SettingsModel.bible-reference-example(SettingsModel.bible-reference);
-                                    color: FluentTheme.text;
-                                    font-size: TypeScale.body;
-                                    wrap: word-wrap;
-                                    accessible-role: text;
+                                    padding-top: 6px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: SettingsModel.bible-reference-example(SettingsModel.bible-reference);
+                                        color: FluentTheme.text;
+                                        font-size: TypeScale.body;
+                                        wrap: word-wrap;
+                                        accessible-role: text;
+                                    }
                                 }
                             }
                         }
@@ -1761,15 +1621,19 @@ export component SettingsDialog inherits DialogFrame {
                         if SettingsModel.page == 4 && SettingsModel.shows(19): Card {
                             heading: SettingsModel.footer-heading;
 
-                            HorizontalLayout {
-                                spacing: 8px;
-                                bible-footer-edit := FooterBox {
+                            Row {
+                                label: SettingsModel.template-label;
+                                FieldTextBox {
                                     horizontal-stretch: 1;
-                                    height: 72px;
+                                    text-height: 72px;
                                     text <=> SettingsModel.bible-footer;
+                                    fields: SettingsModel.bible-footer-fields;
                                     label: SettingsModel.footer-label;
-                                    reset-request: SettingsModel.bible-footer-reset-request;
-                                    standard: SettingsModel.bible-footer-standard;
+                                    fields-label: SettingsModel.fields-label;
+                                    property <int> reset-request: SettingsModel.bible-footer-reset-request;
+                                    changed reset-request => {
+                                        self.replace(SettingsModel.bible-footer-standard);
+                                    }
                                 }
 
                                 VerticalLayout {
@@ -1785,26 +1649,21 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            FlexboxLayout {
-                                spacing: 6px;
-                                for field[i] in SettingsModel.bible-footer-fields: FieldChip {
-                                    text: field;
-                                    clicked => {
-                                        bible-footer-edit.insert(SettingsModel.bible-footer-tokens[i]);
-                                    }
-                                }
-                            }
-
                             Row {
                                 label: SettingsModel.footer-example-label;
-                                label-width: 80px;
-                                Text {
+                                // Its first line level with the label, which sits in a
+                                // field's height.
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    text: SettingsModel.bible-footer-example(SettingsModel.bible-footer);
-                                    color: FluentTheme.text;
-                                    font-size: TypeScale.body;
-                                    wrap: word-wrap;
-                                    accessible-role: text;
+                                    padding-top: 6px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: SettingsModel.bible-footer-example(SettingsModel.bible-footer);
+                                        color: FluentTheme.text;
+                                        font-size: TypeScale.body;
+                                        wrap: word-wrap;
+                                        accessible-role: text;
+                                    }
                                 }
                             }
                         }
@@ -1814,73 +1673,117 @@ export component SettingsDialog inherits DialogFrame {
                             heading: SettingsModel.sound-heading;
                             Row {
                                 label: SettingsModel.sound-label;
+                                // Wider than a row's usual 220 px: devices'
+                                // names are long.
                                 ComboBox {
-                                    horizontal-stretch: 1;
+                                    width: 300px;
                                     model: SettingsModel.sounds;
                                     current-index <=> SettingsModel.sound-index;
                                     accessible-label: SettingsModel.sound-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
 
                             Row {
                                 label: SettingsModel.preview-sound-label;
                                 ComboBox {
-                                    horizontal-stretch: 1;
+                                    width: 300px;
                                     model: SettingsModel.sounds;
                                     current-index <=> SettingsModel.preview-sound-index;
                                     accessible-label: SettingsModel.preview-sound-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }
 
                         if SettingsModel.page == 5 && SettingsModel.shows(21): Card {
                             heading: SettingsModel.presentations-heading;
-                            Row {
-                                label: SettingsModel.apps-label;
+                            Subheading {
+                                text: SettingsModel.apps-label;
                                 help: SettingsModel.apps-hint;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 6px;
-                                    CheckBox {
-                                        text: SettingsModel.powerpoint-text;
-                                        checked <=> SettingsModel.use-powerpoint;
-                                    }
+                            }
 
-                                    if SettingsModel.keynote-offered: CheckBox {
-                                        text: SettingsModel.keynote-text;
-                                        checked <=> SettingsModel.use-keynote;
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.app-powerpoint;
+                                    title: SettingsModel.powerpoint-text;
+                                    enabled: SettingsModel.powerpoint-installed;
+                                    checked: SettingsModel.use-powerpoint && SettingsModel.powerpoint-installed;
+                                    toggled(on) => {
+                                        SettingsModel.use-powerpoint = on;
                                     }
+                                }
 
-                                    CheckBox {
-                                        text: SettingsModel.libreoffice-text;
-                                        checked <=> SettingsModel.use-libreoffice;
+                                if SettingsModel.keynote-offered: ToggleRow {
+                                    divided: true;
+                                    icon: Icons.app-keynote;
+                                    title: SettingsModel.keynote-text;
+                                    enabled: SettingsModel.keynote-installed;
+                                    checked: SettingsModel.use-keynote && SettingsModel.keynote-installed;
+                                    toggled(on) => {
+                                        SettingsModel.use-keynote = on;
+                                    }
+                                }
+
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.app-impress;
+                                    title: SettingsModel.libreoffice-text;
+                                    enabled: SettingsModel.libreoffice-installed;
+                                    checked: SettingsModel.use-libreoffice && SettingsModel.libreoffice-installed;
+                                    toggled(on) => {
+                                        SettingsModel.use-libreoffice = on;
                                     }
                                 }
                             }
 
-                            Row {
-                                label: SettingsModel.powerpoint-label;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 6px;
-                                    CheckBox {
-                                        text: SettingsModel.timings-text;
-                                        checked <=> SettingsModel.slide-timings;
-                                    }
+                            Subheading {
+                                text: SettingsModel.powerpoint-label;
+                            }
 
-                                    CheckBox {
-                                        text: SettingsModel.presenter-text;
-                                        checked <=> SettingsModel.presenter-view;
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.timer;
+                                    title: SettingsModel.timings-text;
+                                    checked: SettingsModel.slide-timings;
+                                    toggled(on) => {
+                                        SettingsModel.slide-timings = on;
                                     }
+                                }
 
-                                    if SettingsModel.windows: CheckBox {
-                                        text: SettingsModel.builds-text;
-                                        checked <=> SettingsModel.click-builds;
+                                ToggleRow {
+                                    divided: true;
+                                    icon: Icons.preview;
+                                    title: SettingsModel.presenter-text;
+                                    checked: SettingsModel.presenter-view;
+                                    toggled(on) => {
+                                        SettingsModel.presenter-view = on;
                                     }
+                                }
 
-                                    if SettingsModel.windows: CheckBox {
-                                        text: SettingsModel.audience-screen-text;
-                                        checked <=> SettingsModel.audience-screen;
+                                if SettingsModel.windows: ToggleRow {
+                                    divided: true;
+                                    icon: Icons.effects;
+                                    title: SettingsModel.builds-text;
+                                    checked: SettingsModel.click-builds;
+                                    toggled(on) => {
+                                        SettingsModel.click-builds = on;
+                                    }
+                                }
+
+                                if SettingsModel.windows: ToggleRow {
+                                    divided: true;
+                                    icon: Icons.screen;
+                                    title: SettingsModel.audience-screen-text;
+                                    checked: SettingsModel.audience-screen;
+                                    toggled(on) => {
+                                        SettingsModel.audience-screen = on;
                                     }
                                 }
                             }
@@ -1897,7 +1800,7 @@ export component SettingsDialog inherits DialogFrame {
                             Row {
                                 label: AlertStyleModel.position-label;
                                 ComboBox {
-                                    width: 160px;
+                                    width: 220px;
                                     model: AlertStyleModel.positions;
                                     current-index <=> AlertStyleModel.position;
                                     accessible-label: AlertStyleModel.position-label;
@@ -1931,7 +1834,6 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: AlertStyleModel.background-label;
-                                help: AlertStyleModel.background-hint;
                                 ColourPicker {
                                     width: 220px;
                                     label: AlertStyleModel.background-label;
@@ -1952,9 +1854,32 @@ export component SettingsDialog inherits DialogFrame {
                             }
 
                             Row {
+                                label: AlertStyleModel.background-opacity-label;
+                                SliderField {
+                                    width: 220px;
+                                    minimum: 0;
+                                    maximum: 100;
+                                    step: 1;
+                                    unit: "%";
+                                    value: AlertStyleModel.background-opacity;
+                                    label: AlertStyleModel.background-opacity-label;
+                                    moved(v) => {
+                                        AlertStyleModel.background-opacity = round(v);
+                                    }
+                                    edited(v) => {
+                                        AlertStyleModel.background-opacity = round(v);
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            Row {
                                 label: AlertStyleModel.font-label;
                                 FontPicker {
-                                    width: 260px;
+                                    width: 220px;
                                     label: AlertStyleModel.font-label;
                                     fonts: AlertStyleModel.fonts;
                                     current: AlertStyleModel.font;
@@ -1991,9 +1916,15 @@ export component SettingsDialog inherits DialogFrame {
 
                         if SettingsModel.page == 6 && SettingsModel.shows(23): Card {
                             heading: AlertStyleModel.timing-heading;
-                            CheckBox {
-                                text: AlertStyleModel.scroll-text;
-                                checked <=> AlertStyleModel.scroll;
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.forward;
+                                    title: AlertStyleModel.scroll-text;
+                                    checked: AlertStyleModel.scroll;
+                                    toggled(on) => {
+                                        AlertStyleModel.scroll = on;
+                                    }
+                                }
                             }
 
                             if AlertStyleModel.scroll: Row {
@@ -2033,85 +1964,92 @@ export component SettingsDialog inherits DialogFrame {
                             }
                         }
 
-                        // Integrations.
-                        // Integrations: every integration, built in or added.
-                        if SettingsModel.page == 7 && SettingsModel.shows(29): integrations := VerticalLayout {
-                            property <bool> has-choice: SettingsModel.integration-selected >= 0 && SettingsModel.integration-selected < SettingsModel.integrations.length;
-                            property <IntegrationEntry> chosen: SettingsModel.integrations[SettingsModel.integration-selected];
-                            spacing: 6px;
+                        // Integrations: every integration, built in or added,
+                        // in a card as the other pages' sections are.
+                        if SettingsModel.page == 7 && SettingsModel.shows(29): Card {
+                            heading: SettingsModel.integrations-heading;
+                            // The table grows to fill the page.
+                            min-height: max(page-scroll.visible-height - 12px, integrations.min-height + 72px);
 
-                            HorizontalLayout {
-                                spacing: 2px;
-                                alignment: start;
-                                IconButton {
-                                    icon: Icons.add;
-                                    label: SettingsModel.add-plugin-text;
-                                    text: self.label;
-                                    clicked => {
-                                        SettingsModel.add-plugin();
+                            integrations := VerticalLayout {
+                                property <bool> has-choice: SettingsModel.integration-selected >= 0 && SettingsModel.integration-selected < SettingsModel.integrations.length;
+                                property <IntegrationEntry> chosen: SettingsModel.integrations[SettingsModel.integration-selected];
+                                spacing: 6px;
+
+                                HorizontalLayout {
+                                    spacing: 2px;
+                                    alignment: start;
+                                    IconButton {
+                                        icon: Icons.add;
+                                        label: SettingsModel.add-plugin-text;
+                                        text: self.label;
+                                        clicked => {
+                                            SettingsModel.add-plugin();
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: Icons.refresh;
+                                        label: SettingsModel.check-plugin-updates-label;
+                                        text: self.label;
+                                        clicked => {
+                                            SettingsModel.check-plugin-updates-now();
+                                        }
+                                    }
+
+                                    ToolbarSeparator { }
+
+                                    IconButton {
+                                        icon: Icons.power;
+                                        label: integrations.has-choice && integrations.chosen.on ? SettingsModel.turn-off-text : SettingsModel.turn-on-text;
+                                        text: self.label;
+                                        enabled: integrations.has-choice;
+                                        clicked => {
+                                            SettingsModel.integration-toggled(SettingsModel.integration-selected, !integrations.chosen.on);
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: Icons.settings;
+                                        text: SettingsModel.configure-text;
+                                        enabled: integrations.has-choice && integrations.chosen.page >= 0;
+                                        clicked => {
+                                            SettingsModel.page = integrations.chosen.page;
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: Icons.folder;
+                                        text: integrations.chosen.built-in ? SettingsModel.built-in-folder-text : SettingsModel.show-folder-text;
+                                        enabled: integrations.has-choice && !integrations.chosen.built-in;
+                                        clicked => {
+                                            SettingsModel.show-integration-folder(SettingsModel.integration-selected);
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: Icons.remove;
+                                        text: integrations.chosen.built-in ? SettingsModel.built-in-remove-text : SettingsModel.remove-integration-text;
+                                        enabled: integrations.has-choice && !integrations.chosen.built-in;
+                                        clicked => {
+                                            SettingsModel.remove-integration(SettingsModel.integration-selected);
+                                        }
                                     }
                                 }
 
-                                IconButton {
-                                    icon: Icons.refresh;
-                                    label: SettingsModel.check-plugin-updates-label;
-                                    text: self.label;
-                                    clicked => {
-                                        SettingsModel.check-plugin-updates-now();
-                                    }
-                                }
-
-                                ToolbarSeparator { }
-
-                                IconButton {
-                                    icon: Icons.power;
-                                    label: integrations.has-choice && integrations.chosen.on ? SettingsModel.turn-off-text : SettingsModel.turn-on-text;
-                                    text: self.label;
-                                    enabled: integrations.has-choice;
-                                    clicked => {
-                                        SettingsModel.integration-toggled(SettingsModel.integration-selected, !integrations.chosen.on);
-                                    }
-                                }
-
-                                IconButton {
-                                    icon: Icons.settings;
-                                    text: SettingsModel.configure-text;
-                                    enabled: integrations.has-choice && integrations.chosen.page >= 0;
-                                    clicked => {
-                                        SettingsModel.page = integrations.chosen.page;
-                                    }
-                                }
-
-                                IconButton {
-                                    icon: Icons.folder;
-                                    text: integrations.chosen.built-in ? SettingsModel.built-in-folder-text : SettingsModel.show-folder-text;
-                                    enabled: integrations.has-choice && !integrations.chosen.built-in;
-                                    clicked => {
-                                        SettingsModel.show-integration-folder(SettingsModel.integration-selected);
-                                    }
-                                }
-
-                                IconButton {
-                                    icon: Icons.remove;
-                                    text: integrations.chosen.built-in ? SettingsModel.built-in-remove-text : SettingsModel.remove-integration-text;
-                                    enabled: integrations.has-choice && !integrations.chosen.built-in;
-                                    clicked => {
-                                        SettingsModel.remove-integration(SettingsModel.integration-selected);
-                                    }
-                                }
-                            }
-
-                            DataTable {
-                                height: 160px;
-                                columns: SettingsModel.integration-columns;
-                                rows: SettingsModel.integration-rows;
-                                widths <=> SettingsModel.integration-widths;
-                                selected <=> SettingsModel.integration-selected;
-                                selectable: true;
-                                label: SettingsModel.integrations-heading;
-                                row-activated(row) => {
-                                    if row >= 0 && row < SettingsModel.integrations.length && SettingsModel.integrations[row].page >= 0 {
-                                        SettingsModel.page = SettingsModel.integrations[row].page;
+                                DataTable {
+                                    vertical-stretch: 1;
+                                    min-height: 180px;
+                                    columns: SettingsModel.integration-columns;
+                                    rows: SettingsModel.integration-rows;
+                                    widths <=> SettingsModel.integration-widths;
+                                    selected <=> SettingsModel.integration-selected;
+                                    selectable: true;
+                                    label: SettingsModel.integrations-heading;
+                                    row-activated(row) => {
+                                        if row >= 0 && row < SettingsModel.integrations.length && SettingsModel.integrations[row].page >= 0 {
+                                            SettingsModel.page = SettingsModel.integrations[row].page;
+                                        }
                                     }
                                 }
                             }
@@ -2131,96 +2069,124 @@ export component SettingsDialog inherits DialogFrame {
                                 }
                             }
 
-                            ActionCard {
-                                ToggleRow {
-                                    icon: plugin-page.shown.has-icon ? plugin-page.shown.icon : Icons.puzzle;
-                                    title: plugin-page.shown.name;
-                                    detail: plugin-page.shown.description;
-                                    checked: plugin-page.shown.on;
-                                    toggled(on) => {
-                                        SettingsModel.plugin-toggled(plugin-page.at, on);
+                            Card {
+                                heading: plugin-page.shown.name;
+                                ActionCard {
+                                    ToggleRow {
+                                        icon: plugin-page.shown.has-icon ? plugin-page.shown.icon : Icons.puzzle;
+                                        title: plugin-page.shown.on-text;
+                                        detail: plugin-page.shown.description;
+                                        checked: plugin-page.shown.on;
+                                        toggled(on) => {
+                                            SettingsModel.plugin-toggled(plugin-page.at, on);
+                                        }
+                                    }
+                                }
+
+                                // Its version, maker, licence and signature,
+                                // then its website.
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: plugin-page.shown.details;
+                                        color: FluentTheme.text-muted;
+                                        font-size: TypeScale.caption;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+
+                                    if plugin-page.shown.website != "": Link {
+                                        text: SettingsModel.plugin-website-text;
+                                        clicked => {
+                                            SettingsModel.plugin-website(plugin-page.at);
+                                        }
                                     }
                                 }
                             }
 
-                            HorizontalLayout {
-                                spacing: 12px;
-                                alignment: start;
-                                Text {
-                                    text: plugin-page.shown.details;
-                                    color: FluentTheme.text-muted;
-                                    font-size: TypeScale.body;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-
-                                if plugin-page.shown.website != "": Link {
-                                    text: SettingsModel.plugin-website-text;
-                                    clicked => {
-                                        SettingsModel.plugin-website(plugin-page.at);
-                                    }
-                                }
-                            }
-
+                            // Its settings, in runs: each run of switches in
+                            // a card of its own, the rest as rows.
                             if plugin-page.shown.settings.length > 0: Card {
                                 heading: SettingsModel.plugin-settings-heading;
-                                for setting[i] in plugin-page.shown.settings: VerticalLayout {
-                                    if setting.kind == "toggle": Check {
-                                        text: setting.title;
-                                        help: setting.help;
-                                        enabled: plugin-page.shown.on;
-                                        checked: setting.on;
-                                        changed checked => {
-                                            SettingsModel.plugin-setting-on(plugin-page.at, i, self.checked);
-                                        }
-                                    }
-                                    if setting.kind == "text": Row {
-                                        label: setting.title;
-                                        help: setting.help;
-                                        LineEdit {
+                                for group in plugin-page.shown.groups: VerticalLayout {
+                                    if group.toggles: ActionCard {
+                                        for n in group.count: ToggleRow {
+                                            property <int> index: group.start + n;
+                                            property <PluginSetting> setting: plugin-page.shown.settings[self.index];
+                                            divided: n > 0;
+                                            icon: Icons.properties;
+                                            title: self.setting.title;
+                                            detail: self.setting.help;
                                             enabled: plugin-page.shown.on;
-                                            text: setting.text;
-                                            accessible-label: setting.title;
-                                            edited(text) => {
-                                                SettingsModel.plugin-setting-text(plugin-page.at, i, text);
+                                            checked: self.setting.on;
+                                            toggled(on) => {
+                                                SettingsModel.plugin-setting-on(plugin-page.at, self.index, on);
                                             }
                                         }
                                     }
-                                    if setting.kind == "choice": Row {
-                                        label: setting.title;
-                                        help: setting.help;
-                                        ComboBox {
-                                            width: 220px;
-                                            enabled: plugin-page.shown.on;
-                                            model: setting.choices;
-                                            current-index: setting.chosen;
-                                            accessible-label: setting.title;
-                                            selected => {
-                                                SettingsModel.plugin-setting-choice(plugin-page.at, i, self.current-index);
-                                            }
-                                        }
 
-                                        Rectangle {
-                                            horizontal-stretch: 1;
-                                        }
-                                    }
-                                    if setting.kind == "number": Row {
-                                        label: setting.title;
-                                        help: setting.help;
-                                        NumberField {
-                                            enabled: plugin-page.shown.on;
-                                            value: setting.number;
-                                            minimum: setting.minimum;
-                                            maximum: setting.maximum;
-                                            decimals: setting.decimals;
-                                            label: setting.title;
-                                            edited(value) => {
-                                                SettingsModel.plugin-setting-number(plugin-page.at, i, value);
-                                            }
-                                        }
+                                    if !group.toggles: VerticalLayout {
+                                        spacing: 10px;
+                                        for n in group.count: entry := VerticalLayout {
+                                            property <int> index: group.start + n;
+                                            property <PluginSetting> setting: plugin-page.shown.settings[self.index];
+                                            if entry.setting.kind == "text": Row {
+                                                label: entry.setting.title;
+                                                help: entry.setting.help;
+                                                LineEdit {
+                                                    width: 260px;
+                                                    enabled: plugin-page.shown.on;
+                                                    text: entry.setting.text;
+                                                    accessible-label: entry.setting.title;
+                                                    edited(text) => {
+                                                        SettingsModel.plugin-setting-text(plugin-page.at, entry.index, text);
+                                                    }
+                                                }
 
-                                        Rectangle {
-                                            horizontal-stretch: 1;
+                                                Rectangle {
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
+
+                                            if entry.setting.kind == "choice": Row {
+                                                label: entry.setting.title;
+                                                help: entry.setting.help;
+                                                ComboBox {
+                                                    width: 220px;
+                                                    enabled: plugin-page.shown.on;
+                                                    model: entry.setting.choices;
+                                                    current-index: entry.setting.chosen;
+                                                    accessible-label: entry.setting.title;
+                                                    selected => {
+                                                        SettingsModel.plugin-setting-choice(plugin-page.at, entry.index, self.current-index);
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
+
+                                            if entry.setting.kind == "number": Row {
+                                                label: entry.setting.title;
+                                                help: entry.setting.help;
+                                                NumberField {
+                                                    enabled: plugin-page.shown.on;
+                                                    value: entry.setting.number;
+                                                    minimum: entry.setting.minimum;
+                                                    maximum: entry.setting.maximum;
+                                                    decimals: entry.setting.decimals;
+                                                    label: entry.setting.title;
+                                                    edited(value) => {
+                                                        SettingsModel.plugin-setting-number(plugin-page.at, entry.index, value);
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2234,7 +2200,7 @@ export component SettingsDialog inherits DialogFrame {
                             ActionCard {
                                 ToggleRow {
                                     icon: Icons.record;
-                                    title: SettingsModel.obs-heading;
+                                    title: SettingsModel.obs-on-text;
                                     detail: SettingsModel.obs-on-detail;
                                     checked: SettingsModel.obs-on;
                                     toggled(on) => {
@@ -2246,21 +2212,31 @@ export component SettingsDialog inherits DialogFrame {
                             Row {
                                 label: SettingsModel.obs-address-label;
                                 LineEdit {
+                                    width: 260px;
                                     enabled: SettingsModel.obs-on;
                                     text <=> SettingsModel.obs-address;
                                     placeholder-text: SettingsModel.obs-address-hint;
                                     accessible-label: SettingsModel.obs-address-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
 
                             Row {
                                 label: SettingsModel.obs-password-label;
                                 LineEdit {
+                                    width: 260px;
                                     enabled: SettingsModel.obs-on;
                                     input-type: password;
                                     text <=> SettingsModel.obs-password;
                                     placeholder-text: SettingsModel.obs-password-hint;
                                     accessible-label: SettingsModel.obs-password-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
 
@@ -2268,9 +2244,14 @@ export component SettingsDialog inherits DialogFrame {
                                 label: SettingsModel.obs-source-label;
                                 help: SettingsModel.obs-source-help;
                                 LineEdit {
+                                    width: 260px;
                                     enabled: SettingsModel.obs-on;
                                     text <=> SettingsModel.obs-source;
                                     accessible-label: SettingsModel.obs-source-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }
@@ -2281,6 +2262,7 @@ export component SettingsDialog inherits DialogFrame {
                             for label[i] in SettingsModel.obs-scene-labels: Row {
                                 label: label;
                                 LineEdit {
+                                    width: 260px;
                                     enabled: SettingsModel.obs-on;
                                     text: SettingsModel.obs-scenes[i];
                                     accessible-label: label;
@@ -2288,14 +2270,29 @@ export component SettingsDialog inherits DialogFrame {
                                         SettingsModel.obs-scene-edited(i, text);
                                     }
                                 }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
                             }
                         }
 
                         // Remote access.
                         if SettingsModel.page == 11 && SettingsModel.shows(25): Card {
                             heading: SettingsModel.remote-heading;
-                            help: AccessModel.intro;
                             AccessPanel { }
+                        }
+
+                        if SettingsModel.page == 11 && SettingsModel.shows(25): Card {
+                            heading: AccessModel.tokens-heading;
+                            help: AccessModel.intro;
+                            action-text: AccessModel.new-token-text;
+                            action-icon: Icons.add;
+                            action-enabled: AccessModel.enabled;
+                            action => {
+                                AccessModel.start-new();
+                            }
+                            AccessTokens { }
                         }
 
                         // Language model.
@@ -2303,15 +2300,12 @@ export component SettingsDialog inherits DialogFrame {
                             heading: SettingsModel.lm-heading;
                             ActionCard {
                                 ToggleRow {
+                                    icon: Icons.sparkle;
                                     title: SettingsModel.lm-use-text;
+                                    detail: SettingsModel.lm-use-help;
                                     checked: SettingsModel.lm-on;
                                     toggled(on) => {
                                         SettingsModel.lm-on = on;
-                                    }
-                                    HelpButton {
-                                        y: (parent.height - self.height) / 2;
-                                        height: self.preferred-height;
-                                        text: SettingsModel.lm-use-help;
                                     }
                                 }
                             }
@@ -2409,25 +2403,24 @@ export component SettingsDialog inherits DialogFrame {
                             heading: SettingsModel.lm-import-heading;
                             Row {
                                 label: SettingsModel.lm-instructions-label;
-                                VerticalLayout {
-                                    spacing: 4px;
-                                    TextEdit {
-                                        height: 168px;
-                                        enabled: SettingsModel.lm-on;
-                                        wrap: word-wrap;
-                                        font-size: TypeScale.body-compact;
-                                        text <=> SettingsModel.lm-instructions;
-                                        accessible-label: SettingsModel.lm-instructions-label;
-                                    }
+                                TextEdit {
+                                    horizontal-stretch: 1;
+                                    height: 168px;
+                                    enabled: SettingsModel.lm-on;
+                                    wrap: word-wrap;
+                                    font-size: TypeScale.body-compact;
+                                    text <=> SettingsModel.lm-instructions;
+                                    accessible-label: SettingsModel.lm-instructions-label;
+                                }
 
-                                    if SettingsModel.lm-instructions != SettingsModel.lm-default-instructions: HorizontalLayout {
-                                        alignment: start;
-                                        Link {
-                                            text: SettingsModel.lm-reset-text;
-                                            enabled: SettingsModel.lm-on;
-                                            clicked => {
-                                                SettingsModel.ask-reset("lm-instructions");
-                                            }
+                                VerticalLayout {
+                                    alignment: start;
+                                    IconButton {
+                                        icon: Icons.reset;
+                                        text: SettingsModel.lm-reset-text;
+                                        enabled: SettingsModel.lm-on && SettingsModel.lm-instructions != SettingsModel.lm-default-instructions;
+                                        clicked => {
+                                            SettingsModel.ask-reset("lm-instructions");
                                         }
                                     }
                                 }
@@ -2447,27 +2440,31 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: SettingsModel.lm-separator-label;
-                                HorizontalLayout {
-                                    alignment: start;
-                                    ComboBox {
-                                        width: 220px;
-                                        enabled: SettingsModel.lm-on;
-                                        model: SettingsModel.lm-separators;
-                                        current-index <=> SettingsModel.lm-separator;
-                                        accessible-label: SettingsModel.lm-separator-label;
-                                    }
+                                ComboBox {
+                                    width: 220px;
+                                    enabled: SettingsModel.lm-on;
+                                    model: SettingsModel.lm-separators;
+                                    current-index <=> SettingsModel.lm-separator;
+                                    accessible-label: SettingsModel.lm-separator-label;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }
 
                         // Libraries.
-                        if SettingsModel.page == 9 && SettingsModel.shows(26): Card {
-                            heading: SettingsModel.library-heading;
-                            // The table grows to fill the page; on a short
-                            // window the page scrolls to the library's
-                            // settings below it.
-                            min-height: max(page-scroll.visible-height - 12px, 380px, libraries-table.min-height + 72px);
-                            libraries-table := LibrariesTable { }
+                        // The libraries' table grows to fill the page; on a
+                        // short window the page scrolls to the chosen
+                        // library's settings below it.
+                        if SettingsModel.page == 9 && SettingsModel.shows(26): Rectangle {
+                            min-height: max(page-scroll.visible-height - 12px, libraries-page.min-height);
+                            libraries-page := LibrariesPage {
+                                width: parent.width;
+                                height: parent.height;
+                                heading: SettingsModel.library-heading;
+                            }
                         }
                     }
                 }

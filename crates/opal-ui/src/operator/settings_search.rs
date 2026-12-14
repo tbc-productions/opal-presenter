@@ -95,13 +95,22 @@ const CARDS: [(usize, &[&str]); 31] = [
         ],
     ),
     // Screens.
-    (1, &["settings-screen", "live-identify"]),
+    (
+        1,
+        &[
+            "settings-screens-label",
+            "settings-screen",
+            "settings-screen-role",
+            "live-identify",
+        ],
+    ),
     (1, &["settings-safe", "settings-safe-hint"]),
     (
         1,
         &[
             "settings-logo",
             "settings-logo-hint",
+            "settings-logo-image",
             "settings-logo-fit",
             "settings-logo-background",
         ],
@@ -233,7 +242,7 @@ const CARDS: [(usize, &[&str]); 31] = [
             "media-position",
             "alert-style-text-colour",
             "alert-style-background",
-            "alert-style-background-hint",
+            "alert-style-background-opacity",
             "editor-mark-font",
             "editor-mark-size",
         ],
@@ -253,6 +262,7 @@ const CARDS: [(usize, &[&str]); 31] = [
         10,
         &[
             "settings-obs",
+            "settings-obs-on",
             "settings-obs-address",
             "settings-obs-address-hint",
             "settings-obs-password",
@@ -274,6 +284,8 @@ const CARDS: [(usize, &[&str]); 31] = [
         9,
         &[
             "settings-library",
+            "settings-library-all",
+            "settings-library-your-name",
             "menu-rescan",
             "settings-reset",
             "setup-import",

@@ -58,6 +58,7 @@ impl Operator {
         model.set_turn_off_text(t("integrations-turn-off"));
         model.set_built_in_remove_text(t("integrations-built-in-remove"));
         model.set_obs_help(t("settings-obs-help"));
+        model.set_obs_on_text(t("settings-obs-on"));
         model.set_obs_on_detail(t("settings-obs-on-detail"));
         model.set_obs_source_help(t("settings-obs-source-help"));
         model.set_obs_scenes_heading(t("settings-obs-scenes"));

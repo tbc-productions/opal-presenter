@@ -1,14 +1,17 @@
-//! The MCP server: every Opal command and query, as tools, for assistants.
+//! The MCP server: every Opal command and query, through tools, for
+//! assistants.
 //!
 //! - **Transport.** Streamable HTTP (rmcp) through axum, at `/mcp`, on
 //!   127.0.0.1 and, when `mcp.set_network` turns it on, on this computer's
 //!   network address too (same port). Clients that only speak stdio use the
 //!   `opal-mcp-stdio` bridge.
-//! - **Tools** are generated from the registry ([`tools`]): names, input
-//!   schemas and results all come from `opal-api`, so a new command is a new
-//!   tool with no code here. Results are envelopes; screenshots are images.
+//! - **Tools** are generated from the registry ([`tools`]): one per area,
+//!   such as `live` or `service`, taking `{"command": <id>, "params": …}`.
+//!   Input schemas and results come from `opal-api`, so a new command joins
+//!   its area's tool with no code here. Results are envelopes; screenshots
+//!   are images.
 //! - **Access.** Every request needs `Authorization: Bearer <token>`. A
-//!   token carries a scope (`read`, `control` or `edit`): tools a token
+//!   token carries a scope (`read`, `control` or `edit`): commands a token
 //!   cannot use are not listed, and the core checks the scope again on every
 //!   call. Tokens are made, shown (once, with a QR code in the interface)
 //!   and revoked through commands, and take effect at once; this
@@ -316,20 +319,30 @@ async fn events(
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-/// Every tool with the scope it needs, made once: tool titles come from
-/// Fluent, whose bundles cannot be shared between threads.
-fn all_tools() -> Arc<Vec<(Scope, Tool)>> {
+/// The tools for each scope, with and without developer mode, made once:
+/// tool titles come from Fluent, whose bundles cannot be shared between
+/// threads.
+#[derive(Debug)]
+struct ToolLists {
+    /// The tools for a scope and whether developer mode is on.
+    lists: Vec<(Scope, bool, Vec<Tool>)>,
+    /// The title of the plugin command tool.
+    plugin_title: String,
+}
+
+fn all_tools() -> Arc<ToolLists> {
     let text =
         Localiser::new(DEFAULT_LOCALE, &[COMMANDS_FTL]).expect("the bundled command text loads");
-    Arc::new(
-        opal_api::registry()
-            .iter()
-            .filter_map(|descriptor| {
-                let meta = descriptor.meta();
-                tools::tool_for(meta.id, &text).map(|tool| (meta.scope, tool))
-            })
-            .collect(),
-    )
+    let mut lists = Vec::new();
+    for scope in [Scope::Read, Scope::Control, Scope::Edit] {
+        for developer in [false, true] {
+            lists.push((scope, developer, tools::tools(scope, developer, &text)));
+        }
+    }
+    Arc::new(ToolLists {
+        lists,
+        plugin_title: tools::plugin_tool_title(&text),
+    })
 }
 
 /// The clients to tell when the tools change.
@@ -339,7 +352,7 @@ type Peers = Arc<std::sync::Mutex<Vec<rmcp::Peer<RoleServer>>>>;
 #[derive(Clone)]
 pub struct OpalMcp {
     core: CoreHandle,
-    tools: Arc<Vec<(Scope, Tool)>>,
+    tools: Arc<ToolLists>,
     peers: Peers,
 }
 
@@ -371,14 +384,15 @@ impl OpalMcp {
         }
     }
 
-    /// The tools a caller holding `scope` sees.
+    /// The tools a caller holding `scope` sees, but not the plugin command
+    /// tool. Developer commands are listed only if `developer`.
     #[must_use]
-    pub fn tools_for(&self, scope: Scope) -> Vec<Tool> {
+    pub fn tools_for(&self, scope: Scope, developer: bool) -> Vec<Tool> {
         self.tools
+            .lists
             .iter()
-            .filter(|(needed, _)| scope.grants(*needed))
-            .map(|(_, tool)| tool.clone())
-            .collect()
+            .find(|(s, d, _)| *s == scope && *d == developer)
+            .map_or_default(|(_, _, tools)| tools.clone())
     }
 }
 
@@ -449,25 +463,22 @@ impl ServerHandler for OpalMcp {
     ) -> Result<ListToolsResult, ErrorData> {
         self.remember(&context.peer);
         let scope = scope_of(&context);
-        let mut tools = self.tools_for(scope);
         let developer = self
             .core
             .ask(opal_api::GetSettings {})
             .await
             .is_ok_and(|settings| settings.general.developer_mode);
-        if !developer {
-            tools.retain(|tool| {
-                !opal_api::DEVELOPER_COMMANDS
-                    .iter()
-                    .any(|id| tools::tool_name(id) == tool.name)
-            });
-        }
+        let mut tools = self.tools_for(scope, developer);
         let plugins = self
             .core
             .ask(opal_api::ListPlugins {})
             .await
             .unwrap_or_default();
-        tools.extend(tools::plugin_tools(&plugins, scope));
+        tools.extend(tools::plugin_tool(
+            &plugins,
+            scope,
+            &self.tools.plugin_title,
+        ));
         Ok(ListToolsResult::with_all_items(tools))
     }
 

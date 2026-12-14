@@ -8,14 +8,17 @@ import { FluentIcons } from "@opal-fluent/icons.slint";
 import { AnchorGrid, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
 import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
+import { FieldTextBox } from "@opal-fluent/field-text-box.slint";
 
 export { Palette } from "std-widgets.slint";
 export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 export { HelpTips, InfoBarText, TagTools } from "@opal-fluent/widgets.slint";
-export { FontTools } from "@opal-fluent/font-picker.slint";
+export { ComboTools } from "@opal-fluent/combo-box.slint";
+export { FieldTextTools, InsertField } from "@opal-fluent/field-text-box.slint";
 export { Menus, MenuChoice } from "@opal-fluent/menus.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
@@ -62,6 +65,7 @@ export component GalleryWindow inherits Window {
     property <int> start-time: 36000;
     property <string> colour: "#3f7fc8";
     property <int> font: 2;
+    property <int> language: -1;
     property <[string]> fonts: ["Arial", "Avenir Next", "Georgia", "Helvetica Neue", "Inter", "Noto Sans", "Open Sans", "SF Pro"];
     property <[TableRow]> rows: [
         { cells: ["Annual report", "Sam Lee", "12"], children: ["Draft 1", "Draft 2"] },
@@ -243,6 +247,28 @@ export component GalleryWindow inherits Window {
                         ProgressBar { height: 16px; value: root.slider; maximum: 100; label: "Progress"; }
                         Label { text: "Tags"; }
                         TagsField { tags <=> root.tags; label: "Tags"; edited(t) => { root.tags = t; } }
+                        Label { text: "Letter"; }
+                        FieldTextBox {
+                            text: root.long ? "Dear {name},\nThank you for coming on {date}. We hope to see you again at the next meeting, and the one after that." : "Dear {name},";
+                            text-height: 88px;
+                            fields: root.long ? [
+                                { label: "Name", code: "{name}" },
+                                { label: "Date", code: "{date}" },
+                                { label: "Name of the organisation the letter comes from", code: "{organisation}" },
+                                { label: "Address", code: "{address}" },
+                            ] : [{ label: "Name", code: "{name}" }, { label: "Date", code: "{date}" }];
+                            label: "Letter";
+                            fields-label: "Fields";
+                        }
+                        Label { text: "Subject"; }
+                        FieldTextBox {
+                            single-line: true;
+                            text: "Meeting on {date}";
+                            placeholder: "Subject";
+                            fields: [{ label: "Name", code: "{name}" }, { label: "Date", code: "{date}" }];
+                            label: "Subject";
+                            fields-label: "Fields";
+                        }
                         Label { text: "Font"; }
                         FontPicker {
                             fonts: root.fonts;
@@ -250,6 +276,14 @@ export component GalleryWindow inherits Window {
                             current: root.fonts[root.font];
                             label: "Font";
                             chosen(i, name) => { root.font = i; }
+                        }
+                        Label { text: "Language"; }
+                        EditableComboBox {
+                            items: ["Chinese", "Dutch", "English", "French", "German", "Italian", "Japanese", "Korean", "Polish", "Portuguese", "Romanian", "Russian", "Samoan", "Spanish", "Tongan", "Vietnamese"];
+                            current-index: root.language;
+                            placeholder: "Choose a language";
+                            label: "Language";
+                            chosen(i, name) => { root.language = i; }
                         }
                         Label { text: "Colour"; }
                         ColourPicker { hex: root.colour; label: "Colour"; picked(h) => { root.colour = h; } }

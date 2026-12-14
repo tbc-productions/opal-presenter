@@ -10,6 +10,7 @@
 import { ComboBox } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FocusRing } from "@opal-fluent/widgets.slint";
+import { Row } from "settings-parts.slint";
 
 // One screen: where it is, as fractions of the box around all of them;
 // its number, name and size; and its role (0 nothing, 1 the audience,
@@ -201,19 +202,12 @@ export component ScreenArrangement inherits Rectangle {
     }
 }
 
-// What the chosen screen is for.
-export component ScreenRole inherits HorizontalLayout {
-    spacing: 12px;
-    Text {
-        width: 170px;
-        text: ScreensModel.role-label;
-        color: FluentTheme.text-muted;
-        font-size: TypeScale.body;
-        vertical-alignment: center;
-    }
-
+// What the chosen screen is for, as one of Settings' rows; anything
+// put inside it (such as Identify) follows the choice.
+export component ScreenRole inherits Row {
+    label: ScreensModel.role-label;
     ComboBox {
-        horizontal-stretch: 1;
+        width: 220px;
         enabled: ScreensModel.cards.length > 0;
         model: ScreensModel.roles;
         current-index: ScreensModel.cards.length > 0 ? ScreensModel.cards[ScreensModel.selected].role : 0;
@@ -221,5 +215,11 @@ export component ScreenRole inherits HorizontalLayout {
         selected(value) => {
             ScreensModel.set-role(ScreensModel.selected, self.current-index);
         }
+    }
+
+    @children
+
+    Rectangle {
+        horizontal-stretch: 1;
     }
 }

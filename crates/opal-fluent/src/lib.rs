@@ -22,8 +22,9 @@
 //! and the few shared words (help tips, info bars, tags, the colour
 //! picker) through globals the app fills with [`install!`], from its own
 //! translations. Re-export those globals from the app's main `.slint` file
-//! (`HelpTips`, `InfoBarText`, `TagTools`, `FontTools`, `ColourTools`,
-//! `ParsedColour`, `GalleryTools`, `GalleryItem`) so Slint generates them.
+//! (`HelpTips`, `InfoBarText`, `TagTools`, `ComboTools`, `FieldTextTools`,
+//! `ColourTools`, `ParsedColour`, `GalleryTools`, `GalleryItem`) so Slint
+//! generates them.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -123,12 +124,12 @@ pub fn unguarded<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Fills the shared controls' globals in one window: their words from a
-/// [`Texts`], and the Rust helpers behind the tags field, the font picker
-/// and the colour picker. Call it for each window, and again when the
+/// [`Texts`], and the Rust helpers behind the tags field, the `ComboBox` (and font picker),
+/// the field text box and the colour picker. Call it for each window, and again when the
 /// language changes.
 ///
 /// The app's generated globals and structs (`HelpTips`, `InfoBarText`,
-/// `TagTools`, `FontTools`, `ColourTools`, `ParsedColour`, `GalleryTools`,
+/// `TagTools`, `ComboTools`, `FieldTextTools`, `ColourTools`, `ParsedColour`, `GalleryTools`,
 /// `GalleryItem`, `Menus`, `MenuChoice`, `TimeFields` and `ToggleText`) must be in scope where it is called. A third argument names a function that runs each callback,
 /// such as one that catches panics (`fn(impl FnOnce() -> R) -> R`).
 #[macro_export]
@@ -182,13 +183,100 @@ macro_rules! install {
         tags.set_add_label(words(&texts.tags_add));
         tags.set_remove_label(words(&texts.tags_remove));
 
-        let fonts = window.global::<FontTools<'_>>();
-        fonts.on_closest(move |list, query| {
-            $guard(|| index($crate::fonts::closest(&names(&list), &query)))
+        let combos = window.global::<ComboTools<'_>>();
+        combos.on_matching(move |list, typed| {
+            $guard(|| index($crate::combo::matching(&names(&list), &typed)))
         });
-        fonts.on_position(move |list, name| {
-            $guard(|| index(names(&list).iter().position(|font| *font == name.as_str())))
+        combos.on_nearest(move |list, typed| {
+            $guard(|| index($crate::combo::nearest(&names(&list), &typed)))
         });
+        combos.on_position(move |list, name| {
+            $guard(|| index(names(&list).iter().position(|item| *item == name.as_str())))
+        });
+        combos.on_byte_offset(|text, characters| {
+            $guard(|| {
+                let characters = usize::try_from(characters).unwrap_or(0);
+                let at = $crate::combo::byte_offset(&text, characters);
+                i32::try_from(at).unwrap_or(i32::MAX)
+            })
+        });
+
+        // Types `text` into what has the keyboard, as if typed (empty
+        // `text`: Backspace, which deletes the selection).
+        fn field_type(shown: &::slint::Window, text: ::slint::SharedString) {
+            use ::slint::platform::WindowEvent;
+            let text = if text.is_empty() {
+                ::slint::SharedString::from(::slint::platform::Key::Backspace)
+            } else {
+                text
+            };
+            shown.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            shown.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+        let field_texts = window.global::<FieldTextTools<'_>>();
+        {
+            let weak = ::slint::ComponentHandle::as_weak(window);
+            field_texts.on_type_text(move |text| {
+                $guard(|| {
+                    if let ::std::option::Option::Some(window) = weak.upgrade() {
+                        field_type(window.window(), text);
+                    }
+                })
+            });
+        }
+        field_texts.on_appended(move |text, code| {
+            $guard(|| $crate::fields::appended(&text, &code).into())
+        });
+        field_texts.on_drag_data(move |code, label| {
+            $guard(|| {
+                let mut data = ::slint::DataTransfer::default();
+                data.set_user_data(::std::rc::Rc::new($crate::fields::FieldDrag {
+                    code: code.to_string(),
+                    label: label.to_string(),
+                }));
+                data
+            })
+        });
+        field_texts.on_code_of(move |data| {
+            $guard(|| {
+                let code = data
+                    .user_data()
+                    .and_then(|any| {
+                        any.downcast_ref::<$crate::fields::FieldDrag>()
+                            .map(|field| ::slint::SharedString::from(field.code.as_str()))
+                    })
+                    .unwrap_or_default();
+                code
+            })
+        });
+        {
+            let weak = ::slint::ComponentHandle::as_weak(window);
+            field_texts.on_dropped(move |code, x, y| {
+                $guard(|| {
+                    let weak = weak.clone();
+                    // Once the drop is over: a click where it landed puts
+                    // the cursor there, then the code is typed.
+                    ::slint::Timer::single_shot(::std::time::Duration::ZERO, move || {
+                        $guard(|| {
+                            if let ::std::option::Option::Some(window) = weak.upgrade() {
+                                use ::slint::platform::{PointerEventButton, WindowEvent};
+                                let position = ::slint::LogicalPosition::new(x, y);
+                                let shown = window.window();
+                                shown.dispatch_event(WindowEvent::PointerPressed {
+                                    position,
+                                    button: PointerEventButton::Left,
+                                });
+                                shown.dispatch_event(WindowEvent::PointerReleased {
+                                    position,
+                                    button: PointerEventButton::Left,
+                                });
+                                field_type(shown, code.clone());
+                            }
+                        });
+                    });
+                });
+            });
+        }
 
         let colours = window.global::<ColourTools<'_>>();
         colours.on_parse(|typed| {
@@ -805,31 +893,66 @@ pub mod gallery {
     }
 }
 
-/// Finding a font by name, as the font picker does while typing.
-pub mod fonts {
-    /// The place in `fonts` of the font nearest `query`: the first whose
-    /// name starts with it, else the first with a word starting with it,
-    /// else the first containing it (ignoring case and spaces at the ends),
-    /// else the first that comes after it in alphabetical order (the last
-    /// when none does). `None` for an empty list.
+/// Finding items by name, as the editable `ComboBox` (and the font picker
+/// built on it) does while typing, the way Word's font box does.
+pub mod combo {
+    /// The place in `items` of the first whose name starts with `typed`,
+    /// ignoring case. `None` when none does, or nothing is typed.
     #[must_use]
-    pub fn closest<S: AsRef<str>>(fonts: &[S], query: &str) -> Option<usize> {
-        let query = query.trim().to_lowercase();
-        let names: Vec<String> = fonts
+    pub fn matching<S: AsRef<str>>(items: &[S], typed: &str) -> Option<usize> {
+        if typed.is_empty() {
+            return None;
+        }
+        let typed = typed.to_lowercase();
+        items
             .iter()
-            .map(|name| name.as_ref().to_lowercase())
-            .collect();
-        let first = |test: &dyn Fn(&str) -> bool| names.iter().position(|name| test(name));
-        first(&|name| name.starts_with(&query))
-            .or_else(|| {
-                first(&|name| {
-                    name.split([' ', '-', '_'])
-                        .any(|word| word.starts_with(&query))
-                })
-            })
-            .or_else(|| first(&|name| name.contains(&query)))
-            .or_else(|| first(&|name| name > query.as_str()))
-            .or_else(|| names.len().checked_sub(1))
+            .position(|item| item.as_ref().to_lowercase().starts_with(&typed))
+    }
+
+    /// Where `typed` would be in alphabetical order among `items`
+    /// (ignoring case): the first that comes after it, else the last.
+    /// `None` for an empty list.
+    #[must_use]
+    pub fn nearest<S: AsRef<str>>(items: &[S], typed: &str) -> Option<usize> {
+        let typed = typed.to_lowercase();
+        items
+            .iter()
+            .position(|item| item.as_ref().to_lowercase() > typed)
+            .or_else(|| items.len().checked_sub(1))
+    }
+
+    /// Where the first `characters` characters of `text` end, in bytes:
+    /// the end of `text` when it has fewer.
+    #[must_use]
+    pub fn byte_offset(text: &str, characters: usize) -> usize {
+        text.char_indices()
+            .nth(characters)
+            .map_or(text.len(), |(at, _)| at)
+    }
+}
+
+/// The field text box's pills: what a drag from one carries, and how a
+/// field goes at the end of the text.
+pub mod fields {
+    /// What a drag from a field text box's pill carries: the field's code
+    /// and the pill's words (for a drag's ghost).
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FieldDrag {
+        /// What the pill puts in the text, such as `{name}`.
+        pub code: String,
+        /// The pill's words.
+        pub label: String,
+    }
+
+    /// `code` as it goes at the end of `text`: after a space, unless the
+    /// text is empty or already ends in white space.
+    #[must_use]
+    pub fn appended(text: &str, code: &str) -> String {
+        if text.is_empty() || text.ends_with(char::is_whitespace) {
+            code.to_owned()
+        } else {
+            format!(" {code}")
+        }
     }
 }
 
@@ -851,7 +974,7 @@ pub mod colour {
 
 #[cfg(test)]
 mod tests {
-    use super::{colour, fonts, menus, tags};
+    use super::{colour, combo, fields, menus, tags};
 
     #[test]
     fn menu_access_keys() {
@@ -913,15 +1036,29 @@ mod tests {
     }
 
     #[test]
-    fn nearest_font() {
+    fn fields_go_at_the_end_after_a_space() {
+        assert_eq!(fields::appended("", "{name}"), "{name}");
+        assert_eq!(fields::appended("Dear", "{name}"), " {name}");
+        assert_eq!(fields::appended("Dear ", "{name}"), "{name}");
+        assert_eq!(fields::appended("Señor\n", "{name}"), "{name}");
+        assert_eq!(fields::appended("Liebe Grüße", "{name}"), " {name}");
+    }
+
+    #[test]
+    fn typing_finds_an_item_as_words_font_box_does() {
         let list = ["Arial", "Avenir", "Georgia", "Noto Sans", "Open Sans"];
-        assert_eq!(fonts::closest(&list, "geo"), Some(2));
-        assert_eq!(fonts::closest(&list, " SANS "), Some(3));
-        assert_eq!(fonts::closest(&list, "oto"), Some(3));
-        // Not a font: where it would be.
-        assert_eq!(fonts::closest(&list, "Helvetica"), Some(3));
-        assert_eq!(fonts::closest(&list, "zzz"), Some(4));
-        assert_eq!(fonts::closest::<&str>(&[], "a"), None);
+        assert_eq!(combo::matching(&list, "geo"), Some(2));
+        assert_eq!(combo::matching(&list, "A"), Some(0));
+        assert_eq!(combo::matching(&list, "av"), Some(1));
+        // Only the start of a name counts.
+        assert_eq!(combo::matching(&list, "sans"), None);
+        assert_eq!(combo::matching(&list, ""), None);
+        // Not an item: where it would be.
+        assert_eq!(combo::nearest(&list, "Helvetica"), Some(3));
+        assert_eq!(combo::nearest(&list, "zzz"), Some(4));
+        assert_eq!(combo::nearest::<&str>(&[], "a"), None);
+        assert_eq!(combo::byte_offset("Español", 6), 7);
+        assert_eq!(combo::byte_offset("Español", 99), 8);
     }
 
     #[test]

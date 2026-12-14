@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use opal_api::{
-    CreateLibrary, Event, ForgetLibrary, GetLibraryState, ListLibraries, MoveLibrary, RenameLibrary,
+    CreateLibrary, Event, ForgetLibrary, GetLibraryState, GetLibraryStats, ListLibraries,
+    MoveLibrary, RenameLibrary,
 };
 use opal_core::CoreBuilder;
 
@@ -113,6 +114,58 @@ async fn libraries_are_listed_renamed_moved_and_removed() {
     assert_eq!(core.ask(ListLibraries {}).await.unwrap().libraries.len(), 1);
     // There is always one library.
     assert!(core.dispatch(forget(&moved)).await.is_err());
+}
+
+#[tokio::test]
+async fn a_known_library_is_counted_without_opening_it() {
+    let dir = TempDir::new("stats");
+    let cache = TempDir::new("stats-cache");
+    let core = CoreBuilder::new()
+        .library_cache_dir(&cache.0)
+        .library_watching(false, opal_library::watch::DEBOUNCE)
+        .spawn();
+    let first = dir.0.join("Church");
+    let second = dir.0.join("Youth");
+    for (path, name) in [(&first, "Church"), (&second, "Youth")] {
+        core.dispatch(CreateLibrary {
+            path: text(path),
+            name: name.into(),
+        })
+        .await
+        .unwrap();
+    }
+    // Church isn't open; two item files and a song's file are added to it.
+    std::fs::create_dir_all(first.join("songs/a.opal.files")).unwrap();
+    std::fs::write(first.join("songs/a.opal"), b"{}").unwrap();
+    std::fs::write(first.join("songs/b.opal"), b"{}").unwrap();
+    std::fs::write(first.join("songs/a.opal.files/track.mp3"), [0; 100]).unwrap();
+    let stats = core
+        .ask(GetLibraryStats { path: text(&first) })
+        .await
+        .unwrap();
+    assert_eq!(stats.items, 2);
+    let manifest = std::fs::metadata(first.join("library.opal-library"))
+        .unwrap()
+        .len();
+    assert!(stats.bytes >= 104 + manifest, "{}", stats.bytes);
+
+    // A folder this computer doesn't know isn't looked at.
+    let stranger = dir.0.join("Stranger");
+    std::fs::create_dir_all(&stranger).unwrap();
+    assert!(
+        core.ask(GetLibraryStats {
+            path: text(&stranger)
+        })
+        .await
+        .is_err()
+    );
+    // A known library whose folder has gone is an error, not zero.
+    std::fs::remove_dir_all(&first).unwrap();
+    assert!(
+        core.ask(GetLibraryStats { path: text(&first) })
+            .await
+            .is_err()
+    );
 }
 
 #[test]

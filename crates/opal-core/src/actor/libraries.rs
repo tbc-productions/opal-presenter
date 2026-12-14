@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use opal_api::{ApiError, Event, KnownLibrary, LibraryList};
+use opal_api::{ApiError, Event, KnownLibrary, LibraryList, LibraryStats};
 
 use super::{CoreHandle, Message};
 use crate::state::State;
@@ -61,35 +61,84 @@ impl CoreHandle {
             .library
             .map(|library| PathBuf::from(library.root));
         self.runtime
-            .spawn_blocking(move || LibraryList {
-                libraries: known
-                    .into_iter()
-                    .map(|path| {
-                        let folder = Path::new(&path);
-                        let manifest = opal_library::read_manifest(folder);
-                        KnownLibrary {
-                            name: manifest.as_ref().map(|m| m.name.clone()),
-                            shared: manifest.as_ref().is_some_and(|m| m.shared),
-                            versions_to_keep: manifest
-                                .as_ref()
-                                .map_or(opal_model::manifest::DEFAULT_VERSIONS_TO_KEEP, |m| {
-                                    m.versions_to_keep
-                                }),
-                            require_contributor_name: manifest
-                                .as_ref()
-                                .is_some_and(|m| m.require_contributor_name),
-                            open: open
-                                .as_deref()
-                                .is_some_and(|open| crate::library::same_folder(open, folder)),
-                            path,
-                        }
-                    })
-                    .collect(),
+            .spawn_blocking(move || {
+                let mut list = LibraryList {
+                    libraries: known
+                        .into_iter()
+                        .map(|path| {
+                            let folder = Path::new(&path);
+                            let manifest = opal_library::read_manifest(folder);
+                            KnownLibrary {
+                                name: manifest.as_ref().map(|m| m.name.clone()),
+                                shared: manifest.as_ref().is_some_and(|m| m.shared),
+                                versions_to_keep: manifest
+                                    .as_ref()
+                                    .map_or(opal_model::manifest::DEFAULT_VERSIONS_TO_KEEP, |m| {
+                                        m.versions_to_keep
+                                    }),
+                                require_contributor_name: manifest
+                                    .as_ref()
+                                    .is_some_and(|m| m.require_contributor_name),
+                                open: open
+                                    .as_deref()
+                                    .is_some_and(|open| crate::library::same_folder(open, folder)),
+                                path,
+                            }
+                        })
+                        .collect(),
+                };
+                // By name, as people read them; one whose folder can't be
+                // read goes last.
+                list.libraries.sort_by_cached_key(|library| {
+                    (
+                        library.name.is_none(),
+                        library
+                            .name
+                            .as_deref()
+                            .map_or_default(opal_library::natural_key),
+                        library.path.clone(),
+                    )
+                });
+                list
             })
             .await
             .map_err(|error| ApiError::Internal {
                 problem: format!("the library list task failed: {error}"),
             })
+    }
+
+    /// `library.stats`: only a library this computer knows, so the query
+    /// can't be used to look into any folder at all.
+    pub(super) async fn library_stats(&self, path: &str) -> Result<LibraryStats, ApiError> {
+        let known = self.read(|state| state.settings().libraries).await?;
+        let Some(folder) = known
+            .into_iter()
+            .find(|known| crate::library::same_folder(Path::new(known), Path::new(path)))
+        else {
+            return Err(ApiError::InvalidArguments {
+                command: "library.stats".into(),
+                problem: format!("{path:?} isn't a library this computer knows; see library.list"),
+            });
+        };
+        self.runtime
+            .spawn_blocking(move || {
+                opal_library::folder_stats(Path::new(&folder))
+                    .map(|stats| LibraryStats {
+                        items: u32::try_from(stats.items).unwrap_or(u32::MAX),
+                        bytes: stats.bytes,
+                    })
+                    .map_err(|error| ApiError::FileError {
+                        path: folder.clone(),
+                        problem: match error {
+                            opal_library::LibraryError::Io { source, .. } => source.to_string(),
+                            other => other.to_string(),
+                        },
+                    })
+            })
+            .await
+            .map_err(|error| ApiError::Internal {
+                problem: format!("the library stats task failed: {error}"),
+            })?
     }
 
     /// `library.list_changes`.

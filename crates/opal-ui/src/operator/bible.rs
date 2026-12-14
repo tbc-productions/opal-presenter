@@ -1368,6 +1368,7 @@ impl Operator {
         model.set_name_label(t("bible-name-name"));
         model.set_abbreviation_label(t("bible-name-abbreviation"));
         model.set_abbreviation_hint(t("bible-name-abbreviation-hint"));
+        model.set_language_label(t("bible-name-language"));
         model.set_licence_text(t("bible-name-licence"));
         model.set_add_text(t("bible-name-add"));
         model.set_cancel_text(t("bible-name-cancel"));
@@ -1409,10 +1410,10 @@ impl Operator {
         let summary = match file {
             Some(file) => self
                 .text
-                .text_with("bible-name-summary", &[("books", &books), ("file", &file)]),
+                .text_with("bible-name-summary", &[("file", &file)]),
             None => self.text.text_with(
                 "bible-name-summary-files",
-                &[("books", &books), ("count", &paths.len().to_string())],
+                &[("count", &paths.len().to_string())],
             ),
         };
         let summary = if info.unrecognised_books.is_empty() {
@@ -1425,13 +1426,44 @@ impl Operator {
                     ("count", &info.unrecognised_books.len().to_string()),
                 ],
             );
-            format!("{summary}. {unplaced}")
+            format!("{summary} {unplaced}")
         };
         *self.bible_naming.borrow_mut() = paths;
+        let (tags, chosen) = bible_languages(info.language.as_deref());
+        let names: Vec<String> = tags
+            .iter()
+            .map(|tag| {
+                super::translations::language_name(
+                    &opal_model::LanguageTag::from(tag.as_str()),
+                    &[],
+                )
+            })
+            .collect();
+        *self.bible_naming_languages.borrow_mut() = tags;
+        let yes_no = |marked: bool| {
+            self.text
+                .text(if marked { "bibles-yes" } else { "bibles-no" })
+        };
+        // In Manage Bibles' order, two to a row.
+        let marks = [
+            ("bibles-column-books", books),
+            ("bibles-column-paragraphs", yes_no(info.paragraphs)),
+            ("bibles-column-words-of-jesus", yes_no(info.words_of_jesus)),
+            ("bibles-column-headings", yes_no(info.headings)),
+            ("bibles-column-notes", yes_no(info.notes)),
+        ];
         let model = self.window.global::<BibleNameModel<'_>>();
         model.set_summary(summary.into());
         model.set_name(info.name.trim().into());
         model.set_abbreviation(info.abbreviation.trim().into());
+        model.set_languages(strings(names));
+        model.set_language_index(chosen.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
+        model.set_mark_names(strings(
+            marks.iter().map(|(id, _)| self.text.text(id)).collect(),
+        ));
+        model.set_mark_values(strings(
+            marks.iter().map(|(_, value)| value.clone()).collect(),
+        ));
         model.set_open(true);
     }
 
@@ -1443,6 +1475,12 @@ impl Operator {
             return;
         }
         let abbreviation = model.get_abbreviation().trim().to_owned();
+        let Some(language) = usize::try_from(model.get_language_index())
+            .ok()
+            .and_then(|at| self.bible_naming_languages.borrow().get(at).cloned())
+        else {
+            return;
+        };
         let paths = std::mem::take(&mut *self.bible_naming.borrow_mut());
         model.set_open(false);
         if paths.is_empty() {
@@ -1456,6 +1494,7 @@ impl Operator {
                     paths,
                     name: Some(name),
                     abbreviation: (!abbreviation.is_empty()).then_some(abbreviation),
+                    language: Some(language),
                     ..ImportBible::default()
                 })
                 .await
@@ -1467,9 +1506,41 @@ impl Operator {
     }
 }
 
+/// The languages an imported Bible may be in: Opal's list, with the
+/// files' own first when it isn't on it. Also which one the files give,
+/// if any, to start with.
+fn bible_languages(given: Option<&str>) -> (Vec<String>, Option<usize>) {
+    let mut tags: Vec<String> = super::translations::LANGUAGES
+        .iter()
+        .map(|(tag, _)| (*tag).to_owned())
+        .collect();
+    let given = given.map(str::trim).filter(|tag| !tag.is_empty());
+    let chosen = given.map(|given| {
+        tags.iter()
+            .position(|tag| tag.eq_ignore_ascii_case(given))
+            .unwrap_or_else(|| {
+                tags.insert(0, given.to_owned());
+                0
+            })
+    });
+    (tags, chosen)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::book_suggestions;
+    use super::{bible_languages, book_suggestions};
+
+    #[test]
+    fn an_imported_bible_starts_with_the_language_its_files_give() {
+        let (tags, chosen) = bible_languages(Some("EN"));
+        assert_eq!(chosen.map(|at| tags[at].as_str()), Some("en"));
+        let (tags, chosen) = bible_languages(Some("haw"));
+        assert_eq!((chosen, tags[0].as_str()), (Some(0), "haw"));
+        let (tags, chosen) = bible_languages(None);
+        assert_eq!(chosen, None);
+        assert_eq!(tags.len(), super::super::translations::LANGUAGES.len());
+        assert_eq!(bible_languages(Some(" ")).1, None);
+    }
 
     fn names() -> Vec<String> {
         [

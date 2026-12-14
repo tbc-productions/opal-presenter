@@ -1,4 +1,26 @@
-# Opal Presenter 0.1.0
+# Opal Presenter 0.1.1
+
+## What’s new
+
+- Assistants connected over MCP now see 11 to 14 tools instead of about
+  287, so more MCP clients can use Opal.
+- Language, Bible, theme and folder boxes let you type the start of a
+  name to choose it, and the list stays whole.
+- Manage Bibles shows each Bible’s language, books, and whether it marks
+  paragraphs, the words of Jesus, headings and footnotes.
+- Adding a Bible asks for its language, starting with the one its files
+  give, and shows its books and marks.
+- Install Bibles is off once all of Opal’s own Bibles are installed.
+- Settings is tidier: every on/off setting is a switch, and each page’s
+  settings sit in headed sections.
+- Settings › Libraries lists libraries by name, with how many items each
+  has and how much room it takes.
+- Alerts have a background opacity setting, and the example scrolls when
+  Scroll text is on.
+- A presentation app that isn’t installed is off in Settings › Media.
+- The default service name has buttons for the weekday, date, time and
+  more, like the song and Bible footers.
+- Print’s buttons stay in view on a short window.
 
 ## Download
 

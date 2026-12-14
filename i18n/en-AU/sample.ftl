@@ -22,6 +22,9 @@ sample-slide-4 = High King of heaven, my victory won
     Heart of my own heart, whatever befall
     Still be my vision, O Ruler of all
 
+# The sample alert in Settings › Alerts.
+sample-alert = Kids’ Church commences in 5 minutes
+
 # The sample passage a Bible theme is shown with: Mark 12:28–31 from the
 # Berean Standard Bible (BSB), which its translators dedicated to the public
 # domain in 2023, with its section heading, Jesus’ words (from verse 29’s

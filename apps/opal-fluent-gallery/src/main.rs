@@ -17,8 +17,9 @@ mod generated {
 }
 
 use generated::{
-    ColourTools, FontTools, GalleryItem, GalleryTools, GalleryWindow, HelpTips, InfoBarText,
-    MenuChoice, Menus, Motion, Palette, ParsedColour, TagTools, TimeFields, ToggleText,
+    ColourTools, ComboTools, FieldTextTools, GalleryItem, GalleryTools, GalleryWindow, HelpTips,
+    InfoBarText, MenuChoice, Menus, Motion, Palette, ParsedColour, TagTools, TimeFields,
+    ToggleText,
 };
 
 #[derive(Default)]

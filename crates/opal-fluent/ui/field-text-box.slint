@@ -1,0 +1,314 @@
+// A text box with field pills: the text, typed as in any field, and under
+// it a wrapping row of pills, one per field the text can hold (a mail
+// merge's {name}, a footer's {title}). A pill puts its field's code in at
+// the cursor, in place of any selection (at the end, after a space, while
+// the text has never had the cursor), and the cursor goes after it; a
+// pill can also be dragged into the text, where it's dropped. The code
+// goes in as if typed, so the text's own Undo takes it out again. The
+// pills' words and codes come in through `fields`; Rust fills
+// `FieldTextTools` (`opal_fluent::install!`).
+
+import { FluentTheme, TypeScale } from "theme.slint";
+import { FocusRing } from "widgets.slint";
+
+// A field a `FieldTextBox` offers: its pill's words, and the code a pill
+// puts in the text, such as "{name}".
+export struct InsertField {
+    label: string,
+    code: string,
+}
+
+// Typing into the text and carrying a pill's field in a drag, worked out
+// in Rust.
+export global FieldTextTools {
+    // Types `text` into whatever has the keyboard, as if typed: in place
+    // of the selection, with the cursor after it. Empty `text` deletes
+    // the selection.
+    callback type-text(text: string);
+    // `code` as it goes at the end of `text`: after a space, unless the
+    // text is empty or already ends in one.
+    pure callback appended(text: string, code: string) -> string;
+    // What a drag from a pill carries, and the code a drag carries (empty
+    // for anything else).
+    pure callback drag-data(code: string, label: string) -> data-transfer;
+    pure callback code-of(data: data-transfer) -> string;
+    // A field dropped at this point in the window: once the drop is over,
+    // the cursor goes there and the code is typed.
+    callback dropped(code: string, x: length, y: length);
+}
+
+// A field's pill: clicked (or Return or Space) puts it in; it can be
+// dragged into the text.
+component FieldPill inherits Rectangle {
+    in property <string> text;
+    in property <string> code;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 24px;
+    width: words.preferred-width + 20px;
+    border-radius: 12px;
+    background: !root.enabled ? FluentTheme.pressed : touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    forward-focus: focus;
+
+    words := Text {
+        text: root.text;
+        color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+        font-size: TypeScale.body-compact;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    DragArea {
+        enabled: root.enabled;
+        allow-copy: true;
+        data: FieldTextTools.drag-data(root.code, root.text);
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        // A click leaves the keyboard in the text, so the field goes in
+        // at its cursor.
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        radius: 12px;
+    }
+}
+
+export component FieldTextBox inherits Rectangle {
+    in-out property <string> text;
+    // Shown faintly while the text is empty.
+    in property <string> placeholder;
+    // One line, as a line edit, rather than several.
+    in property <bool> single-line;
+    // The text box's height when it holds several lines.
+    in property <length> text-height: 72px;
+    in property <[InsertField]> fields;
+    in property <bool> enabled: true;
+    // The text's name, and the pills' group's, for screen readers.
+    in property <string> label;
+    in property <string> fields-label;
+    // Typed in, or changed by a pill, a drop or Undo.
+    callback edited(text: string);
+
+    // Whether the text has had the cursor yet.
+    property <bool> placed;
+
+    // `replace` types the whole text over: two steps in the text's own
+    // Undo (the old text out, the new in), which Undo and Redo take
+    // together while nothing else has been typed since.
+    property <bool> replaced-on-top;
+    property <bool> replaced-undone;
+
+    // Puts `code` in at the cursor, in place of any selection (at the end
+    // while the text has never had the cursor), and leaves the cursor
+    // after it, in the text.
+    public function insert(code: string) {
+        if !root.enabled {
+            return;
+        }
+        let at-end = !root.placed;
+        input.focus();
+        if at-end {
+            // Past the end: the cursor goes to the end.
+            input.set-selection-offsets(1000000, 1000000);
+            FieldTextTools.type-text(FieldTextTools.appended(root.text, code));
+        } else {
+            FieldTextTools.type-text(code);
+        }
+    }
+
+    // Replaces the whole text with `text`, as one step to undo.
+    public function replace(text: string) {
+        input.focus();
+        input.set-selection-offsets(0, 1000000);
+        FieldTextTools.type-text(text);
+        root.replaced-on-top = true;
+        root.replaced-undone = false;
+    }
+
+    forward-focus: input;
+    preferred-height: column.preferred-height;
+    min-height: column.min-height;
+    max-height: column.max-height;
+
+    column := VerticalLayout {
+        spacing: 8px;
+
+        box := Rectangle {
+            height: root.single-line ? 32px : root.text-height;
+            border-radius: FluentTheme.control-radius;
+            background: !root.enabled ? FluentTheme.pressed : input.has-focus ? FluentTheme.panel : field-touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+            border-width: 1px;
+            border-color: drop.has-drag ? FluentTheme.accent : FluentTheme.divider;
+
+            // The accent line along the foot while typing, as Fluent's
+            // fields.
+            Rectangle {
+                y: parent.height - 2px;
+                height: 2px;
+                x: 1px;
+                width: parent.width - 2px;
+                border-radius: 1px;
+                background: FluentTheme.accent;
+                visible: input.has-focus || drop.has-drag;
+            }
+
+            // A click in the padding goes to the text.
+            field-touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: MouseCursor.text;
+                clicked => {
+                    input.focus();
+                }
+            }
+
+            if root.text == "" && root.placeholder != "": Text {
+                x: 11px;
+                y: root.single-line ? 0px : 6px;
+                width: parent.width - 22px;
+                height: root.single-line ? parent.height : self.preferred-height;
+                text: root.placeholder;
+                font-size: TypeScale.body;
+                color: FluentTheme.text-faint;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            keys := FocusScope {
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if !event.modifiers.control || (event.text != "z" && event.text != "Z" && event.text != "y") {
+                        return reject;
+                    }
+                    let redo = event.modifiers.shift || event.text == "y";
+                    if !redo && root.replaced-on-top {
+                        input.undo();
+                        input.undo();
+                        root.replaced-on-top = false;
+                        root.replaced-undone = true;
+                        return accept;
+                    }
+                    if redo && root.replaced-undone {
+                        input.redo();
+                        input.redo();
+                        root.replaced-undone = false;
+                        root.replaced-on-top = true;
+                        return accept;
+                    }
+                    reject
+                }
+
+                scroll := Flickable {
+                    // A drag selects text rather than scrolling.
+                    mouse-drag-pan-enabled: false;
+                    x: 11px;
+                    y: root.single-line ? 0px : 6px;
+                    width: parent.width - 22px;
+                    height: root.single-line ? parent.height : parent.height - 12px;
+                    content-width: max(self.width, input.preferred-width);
+                    content-height: max(self.height, input.preferred-height);
+                    input := TextInput {
+                        width: max(scroll.width, self.preferred-width);
+                        height: max(scroll.height, self.preferred-height);
+                        text <=> root.text;
+                        single-line: root.single-line;
+                        wrap: no-wrap;
+                        vertical-alignment: root.single-line ? center : top;
+                        enabled: root.enabled;
+                        color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                        font-size: TypeScale.body;
+                        selection-background-color: FluentTheme.accent.transparentize(0.6);
+                        selection-foreground-color: FluentTheme.text;
+                        accessible-role: text-input;
+                        accessible-label: root.label;
+                        accessible-placeholder-text: root.placeholder;
+                        accessible-enabled: root.enabled;
+                        changed has-focus => {
+                            if self.has-focus {
+                                root.placed = true;
+                            }
+                        }
+                        edited => {
+                            // Typing (or Undo inside the text's own steps)
+                            // leaves a replace behind.
+                            root.replaced-on-top = false;
+                            root.replaced-undone = false;
+                            root.edited(self.text);
+                        }
+                        // The cursor's line kept in view.
+                        cursor-position-changed(position) => {
+                            if position.x + scroll.content-x < 0 {
+                                scroll.content-x = -position.x;
+                            } else if position.x + scroll.content-x > scroll.width - 2px {
+                                scroll.content-x = scroll.width - 2px - position.x;
+                            }
+                            if position.y + scroll.content-y < 0 {
+                                scroll.content-y = -position.y;
+                            } else if position.y + 20px + scroll.content-y > scroll.height {
+                                scroll.content-y = scroll.height - 20px - position.y;
+                            }
+                        }
+                    }
+                }
+            }
+
+            drop := DropArea {
+                enabled: root.enabled;
+                can-drop(event) => {
+                    FieldTextTools.code-of(event.data) != "" ? DragAction.copy : DragAction.none
+                }
+                dropped(event) => {
+                    FieldTextTools.dropped(FieldTextTools.code-of(event.data), self.absolute-position.x + event.position.x, self.absolute-position.y + event.position.y);
+                    DragAction.copy
+                }
+            }
+        }
+
+        if root.fields.length > 0: Rectangle {
+            accessible-role: groupbox;
+            accessible-label: root.fields-label;
+            FlexboxLayout {
+                spacing: 6px;
+                for field in root.fields: FieldPill {
+                    text: field.label;
+                    code: field.code;
+                    enabled: root.enabled;
+                    clicked => {
+                        root.insert(field.code);
+                    }
+                }
+            }
+        }
+    }
+}

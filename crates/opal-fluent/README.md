@@ -2,7 +2,7 @@
 
 Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by Opal
 and other apps: theme tokens, icons, info bars, dialogs and flyouts,
-number, slider, tags, radio buttons, a progress bar, font, weight and colour fields, a data table, the ribbon, a
+number, slider, tags, radio buttons, a progress bar, an editable combo box, a text box with field pills, font, weight and colour fields, a data table, the ribbon, a
 gallery picker with its own flyout, menus written once as lists and drawn as Windows 11's or by Slint, and more. None of them holds words, icons or colours of an app's own.
 
 ## Using it
@@ -28,16 +28,38 @@ generates them, and fill them in each window with your own words:
 
 ```slint
 export { HelpTips, InfoBarText, TagTools } from "@opal-fluent/widgets.slint";
-export { FontTools } from "@opal-fluent/font-picker.slint";
+export { ComboTools } from "@opal-fluent/combo-box.slint";
+export { FieldTextTools, InsertField } from "@opal-fluent/field-text-box.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
 export { MenuChoice, Menus } from "@opal-fluent/menus.slint";
 ```
 
 ```rust
-use generated::{ColourTools, FontTools, GalleryItem, GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools};
+use generated::{ColourTools, ComboTools, FieldTextTools, GalleryItem, GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools};
 opal_fluent::install!(window, texts);
 ```
+
+## Text with field pills
+
+`FieldTextBox` is a text box (several lines, or one with `single-line`)
+with a pill under it for each field the text can hold. A pill puts its
+field's code in at the cursor, in place of any selection, as if typed (so
+Undo takes it out), or where it's dragged to. The pills' words and codes
+come in as `fields`.
+
+```slint
+import { FieldTextBox } from "@opal-fluent/field-text-box.slint";
+FieldTextBox {
+    text <=> letter;
+    label: "Letter";
+    fields-label: "Fields";
+    fields: [{ label: "Name", code: "{name}" }, { label: "Date", code: "{date}" }];
+}
+```
+
+A drag from a pill carries an `opal_fluent::fields::FieldDrag`, for an
+app that draws its own drag ghost.
 
 ## Menus
 

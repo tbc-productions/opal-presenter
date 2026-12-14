@@ -44,6 +44,7 @@ export { EditorAuthor, EditorBook, EditorIssue, EditorModel, EditorTab, KeyRow, 
 import { Amount, BackgroundControls, VideoNote, ChangeMarks, GroupTitle, Row, Segmented, ThemeEditorModel, ThemeStop, ThemeTab, ThemeText, TypographyControls } from "theme-editor.slint";
 
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 // A label above a field.
 component Label inherits Text {
     color: FluentTheme.text-muted;
@@ -1255,13 +1256,14 @@ component DetailsLeft inherits VerticalLayout {
         title: EditorModel.organise-label;
         CardRow {
             label: EditorModel.folder-label;
-            ComboBox {
-                model: EditorModel.folders;
+            EditableComboBox {
+                items: EditorModel.folders;
                 current-index: EditorModel.folder-index;
                 enabled: !EditorModel.read-only;
-                accessible-label: EditorModel.folder-label;
-                selected(value) => {
-                    EditorModel.folder-chosen(self.current-index);
+                label: EditorModel.folder-label;
+                chosen(index, name) => {
+                    EditorModel.folder-index = index;
+                    EditorModel.folder-chosen(index);
                 }
             }
         }

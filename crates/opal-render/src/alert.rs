@@ -40,8 +40,11 @@ pub struct AlertLook {
     pub place: AlertPlace,
     /// The words' colour, `#RRGGBB`.
     pub text: String,
-    /// The band's colour, `#RRGGBB` or `#RRGGBBAA`.
+    /// The band's colour, `#RRGGBB` (or `#RRGGBBAA`, its alpha multiplied
+    /// by `band_opacity`).
     pub band: String,
+    /// How opaque the band is, from 0 to 1.
+    pub band_opacity: f32,
     /// The font family; `None` for Opal's own.
     pub font: Option<String>,
     /// How tall the words are, as a fraction of the output's height.
@@ -49,12 +52,14 @@ pub struct AlertLook {
 }
 
 impl Default for AlertLook {
-    /// White words on a dark band along the bottom.
+    /// White words on a dark band, a little see-through, along the
+    /// bottom.
     fn default() -> Self {
         Self {
             place: AlertPlace::Bottom,
             text: "#FFFFFF".into(),
-            band: "#101418E6".into(),
+            band: "#101418".into(),
+            band_opacity: 0.9,
             font: None,
             size: 0.06,
         }
@@ -246,7 +251,7 @@ fn band_slide(look: &AlertLook, band: [f32; 4], words: Option<&str>, with_band: 
     let mut shape = ModelLayer::new("band", LayerType::Shape);
     shape.props.frame = Some(frame(band[0], band[2]));
     shape.props.shape = Some(ShapeKind::Rectangle);
-    shape.props.fill = Some(Paint::Colour(look.band.clone()));
+    shape.props.fill = Some(Paint::Colour(band_colour(look)));
     let mut layers = if with_band { vec![shape] } else { Vec::new() };
     if let Some(text) = words {
         let inset = (band[2] - band[0]) * 0.04;
@@ -284,6 +289,16 @@ fn band_slide(look: &AlertLook, band: [f32; 4], words: Option<&str>, with_band: 
         )),
         ..Slide::default()
     }
+}
+
+/// The band's colour as `#RRGGBBAA`, with its opacity applied; an
+/// unreadable colour is drawn as the default dark band.
+fn band_colour(look: &AlertLook) -> String {
+    let [r, g, b, a] = Rgba::parse_hex(&look.band)
+        .unwrap_or(Rgba([0x10, 0x14, 0x18, 255]))
+        .with_alpha(look.band_opacity)
+        .0;
+    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
 }
 
 /// Scrolling words: one line, centred in a texture as tall as the band,
@@ -353,6 +368,20 @@ mod tests {
                 .left(Duration::from_secs(25), 1000.0, 500.0)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn the_band_takes_its_opacity() {
+        let look = |band: &str, band_opacity: f32| AlertLook {
+            band: band.into(),
+            band_opacity,
+            ..AlertLook::default()
+        };
+        assert_eq!(band_colour(&AlertLook::default()), "#101418E6");
+        assert_eq!(band_colour(&look("#C00000", 1.0)), "#C00000FF");
+        assert_eq!(band_colour(&look("#C00000", 0.0)), "#C0000000");
+        // An alpha already in the colour is multiplied.
+        assert_eq!(band_colour(&look("#C0000080", 0.5)), "#C0000040");
     }
 
     #[test]

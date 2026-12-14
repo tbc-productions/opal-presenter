@@ -143,6 +143,8 @@ command-library-rescan = Check library for changes
     .description = Find changes made to the library folder outside Opal.
 command-library-list = Libraries
     .description = List known libraries.
+command-library-stats = Library size
+    .description = Count a library’s items and how much room it takes.
 command-library-forget = Remove from list
     .description = Remove a library from the list without deleting it.
 command-library-rename = Rename library
@@ -268,6 +270,23 @@ command-commands-list = List commands
     .description = List every command and its shortcuts.
 command-output-screenshot = Screenshot output
     .description = Capture what an output is showing.
+
+## MCP tools, one per area, shown by assistants
+
+mcp-tool-live = Live
+mcp-tool-preview = Preview
+mcp-tool-output = Outputs
+mcp-tool-service = Service
+mcp-tool-library = Library
+mcp-tool-loop = Loops
+mcp-tool-editor = Editor
+mcp-tool-theme = Themes
+mcp-tool-bible = Bibles
+mcp-tool-layout = Layout
+mcp-tool-settings = Settings
+mcp-tool-plugin = Plugins
+mcp-tool-app = App
+mcp-tool-plugin-command = Plugin commands
 
 ## Blank modes
 

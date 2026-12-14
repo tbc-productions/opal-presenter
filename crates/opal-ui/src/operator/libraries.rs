@@ -4,11 +4,14 @@
 //! files stay. There is always one library, so the last can't be removed;
 //! removing the open one opens another first.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 use opal_api::{
-    ApiError, Event, ForgetLibrary, GetSettings, ListLibraries, MoveLibrary, OpenLibrary,
-    SetContributorName, SetLibraryHistory,
+    ApiError, Event, ForgetLibrary, GetLibraryStats, GetSettings, LibraryStats, ListLibraries,
+    MoveLibrary, OpenLibrary, SetContributorName, SetLibraryHistory,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::library::folders::Asking;
 use super::{Operator, spawn};
@@ -17,6 +20,20 @@ use crate::{LibrariesModel, LibraryEntry, TableColumn, TableRow, pickers};
 /// How many characters of a folder show before it is shortened in the
 /// middle (its tooltip has all of it).
 const FOLDER_CHARS: usize = 44;
+
+/// The table's columns after Name, in order.
+const ITEMS: usize = 1;
+const SIZE: usize = 2;
+const FOLDER: usize = 3;
+
+thread_local! {
+    /// Each library's last counted items and size, by folder, so a refresh
+    /// shows them at once while they are counted again.
+    static STATS: RefCell<HashMap<String, LibraryStats>> = RefCell::new(HashMap::new());
+    /// Which listing is showing: answers counted for an earlier one are
+    /// remembered but not shown.
+    static LISTING: Cell<u64> = const { Cell::new(0) };
+}
 
 impl Operator {
     /// Puts the words on Settings › Libraries.
@@ -43,6 +60,7 @@ impl Operator {
         model.set_import_text(t("settings-library-import"));
         model.set_rescan_text(t("menu-rescan"));
         model.set_contributor_label(t("settings-library-your-name"));
+        model.set_computer_heading(t("settings-library-all"));
         model.set_contributor_help(t("settings-library-your-name-help"));
         model.set_shared_text(t("settings-library-shared"));
         model.set_shared_help(t("settings-library-shared-help"));
@@ -52,7 +70,19 @@ impl Operator {
         model.set_columns(ModelRc::new(VecModel::from(vec![
             TableColumn {
                 title: t("settings-library-name"),
-                width: 220.0,
+                width: 200.0,
+                ..TableColumn::default()
+            },
+            TableColumn {
+                title: t("settings-library-items"),
+                width: 80.0,
+                right: true,
+                ..TableColumn::default()
+            },
+            TableColumn {
+                title: t("settings-library-size"),
+                width: 80.0,
+                right: true,
                 ..TableColumn::default()
             },
             TableColumn {
@@ -194,6 +224,8 @@ impl Operator {
                         } else {
                             entry.name.clone()
                         },
+                        SharedString::new(),
+                        SharedString::new(),
                         entry.folder.clone(),
                     ])),
                     marked: entry.open,
@@ -231,10 +263,77 @@ impl Operator {
                 .window
                 .global::<crate::MainMenu<'_>>()
                 .set_libraries(ModelRc::new(VecModel::from(names)));
-            model.set_libraries(ModelRc::new(VecModel::from(rows)));
+            model.set_libraries(ModelRc::new(VecModel::from(rows.clone())));
             model.set_rows(ModelRc::new(VecModel::from(table)));
             model.set_selected(i32::try_from(selected).unwrap_or(0));
+            operator.count_libraries(&rows);
         });
+    }
+
+    /// Items and size take a walk through each folder: the last known
+    /// show at once, and each is counted again in the background. A library
+    /// that can't be reached shows neither.
+    fn count_libraries(&self, rows: &[LibraryEntry]) {
+        let listing = LISTING.with(|listing| {
+            listing.set(listing.get() + 1);
+            listing.get()
+        });
+        let known = STATS.with_borrow(Clone::clone);
+        for entry in rows.iter().filter(|entry| !entry.missing) {
+            let path = entry.path.to_string();
+            if let Some(stats) = known.get(&path) {
+                self.show_library_stats(&path, Some(*stats));
+            }
+            let operator = self.rc();
+            spawn(async move {
+                let stats = operator
+                    .core
+                    .ask(GetLibraryStats { path: path.clone() })
+                    .await
+                    .ok();
+                STATS.with_borrow_mut(|known| match stats {
+                    Some(stats) => known.insert(path.clone(), stats),
+                    None => known.remove(&path),
+                });
+                if LISTING.with(Cell::get) == listing {
+                    operator.show_library_stats(&path, stats);
+                }
+            });
+        }
+    }
+
+    /// Fills in the items and size of the library at `path`, in whichever
+    /// row it is now; blank when they couldn't be counted.
+    fn show_library_stats(&self, path: &str, stats: Option<LibraryStats>) {
+        let model = self.window.global::<LibrariesModel<'_>>();
+        let Some(row) = model
+            .get_libraries()
+            .iter()
+            .position(|entry| entry.path == path)
+        else {
+            return;
+        };
+        let rows = model.get_rows();
+        let Some(mut table_row) = rows.row_data(row) else {
+            return;
+        };
+        let mut cells: Vec<SharedString> = table_row.cells.iter().collect();
+        if cells.len() <= FOLDER {
+            return;
+        }
+        let (items, size) = stats.map_or_default(|stats| {
+            (
+                super::library::grouped(u64::from(stats.items)),
+                super::compare_libraries::size_text(&self.text, stats.bytes),
+            )
+        });
+        if cells[ITEMS] == items.as_str() && cells[SIZE] == size.as_str() {
+            return;
+        }
+        cells[ITEMS] = items.into();
+        cells[SIZE] = size.into();
+        table_row.cells = ModelRc::new(VecModel::from(cells));
+        rows.set_row_data(row, table_row);
     }
 
     /// Follows the list changing, and a move's progress.

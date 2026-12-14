@@ -775,6 +775,40 @@ async fn an_alert_hides_by_itself() {
 }
 
 #[tokio::test]
+async fn alert_styles_that_cant_be_used_are_refused() {
+    use opal_api::SetAlertStyle;
+
+    let core = CoreBuilder::new().spawn();
+    // Colours and opacities that can't be used are refused.
+    let unchanged = || SetAlertStyle {
+        position: None,
+        text_colour: None,
+        background: None,
+        background_opacity: None,
+        font: None,
+        size: None,
+        scroll: None,
+        repeat: None,
+        seconds: None,
+    };
+    for wrong in [
+        SetAlertStyle {
+            text_colour: Some("red".into()),
+            ..unchanged()
+        },
+        SetAlertStyle {
+            background_opacity: Some(120.0),
+            ..unchanged()
+        },
+    ] {
+        assert!(matches!(
+            core.dispatch(wrong).await,
+            Err(ApiError::InvalidArguments { .. })
+        ));
+    }
+}
+
+#[tokio::test]
 async fn saved_alerts_show_with_their_placeholder_filled_in() {
     use opal_api::{
         AlertPosition, DeleteAlert, GetSettings, HideAlert, ListAlerts, SaveAlert, SetAlertStyle,
@@ -826,6 +860,7 @@ async fn saved_alerts_show_with_their_placeholder_filled_in() {
         position: Some(AlertPosition::Top),
         text_colour: None,
         background: Some("#660000".into()),
+        background_opacity: Some(50.0),
         font: None,
         size: None,
         scroll: Some(true),
@@ -834,26 +869,13 @@ async fn saved_alerts_show_with_their_placeholder_filled_in() {
     })
     .await
     .unwrap();
-    assert!(matches!(
-        core.dispatch(SetAlertStyle {
-            position: None,
-            text_colour: Some("red".into()),
-            background: None,
-            font: None,
-            size: None,
-            scroll: None,
-            repeat: None,
-            seconds: None,
-        })
-        .await,
-        Err(ApiError::InvalidArguments { .. })
-    ));
     core.dispatch(show(Some("42"))).await.unwrap();
     let live = core.ask(GetLiveState {}).await.unwrap();
     assert_eq!(live.alert.as_deref(), Some("Parents of 42 to the crèche"));
     let shown = live.alert_shown.unwrap();
     assert_eq!(shown.style.position, AlertPosition::Top);
     assert_eq!(shown.style.background, "#660000");
+    assert!((shown.style.background_opacity - 50.0).abs() < f64::EPSILON);
     assert_eq!(shown.passes, 2);
     assert!(shown.pass_seconds.is_some());
 

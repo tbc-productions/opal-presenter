@@ -12,6 +12,7 @@ import { Icons } from "icons.slint";
 import { EditorModel } from "editor-model.slint";
 
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 // A language the song is translated into.
 export struct LanguagePill {
     name: string,
@@ -365,7 +366,7 @@ component LanguagePicker inherits VerticalLayout {
                 }
                 accepted => {
                     if self.text != "" {
-                        TranslationModel.custom-added(self.text, spell.current-index);
+                        TranslationModel.custom-added(self.text, spell.chosen-index);
                     }
                 }
             }
@@ -380,10 +381,15 @@ component LanguagePicker inherits VerticalLayout {
                 accessible-role: none;
             }
 
-            spell := ComboBox {
-                model: TranslationModel.spell-choices;
-                current-index: 0;
-                accessible-label: TranslationModel.custom-spell-label;
+            spell := EditableComboBox {
+                // The one chosen; the first (none) to start with.
+                property <int> chosen-index: 0;
+                items: TranslationModel.spell-choices;
+                current-index: self.chosen-index;
+                label: TranslationModel.custom-spell-label;
+                chosen(index, name) => {
+                    self.chosen-index = index;
+                }
             }
         }
 
@@ -402,7 +408,7 @@ component LanguagePicker inherits VerticalLayout {
                 primary: true;
                 enabled: name.text != "";
                 clicked => {
-                    TranslationModel.custom-added(name.text, spell.current-index);
+                    TranslationModel.custom-added(name.text, spell.chosen-index);
                 }
             }
         }

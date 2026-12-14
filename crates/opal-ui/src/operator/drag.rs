@@ -143,11 +143,14 @@ impl Operator {
             let weak = self.this.clone();
             model.on_describe(move |data| {
                 opal_crash::guard(|| {
-                    // A footer field's pill (Settings › Songs): its words, with
-                    // no icon, and nowhere to go but its template.
-                    if let Some(title) = super::settings::footer_field_label(&data) {
+                    // A field text box's pill (Settings' templates): its
+                    // words, with no icon, and nowhere to go but a text.
+                    if let Some(field) = data.user_data().and_then(|any| {
+                        any.downcast_ref::<opal_fluent::fields::FieldDrag>()
+                            .cloned()
+                    }) {
                         return DragInfo {
-                            title: title.into(),
+                            title: field.label.into(),
                             kind: -1,
                             from: -1,
                             to: -1,

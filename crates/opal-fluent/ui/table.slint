@@ -64,7 +64,13 @@ export component DataTable inherits Rectangle {
     in property <string> empty-text;
     // What the table is, for screen readers.
     in property <string> label;
+    // When set, each row ends with a More (…) button, named this for
+    // screen readers, which opens a menu for its row.
+    in property <string> row-menu-label;
     callback row-chosen(row: int);
+    // A row's More button: open its menu at `x`, `y` (the button's lower
+    // left corner, in the table).
+    callback row-menu(row: int, x: length, y: length);
     // Return, or a double-click on a row that has no lines to open.
     callback row-activated(row: int);
     callback row-toggled(row: int, open: bool);
@@ -200,6 +206,9 @@ export component DataTable inherits Rectangle {
                             }
                         }
                     }
+                }
+                if root.row-menu-label != "": Rectangle {
+                    width: 32px;
                 }
             }
 
@@ -365,6 +374,35 @@ export component DataTable inherits Rectangle {
                                     border-radius: 1px;
                                     background: FluentTheme.accent;
                                     visible: field.has-focus;
+                                }
+                            }
+                        }
+
+                        if root.row-menu-label != "": Rectangle {
+                            width: 32px;
+                            more := Rectangle {
+                                width: 28px;
+                                height: 24px;
+                                border-radius: FluentTheme.control-radius;
+                                background: more-touch.pressed ? FluentTheme.pressed : more-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: root.row-menu-label + (row.cells.length > 0 ? ", " + row.cells[0] : "");
+                                accessible-action-default => {
+                                    root.choose(r);
+                                    root.row-menu(r, self.absolute-position.x - root.absolute-position.x, self.absolute-position.y - root.absolute-position.y + self.height);
+                                }
+                                Image {
+                                    source: FluentIcons.more;
+                                    colorize: FluentTheme.text-muted;
+                                    width: 16px;
+                                    height: 16px;
+                                }
+
+                                more-touch := TouchArea {
+                                    clicked => {
+                                        root.choose(r);
+                                        root.row-menu(r, more.absolute-position.x - root.absolute-position.x, more.absolute-position.y - root.absolute-position.y + more.height);
+                                    }
                                 }
                             }
                         }
