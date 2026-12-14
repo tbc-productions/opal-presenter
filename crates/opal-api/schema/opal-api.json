@@ -1175,6 +1175,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "headings": {
+            "default": false,
+            "description": "Whether it has section headings.",
+            "type": "boolean"
+          },
           "language": {
             "description": "Its language, or null.",
             "type": [
@@ -1186,6 +1191,16 @@
             "description": "The translation's name as the files give it, or empty. When they\ngive only a code naming a well-known translation, such as\n\"ENGLISHNLT\", that translation's name (\"New Living Translation\").",
             "type": "string"
           },
+          "notes": {
+            "default": false,
+            "description": "Whether it has footnotes.",
+            "type": "boolean"
+          },
+          "paragraphs": {
+            "default": false,
+            "description": "Whether it marks where paragraphs and lines of poetry start.",
+            "type": "boolean"
+          },
           "unrecognised_books": {
             "default": [],
             "description": "The names of books the files have that Opal could not place among\nthe 66 (such as books of the deuterocanon); they are kept under\nthese names. Empty when every book was placed.",
@@ -1193,6 +1208,11 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "words_of_jesus": {
+            "default": false,
+            "description": "Whether it marks the words of Jesus.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1201,7 +1221,11 @@
           "language",
           "attribution",
           "books",
-          "unrecognised_books"
+          "unrecognised_books",
+          "paragraphs",
+          "words_of_jesus",
+          "headings",
+          "notes"
         ],
         "title": "BibleFileInfo",
         "type": "object"

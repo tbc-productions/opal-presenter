@@ -69,6 +69,7 @@ bible-name-unplaced = Unrecognised books keep the file’s names: { $names }.
 bible-name-name = Name
 bible-name-abbreviation = Abbreviation
 bible-name-abbreviation-hint = Shown with each reference.
+bible-name-language = Language
 bible-name-licence = Only add Bibles your church is licensed to use.
 bible-name-add = Add
 bible-name-cancel = Cancel

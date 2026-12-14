@@ -4505,6 +4505,10 @@ fn inspect_bible_files(paths: &[String]) -> Result<opal_api::BibleFileInfo, ApiE
         attribution: bible.info.attribution.clone(),
         books: u32::try_from(bible.books.len()).unwrap_or(u32::MAX),
         unrecognised_books: opal_bible::import::unrecognised_books(bible),
+        paragraphs: bible.has_paragraphs(),
+        words_of_jesus: bible.has_words_of_jesus(),
+        headings: bible.has_headings(),
+        notes: bible.has_notes(),
     })
 }
 

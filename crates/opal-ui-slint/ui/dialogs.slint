@@ -2405,6 +2405,14 @@ export global BibleNameModel {
     in property <string> abbreviation-label;
     in-out property <string> abbreviation;
     in property <string> abbreviation-hint;
+    // Its language, which must be chosen: none chosen at -1.
+    in property <string> language-label;
+    in property <[string]> languages;
+    in-out property <int> language-index: -1;
+    // What the files mark (paragraphs, the words of Jesus, headings and
+    // footnotes), each with Yes or No.
+    in property <[string]> mark-names;
+    in property <[string]> mark-values;
     in property <string> licence-text;
     in property <string> add-text;
     in property <string> cancel-text;
@@ -2413,10 +2421,12 @@ export global BibleNameModel {
 }
 
 export component BibleNameDialog inherits DialogFrame {
+    // The name and the language are needed.
+    property <bool> ready: BibleNameModel.name != "" && BibleNameModel.language-index >= 0;
     label: BibleNameModel.heading;
     max-card-width: 460px;
     fit: true;
-    return-accepts: BibleNameModel.name != "";
+    return-accepts: root.ready;
     dismissed => {
         BibleNameModel.cancelled();
     }
@@ -2446,7 +2456,7 @@ export component BibleNameDialog inherits DialogFrame {
                     self.select-all();
                 }
                 accepted => {
-                    if BibleNameModel.name != "" {
+                    if root.ready {
                         BibleNameModel.accepted();
                     }
                 }
@@ -2477,10 +2487,51 @@ export component BibleNameDialog inherits DialogFrame {
                     text <=> BibleNameModel.abbreviation;
                     accessible-label: BibleNameModel.abbreviation-label;
                     accepted => {
-                        if BibleNameModel.name != "" {
+                        if root.ready {
                             BibleNameModel.accepted();
                         }
                     }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: BibleNameModel.language-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+            }
+
+            ComboBox {
+                model: BibleNameModel.languages;
+                current-index <=> BibleNameModel.language-index;
+                accessible-label: BibleNameModel.language-label;
+            }
+        }
+
+        // What the files mark, as Manage Bibles lists it.
+        GridLayout {
+            spacing-horizontal: 12px;
+            spacing-vertical: 4px;
+            for mark[index] in BibleNameModel.mark-names: HorizontalLayout {
+                row: index / 2;
+                col: Math.mod(index, 2);
+                spacing: 8px;
+                Text {
+                    text: mark;
+                    color: FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                }
+
+                Text {
+                    text: BibleNameModel.mark-values[index];
+                    color: FluentTheme.text;
+                    font-size: TypeScale.body;
                 }
 
                 Rectangle {
@@ -2508,7 +2559,7 @@ export component BibleNameDialog inherits DialogFrame {
         DialogButton {
             text: BibleNameModel.add-text;
             primary: true;
-            enabled: BibleNameModel.name != "";
+            enabled: root.ready;
             clicked => {
                 BibleNameModel.accepted();
             }
@@ -2802,9 +2853,10 @@ component PrintCard inherits Rectangle {
 
 // Print service: the page as it will print, on a well with zoom buttons,
 // and the paper, colour and page arrows under it; beside it, a card for
-// what each item shows and a card for the page. Then Save PDF…, Cancel
-// and Print…. Where the pages can't be drawn, only the cards show, with
-// the paper and colour in the page's card.
+// what each item shows and a card for the page, scrolling when the window
+// is short. Then Save PDF…, Cancel and Print…, always in view. Where the
+// pages can't be drawn, only the cards show, with the paper and colour in
+// the page's card.
 export component PrintDialog inherits DialogFrame {
     label: PrintModel.heading;
     max-card-width: PrintModel.unavailable ? 400px : 880px;
@@ -2883,7 +2935,10 @@ export component PrintDialog inherits DialogFrame {
                     property <length> page-height: self.fit-height * PrintModel.zoom;
                     property <length> page-width: self.page-height / self.ratio;
                     min-width: 340px;
-                    min-height: 460px;
+                    // Small enough that on a short window the buttons
+                    // stay in view; the page shrinks with the well.
+                    min-height: 200px;
+                    preferred-height: 460px;
                     vertical-stretch: 1;
                     background: FluentTheme.gap;
                     border-radius: FluentTheme.radius;
@@ -3026,118 +3081,128 @@ export component PrintDialog inherits DialogFrame {
                 }
             }
 
-            VerticalLayout {
-                spacing: 12px;
-                min-width: 300px;
-                max-width: PrintModel.unavailable ? 100000px : 320px;
+            // The cards scroll when the window is too short for them, so
+            // the buttons under them stay in view.
+            options := ScrollView {
+                min-width: 300px + FluentTheme.scroll-gutter;
+                max-width: PrintModel.unavailable ? 100000px : 320px + FluentTheme.scroll-gutter;
+                min-height: 120px;
+                preferred-height: cards.preferred-height;
                 horizontal-stretch: PrintModel.unavailable ? 1 : 0;
-                alignment: start;
+                vertical-stretch: 1;
 
-                // What each item shows: its times, its text, its look.
-                PrintCard {
-                    heading: PrintModel.items-text;
-                    VerticalLayout {
-                        PrintChoice {
-                            text: PrintModel.start-times-text;
-                            checked <=> PrintModel.start-times;
-                            enabled: PrintModel.has-times;
-                        }
+                cards := VerticalLayout {
+                    width: options.visible-width;
+                    padding-right: FluentTheme.scroll-gutter;
+                    spacing: 12px;
+                    alignment: start;
 
-                        PrintChoice {
-                            text: PrintModel.lengths-text;
-                            checked <=> PrintModel.lengths;
-                            enabled: PrintModel.has-times;
-                        }
-                    }
-
-                    VerticalLayout {
-                        PrintChoice {
-                            text: PrintModel.words-text;
-                            checked <=> PrintModel.words;
-                        }
-
-                        // Under the words, which it names.
-                        HorizontalLayout {
-                            padding-left: 28px;
+                    // What each item shows: its times, its text, its look.
+                    PrintCard {
+                        heading: PrintModel.items-text;
+                        VerticalLayout {
                             PrintChoice {
-                                text: PrintModel.sections-text;
-                                checked <=> PrintModel.sections;
-                                enabled: PrintModel.words;
+                                text: PrintModel.start-times-text;
+                                checked <=> PrintModel.start-times;
+                                enabled: PrintModel.has-times;
+                            }
+
+                            PrintChoice {
+                                text: PrintModel.lengths-text;
+                                checked <=> PrintModel.lengths;
+                                enabled: PrintModel.has-times;
                             }
                         }
 
-                        PrintChoice {
-                            text: PrintModel.notes-text;
-                            checked <=> PrintModel.notes;
-                        }
-                    }
-
-                    VerticalLayout {
-                        PrintChoice {
-                            text: PrintModel.icons-text;
-                            checked <=> PrintModel.icons;
-                        }
-
-                        PrintChoice {
-                            text: PrintModel.thumbnails-text;
-                            checked <=> PrintModel.thumbnails;
-                        }
-                    }
-                }
-
-                // Each page: with no preview, the paper and colour too.
-                PrintCard {
-                    heading: PrintModel.page-text;
-                    if PrintModel.unavailable: GridLayout {
-                        spacing-horizontal: 12px;
-                        spacing-vertical: 8px;
-                        Row {
-                            Text {
-                                text: PrintModel.paper-label;
-                                color: FluentTheme.text-muted;
-                                font-size: TypeScale.body;
-                                vertical-alignment: center;
+                        VerticalLayout {
+                            PrintChoice {
+                                text: PrintModel.words-text;
+                                checked <=> PrintModel.words;
                             }
 
-                            PrintSelect {
-                                horizontal-stretch: 1;
-                                model: PrintModel.papers;
-                                current-index <=> PrintModel.paper-index;
-                                accessible-label: PrintModel.paper-label;
+                            // Under the words, which it names.
+                            HorizontalLayout {
+                                padding-left: 28px;
+                                PrintChoice {
+                                    text: PrintModel.sections-text;
+                                    checked <=> PrintModel.sections;
+                                    enabled: PrintModel.words;
+                                }
+                            }
+
+                            PrintChoice {
+                                text: PrintModel.notes-text;
+                                checked <=> PrintModel.notes;
                             }
                         }
 
-                        Row {
-                            Text {
-                                text: PrintModel.colour-label;
-                                color: FluentTheme.text-muted;
-                                font-size: TypeScale.body;
-                                vertical-alignment: center;
+                        VerticalLayout {
+                            PrintChoice {
+                                text: PrintModel.icons-text;
+                                checked <=> PrintModel.icons;
                             }
 
-                            PrintSelect {
-                                horizontal-stretch: 1;
-                                model: PrintModel.colours;
-                                current-index <=> PrintModel.colour-index;
-                                accessible-label: PrintModel.colour-label;
+                            PrintChoice {
+                                text: PrintModel.thumbnails-text;
+                                checked <=> PrintModel.thumbnails;
                             }
                         }
                     }
 
-                    VerticalLayout {
-                        PrintChoice {
-                            text: PrintModel.header-text;
-                            checked <=> PrintModel.header;
+                    // Each page: with no preview, the paper and colour too.
+                    PrintCard {
+                        heading: PrintModel.page-text;
+                        if PrintModel.unavailable: GridLayout {
+                            spacing-horizontal: 12px;
+                            spacing-vertical: 8px;
+                            Row {
+                                Text {
+                                    text: PrintModel.paper-label;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                }
+
+                                PrintSelect {
+                                    horizontal-stretch: 1;
+                                    model: PrintModel.papers;
+                                    current-index <=> PrintModel.paper-index;
+                                    accessible-label: PrintModel.paper-label;
+                                }
+                            }
+
+                            Row {
+                                Text {
+                                    text: PrintModel.colour-label;
+                                    color: FluentTheme.text-muted;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                }
+
+                                PrintSelect {
+                                    horizontal-stretch: 1;
+                                    model: PrintModel.colours;
+                                    current-index <=> PrintModel.colour-index;
+                                    accessible-label: PrintModel.colour-label;
+                                }
+                            }
                         }
 
-                        PrintChoice {
-                            text: PrintModel.page-numbers-text;
-                            checked <=> PrintModel.page-numbers;
-                        }
+                        VerticalLayout {
+                            PrintChoice {
+                                text: PrintModel.header-text;
+                                checked <=> PrintModel.header;
+                            }
 
-                        PrintChoice {
-                            text: PrintModel.dividers-text;
-                            checked <=> PrintModel.dividers;
+                            PrintChoice {
+                                text: PrintModel.page-numbers-text;
+                                checked <=> PrintModel.page-numbers;
+                            }
+
+                            PrintChoice {
+                                text: PrintModel.dividers-text;
+                                checked <=> PrintModel.dividers;
+                            }
                         }
                     }
                 }

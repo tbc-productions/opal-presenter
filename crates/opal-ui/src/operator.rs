@@ -219,6 +219,8 @@ pub struct Operator {
     shortcuts_view: RefCell<keys::ShortcutsView>,
     /// The Bible files waiting to be named and imported.
     bible_naming: RefCell<Vec<String>>,
+    /// The language tags offered for it, in the dialog's order.
+    bible_naming_languages: RefCell<Vec<String>>,
     /// The MCP tokens the remote access dialog shows.
     access_tokens: RefCell<Vec<opal_api::McpToken>>,
     screen_timer: slint::Timer,
@@ -382,6 +384,7 @@ impl Operator {
             get_bible: RefCell::new(getbible::GetBibleView::default()),
             themes: RefCell::default(),
             bible_naming: RefCell::new(Vec::new()),
+            bible_naming_languages: RefCell::new(Vec::new()),
             settings: RefCell::new(settings::SettingsView::default()),
             media_picker: RefCell::default(),
             thumbs: RefCell::default(),

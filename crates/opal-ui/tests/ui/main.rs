@@ -22,6 +22,7 @@ mod footer_template;
 mod help_tips;
 mod item_details;
 mod logo;
+mod print_dialog;
 mod slide_keys;
 mod slide_properties;
 mod slider_fields;
@@ -62,6 +63,7 @@ const TESTS: &[Test] = &[
     test!(help_tips::help_tips_open_close_and_describe),
     test!(item_details::a_web_page_opens_in_the_details_dialog),
     test!(logo::the_logo_chosen_in_settings_is_kept),
+    test!(print_dialog::the_print_buttons_stay_in_view_on_a_short_window),
     test!(slide_keys::the_slide_keys_move_the_panel_clicked),
     test!(slide_properties::slide_properties_change_the_slide_its_section_and_reset),
     test!(

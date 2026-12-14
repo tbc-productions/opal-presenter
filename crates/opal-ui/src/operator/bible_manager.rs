@@ -44,6 +44,22 @@ impl BiblesView {
     }
 }
 
+/// Whether `bible` is one of Opal's own, by name (as the core tells
+/// them apart when it installs them).
+fn is_bundled(bible: &BibleSummary) -> bool {
+    opal_bible::bundled::LISTED
+        .iter()
+        .any(|(_, _, name)| *name == bible.name)
+}
+
+/// Whether Install Bibles has anything to add: one of Opal's own Bibles
+/// isn't among `shown`.
+fn can_install(shown: &[&BibleSummary]) -> bool {
+    opal_bible::bundled::LISTED
+        .iter()
+        .any(|(_, _, name)| !shown.iter().any(|bible| bible.name == *name))
+}
+
 /// The table's rows: name, abbreviation, language, paragraphs, the words
 /// of Jesus, headings, footnotes and whether it's the default (marked, with
 /// a badge).
@@ -102,15 +118,7 @@ impl Operator {
             column(t("bibles-column-notes"), 88.0, false, 1),
             column(t("bibles-column-default"), 80.0, false, 1),
         ])));
-        let menu: Vec<MenuFlyoutItem> = ADD_MENU
-            .iter()
-            .map(|id| MenuFlyoutItem {
-                text: t(id),
-                enabled: true,
-                ..MenuFlyoutItem::default()
-            })
-            .collect();
-        model.set_add_menu(ModelRc::new(VecModel::from(menu)));
+        self.show_add_menu(true);
         self.window
             .global::<BibleModel<'_>>()
             .set_manage_text(t("bibles-manage"));
@@ -249,10 +257,28 @@ impl Operator {
         let at = chosen
             .and_then(|id| shown.iter().position(|b| b.id == id))
             .or((!shown.is_empty()).then_some(0));
+        let install = can_install(&shown);
         drop(view);
+        self.show_add_menu(install);
         model.set_rows(ModelRc::new(VecModel::from(table)));
         model.set_selected(at.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
         self.show_bibles_choice();
+    }
+
+    /// The Add menu; Install Bibles is off when the table has all of
+    /// Opal's own Bibles.
+    fn show_add_menu(&self, install: bool) {
+        let menu: Vec<MenuFlyoutItem> = ADD_MENU
+            .iter()
+            .map(|id| MenuFlyoutItem {
+                text: self.text.text(id).into(),
+                enabled: *id != "bibles-add-free" || install,
+                ..MenuFlyoutItem::default()
+            })
+            .collect();
+        self.window
+            .global::<BiblesModel<'_>>()
+            .set_add_menu(ModelRc::new(VecModel::from(menu)));
     }
 
     /// Whether the chosen row is the default already (Set as default is
@@ -275,9 +301,32 @@ impl Operator {
         match index {
             0 => self.open_get_bible(),
             1 => self.bible_import(),
-            2 => self.dispatch(opal_api::AddBundledBibles { bible: None }.into()),
+            2 => self.install_bundled_here(),
             _ => {}
         }
+    }
+
+    /// Install Bibles: Opal's own Bibles come back. One removed in this
+    /// dialog is still in the library until OK, so it stays instead (the
+    /// core would skip it); the rest are added at once.
+    fn install_bundled_here(&self) {
+        let restored = {
+            let mut view = self.bibles_view.borrow_mut();
+            let before = view.removing.len();
+            let bundled: Vec<String> = view
+                .bibles
+                .iter()
+                .filter(|bible| is_bundled(bible))
+                .map(|bible| bible.id.clone())
+                .collect();
+            view.removing.retain(|id| !bundled.contains(id));
+            view.removing.len() != before
+        };
+        if restored {
+            let chosen = self.bibles_at(self.window.global::<BiblesModel<'_>>().get_selected());
+            self.show_bibles(chosen.as_deref());
+        }
+        self.dispatch(opal_api::AddBundledBibles { bible: None }.into());
     }
 
     fn bibles_set_default(&self, row: i32) {
@@ -395,6 +444,20 @@ mod tests {
             headings: false,
             notes: false,
         }
+    }
+
+    #[test]
+    fn install_bibles_has_something_to_add_until_all_of_opals_own_are_there() {
+        let own: Vec<BibleSummary> = opal_bible::bundled::LISTED
+            .iter()
+            .map(|(file, _, name)| bible(file, name, true))
+            .collect();
+        let all: Vec<&BibleSummary> = own.iter().collect();
+        assert!(own.iter().all(is_bundled));
+        assert!(!can_install(&all));
+        assert!(can_install(&all[1..]));
+        assert!(can_install(&[]));
+        assert!(!is_bundled(&bible("mine", "My Bible", false)));
     }
 
     #[test]
