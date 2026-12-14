@@ -16,8 +16,7 @@ Windows and Linux. It is free software under the
   short version or a bilingual one.
 - **Looks right on every screen.** Themes fit any aspect ratio and size, from
   4:3 projectors to ultrawide LED walls, without stretched or cut-off text.
-- **Multiple outputs.** Several audience screens, a stage display for the band, and
-  key or NDI outputs for livestreams.
+- **Multiple outputs.** An audience screen, a stage display for the band, and fill and key outputs for a vision mixer.
 - **Bring your library with you.** Import everything from OpenLP, songs from
   EasyWorship, and songs in OpenLyrics, ChordPro and other formats.
 - **Bibles offline.** Download openly licensed translations or import Bible
