@@ -87,6 +87,8 @@ export component Row inherits HorizontalLayout {
     in property <string> label;
     in property <string> help;
     in property <length> label-width: 170px;
+    // Greys the label, for a row whose field is disabled.
+    in property <bool> enabled: true;
     spacing: 12px;
     VerticalLayout {
         width: root.label-width;
@@ -96,7 +98,7 @@ export component Row inherits HorizontalLayout {
             spacing: 4px;
             Text {
                 text: root.label;
-                color: FluentTheme.text-muted;
+                color: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
                 font-size: TypeScale.body;
                 vertical-alignment: center;
                 overflow: elide;

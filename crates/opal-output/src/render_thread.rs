@@ -66,8 +66,12 @@ pub(crate) struct OutputRenderer {
     pub(crate) name: String,
     pub(crate) gpu: Gpu,
     pub(crate) cache: Arc<SlideCache>,
-    pub(crate) surface: wgpu::Surface<'static>,
+    /// The window's surface; `None` for a windowless output (a stream),
+    /// which draws into `config`'s size and format and hands its frames
+    /// to `stream`.
+    pub(crate) surface: Option<wgpu::Surface<'static>>,
     pub(crate) config: wgpu::SurfaceConfiguration,
+    pub(crate) stream: Option<StreamOut>,
     pub(crate) refresh_hz: f64,
     pub(crate) pending_size: Arc<AtomicU64>,
     pub(crate) stats: Arc<Mutex<FrameStats>>,
@@ -77,6 +81,21 @@ pub(crate) struct OutputRenderer {
     /// until it has a picture can show.
     pub(crate) first_frame: Option<Box<dyn FnOnce() + Send>>,
 }
+
+/// Where a windowless output's frames go, and how often.
+pub(crate) struct StreamOut {
+    pub(crate) sink: crate::types::FrameSink,
+    /// Time between frames.
+    pub(crate) period: Duration,
+    /// Keep the picture's transparency (see [`StreamConfig::alpha`]).
+    ///
+    /// [`StreamConfig::alpha`]: crate::types::StreamConfig::alpha
+    pub(crate) alpha: bool,
+}
+
+/// Frames of a stream being read back at once, at most. Another frame
+/// waits rather than piling more up behind a slow GPU.
+const STREAM_READBACKS: usize = 3;
 
 struct PendingShot {
     readback: Readback,
@@ -112,6 +131,10 @@ struct Thread {
     /// one must be drawn. While it is false and nothing moves, the thread
     /// sleeps instead of drawing the same picture again.
     dirty: bool,
+    /// A stream's frames on their way back from the GPU, oldest first.
+    stream_frames: std::collections::VecDeque<Readback>,
+    /// When a stream's next frame is due.
+    stream_due: Option<Instant>,
 }
 
 /// How long a still output sleeps between looks at its window size, when no
@@ -143,6 +166,8 @@ pub(crate) fn spawn(out: OutputRenderer) -> std::io::Result<std::thread::JoinHan
                 last_present: None,
                 change_since: None,
                 dirty: true,
+                stream_frames: std::collections::VecDeque::new(),
+                stream_due: None,
                 out,
             };
             thread.run();
@@ -156,7 +181,11 @@ impl Thread {
                 break;
             }
             if self.needs_frame() {
-                self.frame();
+                if self.out.stream.is_some() {
+                    self.stream_frame();
+                } else {
+                    self.frame();
+                }
                 continue;
             }
             // Nothing on screen would change: sleep until a command arrives
@@ -184,7 +213,9 @@ impl Thread {
         // does, so keep everyone else out meanwhile. The window itself is
         // dropped later, on the main thread.
         let OutputRenderer { gpu, surface, .. } = self.out;
-        gpu.gate.exclusive(move || drop(surface));
+        if let Some(surface) = surface {
+            gpu.gate.exclusive(move || drop(surface));
+        }
     }
 
     /// Applies queued commands. Returns false when the output should close.
@@ -205,6 +236,10 @@ impl Thread {
     /// something changed, a transition or scrolling alert is moving, video
     /// or a web page is playing, or a screenshot is waiting.
     fn needs_frame(&self) -> bool {
+        // A stream sends at its rate whatever it shows.
+        if self.out.stream.is_some() {
+            return true;
+        }
         if self.dirty || !self.shot_requests.is_empty() || !self.shots_in_flight.is_empty() {
             return true;
         }
@@ -307,6 +342,9 @@ impl Thread {
         if w == 0 || h == 0 || (w == self.out.config.width && h == self.out.config.height) {
             return;
         }
+        let Some(surface) = &self.out.surface else {
+            return;
+        };
         let mut config = self.out.config.clone();
         config.width = w;
         config.height = h;
@@ -314,7 +352,7 @@ impl Thread {
             .out
             .gpu
             .gate
-            .configure(&self.out.surface, &self.out.gpu.device, &config)
+            .configure(surface, &self.out.gpu.device, &config)
             .is_err()
         {
             self.lock_stats().acquire_failures += 1;
@@ -328,17 +366,18 @@ impl Thread {
     /// Gets the next drawable, or `None` if the window is hidden or the
     /// surface needs reconfiguring.
     fn acquire(&mut self) -> Option<wgpu::SurfaceTexture> {
-        match self.out.surface.get_current_texture() {
+        let surface = self.out.surface.as_ref()?;
+        match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture)
             | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => Some(texture),
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 // Skipped this frame; if wgpu refuses, it's tried again on
                 // the next.
-                let _ = self.out.gpu.gate.configure(
-                    &self.out.surface,
-                    &self.out.gpu.device,
-                    &self.out.config,
-                );
+                let _ =
+                    self.out
+                        .gpu
+                        .gate
+                        .configure(surface, &self.out.gpu.device, &self.out.config);
                 self.lock_stats().acquire_failures += 1;
                 None
             }
@@ -347,6 +386,118 @@ impl Thread {
                 self.lock_stats().acquire_failures += 1;
                 None
             }
+        }
+    }
+
+    /// Draws a stream's next frame when it is due, sleeping until then,
+    /// and hands finished frames to its sink.
+    fn stream_frame(&mut self) {
+        let Some(period) = self.out.stream.as_ref().map(|stream| stream.period) else {
+            return;
+        };
+        let now = Instant::now();
+        let due = self.stream_due.unwrap_or(now);
+        if due > now {
+            self.send_stream_frames();
+            // Commands still arrive meanwhile: a short sleep at a time.
+            std::thread::sleep((due - now).min(Duration::from_millis(5)));
+            return;
+        }
+        // Behind by more than a frame (the computer was busy): start the
+        // count again rather than rushing to catch up.
+        self.stream_due = Some(if now > due + period {
+            now + period
+        } else {
+            due + period
+        });
+        self.send_stream_frames();
+        if self.stream_frames.len() >= STREAM_READBACKS {
+            self.lock_stats().acquire_failures += 1;
+            return;
+        }
+        let (width, height) = (self.out.config.width, self.out.config.height);
+        let picture = self.screen.picture(due);
+        let animating = self.screen.is_animating(due) || moves_by_itself(&picture);
+        let elapsed = due
+            .saturating_duration_since(animation_epoch())
+            .as_secs_f32();
+        let video_now = self.video.as_ref().map(|video| video.frames_uploaded());
+        let page_now = self.page.as_ref().map(|page| page.frames_uploaded());
+        let video_fresh = video_now != self.video_seen || page_now != self.page_seen;
+        self.video_seen = video_now;
+        self.page_seen = page_now;
+
+        let target = opal_render::readback::readable_target(&self.out.gpu.device, width, height);
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut targets = Vec::with_capacity(2);
+        targets.push((&view, opal_render::READBACK_FORMAT));
+        if let Some((texture, view)) = &self.preview {
+            targets.push((view, texture.format()));
+        }
+        let mut encoder =
+            self.out
+                .gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("stream frame"),
+                });
+        Self::composite(
+            &mut self.compositor,
+            &self.out,
+            (self.video.as_deref(), self.page.as_deref(), self.key),
+            (&mut encoder, &picture, &targets),
+            (width, height),
+            elapsed,
+        );
+        let readback = Readback::record(&self.out.gpu.device, &mut encoder, &target);
+        let shot = (!self.shot_requests.is_empty())
+            .then(|| Readback::record(&self.out.gpu.device, &mut encoder, &target));
+        let commands = encoder.finish();
+        let gpu = &self.out.gpu;
+        let recorded = Instant::now();
+        gpu.gate.submit(|| {
+            gpu.queue.submit([commands]);
+        });
+        let submitted = Instant::now();
+        if self.preview.is_some() {
+            self.preview_counter.drawn(animating, video_fresh);
+        }
+        readback.map();
+        self.stream_frames.push_back(readback);
+        if let Some(shot) = shot {
+            shot.map();
+            self.shots_in_flight.push(PendingShot {
+                readback: shot,
+                replies: std::mem::take(&mut self.shot_requests),
+            });
+        }
+        self.collect_screenshots();
+        self.dirty = animating;
+        self.record_present(recorded - now, submitted - recorded, submitted);
+    }
+
+    /// Hands each stream frame that is back from the GPU to the sink, in
+    /// order, without waiting for the rest.
+    fn send_stream_frames(&mut self) {
+        let Some(stream) = &self.out.stream else {
+            return;
+        };
+        if self.stream_frames.is_empty() {
+            return;
+        }
+        let _ = self.out.gpu.device.poll(wgpu::PollType::Poll);
+        while let Some(front) = self.stream_frames.front() {
+            match front.try_take() {
+                None => break,
+                Some(Ok(image)) => (stream.sink.0)(image),
+                Some(Err(error)) => {
+                    eprintln!(
+                        "[opal-output] {}: a frame wasn't read back: {error}",
+                        self.out.name
+                    );
+                }
+            }
+            self.stream_frames.pop_front();
         }
     }
 
@@ -587,6 +738,7 @@ impl Thread {
                 overlay_mix: picture.overlay_mix,
                 ticker,
                 key,
+                alpha: out.stream.as_ref().is_some_and(|stream| stream.alpha),
                 time,
             },
             targets,

@@ -4899,8 +4899,8 @@ dependencies = [
 
 [[package]]
 name = "opal-fluent"
-version = "0.4.0"
-source = "git+https://github.com/tbc-productions/opal-fluent.git?tag=v0.4.0#bca1b329c3aeddb0eaee47d13931123b2700a3ca"
+version = "0.4.1"
+source = "git+https://github.com/tbc-productions/opal-fluent.git?tag=v0.4.1#92fae87f47cb14bd3db03b88a36f3357496e9b4b"
 dependencies = [
  "windows",
 ]
@@ -5194,6 +5194,7 @@ version = "0.1.1"
 dependencies = [
  "arboard",
  "block2 0.6.2",
+ "gethostname",
  "i-slint-backend-testing",
  "jiff 1.0.3",
  "objc2 0.6.5",

@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use opal_api::{ApiError, Event, LibraryTab, ObsSettings, Settings, SoundRole};
+use opal_api::{ApiError, Event, LibraryTab, ObsSettings, OutputId, Settings, SoundRole};
 use serde_json::{Map, Value, json};
 
 /// What a settings file says it is.
@@ -45,9 +45,14 @@ pub(crate) fn exported(settings: &Settings) -> Value {
     if let Some(Value::Object(obs)) = fields.get_mut("obs") {
         obs.remove("password_set");
     }
-    // Whether NDI is on stays here.
+    // Whether NDI and each stream are on stays here.
     if let Some(Value::Object(ndi)) = fields.get_mut("ndi") {
         ndi.remove("on");
+        for stream in ["audience", "stage"] {
+            if let Some(Value::Object(stream)) = ndi.get_mut(stream) {
+                stream.remove("on");
+            }
+        }
         if ndi.is_empty() {
             fields.remove("ndi");
         }
@@ -131,8 +136,18 @@ pub(crate) fn merged(current: &Settings, imported: Settings) -> Settings {
             password_set: current.obs.password_set,
             ..imported.obs
         },
-        // Whether NDI is on stays as it is here.
-        ndi: opal_api::NdiSettings { on: current.ndi.on },
+        // Whether NDI and each stream are on stays as it is here.
+        ndi: opal_api::NdiSettings {
+            on: current.ndi.on,
+            audience: opal_api::NdiStream {
+                on: current.ndi.audience.on,
+                ..imported.ndi.audience
+            },
+            stage: opal_api::NdiStream {
+                on: current.ndi.stage.on,
+                ..imported.ndi.stage
+            },
+        },
         language_model: opal_api::LanguageModelSettings {
             custom_file: current.language_model.custom_file.clone(),
             ..imported.language_model
@@ -267,7 +282,26 @@ pub(crate) fn events(current: &Settings, next: &Settings) -> Vec<Event> {
                 on: !next.usage_off,
             }),
             "obs" => events.push(Event::ObsSettingsChanged {}),
-            "ndi" => events.push(Event::NdiSettingsChanged {}),
+            "ndi" => {
+                if current.ndi.on != next.ndi.on {
+                    events.push(Event::NdiSettingsChanged { on: next.ndi.on });
+                }
+                for (output, before, after) in [
+                    (
+                        OutputId::ndi_audience(),
+                        &current.ndi.audience,
+                        &next.ndi.audience,
+                    ),
+                    (OutputId::ndi_stage(), &current.ndi.stage, &next.ndi.stage),
+                ] {
+                    if before != after {
+                        events.push(Event::NdiStreamChanged {
+                            output,
+                            stream: after.clone(),
+                        });
+                    }
+                }
+            }
             "live" => events.push(Event::LiveBehaviourChanged {
                 behaviour: next.live,
             }),
@@ -397,13 +431,33 @@ mod tests {
     fn whether_ndi_is_on_stays_here() {
         let mut there = Settings::default();
         there.ndi.on = true;
-        assert!(exported(&there)["settings"].get("ndi").is_none());
+        let file = exported(&there);
+        assert!(file["settings"]["ndi"].get("on").is_none(), "{file}");
         let here = Settings::default();
         assert!(!merged(&here, there.clone()).ndi.on);
         let mut on_here = Settings::default();
         on_here.ndi.on = true;
         assert!(merged(&on_here, Settings::default()).ndi.on);
-        assert!(events(&here, &there).contains(&Event::NdiSettingsChanged {}));
+        assert!(events(&here, &there).contains(&Event::NdiSettingsChanged { on: true }));
+    }
+
+    #[test]
+    fn ndi_stream_settings_travel_but_on_or_off_stays_here() {
+        let mut there = Settings::default();
+        there.ndi.audience.on = true;
+        there.ndi.audience.name = "Foyer".into();
+        let file = exported(&there);
+        let audience = &file["settings"]["ndi"]["audience"];
+        assert_eq!(audience["name"], "Foyer");
+        assert!(audience.get("on").is_none());
+        let here = Settings::default();
+        let next = merged(&here, there);
+        assert_eq!(next.ndi.audience.name, "Foyer");
+        assert!(!next.ndi.audience.on);
+        assert!(events(&here, &next).iter().any(|event| matches!(
+            event,
+            Event::NdiStreamChanged { stream, .. } if stream.name == "Foyer"
+        )));
     }
 
     #[test]

@@ -362,6 +362,15 @@ fn media_and_live_feeds() {
     assert_eq!(feed(r#"{"device":"Studio Camera"}"#), []);
     assert_eq!(feed(r#"{"url":"srt://10.0.0.5:9000"}"#), []);
     assert_eq!(feed("{}"), [(s("/content"), Problem::LiveFeedSource {})]);
+    assert_eq!(feed(r#"{"ndi":"STUDIO-PC (Camera 1)"}"#), []);
+    assert_eq!(
+        feed(r#"{"ndi":"STUDIO-PC (Camera 1)","device":"Studio Camera"}"#),
+        [(s("/content"), Problem::LiveFeedSource {})]
+    );
+    assert_eq!(
+        feed(r#"{"ndi":" "}"#),
+        [(s("/content"), Problem::LiveFeedSource {})]
+    );
     assert_eq!(
         feed(r#"{"url":"file:///etc/passwd"}"#),
         [(

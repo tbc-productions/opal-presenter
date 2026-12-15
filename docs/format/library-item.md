@@ -502,13 +502,15 @@ the `background` colour around it, and stretching fills the screen exactly.
 
 ### Live feeds
 
-A live feed (`kind: camera`) is a camera or capture device, or a network
-stream. Its `core` has no fields yet; its `content` has one of:
+A live feed (`kind: camera`) is a camera or capture device, a network
+stream or an NDI source. Its `core` has no fields yet; its `content` has
+exactly one of:
 
 | Field | Type | Meaning |
 |---|---|---|
 | `device` | string | The device's name as the computer lists it, such as "Studio Camera". Each computer finds its own device by this name. |
 | `url` | string | A stream's address: `srt://`, `rtmp://`, `rtmps://`, `rtsp://`, or an `https://` (or `http://`) HLS playlist. |
+| `ndi` | string | An NDI source's name as NDI lists it, such as "STUDIO-PC (Camera 1)". It shows only while NDI is on. |
 
 and optionally `audio` (play the feed's sound too) and `fit`.
 

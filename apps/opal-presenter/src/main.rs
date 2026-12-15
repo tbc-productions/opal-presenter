@@ -82,6 +82,17 @@ fn main() -> ExitCode {
     unsafe {
         std::env::set_var("SLINT_NO_MUDA", "1");
     }
+    // An NDI runtime installed somewhere GStreamer's NDI plugin doesn't
+    // look by itself (such as the SDK's folder on macOS) is named for it
+    // before GStreamer starts.
+    if let Some(folder) = opal_output::media::ndi_runtime_folder() {
+        #[allow(unsafe_code, reason = "set before any other thread starts")]
+        // SAFETY: nothing else runs yet, so nothing reads the environment
+        // meanwhile.
+        unsafe {
+            std::env::set_var("NDI_RUNTIME_DIR_V6", folder);
+        }
+    }
     // A bug writes a crash report, and one caught in the interface is
     // shown there while Opal keeps running.
     opal_crash::install(crash_dir(&args), env!("CARGO_PKG_VERSION"));

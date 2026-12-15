@@ -1046,13 +1046,15 @@ pub fn background_video(content: &ThemeContent) -> Option<BackgroundVideo> {
 }
 
 /// A theme's background live feed: a camera or capture device on this
-/// computer, by name, or a network stream's address.
+/// computer, by name, a network stream's address, or an NDI source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackgroundFeed {
     /// A camera or capture device, by name.
     Device(String),
     /// A network stream's address.
     Stream(String),
+    /// An NDI source, by name.
+    Ndi(String),
 }
 
 /// The theme's background live feed, if it has one: the lowest visible
@@ -1068,10 +1070,15 @@ pub fn background_feed(content: &ThemeContent) -> Option<BackgroundFeed> {
                 && !layer.props.hidden.unwrap_or(false)
         })?;
     let clean = |text: &Option<String>| text.clone().filter(|t| !t.trim().is_empty());
-    match (clean(&layer.props.device), clean(&layer.props.url)) {
-        (Some(device), _) => Some(BackgroundFeed::Device(device)),
-        (None, Some(url)) => Some(BackgroundFeed::Stream(url)),
-        (None, None) => None,
+    match (
+        clean(&layer.props.device),
+        clean(&layer.props.url),
+        clean(&layer.props.ndi),
+    ) {
+        (Some(device), _, _) => Some(BackgroundFeed::Device(device)),
+        (None, Some(url), _) => Some(BackgroundFeed::Stream(url)),
+        (None, None, Some(ndi)) => Some(BackgroundFeed::Ndi(ndi)),
+        (None, None, None) => None,
     }
 }
 

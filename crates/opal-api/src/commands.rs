@@ -20,13 +20,13 @@ use crate::{
     EntrySlides, FieldFilter, FolderList, FolderTab, ItemDetails, ItemFromFile, ItemPreview,
     ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
     LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
-    MediaAction, NdiPage, NdiStatus, ObsMoment, ObsState, OrderPreview, OutputId, OutputList,
-    OutputRegion, PackContents, PackItemChoice, PackStyleChoice, PanelId, PassageStatus,
-    PassageText, PresentationApps, PreviewState, PrintOptions, ReferenceSeparators, Scope,
-    Screenshot, SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport,
-    SharedChanges, SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole,
-    SpellingLanguages, TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour,
-    UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
+    MediaAction, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment, ObsState,
+    OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
+    PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PreviewState,
+    PrintOptions, ReferenceSeparators, Scope, Screenshot, SearchResults, SearchSort, ServiceDay,
+    ServiceState, Settings, SettingsImport, SharedChanges, SharedField, SharedValues, SlideFollow,
+    SongDraft, SongMatches, SoundRole, SpellingLanguages, TagList, ThemeBackground, ThemeLevel,
+    ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -2127,7 +2127,7 @@ define_api! {
 
         /// Sets a saved theme's background: a colour, a gradient, a
         /// picture or video from the library's files, a live feed (a
-        /// camera by name, or a stream's address), or transparent (for
+        /// camera by name, a stream's address or an NDI source), or transparent (for
         /// keying). What is left out is kept where it makes sense (another
         /// picture keeps the fit and focal point). Saved at once; undo puts
         /// it back.
@@ -2183,6 +2183,10 @@ define_api! {
                 /// `rtmp://`, `rtsp://`, or an `https://` playlist).
                 #[serde(default)]
                 url: Option<String>,
+                /// A live feed: an NDI source's name, as `output.list`
+                /// lists it (`ndi_sources`).
+                #[serde(default)]
+                ndi: Option<String>,
             },
         }
 
@@ -2931,6 +2935,41 @@ define_api! {
             },
         }
 
+        /// Sets an NDI stream: `ndi-audience` sends what the audience sees,
+        /// `ndi-stage` what the stage display shows, each with no window
+        /// while NDI is on. Only the settings given change; `on: false`
+        /// stops sending.
+        SetNdiStream {
+            id: "output.set_ndi",
+            fluent: "command-output-set-ndi",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// `ndi-audience` or `ndi-stage`. Defaults to `ndi-audience`.
+                #[serde(default)]
+                output: Option<OutputId>,
+                /// Whether it is sent.
+                #[serde(default)]
+                on: Option<bool>,
+                /// What other apps list it as, after the computer's name.
+                #[serde(default)]
+                name: Option<String>,
+                /// Its size.
+                #[serde(default)]
+                resolution: Option<NdiResolution>,
+                /// Frames each second.
+                #[serde(default)]
+                frame_rate: Option<NdiFrameRate>,
+                /// Sends the words without the background, for keying.
+                #[serde(default)]
+                transparent: Option<bool>,
+                /// Sends the live media's sound with it.
+                #[serde(default)]
+                sound: Option<bool>,
+            },
+        }
+
         /// Opens a web page about NDI in the browser: NDI's own site, or
         /// where to download the NDI runtime for this computer.
         OpenNdiWebsite {
@@ -3393,6 +3432,10 @@ define_api! {
                 /// Or the stream's address.
                 #[serde(default)]
                 url: Option<String>,
+                /// Or an NDI source's name, as `output.list` lists it
+                /// (`ndi_sources`). NDI must be on to show it.
+                #[serde(default)]
+                ndi: Option<String>,
             },
         }
 

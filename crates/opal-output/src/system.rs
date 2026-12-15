@@ -275,10 +275,37 @@ impl OutputSystem {
     #[must_use]
     pub fn open(&self, config: OutputConfig) -> OutputId {
         let id = OutputId(self.shared.next_id.fetch_add(1, Ordering::Relaxed));
+        let stream = match &config.placement {
+            Placement::Stream(stream) => Some(stream.clone()),
+            _ => None,
+        };
         self.shared
             .registry()
             .outputs
             .insert(id, Entry::new(config));
+        // A stream has no window: it starts here, without the event loop.
+        if let Some(stream) = stream {
+            let result = open_stream(&self.shared, id, &stream);
+            let mut registry = self.shared.registry();
+            if let Some(entry) = registry.outputs.get_mut(&id) {
+                match result {
+                    Ok(thread) => {
+                        entry.thread = Some(thread);
+                        entry.status = OutputStatus::Open { size: stream.size };
+                        drop(registry);
+                        self.shared
+                            .emit(id, OutputEvent::Opened { size: stream.size });
+                    }
+                    Err(error) => {
+                        eprintln!("[opal-output] {id}: {error}");
+                        entry.status = OutputStatus::Failed(error.clone());
+                        entry.closing = true;
+                        drop(registry);
+                        self.shared.emit(id, OutputEvent::Failed(error));
+                    }
+                }
+            }
+        }
         // Wake the event loop. The window is created in
         // `OutputHooks::about_to_wait` (or `resumed`, if the loop has not
         // started), where the hooks know whether this thread holds the
@@ -1561,6 +1588,68 @@ fn create_pending(
     }
 }
 
+/// Starts the render thread of a windowless output, which draws `stream`'s
+/// frames at its rate and hands them to its sink.
+fn open_stream(
+    shared: &Arc<Shared>,
+    id: OutputId,
+    stream: &crate::types::StreamConfig,
+) -> Result<JoinHandle<()>, OutputError> {
+    let (width, height) = (stream.size.0.max(1), stream.size.1.max(1));
+    let (numerator, denominator) = stream.frame_rate;
+    if numerator == 0 || denominator == 0 {
+        return Err(OutputError::Render("a stream needs a frame rate".into()));
+    }
+    let rate = f64::from(numerator) / f64::from(denominator);
+    let (receiver, size, stats) = {
+        let mut registry = shared.registry();
+        let entry = registry
+            .outputs
+            .get_mut(&id)
+            .ok_or(OutputError::NoSuchOutput(id))?;
+        let receiver = entry.receiver.take().ok_or(OutputError::NoSuchOutput(id))?;
+        (receiver, entry.size.clone(), entry.stats.clone())
+    };
+    size.store(pack_size(width, height), Ordering::Release);
+    {
+        let mut stats = stats.lock().unwrap_or_else(PoisonError::into_inner);
+        stats.size = (width, height);
+        stats.refresh_hz = rate;
+    }
+    // Only the size and format matter without a surface: frames are drawn
+    // in the format they are read back in.
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format: opal_render::READBACK_FORMAT,
+        width,
+        height,
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: wgpu::CompositeAlphaMode::Auto,
+        view_formats: vec![],
+        color_space: wgpu::SurfaceColorSpace::Auto,
+    };
+    render_thread::spawn(OutputRenderer {
+        name: id.0.to_string(),
+        gpu: shared.gpu.clone(),
+        cache: shared.cache.clone(),
+        surface: None,
+        config,
+        stream: Some(render_thread::StreamOut {
+            sink: stream.sink.clone(),
+            period: Duration::from_secs_f64(1.0 / rate),
+            alpha: stream.alpha,
+        }),
+        refresh_hz: rate,
+        pending_size: size,
+        stats,
+        commands: receiver,
+        running: shared.running.clone(),
+        first_frame: None,
+    })
+    .map_err(|error| OutputError::Window(error.to_string()))
+}
+
 /// A created output.
 struct Created {
     window: Arc<Window>,
@@ -1649,6 +1738,9 @@ fn create_window(
                 .with_inner_size(LogicalSize::new(width * size.width, height * size.height));
             covers_part = Some(*area);
             covers_monitor = Some(monitor);
+        }
+        Placement::Stream(_) => {
+            return Err(OutputError::Window("a stream has no window".into()));
         }
         Placement::Window { size, position } => {
             attributes = attributes
@@ -1776,8 +1868,9 @@ fn create_output(
         name: id.0.to_string(),
         gpu: gpu.clone(),
         cache: shared.cache.clone(),
-        surface,
+        surface: Some(surface),
         config,
+        stream: None,
         refresh_hz,
         pending_size: size,
         stats,

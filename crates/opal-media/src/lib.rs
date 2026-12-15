@@ -49,6 +49,9 @@ pub struct Playback {
     /// Held at its first picture once ready, until played (Preview: what
     /// is chosen waits for the operator).
     pub paused: bool,
+    /// Also hands its sound to the NDI streams that send sound (what plays
+    /// live, never Preview).
+    pub to_streams: bool,
 }
 
 impl Default for Playback {
@@ -60,6 +63,7 @@ impl Default for Playback {
             volume: 1.0,
             device: None,
             paused: false,
+            to_streams: false,
         }
     }
 }
@@ -135,6 +139,66 @@ pub fn cameras() -> Vec<String> {
     #[cfg(not(feature = "gstreamer"))]
     {
         Vec::new()
+    }
+}
+
+/// The NDI sources on the network, by name, such as
+/// `STUDIO-PC (Camera 1)`. Empty without the `gstreamer` feature, without
+/// the NDI runtime, or when none answer in time.
+#[must_use]
+pub fn ndi_sources() -> Vec<String> {
+    #[cfg(feature = "gstreamer")]
+    {
+        gst::ndi_sources()
+    }
+    #[cfg(not(feature = "gstreamer"))]
+    {
+        Vec::new()
+    }
+}
+
+/// An NDI stream Opal sends: frames pushed in go out as NDI video, under a
+/// name other apps on the network list (after the computer's name). Stops
+/// when dropped.
+pub struct NdiSender {
+    #[cfg(feature = "gstreamer")]
+    inner: gst::NdiSend,
+}
+
+impl NdiSender {
+    /// Starts sending as `name`, `size` pixels at `frame_rate` (numerator
+    /// and denominator) frames a second. With `alpha` the frames keep their
+    /// transparency. With `sound`, the sound of what plays live goes with
+    /// the frames. Fails while NDI is off or can't be used.
+    pub fn start(
+        name: &str,
+        size: (u32, u32),
+        frame_rate: (u32, u32),
+        alpha: bool,
+        sound: bool,
+    ) -> Result<Self, MediaError> {
+        #[cfg(feature = "gstreamer")]
+        {
+            gst::NdiSend::start(name, size, frame_rate, alpha, sound)
+                .map(|inner| Self { inner })
+                .map_err(MediaError)
+        }
+        #[cfg(not(feature = "gstreamer"))]
+        {
+            let _ = (name, size, frame_rate, alpha, sound);
+            Err(MediaError(
+                "this copy of Opal was built without video playback".into(),
+            ))
+        }
+    }
+
+    /// Sends one frame of the stream's size; others are skipped. Never
+    /// waits: a frame the network can't take yet is dropped.
+    pub fn send(&self, frame: &opal_render::RgbaImage) {
+        #[cfg(feature = "gstreamer")]
+        self.inner.send(frame);
+        #[cfg(not(feature = "gstreamer"))]
+        let _ = frame;
     }
 }
 
@@ -276,6 +340,49 @@ impl VideoSource {
         #[cfg(not(feature = "gstreamer"))]
         {
             let _ = (frames, name);
+            Err(MediaError(
+                "this copy of Opal was built without video playback".into(),
+            ))
+        }
+    }
+
+    /// Shows the NDI source named `name` (as [`ndi_sources`] lists it),
+    /// with its sound when `playback`'s volume isn't 0.
+    pub fn play_ndi(
+        frames: Arc<VideoFrames>,
+        name: &str,
+        playback: &Playback,
+    ) -> Result<Self, MediaError> {
+        #[cfg(feature = "gstreamer")]
+        {
+            gst::play_ndi_to(gst::Pictures::Output(frames), name, playback).map_err(MediaError)
+        }
+        #[cfg(not(feature = "gstreamer"))]
+        {
+            let _ = (frames, name, playback);
+            Err(MediaError(
+                "this copy of Opal was built without video playback".into(),
+            ))
+        }
+    }
+
+    /// Shows the NDI source named `name` for the operator rather than the
+    /// audience: small pictures into `picture`, without sound. When it
+    /// can't be opened, stops, or goes away, `picture` is told.
+    pub fn preview_ndi(picture: &Arc<LatestPicture>, name: &str) -> Result<Self, MediaError> {
+        #[cfg(feature = "gstreamer")]
+        {
+            let playback = Playback {
+                volume: 0.0,
+                ..Playback::default()
+            };
+            gst::play_ndi_to(gst::Pictures::Interface(picture.clone()), name, &playback)
+                .map_err(MediaError)
+        }
+        #[cfg(not(feature = "gstreamer"))]
+        {
+            picture.fail();
+            let _ = name;
             Err(MediaError(
                 "this copy of Opal was built without video playback".into(),
             ))

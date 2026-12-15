@@ -244,6 +244,7 @@ mod tests {
             ],
             sound_outputs: Vec::new(),
             cameras: Vec::new(),
+            ndi_sources: Vec::new(),
         };
         let (cards, order, aspect) = cards(&outputs, |_| (String::new(), String::new()));
         // Left to right: the portrait screen first.
@@ -286,6 +287,7 @@ mod tests {
             ],
             sound_outputs: Vec::new(),
             cameras: Vec::new(),
+            ndi_sources: Vec::new(),
         };
         let (cards, order, aspect) = cards(&outputs, |m| {
             (String::new(), format!("{} × {}", m.width, m.height))

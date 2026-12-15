@@ -967,7 +967,8 @@ impl Operator {
             | Event::McpTokenCreated { .. }
             | Event::McpAccessChanged {}
             | Event::ObsSettingsChanged {}
-            | Event::NdiSettingsChanged {}
+            | Event::NdiSettingsChanged { .. }
+            | Event::NdiStreamChanged { .. }
             | Event::ScreensIdentified { .. }
             | Event::TrackChanged { .. }
             | Event::MediaControlled { .. }

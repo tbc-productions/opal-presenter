@@ -1,6 +1,6 @@
 # NDI in and out
 
-Status: agreed 2026-12-15. Phase 1 is built on branch `ndi-phase-1`.
+Status: agreed 2026-12-15. Phases 1–4 are merged.
 
 NDI® is a built-in integration, like OBS and Remote access. It is off by default and appears in **Settings › Integrations** with its own page. When it is on, Opal can:
 
@@ -66,10 +66,29 @@ It isn't an added plugin. Plugin code is sandboxed WebAssembly: it has no native
 
 Each phase is one branch and one pull request. Mockups for phases 1–3 start on their own canvas, and go to `opal-design` once agreed.
 
-## Open in phase 2
+## Done in phase 2
 
-- GStreamer remembers a plugin that failed to load (its registry cache), so if the NDI runtime is installed after Opal first ran, the NDI plugin may stay unloaded. Rescan or rebuild the registry when `ndi.status` finds the runtime but not the plugin.
-- A runtime found outside NDI's default places (such as the SDK's folder on macOS) must be passed to the plugin through `NDI_RUNTIME_DIR_V6` before GStreamer starts.
+- GStreamer remembers a plugin that failed to load, so Opal loads the NDI plugin again once the runtime is there.
+- A runtime in the SDK's folder on macOS is passed to the plugin through `NDI_RUNTIME_DIR_V6` when Opal starts.
+
+## Done in phase 3
+
+- Each stream is an output with no window (`Placement::Stream`): its render thread draws at the stream's rate into a readable texture, reads up to three frames back at once, and drops a frame rather than queue more.
+- The sender (`opal_media::NdiSender`) is `appsrc ! ndisink`, with frames timestamped from the rate. A frame the network can't take is dropped.
+- A stream set to "Same as its screen" follows the main output's (or the stage display's) monitor, and opens again when that moves; with no screen it is 1920 × 1080.
+- The stage stream gets the stage display look, as a screen given the stage role does.
+- The Live picture's label reads "Live · NDI" while the audience stream is sent.
+
+## Done in phase 4
+
+- **Transparent background** gives the stream the fill look (`keying: fill`), so no backgrounds are drawn, and the compositor writes straight alpha (a fade to black fades to transparent). Turning it off takes the fill look away again.
+- **Sound**: what plays live (its video, sound, live feed or song track) hands a copy of its sound, after its volume, through a `tee` to each stream sending sound, as 48 kHz stereo F32. Pictures and sound are stamped as they reach the stream, on the same clock, and go through `ndisinkcombiner`. A stream holds at most half a second of sound and drops the rest.
+- Media that started playing while NDI was off isn't heard on the streams until it plays again.
+- Not done: checking the frame budget with both streams at 4K60 needs the runtime.
+
+## Open
+
+- NDI playback and sending haven't been tried with the runtime yet: the tests that need it are skipped on the machines used so far.
 
 ## Decided (2026-12-15)
 

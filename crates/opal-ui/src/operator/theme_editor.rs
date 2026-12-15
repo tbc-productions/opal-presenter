@@ -1908,12 +1908,7 @@ impl Operator {
                 super::video_controls::shown_name,
             )
         });
-        // A live feed is named by its camera, or its stream's address.
-        let feed = background
-            .device
-            .clone()
-            .or_else(|| background.url.clone())
-            .filter(|_| background.kind == BackgroundKind::Feed);
+        let feed = super::video_controls::feed_name(&background);
         let name = feed.clone().unwrap_or(name);
         model.set_media_name(name.into());
         model.set_media_title(feed.or(title).unwrap_or_default().into());

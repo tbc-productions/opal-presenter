@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 arboard.workspace = true
+gethostname.workspace = true
 opal-api.workspace = true
 opal-bible.workspace = true
 opal-core.workspace = true

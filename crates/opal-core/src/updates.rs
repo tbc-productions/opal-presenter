@@ -81,6 +81,15 @@ impl Repository {
         )
     }
 
+    /// Where GitHub serves `path` as it is on the default branch.
+    #[must_use]
+    pub fn raw_file(&self, path: &str) -> String {
+        format!(
+            "https://raw.githubusercontent.com/{}/{}/HEAD/{path}",
+            self.owner, self.name
+        )
+    }
+
     /// The newest release's page, where it can be downloaded.
     #[must_use]
     pub fn download_page(&self) -> String {
@@ -137,16 +146,7 @@ pub fn parse_release(repository: &Repository, body: &str) -> Result<Release, Str
 /// release, or answers with something unexpected.
 pub fn fetch_latest(repository: &Repository) -> Result<Release, ApiError> {
     let failed = |problem: String| ApiError::UpdateCheckFailed { problem };
-    let tls = ureq::tls::TlsConfig::builder()
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls)
-        .timeout_global(Some(TIMEOUT))
-        .user_agent(format!("Opal Presenter/{}", current_version()))
-        .build()
-        .into();
-    let body = match agent
+    let body = match agent(TIMEOUT)
         .get(&repository.latest_release_api())
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -163,6 +163,19 @@ pub fn fetch_latest(repository: &Repository) -> Result<Release, ApiError> {
         Err(error) => return Err(failed(error.to_string())),
     };
     parse_release(repository, &body).map_err(failed)
+}
+
+/// A client for GitHub that gives up after `timeout`.
+pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .timeout_global(Some(timeout))
+        .user_agent(format!("Opal Presenter/{}", current_version()))
+        .build()
+        .into()
 }
 
 /// Whether `latest` is a newer version than `current`. False when either

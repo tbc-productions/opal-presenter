@@ -1,10 +1,12 @@
 // New › Add a live feed… and Add a web page…: what the item is called, and
 // where it comes from: a camera or capture device on this computer, a
-// network stream's address, or a web page's address. Cancel and Add;
+// network stream's address, an NDI source (while NDI is on), or a web
+// page's address. Cancel and Add;
 // Return adds, Escape cancels.
 
 import { ComboBox } from "@opal-fluent/fields.slint";
 import { LineEdit } from "std-widgets.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
 import { Segmented } from "theme-editor.slint";
@@ -16,7 +18,8 @@ export global SourceModel {
     in property <string> heading;
     in property <string> title-label;
     in-out property <string> title;
-    // A live feed's source: 0 a camera, 1 a network stream.
+    // A live feed's source: 0 a camera, 1 a network stream, 2 an NDI
+    // source (offered only while NDI is on).
     in property <string> source-label;
     in property <[string]> sources;
     in-out property <int> source;
@@ -24,6 +27,12 @@ export global SourceModel {
     in property <[string]> cameras;
     in-out property <int> camera;
     in property <string> no-cameras-text;
+    // The NDI sources found on the network, and the one chosen or typed.
+    in property <string> ndi-label;
+    in property <[string]> ndi-sources;
+    in-out property <string> ndi-name;
+    in property <string> ndi-placeholder;
+    in property <string> no-ndi-text;
     in property <string> address-label;
     in property <string> address-placeholder;
     in-out property <string> address;
@@ -41,6 +50,7 @@ export global SourceModel {
     in property <string> preview-opening-text;
     in property <string> preview-failed-camera-text;
     in property <string> preview-failed-stream-text;
+    in property <string> preview-failed-ndi-text;
     callback accepted();
     callback cancelled();
     // The camera or the kind of source was changed.
@@ -67,7 +77,8 @@ export component SourceDialog inherits DialogFrame {
     }
 
     property <bool> by-address: !SourceModel.feed || SourceModel.source == 1;
-    property <bool> can-add: SourceModel.title != "" && (root.by-address ? SourceModel.address != "" : SourceModel.cameras.length > 0);
+    property <bool> by-ndi: SourceModel.feed && SourceModel.source == 2;
+    property <bool> can-add: SourceModel.title != "" && (root.by-address ? SourceModel.address != "" : root.by-ndi ? SourceModel.ndi-name != "" : SourceModel.cameras.length > 0);
 
     DialogHeader {
         title: SourceModel.heading;
@@ -131,6 +142,31 @@ export component SourceDialog inherits DialogFrame {
             }
         }
 
+        if root.by-ndi: VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: SourceModel.ndi-label;
+            }
+
+            EditableComboBox {
+                items: SourceModel.ndi-sources;
+                current: SourceModel.ndi-name;
+                any-text: true;
+                placeholder: SourceModel.ndi-placeholder;
+                label: SourceModel.ndi-label;
+                chosen(index, name) => {
+                    SourceModel.ndi-name = name;
+                    SourceModel.feed-changed();
+                }
+            }
+
+            if SourceModel.ndi-sources.length == 0: Text {
+                text: SourceModel.no-ndi-text;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+            }
+        }
+
         if root.by-address: VerticalLayout {
             spacing: 4px;
             Label {
@@ -169,7 +205,7 @@ export component SourceDialog inherits DialogFrame {
             if !SourceModel.has-preview: Text {
                 x: 16px;
                 width: parent.width - 32px;
-                text: SourceModel.preview-state == 3 ? (SourceModel.source == 0 ? SourceModel.preview-failed-camera-text : SourceModel.preview-failed-stream-text) : SourceModel.preview-opening-text;
+                text: SourceModel.preview-state == 3 ? (SourceModel.source == 0 ? SourceModel.preview-failed-camera-text : SourceModel.source == 2 ? SourceModel.preview-failed-ndi-text : SourceModel.preview-failed-stream-text) : SourceModel.preview-opening-text;
                 color: #ffffffd9;
                 font-size: TypeScale.body;
                 wrap: word-wrap;

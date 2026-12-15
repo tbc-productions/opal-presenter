@@ -46,6 +46,7 @@ mod item_preview;
 pub mod items;
 mod layout;
 mod library;
+mod links;
 pub mod loops;
 mod plugins;
 pub mod ports;

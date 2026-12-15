@@ -429,6 +429,7 @@ impl ItemSlides {
                 theme: file.theme.as_ref().map(|d| d.item.title.clone()),
                 plays: false,
                 page_media: false,
+                feed_kind: None,
                 feed: None,
                 tracks: track_names(item),
                 shown_in: None,
@@ -585,6 +586,7 @@ impl ItemSlides {
                 theme: None,
                 plays: members.iter().any(|m| m.info.plays),
                 page_media: false,
+                feed_kind: None,
                 feed: None,
                 tracks: Vec::new(),
                 shown_in: None,
@@ -848,7 +850,19 @@ impl ItemSlides {
                         .device
                         .clone()
                         .or_else(|| content.url.clone())
+                        .or_else(|| content.ndi.clone())
                         .or_else(|| Some(String::new())),
+                    _ => None,
+                },
+                feed_kind: match &item.body {
+                    Body::Camera { content, .. } => {
+                        match (&content.device, &content.url, &content.ndi) {
+                            (Some(_), _, _) => Some(opal_api::FeedKind::Camera),
+                            (None, Some(_), _) => Some(opal_api::FeedKind::Stream),
+                            (None, None, Some(_)) => Some(opal_api::FeedKind::Ndi),
+                            (None, None, None) => None,
+                        }
+                    }
                     _ => None,
                 },
                 tracks: Vec::new(),
@@ -918,6 +932,7 @@ impl ItemSlides {
                 theme: None,
                 plays: false,
                 page_media: false,
+                feed_kind: None,
                 feed: None,
                 tracks: Vec::new(),
                 shown_in: None,
@@ -983,6 +998,7 @@ impl ItemSlides {
                 theme: None,
                 plays: false,
                 page_media: false,
+                feed_kind: None,
                 feed: None,
                 tracks: Vec::new(),
                 shown_in: Some(show.app.clone()),
@@ -1039,6 +1055,7 @@ impl ItemSlides {
                 theme: file.theme.as_ref().map(|d| d.item.title.clone()),
                 plays: false,
                 page_media: false,
+                feed_kind: None,
                 feed: None,
                 tracks: track_names(item),
                 shown_in: None,

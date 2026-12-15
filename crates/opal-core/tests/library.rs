@@ -2957,9 +2957,16 @@ async fn live_feeds_are_added_and_go_live() {
         title: title.into(),
         camera: camera.map(Into::into),
         url: url.map(Into::into),
+        ndi: None,
+    };
+    let ndi = |title: &str, source: &str, camera: Option<&str>| AddLiveFeed {
+        ndi: Some(source.into()),
+        ..feed(title, camera, None)
     };
     for bad in [
         feed("Both", Some("Stage camera"), Some("srt://10.0.0.5:9000")),
+        ndi("Two", "STUDIO-PC (Camera 1)", Some("Stage camera")),
+        ndi("Blank", " ", None),
         feed("Neither", None, None),
         feed("Odd", None, Some("file:///etc/passwd")),
         feed(" ", Some("Stage camera"), None),
@@ -2984,6 +2991,24 @@ async fn live_feeds_are_added_and_go_live() {
     core.dispatch(feed("Overflow stream", None, Some("srt://10.0.0.5:9000")))
         .await
         .unwrap();
+    let receipt = core
+        .dispatch(ndi("Studio", " STUDIO-PC (Camera 1) ", None))
+        .await
+        .unwrap();
+    let ndi_path = receipt
+        .events
+        .iter()
+        .find_map(|e| match e {
+            Event::LibraryItemAdded { path, kind, .. } if kind == "camera" => Some(path.clone()),
+            _ => None,
+        })
+        .expect("an NDI live feed item");
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(setup.library().join(&ndi_path)).unwrap()).unwrap();
+    assert_eq!(
+        saved["content"],
+        serde_json::json!({ "ndi": "STUDIO-PC (Camera 1)" })
+    );
 
     core.dispatch(opal_api::LoadItem {
         path: setup.library().join(&path).to_string_lossy().into_owned(),
@@ -3670,7 +3695,11 @@ async fn ndi_turns_on_and_off_and_is_saved() {
         "off at first"
     );
     let receipt = core.dispatch(SetNdi { on: true }).await.unwrap();
-    assert!(receipt.events.contains(&Event::NdiSettingsChanged {}));
+    assert!(
+        receipt
+            .events
+            .contains(&Event::NdiSettingsChanged { on: true })
+    );
     assert!(core.ask(GetSettings {}).await.unwrap().ndi.on);
     let saved = std::fs::read_to_string(&settings_file).unwrap();
     assert!(saved.contains("\"ndi\""), "{saved}");
@@ -3681,6 +3710,112 @@ async fn ndi_turns_on_and_off_and_is_saved() {
 
     core.dispatch(SetNdi { on: false }).await.unwrap();
     assert!(!core.ask(GetSettings {}).await.unwrap().ndi.on);
+}
+
+#[tokio::test]
+async fn an_ndi_stream_is_an_output_while_it_and_ndi_are_on() {
+    use opal_api::{
+        GetSettings, ListOutputs, NdiFrameRate, NdiResolution, OutputId, SetNdi, SetNdiStream,
+    };
+
+    let dir = TempDir::new("ndi-streams");
+    let settings_file = dir.0.join("config").join("settings.json");
+    let core = CoreBuilder::new().settings_file(&settings_file).spawn();
+    let stream = |on: Option<bool>| SetNdiStream {
+        output: Some(OutputId::ndi_stage()),
+        on,
+        name: None,
+        resolution: None,
+        frame_rate: None,
+        transparent: None,
+        sound: None,
+    };
+    let has = |list: &opal_api::OutputList, id: &OutputId| list.outputs.iter().any(|o| o.id == *id);
+
+    // On by itself, it waits for NDI.
+    core.dispatch(stream(Some(true))).await.unwrap();
+    let outputs = core.ask(ListOutputs {}).await.unwrap();
+    assert!(!has(&outputs, &OutputId::ndi_stage()));
+
+    let receipt = core.dispatch(SetNdi { on: true }).await.unwrap();
+    assert!(receipt.events.contains(&Event::OutputMonitorChanged {
+        output: OutputId::ndi_stage(),
+        monitor: None,
+    }));
+    let outputs = core.ask(ListOutputs {}).await.unwrap();
+    assert!(has(&outputs, &OutputId::ndi_stage()));
+    assert!(!has(&outputs, &OutputId::ndi_audience()));
+    let settings = core.ask(GetSettings {}).await.unwrap();
+    assert!(
+        settings.outputs[&OutputId::ndi_stage()].stage,
+        "a stage display"
+    );
+
+    // Its settings change and are kept.
+    let receipt = core
+        .dispatch(SetNdiStream {
+            name: Some("  Foyer  ".into()),
+            resolution: Some(NdiResolution::Hd720),
+            frame_rate: Some(NdiFrameRate::Fps59_94),
+            ..stream(None)
+        })
+        .await
+        .unwrap();
+    let changed = receipt.events.iter().find_map(|event| match event {
+        Event::NdiStreamChanged { stream, .. } => Some(stream.clone()),
+        _ => None,
+    });
+    let changed = changed.expect("a stream change");
+    assert_eq!(changed.name, "Foyer");
+    assert_eq!(changed.resolution, NdiResolution::Hd720);
+    let saved = std::fs::read_to_string(&settings_file).unwrap();
+    assert!(saved.contains("Foyer"), "{saved}");
+    assert_eq!(changed.frame_rate.fraction(), (60_000, 1001));
+
+    // A transparent stream shows what a fill output does, and stops when
+    // it is opaque again.
+    let transparent = |on: bool| SetNdiStream {
+        transparent: Some(on),
+        ..stream(None)
+    };
+    core.dispatch(transparent(true)).await.unwrap();
+    let settings = core.ask(GetSettings {}).await.unwrap();
+    assert!(settings.ndi.stage.transparent);
+    assert_eq!(
+        settings.outputs[&OutputId::ndi_stage()].keying,
+        Some(opal_api::Keying::Fill)
+    );
+    core.dispatch(transparent(false)).await.unwrap();
+    let settings = core.ask(GetSettings {}).await.unwrap();
+    assert_eq!(settings.outputs[&OutputId::ndi_stage()].keying, None);
+
+    // A blank name and an output that isn't a stream are refused.
+    let blank = SetNdiStream {
+        name: Some(" ".into()),
+        ..stream(None)
+    };
+    assert!(core.dispatch(blank).await.is_err());
+    let main = SetNdiStream {
+        output: Some(OutputId::main()),
+        ..stream(Some(true))
+    };
+    assert!(core.dispatch(main).await.is_err());
+
+    // Turning NDI off takes the stream away, but it stays on for next time.
+    let receipt = core.dispatch(SetNdi { on: false }).await.unwrap();
+    assert!(receipt.events.contains(&Event::OutputRemoved {
+        output: OutputId::ndi_stage(),
+    }));
+    let settings = core.ask(GetSettings {}).await.unwrap();
+    assert!(settings.ndi.stage.on);
+    assert!(!settings.ndi.audience.on);
+
+    // Opened again with NDI on, the stream is there from the start.
+    core.dispatch(SetNdi { on: true }).await.unwrap();
+    drop(core);
+    let core = CoreBuilder::new().settings_file(&settings_file).spawn();
+    let outputs = core.ask(ListOutputs {}).await.unwrap();
+    assert!(has(&outputs, &OutputId::ndi_stage()));
 }
 
 #[tokio::test]

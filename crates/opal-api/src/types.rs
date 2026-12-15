@@ -1132,12 +1132,149 @@ pub struct ObsState {
 
 /// How Opal works with NDI (video and sound over the network) on this
 /// computer.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct NdiSettings {
     /// NDI is turned on (`settings.set_ndi`). It starts off. Whether it is
     /// on stays with each computer: it isn't exported.
     pub on: bool,
+    /// The audience stream (`output.set_ndi` with `ndi-audience`).
+    pub audience: NdiStream,
+    /// The stage display stream (`output.set_ndi` with `ndi-stage`).
+    pub stage: NdiStream,
+}
+
+impl Default for NdiSettings {
+    fn default() -> Self {
+        Self {
+            on: false,
+            audience: NdiStream::audience(),
+            stage: NdiStream::stage(),
+        }
+    }
+}
+
+/// One NDI stream Opal sends: the audience picture or the stage display,
+/// with no window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct NdiStream {
+    /// Whether it is sent, while NDI is on. It starts off. Whether it is
+    /// on stays with each computer: it isn't exported.
+    pub on: bool,
+    /// What other apps list it as, after the computer's name.
+    pub name: String,
+    /// Its size.
+    pub resolution: NdiResolution,
+    /// Frames each second.
+    pub frame_rate: NdiFrameRate,
+    /// Sends the words without the theme's background, transparent around
+    /// them, so a vision mixer can key them over cameras.
+    pub transparent: bool,
+    /// Sends the live media's sound with it.
+    pub sound: bool,
+}
+
+impl Default for NdiStream {
+    fn default() -> Self {
+        Self::audience()
+    }
+}
+
+impl NdiStream {
+    /// The audience stream's defaults.
+    #[must_use]
+    pub fn audience() -> Self {
+        Self {
+            on: false,
+            name: "Opal Presenter – Audience".to_owned(),
+            resolution: NdiResolution::default(),
+            frame_rate: NdiFrameRate::default(),
+            transparent: false,
+            sound: true,
+        }
+    }
+
+    /// The stage display stream's defaults.
+    #[must_use]
+    pub fn stage() -> Self {
+        Self {
+            name: "Opal Presenter – Stage display".to_owned(),
+            sound: false,
+            ..Self::audience()
+        }
+    }
+}
+
+/// How big an NDI stream is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum NdiResolution {
+    /// The size of the screen its output covers (the audience screen or the
+    /// stage display), or 1920 × 1080 while it covers none.
+    #[serde(rename = "screen")]
+    Screen,
+    /// 1280 × 720.
+    #[serde(rename = "1280x720")]
+    Hd720,
+    /// 1920 × 1080.
+    #[default]
+    #[serde(rename = "1920x1080")]
+    Hd1080,
+    /// 3840 × 2160.
+    #[serde(rename = "3840x2160")]
+    Uhd2160,
+}
+
+impl NdiResolution {
+    /// Its width and height, or `None` for [`Self::Screen`].
+    #[must_use]
+    pub fn size(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Screen => None,
+            Self::Hd720 => Some((1280, 720)),
+            Self::Hd1080 => Some((1920, 1080)),
+            Self::Uhd2160 => Some((3840, 2160)),
+        }
+    }
+}
+
+/// How many frames an NDI stream sends each second.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum NdiFrameRate {
+    /// 25.
+    #[serde(rename = "25")]
+    Fps25,
+    /// 29.97 (30000/1001).
+    #[serde(rename = "29.97")]
+    Fps29_97,
+    /// 30.
+    #[default]
+    #[serde(rename = "30")]
+    Fps30,
+    /// 50.
+    #[serde(rename = "50")]
+    Fps50,
+    /// 59.94 (60000/1001).
+    #[serde(rename = "59.94")]
+    Fps59_94,
+    /// 60.
+    #[serde(rename = "60")]
+    Fps60,
+}
+
+impl NdiFrameRate {
+    /// Frames each second as a fraction: numerator and denominator.
+    #[must_use]
+    pub fn fraction(self) -> (u32, u32) {
+        match self {
+            Self::Fps25 => (25, 1),
+            Self::Fps29_97 => (30_000, 1001),
+            Self::Fps30 => (30, 1),
+            Self::Fps50 => (50, 1),
+            Self::Fps59_94 => (60_000, 1001),
+            Self::Fps60 => (60, 1),
+        }
+    }
 }
 
 impl NdiSettings {
@@ -1157,6 +1294,9 @@ pub struct NdiStatus {
     /// Whether this copy of Opal can send and receive NDI: it plays video,
     /// and GStreamer's NDI plugin loaded (which needs the runtime).
     pub ready: bool,
+    /// The streams being sent now (`ndi-audience`, `ndi-stage`).
+    #[serde(default)]
+    pub sending: Vec<OutputId>,
 }
 
 /// A web page about NDI (`ndi.open_website`).
@@ -1494,6 +1634,18 @@ impl Appearance {
     pub fn is_system(&self) -> bool {
         *self == Self::System
     }
+}
+
+/// What a live feed shows (`LiveItem::feed_kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedKind {
+    /// A camera or capture device on this computer.
+    Camera,
+    /// A network stream.
+    Stream,
+    /// An NDI source.
+    Ndi,
 }
 
 /// What a theme's background is (`theme.set_background`).
@@ -2220,11 +2372,15 @@ pub struct LiveItem {
     /// though how far it has got isn't known.
     #[serde(default)]
     pub page_media: bool,
-    /// For a live feed: the camera or capture device's name, or the
-    /// stream's address (empty when it names neither). Null for anything
-    /// else.
+    /// For a live feed: the camera or capture device's name, the stream's
+    /// address, or the NDI source's name (empty when it names none). Null
+    /// for anything else.
     #[serde(default)]
     pub feed: Option<String>,
+    /// For a live feed: what `feed` names. Null for anything else, or a
+    /// feed that names nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_kind: Option<FeedKind>,
     /// A song's tracks (backing, guide, rehearsal), by name; empty names
     /// for tracks without one. `live.play_track` plays one.
     #[serde(default)]
@@ -2554,6 +2710,10 @@ pub struct OutputList {
     /// them.
     #[serde(default)]
     pub cameras: Vec<String>,
+    /// The NDI sources on the network, by name, for live feeds
+    /// (`library.add_live_feed`). Empty while NDI is off or can't be used.
+    #[serde(default)]
+    pub ndi_sources: Vec<String>,
 }
 
 /// Everything the registry knows about one command or query, in a form that
@@ -2663,6 +2823,28 @@ pub enum ScreenRole {
 impl OutputId {
     /// The stage display's id, made by `output.set_screen_role`.
     pub const STAGE: &'static str = "stage";
+    /// The audience NDI stream's id, an output with no window.
+    pub const NDI_AUDIENCE: &'static str = "ndi-audience";
+    /// The stage display NDI stream's id, an output with no window.
+    pub const NDI_STAGE: &'static str = "ndi-stage";
+
+    /// The audience NDI stream.
+    #[must_use]
+    pub fn ndi_audience() -> Self {
+        Self::new(Self::NDI_AUDIENCE)
+    }
+
+    /// The stage display NDI stream.
+    #[must_use]
+    pub fn ndi_stage() -> Self {
+        Self::new(Self::NDI_STAGE)
+    }
+
+    /// Whether this is one of the NDI streams, which have no window.
+    #[must_use]
+    pub fn is_ndi(&self) -> bool {
+        self.0 == Self::NDI_AUDIENCE || self.0 == Self::NDI_STAGE
+    }
 
     /// The stage display made for a screen given the stage role.
     #[must_use]

@@ -60,7 +60,9 @@ preview-media-stopped = Stopped when it went live
 preview-feed-opening = Opening { $name }…
 preview-feed-failed = Couldn’t open { $name }. Check it’s connected and not in use.
 preview-feed-failed-stream = Couldn’t open the stream. Check its address and the network.
-preview-feed-failed-unset = No camera or address set. Choose one in the feed’s details.
+preview-feed-failed-ndi = Can’t find { $name }. Check that it’s on.
+preview-feed-ndi-off = NDI is off. Turn it on in Settings.
+preview-feed-failed-unset = No source. Choose one in the feed’s details.
 preview-feed-live = Showing in Live
 # A live song's backing, guide or rehearsal tracks.
 live-tracks-label = Tracks
@@ -73,6 +75,9 @@ live-alert-label = Alert
 live-alert-hide = Hide
 # On the live picture: what the audience sees.
 live-on-air = Live
+# The Live picture's label while the audience NDI stream is sent, such as
+# “Live · NDI”.
+live-status-ndi = { $status } · NDI
 live-showing-black = Black
 live-showing-background = Theme
 live-showing-logo = Logo

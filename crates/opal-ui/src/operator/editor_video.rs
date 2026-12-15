@@ -31,6 +31,8 @@ pub enum Source {
     Camera(String),
     /// A live feed's network stream, by address.
     Stream(String),
+    /// A live feed's NDI source, by name.
+    Ndi(String),
 }
 
 impl Source {
@@ -64,6 +66,10 @@ pub enum Problem {
     CameraUnavailable,
     /// A live feed's stream couldn't be opened.
     StreamUnavailable,
+    /// A live feed's NDI source couldn't be found.
+    NdiUnavailable,
+    /// A live feed is an NDI source, and NDI is off.
+    NdiOff,
 }
 
 impl Problem {
@@ -74,6 +80,8 @@ impl Problem {
             // As Preview says it.
             Self::CameraUnavailable => "preview-feed-failed",
             Self::StreamUnavailable => "preview-feed-failed-stream",
+            Self::NdiUnavailable => "preview-feed-failed-ndi",
+            Self::NdiOff => "preview-feed-ndi-off",
         }
     }
 }
@@ -162,12 +170,14 @@ impl EditorVideo {
             volume: 0.0,
             device: None,
             paused: false,
+            to_streams: false,
         };
         self.started = Instant::now();
         let frames = self.frames.clone();
         let player = match &self.wanted.source {
             Source::File(path) => VideoSource::play_file(Some(frames), path, &playback),
             Source::Camera(name) => VideoSource::play_camera(frames, name),
+            Source::Ndi(name) => VideoSource::play_ndi(frames, name, &playback),
             Source::Stream(url) => VideoSource::play_stream(
                 frames,
                 url,
@@ -197,18 +207,21 @@ impl EditorVideo {
     }
 
     /// Why nothing shows when what should play didn't open.
-    const fn cannot_open(&self) -> Problem {
+    fn cannot_open(&self) -> Problem {
         match self.wanted.source {
             Source::File(_) => Problem::Unplayable,
             Source::Camera(_) => Problem::CameraUnavailable,
             Source::Stream(_) => Problem::StreamUnavailable,
+            Source::Ndi(_) if !opal_media::ndi::is_on() => Problem::NdiOff,
+            Source::Ndi(_) => Problem::NdiUnavailable,
         }
     }
 
-    /// The live feed's camera, for the words saying it couldn't be opened.
+    /// The live feed's camera or NDI source, for the words saying it
+    /// couldn't be opened.
     pub fn camera(&self) -> Option<&str> {
         match &self.wanted.source {
-            Source::Camera(name) => Some(name),
+            Source::Camera(name) | Source::Ndi(name) => Some(name),
             Source::File(_) | Source::Stream(_) => None,
         }
     }
