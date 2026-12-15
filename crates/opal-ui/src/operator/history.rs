@@ -37,6 +37,9 @@ impl Place {
 #[derive(Default)]
 pub(super) struct HistoryView {
     id: Option<String>,
+    /// Another library the item is in (What's new), by folder; `None` for
+    /// the open one. Its history is only looked at.
+    library: Option<String>,
     title: String,
     versions: Vec<ItemVersionInfo>,
     /// Kept versions' custom slides as drawn, by version.
@@ -171,6 +174,7 @@ impl Operator {
                     id,
                     version: version.clone(),
                     other: None,
+                    library: operator.history_library(place),
                 })
                 .await
             {
@@ -276,12 +280,37 @@ impl Operator {
 
     /// Shows item `id`'s history at `place`, newest version chosen.
     pub(super) fn show_history(&self, place: Place, id: String) {
-        let same = self.history.borrow().at(place).id.as_ref() == Some(&id);
+        self.show_history_in(place, id, None);
+    }
+
+    /// Shows the history of item `id` of the library at folder `library`
+    /// (the open one when `None`) at `place`, newest version chosen. Another
+    /// library's history is only looked at: nothing is made current, copied
+    /// or saved from it.
+    pub(super) fn show_history_in(&self, place: Place, id: String, library: Option<String>) {
+        let looking_only = library.is_some();
+        let same = {
+            let views = self.history.borrow();
+            let view = views.at(place);
+            view.id.as_ref() == Some(&id) && view.library == library
+        };
         if !same {
-            self.history.borrow_mut().at_mut(place).id = Some(id);
+            {
+                let mut views = self.history.borrow_mut();
+                let view = views.at_mut(place);
+                view.id = Some(id);
+                view.library = library;
+                view.pictures.clear();
+            }
             self.history_model(place).set_comparing(false);
         }
+        self.history_model(place).set_looking_only(looking_only);
         self.load_versions(place, 0);
+    }
+
+    /// The other library the history at `place` is of, if any.
+    fn history_library(&self, place: Place) -> Option<String> {
+        self.history.borrow().at(place).library.clone()
     }
 
     /// Follows the item at either place changing (a version made current,
@@ -295,6 +324,10 @@ impl Operator {
             // A theme may have changed: slides are drawn again.
             if matches!(event, Event::LibraryItemChanged { .. }) {
                 self.history.borrow_mut().at_mut(place).pictures.clear();
+            }
+            // Another library's history doesn't follow the open one.
+            if self.history.borrow().at(place).library.is_some() {
+                continue;
             }
             match event {
                 Event::LibraryItemChanged { id, .. } if *id == open => {
@@ -324,16 +357,12 @@ impl Operator {
             return;
         };
         self.show_copy_targets(place);
+        let library = self.history_library(place);
         let operator = self.rc();
         spawn(async move {
-            let item = operator
-                .core
-                .ask(opal_api::GetItem { id: id.clone() })
-                .await;
-            let listed = operator.core.ask(ListVersions { id: id.clone() }).await;
-            let (item, listed) = match (item, listed) {
-                (Ok(item), Ok(listed)) => (item, listed),
-                (Err(error), _) | (_, Err(error)) => {
+            let (title, listed) = match operator.read_history(&id, library).await {
+                Ok(read) => read,
+                Err(error) => {
                     operator.show_error(&error);
                     return;
                 }
@@ -342,7 +371,6 @@ impl Operator {
             if operator.history.borrow().at(place).id.as_ref() != Some(&id) {
                 return;
             }
-            let title = item.item["title"].as_str().unwrap_or_default().to_owned();
             let t = &operator.text;
             let model = operator.history_model(place);
             model.set_heading(
@@ -423,6 +451,31 @@ impl Operator {
         });
     }
 
+    /// Item `id`'s title and kept versions, in the library at folder
+    /// `library` (the open one when `None`).
+    async fn read_history(
+        &self,
+        id: &str,
+        library: Option<String>,
+    ) -> Result<(String, opal_api::ItemVersions), ApiError> {
+        let item = self
+            .core
+            .ask(opal_api::GetItemPreview {
+                id: id.to_owned(),
+                library: library.clone(),
+                arrangement: None,
+            })
+            .await?;
+        let listed = self
+            .core
+            .ask(ListVersions {
+                id: id.to_owned(),
+                library,
+            })
+            .await?;
+        Ok((item.title, listed))
+    }
+
     /// Shows version `row` of the item at `place`.
     fn choose_version(&self, place: Place, row: i32) {
         let (id, version, current) = {
@@ -455,6 +508,7 @@ impl Operator {
                 .ask(GetVersion {
                     id,
                     version: version.clone(),
+                    library: operator.history_library(place),
                 })
                 .await
             {
@@ -523,6 +577,7 @@ impl Operator {
                     .ask(GetVersion {
                         id: id.clone(),
                         version: version.clone(),
+                        library: None,
                     })
                     .await
                     .ok()?
@@ -664,6 +719,7 @@ impl Operator {
                 from: None,
                 add_anyway: false,
                 version: Some(version),
+                arrangements: Vec::new(),
             }
             .into(),
         );

@@ -12,9 +12,11 @@
 //! - the target kept that version in its history: **made current**;
 //! - otherwise the copy is a new version there: **added version**.
 //!
-//! Arrangements are merged: the target's own stay, the copy's new ones are
-//! added, and one both have that differs is kept twice, the copy's renamed
-//! "… (from <library>)", so nothing anyone planned is lost.
+//! Arrangements are merged: the target's own stay and the copy's new ones
+//! are added. One both have that differs stops the copy until the person
+//! chooses for it ([`ArrangementKeep`]): keep both (the copy's renamed
+//! "… (from <library>)"), use the copied one, or keep the target's. Copying
+//! never removes an arrangement, so nothing anyone planned is lost.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -67,6 +69,63 @@ pub struct Lookalike {
     pub same_ccli: bool,
 }
 
+/// What to do with an arrangement both libraries have that differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrangementKeep {
+    /// Keep the target's, and add the copy's beside it as
+    /// "… (from <library>)".
+    Both,
+    /// Use the copied one; the target's stays in its history.
+    Copied,
+    /// Keep the target's and leave the copy's out.
+    Mine,
+}
+
+/// How to copy: whether to add lookalikes, and the choice made for each
+/// arrangement that differs, by item and arrangement id.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CopyChoices {
+    /// Add items that look like ones the target has as well.
+    pub add_anyway: bool,
+    /// What to do with each arrangement that differs.
+    pub arrangements: BTreeMap<(ItemId, String), ArrangementKeep>,
+}
+
+impl CopyChoices {
+    /// The choice for arrangement `arrangement` of item `item`.
+    fn keep(&self, item: ItemId, arrangement: &str) -> Option<ArrangementKeep> {
+        self.arrangements
+            .get(&(item, arrangement.to_owned()))
+            .copied()
+    }
+}
+
+/// One side of an arrangement that differs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrangementSide {
+    /// Its name.
+    pub name: String,
+    /// Its key, if it sets one.
+    pub key: Option<String>,
+    /// Its sections in order, by label (such as `V1`).
+    pub order: Vec<String>,
+}
+
+/// A song's arrangement that both libraries have, by id, and that differs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DifferingArrangement {
+    /// The song.
+    pub item: ItemId,
+    /// Its title (the copy's).
+    pub title: String,
+    /// The arrangement's id.
+    pub arrangement: String,
+    /// The target's.
+    pub mine: ArrangementSide,
+    /// The copy's.
+    pub copied: ArrangementSide,
+}
+
 /// What [`copy_items`] did, or why it stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CopyResult {
@@ -80,13 +139,17 @@ pub enum CopyResult {
     /// Nothing was copied: these items look like ones the target has.
     /// Copy again with `add_anyway` to add them as well.
     Lookalikes(Vec<Lookalike>),
+    /// Nothing was copied: these arrangements differ and have no choice
+    /// in [`CopyChoices::arrangements`].
+    ArrangementsDiffer(Vec<DifferingArrangement>),
 }
 
 /// Copies items `ids` from `source` into `target`, through `staging` (a
 /// folder outside both libraries, emptied first). `from` names the source
 /// library in the copies' history. `version` copies one kept version of
 /// the only item instead of its current one: the copy carries that
-/// version alone, with who made it and when.
+/// version alone, with who made it and when. `choices` says whether to add
+/// lookalikes and what to do with arrangements that differ.
 ///
 /// # Errors
 /// When an item or the version can't be read, the Opal file can't be
@@ -98,33 +161,22 @@ pub fn copy_items(
     version: Option<&str>,
     from: &str,
     staging: &Path,
-    add_anyway: bool,
+    choices: &CopyChoices,
 ) -> Result<CopyResult, LibraryError> {
-    if source.root() == target.root() {
-        return Err(LibraryError::BadRequest(
-            "an item can't be copied into its own library".into(),
-        ));
-    }
-    let mut items = Vec::new();
-    match (version, ids) {
-        (None, _) => {
-            for id in ids {
-                items.push(source.read_item(id)?.item);
-            }
-        }
-        (Some(version), [id]) => items.push(source.read_version(id, version)?),
-        (Some(_), _) => {
-            return Err(LibraryError::BadRequest(
-                "a version can be copied for one item only".into(),
-            ));
-        }
-    }
+    let items = items_to_copy(source, target, ids, version)?;
 
-    if !add_anyway {
+    if !choices.add_anyway {
         let lookalikes = lookalikes(target, &items);
         if !lookalikes.is_empty() {
             return Ok(CopyResult::Lookalikes(lookalikes));
         }
+    }
+    let unchosen: Vec<DifferingArrangement> = differing(target, &items)
+        .into_iter()
+        .filter(|row| choices.keep(row.item, &row.arrangement).is_none())
+        .collect();
+    if !unchosen.is_empty() {
+        return Ok(CopyResult::ArrangementsDiffer(unchosen));
     }
 
     // What the items use, through an Opal file outside both libraries.
@@ -136,13 +188,13 @@ pub fn copy_items(
     reader
         .items
         .retain(|item| !ids.contains(&item.id) && item.kind() != Kind::Service);
-    let mut choices = ImportChoices::default();
+    let mut import = ImportChoices::default();
     for item in &reader.items {
         if target.entry(&item.id).is_some() {
-            choices.items.insert(item.id, ItemChoice::Skip);
+            import.items.insert(item.id, ItemChoice::Skip);
         }
     }
-    let (imported, _, _, _) = target.import_reader(&mut reader, &choices, None)?;
+    let (imported, _, _, _) = target.import_reader(&mut reader, &import, None)?;
     drop(reader);
     let _ = std::fs::remove_dir_all(staging);
 
@@ -153,7 +205,7 @@ pub fn copy_items(
         let (outcome, kept_both, merged) = match theirs {
             None => (CopyOutcome::Added, 0, item),
             Some(theirs) => {
-                let (merged, kept_both) = merge_arrangements(&theirs, item, from);
+                let (merged, kept_both) = merge_arrangements(&theirs, item, from, choices);
                 let merged_hash = version_hash(&merged);
                 if version_hash(&theirs) == merged_hash {
                     copied.push(CopiedItem {
@@ -192,15 +244,125 @@ pub fn copy_items(
     })
 }
 
+/// The arrangements that copying `ids` (or `version` of the one item) from
+/// `source` into `target` would find differing: ones both have by id whose
+/// sections, order or words aren't the same. The copy asks what to do with
+/// each ([`CopyChoices::arrangements`]).
+///
+/// # Errors
+/// When an item or the version can't be read.
+pub fn differing_arrangements(
+    source: &Library,
+    target: &Library,
+    ids: &[ItemId],
+    version: Option<&str>,
+) -> Result<Vec<DifferingArrangement>, LibraryError> {
+    let items = items_to_copy(source, target, ids, version)?;
+    Ok(differing(target, &items))
+}
+
+/// The items to copy, read from `source`.
+fn items_to_copy(
+    source: &Library,
+    target: &Library,
+    ids: &[ItemId],
+    version: Option<&str>,
+) -> Result<Vec<opal_model::Item>, LibraryError> {
+    if source.root() == target.root() {
+        return Err(LibraryError::BadRequest(
+            "an item can't be copied into its own library".into(),
+        ));
+    }
+    let mut items = Vec::new();
+    match (version, ids) {
+        (None, _) => {
+            for id in ids {
+                items.push(source.read_item(id)?.item);
+            }
+        }
+        (Some(version), [id]) => items.push(source.read_version(id, version)?),
+        (Some(_), _) => {
+            return Err(LibraryError::BadRequest(
+                "a version can be copied for one item only".into(),
+            ));
+        }
+    }
+    Ok(items)
+}
+
+/// The arrangements of `items` that `target` has too, by id, and that
+/// differ.
+fn differing(target: &Library, items: &[opal_model::Item]) -> Vec<DifferingArrangement> {
+    let mut found = Vec::new();
+    for item in items {
+        let Some(copied) = item.body.lyrics() else {
+            continue;
+        };
+        let Ok(theirs) = target.read_item(&item.id) else {
+            continue;
+        };
+        let Some(mine) = theirs.item.body.lyrics() else {
+            continue;
+        };
+        for other in &copied.variations {
+            let Some(own) = mine.variations.iter().find(|v| v.id == other.id) else {
+                continue;
+            };
+            if arrangement_hash(own) != arrangement_hash(other) {
+                found.push(DifferingArrangement {
+                    item: item.id,
+                    title: item.title.clone(),
+                    arrangement: other.id.as_str().to_owned(),
+                    mine: side(mine, own),
+                    copied: side(copied, other),
+                });
+            }
+        }
+    }
+    found
+}
+
+/// How `variation` of `lyrics` looks for choosing between two.
+fn side(lyrics: &opal_model::LyricContent, variation: &opal_model::Variation) -> ArrangementSide {
+    let label = |section: &opal_model::Section| {
+        section
+            .label
+            .clone()
+            .filter(|label| !label.trim().is_empty())
+            .unwrap_or_else(|| section.id.as_str().to_owned())
+    };
+    let order = variation.order.as_ref().map_or_else(
+        || lyrics.sections.iter().map(label).collect(),
+        |order| {
+            order
+                .iter()
+                .map(|id| {
+                    lyrics
+                        .section(id)
+                        .map_or_else(|| id.as_str().to_owned(), label)
+                })
+                .collect()
+        },
+    );
+    ArrangementSide {
+        name: variation.name.clone(),
+        key: variation.key.clone().filter(|key| !key.trim().is_empty()),
+        order,
+    }
+}
+
 /// `copy` with `theirs`' arrangements merged in: theirs that the copy
-/// hasn't stay; one both have that differs stays as theirs, and the
-/// copy's is added beside it with a new id and "(from <library>)". Returns
-/// how many were kept twice.
+/// hasn't stay. One both have that differs goes as `choices` says: theirs
+/// stays and the copy's is added beside it with a new id and "(from
+/// <library>)" (kept both, the default), the copy's replaces theirs, or
+/// theirs stays alone. Returns how many were kept twice.
 fn merge_arrangements(
     theirs: &opal_model::Item,
     mut copy: opal_model::Item,
     from: &str,
+    choices: &CopyChoices,
 ) -> (opal_model::Item, usize) {
+    let item = copy.id;
     let (Some(target), Some(copied)) = (theirs.body.lyrics(), copy.body.lyrics_mut()) else {
         return (copy, 0);
     };
@@ -213,14 +375,19 @@ fn merge_arrangements(
             Some(other) if arrangement_hash(other) == arrangement_hash(mine) => {
                 merged.push(other.clone());
             }
-            Some(other) => {
-                merged.push(mine.clone());
-                let mut renamed = other.clone();
-                renamed.id = fresh_variation_id(&target.variations, &copied.variations, &other.id);
-                renamed.name = format!("{} (from {from})", other.name);
-                extra.push(renamed);
-                kept_both += 1;
-            }
+            Some(other) => match choices.keep(item, other.id.as_str()) {
+                Some(ArrangementKeep::Copied) => merged.push(other.clone()),
+                Some(ArrangementKeep::Mine) => merged.push(mine.clone()),
+                Some(ArrangementKeep::Both) | None => {
+                    merged.push(mine.clone());
+                    let mut renamed = other.clone();
+                    renamed.id =
+                        fresh_variation_id(&target.variations, &copied.variations, &other.id);
+                    renamed.name = format!("{} (from {from})", other.name);
+                    extra.push(renamed);
+                    kept_both += 1;
+                }
+            },
         }
     }
     for other in &copied.variations {
@@ -229,12 +396,18 @@ fn merge_arrangements(
         }
     }
     merged.extend(extra);
-    if kept_both > 0 || merged.len() != copied.variations.len() {
-        copied.variations = merged;
-    } else {
-        // The same arrangements: keep the copy's order of them.
+    // The same arrangements as the copy (in any order) keep its order.
+    let same = merged.len() == copied.variations.len()
+        && merged.iter().all(|a| {
+            copied
+                .variations
+                .iter()
+                .any(|b| a.id == b.id && arrangement_hash(a) == arrangement_hash(b))
+        });
+    if same {
         return (copy, 0);
     }
+    copied.variations = merged;
     (copy, kept_both)
 }
 

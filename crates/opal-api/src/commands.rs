@@ -13,19 +13,20 @@ use std::collections::BTreeMap;
 
 use crate::LibraryView;
 use crate::{
-    AlertList, AlertPosition, Appearance, BibleBooks, BibleCatalogue, BibleFileInfo, BibleList,
-    BibleSearchResults, BibleUsage, BlankMode, BookNames, CcliUsage, ChordNotation, CommandList,
-    ConflictAction, ConflictList, CopyrightSeparator, CrashReports, DockTarget, Duplicates,
-    EditorSplit, EditorState, EndOfItem, EntryLoop, EntrySlides, FieldFilter, FolderList,
-    FolderTab, ItemDetails, ItemFromFile, ItemTheme, ItemVersion, ItemVersions, Keying,
-    LanguageModelStatus, LayoutState, LibraryComparison, LibraryList, LibraryState, LibraryStats,
-    LibraryTab, LiveState, McpAccess, MediaAction, ObsMoment, ObsState, OrderPreview, OutputId,
-    OutputList, OutputRegion, PackContents, PackItemChoice, PackStyleChoice, PanelId,
-    PassageStatus, PassageText, PresentationApps, PreviewState, PrintOptions, ReferenceSeparators,
-    Scope, Screenshot, SearchResults, SearchSort, ServiceDay, ServiceState, Settings,
-    SettingsImport, SharedChanges, SharedField, SharedValues, SlideFollow, SongDraft, SongMatches,
-    SoundRole, SpellingLanguages, TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail,
-    Tour, UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
+    AlertList, AlertPosition, Appearance, ArrangementChoice, ArrangementDifferences, BibleBooks,
+    BibleCatalogue, BibleFileInfo, BibleList, BibleSearchResults, BibleUsage, BlankMode, BookNames,
+    CcliUsage, ChordNotation, CommandList, ConflictAction, ConflictList, CopyrightSeparator,
+    CrashReports, DockTarget, Duplicates, EditorSplit, EditorState, EndOfItem, EntryLoop,
+    EntrySlides, FieldFilter, FolderList, FolderTab, ItemDetails, ItemFromFile, ItemPreview,
+    ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
+    LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
+    MediaAction, ObsMoment, ObsState, OrderPreview, OutputId, OutputList, OutputRegion,
+    PackContents, PackItemChoice, PackStyleChoice, PanelId, PassageStatus, PassageText,
+    PresentationApps, PreviewState, PrintOptions, ReferenceSeparators, Scope, Screenshot,
+    SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges,
+    SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole, SpellingLanguages,
+    TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets,
+    VerseLayout, VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -4327,9 +4328,11 @@ define_api! {
         /// computer, or from another into the open one, with what they use (themes, styles and files). An item
         /// the other library has becomes its newest version there, keeping
         /// who made it and when; arrangements there that the copy hasn't
-        /// stay, and one that differs is kept twice. Items that look like
-        /// ones there (the same CCLI number, or the same title) stop the
-        /// copy with `lookalike_found` unless `add_anyway`.
+        /// stay. Items that look like ones there (the same CCLI number, or
+        /// the same title) stop the copy with `lookalike_found` unless
+        /// `add_anyway`. An arrangement both have that differs stops it with
+        /// `arrangements_differ` until `arrangements` chooses for it
+        /// (`library.differing_arrangements` lists them).
         CopyItems {
             id: "library.copy_items",
             fluent: "command-library-copy-items",
@@ -4355,6 +4358,9 @@ define_api! {
                 /// one. The copy carries that version alone.
                 #[serde(default)]
                 version: Option<String>,
+                /// What to do with each arrangement that differs.
+                #[serde(default, skip_serializing_if = "Vec::is_empty")]
+                arrangements: Vec<ArrangementChoice>,
             },
         }
 
@@ -4954,6 +4960,58 @@ define_api! {
             args: {
                 /// The item's id.
                 id: String,
+                /// Another library on this computer, by folder as
+                /// `library.list` gives it; leave it out for the open one.
+                #[serde(default)]
+                library: Option<String>,
+            },
+        }
+
+        /// The arrangements copying items (`library.copy_items`, with the
+        /// same items, libraries and version) would find differing: songs
+        /// both libraries have whose arrangement of the same id differs.
+        /// Each needs a choice in the copy's `arrangements`.
+        DifferingArrangements {
+            id: "library.differing_arrangements",
+            fluent: "command-library-differing-arrangements",
+            scope: Read,
+            shortcuts: [],
+            output: ArrangementDifferences,
+            args: {
+                /// The items, by id.
+                items: Vec<String>,
+                /// The library to copy to, by folder.
+                to: String,
+                /// The library to copy from, by folder; leave it out for
+                /// the open one.
+                #[serde(default)]
+                from: Option<String>,
+                /// A kept version of the one item.
+                #[serde(default)]
+                version: Option<String>,
+            },
+        }
+
+        /// What an item shows, for a preview: its slides' words (a song's
+        /// in an arrangement's order), or its picture or video file. Reads
+        /// the open library or another on this computer.
+        GetItemPreview {
+            id: "library.item_preview",
+            fluent: "command-library-item-preview",
+            scope: Read,
+            shortcuts: [],
+            output: ItemPreview,
+            args: {
+                /// The item's id.
+                id: String,
+                /// Another library on this computer, by folder; leave it
+                /// out for the open one.
+                #[serde(default)]
+                library: Option<String>,
+                /// A song's arrangement, by name; leave it out for its
+                /// first.
+                #[serde(default)]
+                arrangement: Option<String>,
             },
         }
 
@@ -5009,6 +5067,10 @@ define_api! {
                 /// as it is now.
                 #[serde(default)]
                 other: Option<String>,
+                /// Another library on this computer, by folder; leave it
+                /// out for the open one.
+                #[serde(default)]
+                library: Option<String>,
             },
         }
 
@@ -5024,6 +5086,10 @@ define_api! {
                 id: String,
                 /// The version, as `item.list_versions` names it.
                 version: String,
+                /// Another library on this computer, by folder; leave it
+                /// out for the open one.
+                #[serde(default)]
+                library: Option<String>,
             },
         }
 
@@ -5093,6 +5159,10 @@ define_api! {
                 /// For a presentation, the slide (0 is the first).
                 #[serde(default)]
                 index: Option<u32>,
+                /// Another library on this computer, by folder; leave it
+                /// out for the open one.
+                #[serde(default)]
+                library: Option<String>,
             },
         }
 

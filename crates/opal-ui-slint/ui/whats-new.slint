@@ -1,49 +1,191 @@
 // What's new: what others added or saved in this computer's shared
-// libraries since it last looked, in the shared data table. A click ticks
-// a row; Copy copies the ticked items into the open library. Rust fills
-// `WhatsNewModel` from `library.list_changes` and marks the library seen
-// (`library.mark_seen`) when the window opens; rows stay until it closes.
+// libraries since it last looked, in the shared data table, sorted by
+// title, with the chosen item previewed beside it. A selector bar shows
+// only the types with news. Rust fills `WhatsNewModel` from
+// `library.list_changes` and `library.item_preview`, and marks the
+// library seen (`library.mark_seen`) when the window opens; rows stay
+// until it closes.
 
-import { ComboBox } from "std-widgets.slint";
+import { Button, ComboBox } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
-import { DialogButton, DialogFooter, DialogFrame, DialogSpacer } from "@opal-fluent/widgets.slint";
+import { DialogButton, DialogFooter, DialogFrame, DialogSpacer, IconButton, SelectorBar } from "@opal-fluent/widgets.slint";
+import { Icons } from "icons.slint";
 
 export global WhatsNewModel {
     in-out property <bool> open;
+    // "What’s new in St Peter’s shared"
     in property <string> heading;
-    // The shared libraries, by name, with their counts.
+    // The shared libraries, by name, with their counts; a list to choose
+    // from only when there are several.
     in property <[string]> libraries;
     in-out property <int> library;
     in property <string> library-label;
-    // "All types" and the kinds with changes.
+    // "All" and the types with changes.
     in property <[string]> kinds;
     in-out property <int> kind;
     in property <string> kind-label;
     in property <[TableColumn]> columns;
     in-out property <[TableRow]> rows;
     in-out property <[length]> widths;
+    in-out property <int> selected: -1;
     in property <string> empty-text;
-    // "5 changes" or "2 items chosen".
+    // "13 items"
     in property <string> count-text;
-    // "Copy 2 items to My library"
+    // The chosen item: its title, then a slide's words or a picture.
+    in property <string> preview-title;
+    in property <string> preview-words;
+    in property <image> preview-picture;
+    in property <bool> has-picture;
+    // A video: its length, shown on its still.
+    in property <string> preview-length;
+    // "2 of 6", with ‹ › to move, for items with more than one slide.
+    in property <string> position;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <string> back-text;
+    in property <string> forward-text;
+    // "Copy to My library", then "Copied to My library".
     in property <string> copy-text;
     in property <bool> can-copy;
-    // "Open Diocese"
+    in property <string> history-text;
+    in property <bool> can-history;
+    // "Open St Peter’s shared"
     in property <string> open-text;
     in property <bool> can-open;
     in property <string> close-text;
     callback choose-library(int);
     callback choose-kind(int);
-    callback tick(int);
+    callback choose(int);
+    callback step(int);
     callback copy();
+    callback history();
     callback open-library();
     callback close();
 }
 
+// The chosen item, previewed: its title, one slide, and what can be done
+// with it.
+component Preview inherits Rectangle {
+    width: 330px;
+    background: FluentTheme.panel;
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        Text {
+            text: WhatsNewModel.preview-title;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        // A slide is always black, whatever the app's colours.
+        slide := Rectangle {
+            height: self.width * 9 / 16;
+            border-radius: 6px;
+            background: #000000;
+            clip: true;
+            accessible-role: image;
+            accessible-label: WhatsNewModel.has-picture ? WhatsNewModel.preview-title : WhatsNewModel.preview-words;
+
+            if WhatsNewModel.has-picture: Image {
+                width: parent.width;
+                height: parent.height;
+                source: WhatsNewModel.preview-picture;
+                image-fit: contain;
+            }
+
+            if !WhatsNewModel.has-picture: Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: WhatsNewModel.preview-words;
+                color: #ffffff;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+
+            if WhatsNewModel.preview-length != "": Rectangle {
+                x: parent.width - self.width - 8px;
+                y: parent.height - self.height - 8px;
+                width: length.preferred-width + 12px;
+                height: 20px;
+                border-radius: 4px;
+                background: #000000b3;
+                length := Text {
+                    text: WhatsNewModel.preview-length;
+                    color: #ffffff;
+                    font-size: TypeScale.caption;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        if WhatsNewModel.position != "": HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            IconButton {
+                icon: Icons.chevron-left;
+                text: WhatsNewModel.back-text;
+                enabled: WhatsNewModel.can-back;
+                clicked => {
+                    WhatsNewModel.step(-1);
+                }
+            }
+
+            Text {
+                min-width: 56px;
+                text: WhatsNewModel.position;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: text;
+            }
+
+            IconButton {
+                icon: Icons.chevron-right;
+                text: WhatsNewModel.forward-text;
+                enabled: WhatsNewModel.can-forward;
+                clicked => {
+                    WhatsNewModel.step(1);
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        Button {
+            text: WhatsNewModel.copy-text;
+            enabled: WhatsNewModel.can-copy;
+            clicked => {
+                WhatsNewModel.copy();
+            }
+        }
+
+        Button {
+            text: WhatsNewModel.history-text;
+            enabled: WhatsNewModel.can-history;
+            clicked => {
+                WhatsNewModel.history();
+            }
+        }
+    }
+}
+
 export component WhatsNewDialog inherits DialogFrame {
     fit: false;
-    max-card-width: 920px;
+    max-card-width: 1160px;
     label: WhatsNewModel.heading;
     dismissed => {
         WhatsNewModel.close();
@@ -53,7 +195,8 @@ export component WhatsNewDialog inherits DialogFrame {
         VerticalLayout {
             vertical-stretch: 1;
             padding: 24px;
-            spacing: 12px;
+            padding-bottom: 16px;
+            spacing: 8px;
             HorizontalLayout {
                 spacing: 8px;
                 Text {
@@ -61,14 +204,11 @@ export component WhatsNewDialog inherits DialogFrame {
                     color: FluentTheme.text;
                     font-size: TypeScale.title;
                     font-weight: 600;
+                    vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
 
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
                 if WhatsNewModel.libraries.length > 1: ComboBox {
                     width: 260px;
                     model: WhatsNewModel.libraries;
@@ -78,37 +218,36 @@ export component WhatsNewDialog inherits DialogFrame {
                         WhatsNewModel.choose-library(self.current-index);
                     }
                 }
+            }
 
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-
-                ComboBox {
-                    width: 170px;
-                    model: WhatsNewModel.kinds;
-                    current-index: WhatsNewModel.kind;
-                    accessible-label: WhatsNewModel.kind-label;
-                    selected => {
-                        WhatsNewModel.choose-kind(self.current-index);
-                    }
+            SelectorBar {
+                items: WhatsNewModel.kinds;
+                current: WhatsNewModel.kind;
+                label: WhatsNewModel.kind-label;
+                chosen(n) => {
+                    WhatsNewModel.choose-kind(n);
                 }
             }
 
-            DataTable {
+            HorizontalLayout {
                 vertical-stretch: 1;
-                columns: WhatsNewModel.columns;
-                rows <=> WhatsNewModel.rows;
-                ticks: true;
-                widths <=> WhatsNewModel.widths;
-                selectable: true;
-                empty-text: WhatsNewModel.empty-text;
-                label: WhatsNewModel.heading;
-                row-chosen(row) => {
-                    WhatsNewModel.tick(row);
+                spacing: 12px;
+                DataTable {
+                    horizontal-stretch: 1;
+                    columns: WhatsNewModel.columns;
+                    rows <=> WhatsNewModel.rows;
+                    ticks: true;
+                    widths <=> WhatsNewModel.widths;
+                    selected <=> WhatsNewModel.selected;
+                    selectable: true;
+                    empty-text: WhatsNewModel.empty-text;
+                    label: WhatsNewModel.heading;
+                    row-chosen(row) => {
+                        WhatsNewModel.choose(row);
+                    }
                 }
-                row-activated(row) => {
-                    WhatsNewModel.tick(row);
-                }
+
+                if WhatsNewModel.selected >= 0: Preview { }
             }
         }
 
@@ -132,17 +271,9 @@ export component WhatsNewDialog inherits DialogFrame {
 
             DialogButton {
                 text: WhatsNewModel.close-text;
+                primary: true;
                 clicked => {
                     WhatsNewModel.close();
-                }
-            }
-
-            DialogButton {
-                text: WhatsNewModel.copy-text;
-                primary: true;
-                enabled: WhatsNewModel.can-copy;
-                clicked => {
-                    WhatsNewModel.copy();
                 }
             }
         }

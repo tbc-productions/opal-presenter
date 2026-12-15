@@ -3249,6 +3249,14 @@
             "description": "The item's id.",
             "type": "string"
           },
+          "library": {
+            "default": null,
+            "description": "Another library on this computer, by folder; leave it\nout for the open one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "other": {
             "default": null,
             "description": "The version to compare with; leave it out for the item\nas it is now.",
@@ -3476,6 +3484,14 @@
             "description": "The item's id.",
             "type": "string"
           },
+          "library": {
+            "default": null,
+            "description": "Another library on this computer, by folder; leave it\nout for the open one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "version": {
             "description": "The version, as `item.list_versions` names it.",
             "type": "string"
@@ -3594,6 +3610,14 @@
           "id": {
             "description": "The item's id.",
             "type": "string"
+          },
+          "library": {
+            "default": null,
+            "description": "Another library on this computer, by folder as\n`library.list` gives it; leave it out for the open one.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6431,14 +6455,66 @@
     "library.copy_items": {
       "area": "library",
       "args_schema": {
+        "$defs": {
+          "ArrangementChoice": {
+            "description": "The choice for one arrangement that differs (`library.copy_items`).",
+            "properties": {
+              "arrangement": {
+                "description": "The arrangement, by id.",
+                "type": "string"
+              },
+              "item": {
+                "description": "The song, by id.",
+                "type": "string"
+              },
+              "keep": {
+                "$ref": "#/$defs/ArrangementKeep",
+                "description": "What to do with it."
+              }
+            },
+            "required": [
+              "item",
+              "arrangement",
+              "keep"
+            ],
+            "type": "object"
+          },
+          "ArrangementKeep": {
+            "description": "What to do with an arrangement both libraries have that differs.",
+            "oneOf": [
+              {
+                "const": "both",
+                "description": "Keep the other library's, and add the copied one beside it as\n\"… (from <library>)\".",
+                "type": "string"
+              },
+              {
+                "const": "copied",
+                "description": "Use the copied one; the other library's stays in History.",
+                "type": "string"
+              },
+              {
+                "const": "mine",
+                "description": "Keep the other library's and leave the copied one out.",
+                "type": "string"
+              }
+            ]
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Copies items from the open library into another library on this\ncomputer, or from another into the open one, with what they use (themes, styles and files). An item\nthe other library has becomes its newest version there, keeping\nwho made it and when; arrangements there that the copy hasn't\nstay, and one that differs is kept twice. Items that look like\nones there (the same CCLI number, or the same title) stop the\ncopy with `lookalike_found` unless `add_anyway`.\n\nCommand id: `library.copy_items`.",
+        "description": "Copies items from the open library into another library on this\ncomputer, or from another into the open one, with what they use (themes, styles and files). An item\nthe other library has becomes its newest version there, keeping\nwho made it and when; arrangements there that the copy hasn't\nstay. Items that look like ones there (the same CCLI number, or\nthe same title) stop the copy with `lookalike_found` unless\n`add_anyway`. An arrangement both have that differs stops it with\n`arrangements_differ` until `arrangements` chooses for it\n(`library.differing_arrangements` lists them).\n\nCommand id: `library.copy_items`.",
         "properties": {
           "add_anyway": {
             "default": false,
             "description": "Add items that look like ones there as well.",
             "type": "boolean"
+          },
+          "arrangements": {
+            "description": "What to do with each arrangement that differs.",
+            "items": {
+              "$ref": "#/$defs/ArrangementChoice"
+            },
+            "type": "array"
           },
           "from": {
             "default": null,
@@ -6901,6 +6977,146 @@
       "shortcuts": [],
       "title_key": "command-library-delete-item",
       "undoable": true
+    },
+    "library.differing_arrangements": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The arrangements copying items (`library.copy_items`, with the\nsame items, libraries and version) would find differing: songs\nboth libraries have whose arrangement of the same id differs.\nEach needs a choice in the copy's `arrangements`.\n\nQuery id: `library.differing_arrangements`.",
+        "properties": {
+          "from": {
+            "default": null,
+            "description": "The library to copy from, by folder; leave it out for\nthe open one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "description": "The items, by id.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "description": "The library to copy to, by folder.",
+            "type": "string"
+          },
+          "version": {
+            "default": null,
+            "description": "A kept version of the one item.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "to"
+        ],
+        "title": "DifferingArrangements",
+        "type": "object"
+      },
+      "description_key": "command-library-differing-arrangements.description",
+      "kind": "query",
+      "output_schema": {
+        "$defs": {
+          "ArrangementDifference": {
+            "description": "A song's arrangement both libraries have that differs.",
+            "properties": {
+              "arrangement": {
+                "description": "The arrangement's id.",
+                "type": "string"
+              },
+              "copied": {
+                "$ref": "#/$defs/ArrangementOutline",
+                "description": "The arrangement being copied."
+              },
+              "item": {
+                "description": "The song's id.",
+                "type": "string"
+              },
+              "mine": {
+                "$ref": "#/$defs/ArrangementOutline",
+                "description": "The arrangement in the library copied to."
+              },
+              "title": {
+                "description": "Its title.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "item",
+              "title",
+              "arrangement",
+              "mine",
+              "copied"
+            ],
+            "type": "object"
+          },
+          "ArrangementOutline": {
+            "description": "One side of an arrangement that differs.",
+            "properties": {
+              "key": {
+                "description": "Its key, if it sets one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Its name.",
+                "type": "string"
+              },
+              "order": {
+                "description": "Its sections in order, by label, such as `V1`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "order"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.differing_arrangements`.",
+        "properties": {
+          "arrangements": {
+            "description": "The arrangements that differ.",
+            "items": {
+              "$ref": "#/$defs/ArrangementDifference"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "The name of the library copied from.",
+            "type": "string"
+          },
+          "to": {
+            "description": "The name of the library copied to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "from",
+          "arrangements"
+        ],
+        "title": "ArrangementDifferences",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-differing-arrangements",
+      "undoable": false
     },
     "library.duplicate_item": {
       "area": "library",
@@ -8132,6 +8348,104 @@
       "scope": "read",
       "shortcuts": [],
       "title_key": "command-library-inspect-pack",
+      "undoable": false
+    },
+    "library.item_preview": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "What an item shows, for a preview: its slides' words (a song's\nin an arrangement's order), or its picture or video file. Reads\nthe open library or another on this computer.\n\nQuery id: `library.item_preview`.",
+        "properties": {
+          "arrangement": {
+            "default": null,
+            "description": "A song's arrangement, by name; leave it out for its\nfirst.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The item's id.",
+            "type": "string"
+          },
+          "library": {
+            "default": null,
+            "description": "Another library on this computer, by folder; leave it\nout for the open one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetItemPreview",
+        "type": "object"
+      },
+      "description_key": "command-library-item-preview.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.item_preview`.",
+        "properties": {
+          "duration": {
+            "description": "A video's length, in seconds, when known.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "file": {
+            "description": "A picture's or video's file on this computer, when it is there.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Its kind, such as `song`.",
+            "type": "string"
+          },
+          "pictures": {
+            "default": 0,
+            "description": "How many pictures `library.thumbnail` draws for it: a presentation's\nslides, or 1 for a picture or video; 0 when it shows words.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slides": {
+            "description": "Its slides' words, one string a slide; empty for media and\npresentations.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "The item's title.",
+            "type": "string"
+          },
+          "video": {
+            "default": false,
+            "description": "Whether the file is a video.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "slides",
+          "video",
+          "pictures"
+        ],
+        "title": "ItemPreview",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-item-preview",
       "undoable": false
     },
     "library.list": {
@@ -12542,6 +12856,14 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "library": {
+            "default": null,
+            "description": "Another library on this computer, by folder; leave it\nout for the open one.",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -29466,6 +29788,49 @@
             "type": "object"
           },
           {
+            "description": "Songs being copied have arrangements the other library has too,\ndifferently; nothing was copied. `library.differing_arrangements`\nlists them; copy again choosing for each in `arrangements`.",
+            "properties": {
+              "code": {
+                "const": "arrangements_differ",
+                "type": "string"
+              },
+              "details": {
+                "properties": {
+                  "arrangement": {
+                    "description": "That arrangement's name.",
+                    "type": "string"
+                  },
+                  "count": {
+                    "description": "How many arrangements differ.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "library": {
+                    "description": "The other library's name.",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The first song with an arrangement that differs.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "library",
+                  "title",
+                  "arrangement",
+                  "count"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "details"
+            ],
+            "type": "object"
+          },
+          {
             "description": "The item has no kept version with that name.",
             "properties": {
               "code": {
@@ -31123,6 +31488,49 @@
         "type": "object"
       },
       {
+        "description": "Songs being copied have arrangements the other library has too,\ndifferently; nothing was copied. `library.differing_arrangements`\nlists them; copy again choosing for each in `arrangements`.",
+        "properties": {
+          "code": {
+            "const": "arrangements_differ",
+            "type": "string"
+          },
+          "details": {
+            "properties": {
+              "arrangement": {
+                "description": "That arrangement's name.",
+                "type": "string"
+              },
+              "count": {
+                "description": "How many arrangements differ.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "library": {
+                "description": "The other library's name.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The first song with an arrangement that differs.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "library",
+              "title",
+              "arrangement",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "details"
+        ],
+        "type": "object"
+      },
+      {
         "description": "The item has no kept version with that name.",
         "properties": {
           "code": {
@@ -32761,6 +33169,49 @@
                   "library",
                   "title",
                   "theirs",
+                  "count"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "details"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Songs being copied have arrangements the other library has too,\ndifferently; nothing was copied. `library.differing_arrangements`\nlists them; copy again choosing for each in `arrangements`.",
+            "properties": {
+              "code": {
+                "const": "arrangements_differ",
+                "type": "string"
+              },
+              "details": {
+                "properties": {
+                  "arrangement": {
+                    "description": "That arrangement's name.",
+                    "type": "string"
+                  },
+                  "count": {
+                    "description": "How many arrangements differ.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "library": {
+                    "description": "The other library's name.",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The first song with an arrangement that differs.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "library",
+                  "title",
+                  "arrangement",
                   "count"
                 ],
                 "type": "object"

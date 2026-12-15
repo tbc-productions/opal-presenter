@@ -54,6 +54,7 @@ pub(super) enum Question {
         to: String,
         from: Option<String>,
         version: Option<String>,
+        arrangements: Vec<opal_api::ArrangementChoice>,
     },
     /// Revoke this remote access token?
     RevokeToken(String),
@@ -527,6 +528,7 @@ impl Operator {
                 to,
                 from,
                 version,
+                arrangements,
             } => self.dispatch(
                 opal_api::CopyItems {
                     items,
@@ -534,6 +536,7 @@ impl Operator {
                     from,
                     add_anyway: true,
                     version,
+                    arrangements,
                 }
                 .into(),
             ),

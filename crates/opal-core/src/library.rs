@@ -113,6 +113,8 @@ pub(crate) enum Job {
     ThumbnailPlan {
         id: String,
         index: u32,
+        /// Another library, by folder; `None` for the open one.
+        library: Option<String>,
         reply: oneshot::Sender<Result<crate::thumbnails::ThumbnailPlan, ApiError>>,
     },
     /// The theme a library item is shown with on its own, at `level`
@@ -609,8 +611,16 @@ impl Lane {
             } => {
                 let _ = reply.send(self.item_theme(&id, own, level));
             }
-            Job::ThumbnailPlan { id, index, reply } => {
-                let _ = reply.send(self.thumbnail_plan(&id, index));
+            Job::ThumbnailPlan {
+                id,
+                index,
+                library,
+                reply,
+            } => {
+                let plan = self.with_library(library.as_deref(), "library.thumbnail", |library| {
+                    Self::thumbnail_plan_of(library, &id, index)
+                });
+                let _ = reply.send(plan);
             }
             Job::KeepPictures {
                 id,
@@ -801,14 +811,18 @@ impl Lane {
                 from,
                 add_anyway,
                 version,
-            }) => self.copy_items(
-                id,
-                &items,
-                version.as_deref(),
-                &to,
-                from.as_deref(),
-                add_anyway,
-            ),
+                arrangements,
+            }) => {
+                let choices = copy_choices(add_anyway, &arrangements, id)?;
+                self.copy_items(
+                    id,
+                    &items,
+                    version.as_deref(),
+                    &to,
+                    from.as_deref(),
+                    &choices,
+                )
+            }
             Command::MakeVersionCurrent(opal_api::MakeVersionCurrent { id: item, version }) => {
                 let item = parse_id(&item, id)?;
                 let library = self.library_mut()?;
@@ -1844,16 +1858,14 @@ impl Lane {
             Query::GetItemTheme(_) => Err(ApiError::Internal {
                 problem: "`library.theme_for` is handled by the core handle".into(),
             }),
-            Query::ListVersions(opal_api::ListVersions { id }) => self.list_versions(id),
             Query::CompareLibraries(opal_api::CompareLibraries { with }) => {
                 self.compare_libraries(&with)
             }
-            Query::CompareVersions(opal_api::CompareVersions { id, version, other }) => {
-                self.compare_versions(&id, &version, other)
-            }
-            Query::GetVersion(opal_api::GetVersion { id, version }) => {
-                self.get_version(&id, &version)
-            }
+            query @ (Query::ListVersions(_)
+            | Query::CompareVersions(_)
+            | Query::GetVersion(_)
+            | Query::DifferingArrangements(_)
+            | Query::GetItemPreview(_)) => self.versions_query(query),
             Query::GetItem(GetItem { id: item }) => {
                 let id = query_id(&item)?;
                 let library = self.library()?;
@@ -1928,10 +1940,133 @@ impl Lane {
         }
     }
 
+    /// The queries about kept versions and copying between libraries.
+    fn versions_query(&self, query: Query) -> Result<QueryResponse, ApiError> {
+        match query {
+            Query::ListVersions(opal_api::ListVersions { id, library }) => {
+                self.with_library(library.as_deref(), "item.list_versions", |library| {
+                    Self::list_versions(library, id)
+                })
+            }
+            Query::CompareVersions(opal_api::CompareVersions {
+                id,
+                version,
+                other,
+                library,
+            }) => self.with_library(library.as_deref(), "item.compare_versions", |library| {
+                Self::compare_versions(library, &id, &version, other)
+            }),
+            Query::GetVersion(opal_api::GetVersion {
+                id,
+                version,
+                library,
+            }) => self.with_library(library.as_deref(), "item.get_version", |library| {
+                Self::get_version(library, &id, &version)
+            }),
+            Query::DifferingArrangements(opal_api::DifferingArrangements {
+                items,
+                to,
+                from,
+                version,
+            }) => self.differing_arrangements(&items, &to, from.as_deref(), version.as_deref()),
+            Query::GetItemPreview(opal_api::GetItemPreview {
+                id,
+                library,
+                arrangement,
+            }) => self.with_library(library.as_deref(), "library.item_preview", |library| {
+                crate::item_preview::preview(library, &id, arrangement.as_deref())
+                    .map(QueryResponse::GetItemPreview)
+            }),
+            other => Err(ApiError::Internal {
+                problem: format!("`{}` is not a versions query", other.meta().id),
+            }),
+        }
+    }
+
+    /// Runs `read` on the open library, or with `library` on that one,
+    /// opened for the read.
+    fn with_library<T>(
+        &self,
+        library: Option<&str>,
+        command: &str,
+        read: impl FnOnce(&Library) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let open = self.library()?;
+        match library.filter(|folder| !same_folder(open.root(), Path::new(folder))) {
+            None => read(open),
+            Some(folder) => read(&self.open_other(folder, command)?),
+        }
+    }
+
+    /// Opens the library at `folder` beside the open one, to read it.
+    fn open_other(&self, folder: &str, command: &str) -> Result<Library, ApiError> {
+        let path = Path::new(folder);
+        match Library::open(path, &self.options) {
+            Ok((other, _)) => Ok(other),
+            Err(error) if path.is_dir() => Err(api_error(error, command)),
+            Err(_) => Err(ApiError::LibraryUnavailable {
+                library: path.file_name().map_or_else(
+                    || folder.to_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                ),
+                path: folder.to_owned(),
+            }),
+        }
+    }
+
+    /// `library.differing_arrangements`: what copying `items` would find
+    /// differing, read as `library.copy_items` would copy them.
+    fn differing_arrangements(
+        &self,
+        items: &[String],
+        to: &str,
+        from: Option<&str>,
+        version: Option<&str>,
+    ) -> Result<QueryResponse, ApiError> {
+        const COMMAND: &str = "library.differing_arrangements";
+        let Some((first, others)) = items.split_first() else {
+            return Err(ApiError::InvalidArguments {
+                command: COMMAND.into(),
+                problem: "no items were given".into(),
+            });
+        };
+        let ids = parse_ids(first, others, COMMAND)?;
+        let open = self.library()?;
+        let other = self.open_other(from.unwrap_or(to), COMMAND)?;
+        let (source, target) = if from.is_some() {
+            (&other, open)
+        } else {
+            (open, &other)
+        };
+        let found = opal_library::transfer::differing_arrangements(source, target, &ids, version)
+            .map_err(|error| api_error(error, COMMAND))?;
+        let outline =
+            |side: opal_library::transfer::ArrangementSide| opal_api::ArrangementOutline {
+                name: side.name,
+                key: side.key,
+                order: side.order,
+            };
+        Ok(QueryResponse::DifferingArrangements(
+            opal_api::ArrangementDifferences {
+                to: target.manifest().name.clone(),
+                from: source.manifest().name.clone(),
+                arrangements: found
+                    .into_iter()
+                    .map(|row| opal_api::ArrangementDifference {
+                        item: row.item.to_string(),
+                        title: row.title,
+                        arrangement: row.arrangement,
+                        mine: outline(row.mine),
+                        copied: outline(row.copied),
+                    })
+                    .collect(),
+            },
+        ))
+    }
+
     /// `item.list_versions`.
-    fn list_versions(&self, item: String) -> Result<QueryResponse, ApiError> {
+    fn list_versions(library: &Library, item: String) -> Result<QueryResponse, ApiError> {
         let id = query_id(&item)?;
-        let library = self.library()?;
         let current = library
             .read_item(&id)
             .map(|read| opal_model::version_hash(&read.item))
@@ -1958,21 +2093,7 @@ impl Lane {
                 problem: "that is the open library; choose another".into(),
             });
         }
-        let other = match Library::open(folder, &self.options) {
-            Ok((other, _)) => other,
-            Err(error) if folder.is_dir() => {
-                return Err(api_error(error, "library.compare"));
-            }
-            Err(_) => {
-                return Err(ApiError::LibraryUnavailable {
-                    library: folder.file_name().map_or_else(
-                        || with.to_owned(),
-                        |name| name.to_string_lossy().into_owned(),
-                    ),
-                    path: with.to_owned(),
-                });
-            }
-        };
+        let other = self.open_other(with, "library.compare")?;
         let rows = |rows: Vec<opal_library::compare::Missing>| {
             rows.into_iter()
                 .map(|row| opal_api::LibraryDifference {
@@ -1998,13 +2119,12 @@ impl Lane {
 
     /// `item.compare_versions`.
     fn compare_versions(
-        &self,
+        library: &Library,
         item: &str,
         version: &str,
         other: Option<String>,
     ) -> Result<QueryResponse, ApiError> {
         let id = query_id(item)?;
-        let library = self.library()?;
         let chosen = read_version(library, &id, version)?;
         let other = match other.filter(|other| !other.is_empty()) {
             Some(other) => read_version(library, &id, &other)?,
@@ -2021,9 +2141,12 @@ impl Lane {
     }
 
     /// `item.get_version`.
-    fn get_version(&self, item: &str, version: &str) -> Result<QueryResponse, ApiError> {
+    fn get_version(
+        library: &Library,
+        item: &str,
+        version: &str,
+    ) -> Result<QueryResponse, ApiError> {
         let id = query_id(item)?;
-        let library = self.library()?;
         let current = library
             .read_item(&id)
             .map(|read| opal_model::version_hash(&read.item))
@@ -3104,8 +3227,8 @@ impl Lane {
     /// What item `id`'s thumbnail pictures: a picture, a frame of a
     /// video, or slide `index` of a presentation (a PDF's page, or the
     /// picture kept for another kind of file).
-    fn thumbnail_plan(
-        &self,
+    fn thumbnail_plan_of(
+        library: &Library,
         id: &str,
         index: u32,
     ) -> Result<crate::thumbnails::ThumbnailPlan, ApiError> {
@@ -3114,7 +3237,6 @@ impl Lane {
         use opal_api::ThumbnailMissing;
         use opal_model::media::MediaType;
         use opal_model::presentation::PresentationType;
-        let library = self.library()?;
         let read = library
             .read_item(&query_id(id)?)
             .map_err(|error| api_error(error, "library.thumbnail"))?;
@@ -3368,7 +3490,7 @@ impl Lane {
         version: Option<&str>,
         to: &str,
         from: Option<&str>,
-        add_anyway: bool,
+        choices: &opal_library::transfer::CopyChoices,
     ) -> Result<Receipt, ApiError> {
         let Some((first, others)) = items.split_first() else {
             return Err(ApiError::InvalidArguments {
@@ -3418,7 +3540,7 @@ impl Lane {
                 version,
                 &other_name,
                 &staging,
-                add_anyway,
+                choices,
             );
             (open_name, result)
         } else {
@@ -3432,16 +3554,36 @@ impl Lane {
                 read_version(source, only, version)?;
             }
             let result = opal_library::transfer::copy_items(
-                source, &mut other, &ids, version, &open_name, &staging, add_anyway,
+                source, &mut other, &ids, version, &open_name, &staging, choices,
             );
             (other_name, result)
         };
-        match result.map_err(|error| api_error(error, id))? {
+        let result = result.map_err(|error| api_error(error, id))?;
+        self.copy_result(id, target_name, into_open, result)
+    }
+
+    /// What `library.copy_items` did, as events, or why it stopped.
+    fn copy_result(
+        &mut self,
+        id: &'static str,
+        target_name: String,
+        into_open: bool,
+        result: opal_library::transfer::CopyResult,
+    ) -> Result<Receipt, ApiError> {
+        match result {
             opal_library::transfer::CopyResult::Lookalikes(found) => {
                 Err(ApiError::LookalikeFound {
                     library: target_name,
                     title: found[0].title.clone(),
                     theirs: found[0].theirs_title.clone(),
+                    count: u32::try_from(found.len()).unwrap_or(u32::MAX),
+                })
+            }
+            opal_library::transfer::CopyResult::ArrangementsDiffer(found) => {
+                Err(ApiError::ArrangementsDiffer {
+                    library: target_name,
+                    title: found[0].title.clone(),
+                    arrangement: found[0].mine.name.clone(),
                     count: u32::try_from(found.len()).unwrap_or(u32::MAX),
                 })
             }
@@ -3746,6 +3888,34 @@ const fn changes_items(command: &Command) -> bool {
         )
 }
 
+/// The copy's choices from `library.copy_items`' arguments.
+fn copy_choices(
+    add_anyway: bool,
+    arrangements: &[opal_api::ArrangementChoice],
+    command: &str,
+) -> Result<opal_library::transfer::CopyChoices, ApiError> {
+    use opal_library::transfer::ArrangementKeep as Keep;
+    let mut choices = opal_library::transfer::CopyChoices {
+        add_anyway,
+        ..Default::default()
+    };
+    for choice in arrangements {
+        let item = ItemId::parse(&choice.item).map_err(|_| ApiError::InvalidArguments {
+            command: command.to_owned(),
+            problem: format!("`{}` is not an item id", choice.item),
+        })?;
+        let keep = match choice.keep {
+            opal_api::ArrangementKeep::Both => Keep::Both,
+            opal_api::ArrangementKeep::Copied => Keep::Copied,
+            opal_api::ArrangementKeep::Mine => Keep::Mine,
+        };
+        choices
+            .arrangements
+            .insert((item, choice.arrangement.clone()), keep);
+    }
+    Ok(choices)
+}
+
 /// A kept version of an item, read whole.
 fn read_version(
     library: &Library,
@@ -3806,7 +3976,7 @@ fn not_imported(error: opal_import::ImportError) -> ApiError {
     }
 }
 
-fn api_error(error: LibraryError, command: &str) -> ApiError {
+pub(crate) fn api_error(error: LibraryError, command: &str) -> ApiError {
     match error {
         LibraryError::NotALibrary { path } => ApiError::NotALibrary {
             path: path.to_string_lossy().into_owned(),
