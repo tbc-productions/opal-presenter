@@ -3,7 +3,8 @@
 // until OK; Cancel forgets the changes. Rust fills `SettingsModel`, and on
 // OK runs a command for each setting that changed.
 
-import { AboutSlint, Button, ComboBox, LineEdit, ProgressIndicator, ScrollView, TextEdit } from "std-widgets.slint";
+import { AboutSlint, Button, LineEdit, ProgressIndicator, ScrollView, TextEdit } from "std-widgets.slint";
+import { ComboBox, SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { ActionCard, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, IconButton, InfoBar, InfoSeverity, Link, NavItem, NavPill, NumberField, SliderField, ToggleRow, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
@@ -18,7 +19,9 @@ import { Card, Row, Subheading } from "settings-parts.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { AlertPreview, AlertStyleModel } from "alerts.slint";
 import { EditableComboBox } from "@opal-fluent/combo-box.slint";
-import { FieldTextBox, InsertField } from "@opal-fluent/field-text-box.slint";
+import { InsertField } from "@opal-fluent/field-text-box.slint";
+import { SpellFieldTextBox } from "spelling.slint";
+import { TemplateToken } from "@opal-fluent/fields.slint";
 
 // An integration, as Settings › Integrations lists it.
 export struct IntegrationEntry {
@@ -147,6 +150,7 @@ export global SettingsModel {
     in property <string> service-name-label;
     // The codes a service's name can hold, as pills.
     in property <[InsertField]> service-name-fields;
+    in property <[TemplateToken]> service-name-tokens;
     in property <string> theme-heading;
     in property <string> song-theme-label;
     in property <string> theme-level-label;
@@ -182,6 +186,7 @@ export global SettingsModel {
     in property <string> footer-reset-text;
     // The fields offered: their names and what they insert.
     in property <[InsertField]> footer-fields;
+    in property <[TemplateToken]> footer-tokens;
     in-out property <string> footer;
     // Bible passages' footer template, its standard one, its field pills
     // (words and what they type) and what it gives for a sample passage.
@@ -193,6 +198,7 @@ export global SettingsModel {
     pure callback bible-reference-example(string) -> string;
     in property <string> bible-footer-standard;
     in property <[InsertField]> bible-footer-fields;
+    in property <[TemplateToken]> bible-footer-tokens;
     pure callback bible-footer-example(string) -> string;
     // The footer the template gives for a sample song, with the licence
     // number as typed.
@@ -731,10 +737,9 @@ export component SettingsDialog inherits DialogFrame {
                 VerticalLayout {
                     width: 210px;
                     spacing: 12px;
-                    LineEdit {
+                    SearchField {
                         text <=> SettingsModel.query;
-                        placeholder-text: SettingsModel.search-placeholder;
-                        accessible-label: SettingsModel.search-placeholder;
+                        placeholder: SettingsModel.search-placeholder;
                         edited(text) => {
                             SettingsModel.query-edited(text);
                         }
@@ -1173,11 +1178,13 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: SettingsModel.service-name-label;
-                                FieldTextBox {
+                                SpellFieldTextBox {
+                                    field: 7;
                                     horizontal-stretch: 1;
                                     single-line: true;
                                     text <=> SettingsModel.service-name;
                                     fields: SettingsModel.service-name-fields;
+                                    tokens: SettingsModel.service-name-tokens;
                                     label: SettingsModel.service-name-label;
                                     fields-label: SettingsModel.fields-label;
                                 }
@@ -1455,11 +1462,13 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: SettingsModel.template-label;
-                                FieldTextBox {
+                                SpellFieldTextBox {
+                                    field: 8;
                                     horizontal-stretch: 1;
                                     text-height: 112px;
                                     text <=> SettingsModel.footer;
                                     fields: SettingsModel.footer-fields;
+                                    tokens: SettingsModel.footer-tokens;
                                     label: SettingsModel.footer-label;
                                     fields-label: SettingsModel.fields-label;
                                     // A confirmed reset types the standard
@@ -1722,11 +1731,13 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: SettingsModel.template-label;
-                                FieldTextBox {
+                                SpellFieldTextBox {
+                                    field: 9;
                                     horizontal-stretch: 1;
                                     text-height: 72px;
                                     text <=> SettingsModel.bible-reference;
                                     fields: SettingsModel.bible-footer-fields;
+                                    tokens: SettingsModel.bible-footer-tokens;
                                     label: SettingsModel.reference-label;
                                     fields-label: SettingsModel.fields-label;
                                     property <int> reset-request: SettingsModel.bible-reference-reset-request;
@@ -1773,11 +1784,13 @@ export component SettingsDialog inherits DialogFrame {
 
                             Row {
                                 label: SettingsModel.template-label;
-                                FieldTextBox {
+                                SpellFieldTextBox {
+                                    field: 10;
                                     horizontal-stretch: 1;
                                     text-height: 72px;
                                     text <=> SettingsModel.bible-footer;
                                     fields: SettingsModel.bible-footer-fields;
+                                    tokens: SettingsModel.bible-footer-tokens;
                                     label: SettingsModel.footer-label;
                                     fields-label: SettingsModel.fields-label;
                                     property <int> reset-request: SettingsModel.bible-footer-reset-request;

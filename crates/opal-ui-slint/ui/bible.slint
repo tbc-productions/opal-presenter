@@ -6,9 +6,10 @@
 // Rust fills `BibleModel` from `bible.list` and
 // `bible.passage`; showing runs `live.show_passage`.
 
-import { Button, ComboBox, LineEdit, ListView, ScrollView, Spinner } from "std-widgets.slint";
+import { ComboBox } from "@opal-fluent/fields.slint";
+import { Button, LineEdit, ListView, ScrollView } from "std-widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
-import { ActionCard, ActionRow, EmptyState, IconButton, InfoSeverity, Toolbar } from "@opal-fluent/widgets.slint";
+import { ActionCard, ActionRow, EmptyState, IconButton, InfoSeverity, ProgressRing, Toolbar } from "@opal-fluent/widgets.slint";
 import { TourAnchor } from "tour.slint";
 import { Icons } from "icons.slint";
 import { DragModel } from "drag.slint";
@@ -207,20 +208,9 @@ export component BiblePanel inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                     }
 
-                    // With reduced motion the spinner stands still as a
-                    // download arrow.
-                    if bible.state == 1 && Motion.move: Spinner {
-                        width: 16px;
-                        height: 16px;
-                        y: (parent.height - self.height) / 2;
-                        indeterminate: true;
-                    }
-
-                    if bible.state == 1 && !Motion.move: Image {
-                        source: Icons.download;
-                        colorize: FluentTheme.accent;
-                        width: 16px;
-                        height: 16px;
+                    // Words beside it say what it waits for.
+                    if bible.state == 1: ProgressRing {
+                        size: 16px;
                         y: (parent.height - self.height) / 2;
                     }
                 }

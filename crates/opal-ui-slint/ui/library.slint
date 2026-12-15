@@ -18,7 +18,8 @@
 // loops 4.
 
 import { Icons, MenuIcons } from "icons.slint";
-import { Button, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { Button, LineEdit, ListView, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { ComboBox, SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { EditorSplits } from "splits.slint";
 import { ActionCard, ActionRow, EmptyState, FocusRing, IconButton, InfoBar, InfoBarText, InfoSeverity, Link, ProblemMark, SplitView, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
@@ -2491,7 +2492,7 @@ export component LibraryPanel inherits Rectangle {
                     }
                 }
 
-                LineEdit {
+                SearchField {
                     property <int> query-requests: LibraryModel.query-requests;
                     changed query-requests => {
                         if LibraryModel.query-tab == root.tab {
@@ -2500,8 +2501,8 @@ export component LibraryPanel inherits Rectangle {
                     }
                     horizontal-stretch: 1;
                     min-width: 60px;
-                    placeholder-text: state.search-placeholder;
-                    accessible-label: LibraryModel.search-label;
+                    placeholder: state.search-placeholder;
+                    label: LibraryModel.search-label;
                     // What the table was last searched for.
                     property <string> searched;
                     edited(text) => {

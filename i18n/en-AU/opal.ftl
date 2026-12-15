@@ -58,6 +58,53 @@ time-field-open-picker = Choose a time
 time-field-clear = Clear time
 time-field-accept = OK
 time-field-cancel = Cancel
+
+## The date field and its calendar. $weekday is mon to sun, $month jan to
+## dec, $day the day of the month and $year the year.
+
+# A day's name in the date field, such as “Sun 6 Dec 2026”.
+date-field-weekday = { $weekday ->
+        [mon] Mon
+        [tue] Tue
+        [wed] Wed
+        [thu] Thu
+        [fri] Fri
+        [sat] Sat
+       *[sun] Sun
+    }
+# The calendar's column headings.
+date-field-weekday-heading = { $weekday ->
+        [mon] Mo
+        [tue] Tu
+        [wed] We
+        [thu] Th
+        [fri] Fr
+        [sat] Sa
+       *[sun] Su
+    }
+date-field-month = { $month ->
+        [jan] Jan
+        [feb] Feb
+        [mar] Mar
+        [apr] Apr
+        [may] May
+        [jun] Jun
+        [jul] Jul
+        [aug] Aug
+        [sep] Sep
+        [oct] Oct
+        [nov] Nov
+       *[dec] Dec
+    }
+# The date in the field, such as “Sun 6 Dec 2026”.
+date-field-date = { $weekday } { $day } { $month } { $year }
+# The calendar's heading, such as “December 2026”. $month is the month's
+# full name.
+date-field-month-title = { $month } { $year }
+date-field-previous-month = Previous month
+date-field-next-month = Next month
+date-field-calendar = Calendar
+date-field-clear = Clear date
 # A toggle switch's state, shown beside it.
 toggle-on = On
 toggle-off = Off

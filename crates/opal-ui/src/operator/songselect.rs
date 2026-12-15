@@ -168,8 +168,9 @@ impl Operator {
         let fluent = self.fluent_texts();
         {
             use crate::{
-                ColourTools, ComboTools, FieldTextTools, GalleryItem, GalleryTools, HelpTips,
-                InfoBarText, MenuChoice, Menus, ParsedColour, TagTools, TimeFields, ToggleText,
+                ColourTools, ComboTools, FieldEdit, FieldRun, FieldTextTools, GalleryItem,
+                GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools,
+                TemplateToken, TimeFields, ToggleText,
             };
             opal_fluent::install!(*window, fluent, opal_crash::guard);
             window.global::<Menus<'_>>().set_own(crate::OWN_MENUS);

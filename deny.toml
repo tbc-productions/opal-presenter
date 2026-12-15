@@ -50,3 +50,5 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# Opal's own crates, released as tags on GitHub.
+allow-org = { github = ["tbc-productions"] }

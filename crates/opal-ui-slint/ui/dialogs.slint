@@ -2,7 +2,8 @@
 // more than one file, importing a pack, and tidying the library. Each covers the window, takes
 // the keyboard (Escape closes it) and runs commands on the command bus.
 
-import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { ComboBox, SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { ActionCard, ActionRow, DangerButton, DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, DialogTitle, FieldMessage, FocusRing, HelpButton, IconButton, InfoBar, InfoSeverity, Link, RadioButton, ToggleRow, ToggleSwitch } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
@@ -2272,9 +2273,8 @@ export component GetBibleDialog inherits DialogFrame {
         padding-bottom: 20px;
         spacing: 12px;
 
-        LineEdit {
-            placeholder-text: GetBibleModel.search-placeholder;
-            accessible-label: GetBibleModel.search-placeholder;
+        SearchField {
+            placeholder: GetBibleModel.search-placeholder;
             edited(text) => {
                 GetBibleModel.search(text);
             }
@@ -3356,6 +3356,9 @@ export component ConfirmDialog inherits DialogFrame {
 
     DialogHeader {
         title: ConfirmModel.heading;
+        // With nothing under the title, room between it and the buttons,
+        // as a body would leave.
+        padding-bottom: ConfirmModel.body == "" ? 24px : 0;
     }
 
     if ConfirmModel.body != "": DialogBody {

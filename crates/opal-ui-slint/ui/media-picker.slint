@@ -7,7 +7,8 @@
 // and the operator window); Rust fills `MediaPickerModel` and says what
 // the chosen item is for.
 
-import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, ScrollView } from "std-widgets.slint";
+import { SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FocusRing } from "@opal-fluent/widgets.slint";
 import { Icons } from "icons.slint";
@@ -272,11 +273,10 @@ export component MediaPicker inherits DialogFrame {
             spacing: 12px;
             HorizontalLayout {
                 spacing: 8px;
-                LineEdit {
+                SearchField {
                     horizontal-stretch: 1;
                     text <=> MediaPickerModel.query;
-                    placeholder-text: MediaPickerModel.labels.search;
-                    accessible-label: MediaPickerModel.labels.search;
+                    placeholder: MediaPickerModel.labels.search;
                     edited(text) => {
                         MediaPickerModel.searched(text);
                     }

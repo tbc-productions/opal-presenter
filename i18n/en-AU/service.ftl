@@ -139,10 +139,9 @@ service-remove-confirm = Remove
 
 service-details-heading = Service properties
 service-details-date = Date
-service-details-date-hint = YYYY-MM-DD
+service-details-no-date = No date
 service-details-time = Start time
 service-details-time-hint = hh:mm
-service-details-date-problem = Type the date as YYYY-MM-DD, such as 2026-12-07.
 service-details-time-problem = Type a time, such as 10:30 am.
 
 

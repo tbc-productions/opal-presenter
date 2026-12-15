@@ -40,6 +40,7 @@ mod ccli;
 mod chords;
 mod compare_libraries;
 mod crash;
+mod dates;
 mod details;
 mod dialogs;
 mod documents;
@@ -1405,6 +1406,12 @@ impl Operator {
                 self.window.global::<crate::SettingsModel<'_>>().set_page(3);
                 self.open_settings();
             }
+            // Songs › Footer, asking before its reset.
+            "settings-reset-footer" => {
+                self.window.global::<crate::SettingsModel<'_>>().set_page(3);
+                self.open_settings();
+                self.ask_reset_settings("footer");
+            }
             // Songs › Footer, with a template typed.
             "settings-footer" => {
                 let model = self.window.global::<crate::SettingsModel<'_>>();
@@ -1608,12 +1615,19 @@ impl Operator {
     /// windows.
     fn install_fluent(&self) {
         use crate::{
-            ColourTools, ComboTools, FieldTextTools, GalleryItem, GalleryTools, HelpTips,
-            InfoBarText, MenuChoice, Menus, ParsedColour, TagTools, TimeFields, ToggleText,
+            ColourTools, ComboTools, FieldEdit, FieldRun, FieldTextTools, GalleryItem,
+            GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools,
+            TemplateToken, TimeFields, ToggleText,
         };
         let fluent = self.fluent_texts();
         opal_fluent::install!(self.window, fluent, opal_crash::guard);
         opal_fluent::install!(self.editor_window, fluent, opal_crash::guard);
+        self.install_dates();
+        {
+            use crate::{TemplateEdit, TemplateLine, TemplateTools, TokenPart};
+            opal_fluent::install_templates!(self.window, opal_crash::guard);
+            opal_fluent::install_templates!(self.editor_window, opal_crash::guard);
+        }
         self.window.global::<Menus<'_>>().set_own(crate::OWN_MENUS);
         self.editor_window
             .global::<Menus<'_>>()

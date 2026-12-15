@@ -6,9 +6,9 @@
 // its words, drawn as the song editor draws them: each section's heading
 // on a band of its colour. Rust (`import_song.rs`) fills the model.
 
-import { Button, LineEdit, Spinner, TextEdit } from "std-widgets.slint";
+import { Button, LineEdit, TextEdit } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
-import { DialogButton, DialogFooter, DialogSpacer, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+import { DialogButton, DialogFooter, DialogSpacer, InfoBar, InfoSeverity, ProgressRing } from "@opal-fluent/widgets.slint";
 import { Icons } from "icons.slint";
 import { Sheet } from "sheet.slint";
 
@@ -172,10 +172,9 @@ export component ImportSongWindow inherits Window {
                 spacing: 14px;
                 HorizontalLayout {
                     alignment: center;
-                    Spinner {
-                        width: 32px;
-                        height: 32px;
-                        indeterminate: true;
+                    // The words under it say what it waits for.
+                    ProgressRing {
+                        size: 32px;
                     }
                 }
 

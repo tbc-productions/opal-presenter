@@ -12,6 +12,8 @@ import { ScrollView } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
+import { FieldTextBox, InsertField } from "@opal-fluent/field-text-box.slint";
+import { TemplateToken } from "@opal-fluent/fields.slint";
 // A misspelt word: where it is in its line, in bytes, and what it might
 // have been meant as.
 export struct SpellWord {
@@ -537,3 +539,130 @@ export component SpellText inherits Rectangle {
         }
     }
 }
+
+// A text box with field pills (a template, such as a footer) whose words
+// are spell checked, as a `SpellText`'s are; its pills aren't checked.
+export component SpellFieldTextBox inherits Rectangle {
+    in property <int> field;
+    in-out property <string> text;
+    in property <bool> single-line;
+    in property <length> text-height: 72px;
+    in property <[InsertField]> fields;
+    in property <[TemplateToken]> tokens;
+    in property <string> label;
+    in property <string> fields-label;
+    // The word the menu was opened on: its line and its place in the line.
+    property <int> menu-line: -1;
+    property <int> menu-word: -1;
+    property <SpellLine> line: Spelling.fields[root.field].lines[root.menu-line];
+    property <SpellWord> word: root.line.words[root.menu-word];
+
+    property <SpellReplace> placing: Spelling.placing;
+    changed placing => {
+        if root.placing.field == root.field {
+            box.select(root.placing.start, root.placing.start);
+        }
+    }
+    property <SpellReplace> replacing: Spelling.replacing;
+    changed replacing => {
+        if root.replacing.field == root.field {
+            box.replace-range(root.replacing.start, root.replacing.end, root.replacing.text);
+        }
+    }
+
+    // Replaces the whole text with `text`, as one step to undo.
+    public function replace(text: string) {
+        box.replace(text);
+    }
+
+    function open-menu(line: int, word: int, point: Point) {
+        root.menu-line = line;
+        root.menu-word = word;
+        spell-menu.open(point);
+    }
+
+    preferred-height: box.preferred-height;
+    min-height: box.min-height;
+    max-height: box.max-height;
+    forward-focus: box;
+
+    box := FieldTextBox {
+        width: root.width;
+        height: root.height;
+        text <=> root.text;
+        single-line: root.single-line;
+        text-height: root.text-height;
+        fields: root.fields;
+        tokens: root.tokens;
+        label: root.label;
+        fields-label: root.fields-label;
+        init => {
+            Spelling.edited(root.field, self.shown-text);
+        }
+        changed shown-text => {
+            Spelling.edited(root.field, self.shown-text);
+        }
+        changed cursor-offset => {
+            Spelling.cursor-moved(root.field, self.cursor-offset);
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                Spelling.left(root.field);
+            }
+        }
+        context-menu(point, by-key) => {
+            if by-key {
+                let found = Spelling.word-at(root.field, self.cursor-offset);
+                root.open-menu(found.line, found.word, point);
+            } else {
+                root.open-menu(-1, -1, point);
+            }
+        }
+
+        SpellLayer {
+            y: box.shown-top;
+            width: box.shown-width;
+            height: box.shown-height - box.shown-top;
+            field: root.field;
+            font-size: box.font-size;
+            single-line: root.single-line;
+            menu(line, word, point) => {
+                root.open-menu(line, word, {
+                    x: self.absolute-position.x - root.absolute-position.x + point.x,
+                    y: self.absolute-position.y - root.absolute-position.y + point.y,
+                });
+            }
+        }
+    }
+
+    spell-menu := SpellMenu {
+        x: 0;
+        y: 0;
+        word: root.word;
+        has-word: root.menu-line >= 0 && root.menu-word >= 0;
+        has-selection: box.has-selection;
+        has-text: root.text != "";
+        replace(spelling) => {
+            Spelling.choose(root.field, root.menu-line, root.menu-word, spelling);
+        }
+        undo => {
+            box.undo();
+        }
+        redo => {
+            box.redo();
+        }
+        cut => {
+            box.cut();
+        }
+        copy => {
+            box.copy();
+        }
+        paste => {
+            box.paste();
+        }
+        select-all => {
+            box.select-all();
+        }
+    }
+}
+

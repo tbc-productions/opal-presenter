@@ -9,8 +9,9 @@
 // it, Cancel throws it away, and Undo and Redo step through it. Sliders
 // and dragging the text box show the change live and keep it when let go.
 
+import { ComboBox } from "@opal-fluent/fields.slint";
 import { WeightPicker } from "@opal-fluent/weight-picker.slint";
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ScrollView, Slider } from "std-widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { AnchorGrid, ChangeDot, ChangeKind, FocusRing, HelpButton, IconButton, InfoBar, InfoSeverity, NumberField, SliderField, SplitView, TogglePanel, ToggleRow, ToggleSwitch } from "@opal-fluent/widgets.slint";
 import { EditorSplits } from "splits.slint";
