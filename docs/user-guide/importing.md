@@ -85,6 +85,8 @@ removes or replaces a word.
 In the song editor, **⋯ › Import song…** does the same for the song being
 edited, replacing it; nothing is saved until you save.
 
+With the language model on, **Tidy words** on the song editor’s **Home** tab polishes the words of the song being edited the same way. It shows the words as they are beside the tidied ones; **Use these words** puts the tidied words in the editor, keeping the song’s title and details. **Undo** puts the old words back, and nothing is saved until you save.
+
 ## Everything from OpenLP
 
 Opal can import everything from OpenLP at once:

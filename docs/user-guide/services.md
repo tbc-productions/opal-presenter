@@ -35,8 +35,7 @@ usually on, such as **Sunday 6 December, morning**. Change the day, the
 time and the name in **Settings › Service › New services** (see
 [Settings](settings-and-shortcuts.md#service)).
 
-Opal keeps your changes as you work, even before you save; the status bar
-says **Unsaved changes**. If Opal or the computer stops unexpectedly, the
+Opal keeps your changes as you work, even before you save; until you do, the right of the status bar says **Unsaved changes**. Click it to save. If Opal or the computer stops unexpectedly, the
 service reopens marked **Automatically recovered**. Save it to keep it.
 
 Quitting with unsaved changes asks first: **Save**, **Don’t save** (the
@@ -461,12 +460,15 @@ to include:
 - **Show**: start times and lengths (when the service has planned times),
   notes, each song’s and slide’s words (with **Section names** such as
   “Verse 1” above them), each entry’s icon, and thumbnails of pictures,
-  videos and presentations.
+  videos and presentations. With thumbnails, a presentation shows every
+  slide, and a loop shows its pictures, videos and presentations.
 - **Page**: the header (the service’s title, date and start), page numbers,
   and dividers between entries.
 - **Colour**: full colour, or black and white. Colours are darkened where
   needed so they read well on white paper.
 - **Paper**: A4 or US Letter.
+
+Type a page number under the preview to go to it, or use the arrows. When the page is zoomed in, drag it to see the rest.
 
 Choose **Print…** to choose a printer in your computer’s print window (on
 Linux, the printout opens in your PDF viewer instead), or **Save PDF…** to

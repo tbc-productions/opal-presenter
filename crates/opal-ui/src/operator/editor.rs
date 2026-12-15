@@ -375,6 +375,7 @@ impl Operator {
         model.set_section_numbering_label(t("command-editor-toggle-section-numbering"));
         model.set_new_slide_text(t("editor-new-slide"));
         model.set_optional_break_text(t("editor-optional-break"));
+        model.set_tidy_words_text(t("tidy-words-tip"));
         model.set_date_text(t("editor-insert-date"));
         model.set_section_heading_label(t("editor-section-heading"));
         model.set_section_type_label(t("editor-section-type"));
@@ -558,6 +559,7 @@ impl Operator {
         });
         on!(on_insert_slide, | | o => o.editor_insert(Insert::Slide));
         on!(on_insert_break, | | o => o.editor_insert(Insert::Break));
+        on!(on_tidy_words, | | o => o.tidy_words());
         on!(on_format, |place, change| o => o.editor_format(place, &change));
         on!(on_style_peek, |index| o => o.editor_style_peek(index));
         on!(on_check_clipboard, | | o => o.editor_check_clipboard());
@@ -2862,6 +2864,14 @@ impl Operator {
                 });
         }
         self.editor_model().get_words_text().to_string()
+    }
+
+    /// Puts `words` in place of the song's words, as one step for Undo,
+    /// as if they had been pasted over the whole sheet.
+    pub(super) fn replace_editor_words(&self, words: &str) {
+        self.editor_model().set_words_text(words.into());
+        self.editor.borrow_mut().words_len = 0;
+        self.editor_sheet_edited(0, words);
     }
 
     fn editor_sheet_edited(&self, place: i32, value: &str) {

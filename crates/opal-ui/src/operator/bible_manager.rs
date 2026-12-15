@@ -2,8 +2,9 @@
 //! panel's toolbar, Settings › Bibles and Search.
 //!
 //! Adding (`bible.download` through Get a Bible…, `bible.import` through a
-//! file picker, `bible.add_bundled`) and Details… (`bible.set_details`) act
-//! at once, as they do from the panel. Which Bible is the default and which
+//! file picker, `bible.add_bundled`), Edit details… (`bible.set_details`)
+//! and Show in Finder (`library.show_files`) act at once, as they do from
+//! the panel. Which Bible is the default and which
 //! are removed wait for OK (`settings.set_bible_choice` through the panel's
 //! choice, then `bible.remove`); Cancel drops them. Remove… asks first,
 //! naming the services with passages from it (`bible.usage`).
@@ -60,30 +61,28 @@ fn can_install(shown: &[&BibleSummary]) -> bool {
         .any(|(_, _, name)| !shown.iter().any(|bible| bible.name == *name))
 }
 
-/// The table's rows: abbreviation, name, language, books, paragraphs, the
-/// words of Jesus, headings, footnotes and whether it's the default
-/// (marked, with a badge).
+/// The table's rows: name, abbreviation, language, books, paragraphs, the
+/// words of Jesus, headings and footnotes; the default ticked.
 pub(super) fn rows(
     bibles: &[&BibleSummary],
     default: Option<&str>,
     language: &dyn Fn(&str) -> String,
-    words: [&str; 3],
+    words: [&str; 2],
 ) -> Vec<TableRow> {
-    let [yes, no, badge] = words;
+    let [yes, no] = words;
     bibles
         .iter()
         .map(|bible| {
             let is_default = default == Some(bible.id.as_str());
             let cells: Vec<SharedString> = vec![
-                bible.abbreviation.as_str().into(),
                 bible.name.as_str().into(),
+                bible.abbreviation.as_str().into(),
                 bible.language.as_deref().map_or_default(language).into(),
                 bible.books.to_string().into(),
                 if bible.paragraphs { yes } else { no }.into(),
                 if bible.words_of_jesus { yes } else { no }.into(),
                 if bible.headings { yes } else { no }.into(),
                 if bible.notes { yes } else { no }.into(),
-                if is_default { badge } else { "" }.into(),
             ];
             TableRow {
                 cells: ModelRc::new(VecModel::from(cells)),
@@ -106,19 +105,25 @@ impl Operator {
         model.set_default_text(t("bibles-set-default"));
         model.set_details_text(t("bibles-details"));
         model.set_remove_text(t("bibles-remove"));
-        model.set_more_text(t("bibles-more"));
+        model.set_show_text(
+            self.text
+                .text_with(
+                    "bibles-show-in-folder",
+                    &[("system", super::library::SYSTEM)],
+                )
+                .into(),
+        );
         model.set_cancel_text(t("bibles-cancel"));
         model.set_ok_text(t("bibles-ok"));
         model.set_columns(ModelRc::new(VecModel::from(vec![
-            column(t("bibles-column-short"), 104.0, false, 3),
             column(t("bibles-column-name"), 0.0, false, 0),
+            column(t("bibles-column-short"), 104.0, false, 0),
             column(t("bibles-column-language"), 100.0, false, 0),
             column(t("bibles-column-books"), 64.0, true, 0),
             column(t("bibles-column-paragraphs"), 92.0, false, 1),
             column(t("bibles-column-words-of-jesus"), 100.0, false, 1),
             column(t("bibles-column-headings"), 84.0, false, 1),
             column(t("bibles-column-notes"), 84.0, false, 1),
-            column(t("bibles-column-default"), 72.0, false, 1),
         ])));
         self.show_add_menu(true);
         self.window
@@ -174,6 +179,12 @@ impl Operator {
                         }
                     });
                 });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_show_in_folder(move |row| {
+                opal_crash::guard(|| with(&|o| o.show_bible_file(row)));
             });
         }
         {
@@ -246,16 +257,10 @@ impl Operator {
         let shown: Vec<&BibleSummary> = view.shown().collect();
         let yes = self.text.text("bibles-yes");
         let no = self.text.text("bibles-no");
-        let badge = self.text.text("bibles-default");
         let language = |tag: &str| {
             super::translations::language_name(&opal_model::LanguageTag::from(tag), &[])
         };
-        let table = rows(
-            &shown,
-            view.default.as_deref(),
-            &language,
-            [&yes, &no, &badge],
-        );
+        let table = rows(&shown, view.default.as_deref(), &language, [&yes, &no]);
         let at = chosen
             .and_then(|id| shown.iter().position(|b| b.id == id))
             .or((!shown.is_empty()).then_some(0));
@@ -337,6 +342,20 @@ impl Operator {
         };
         self.bibles_view.borrow_mut().default = Some(id.clone());
         self.show_bibles(Some(&id));
+    }
+
+    /// Show in Finder: the Bible's file, selected.
+    fn show_bible_file(&self, row: i32) {
+        let Some(id) = self.bibles_at(row) else {
+            return;
+        };
+        self.dispatch(
+            opal_api::ShowLibraryFiles {
+                // Where the library keeps its Bibles.
+                paths: vec![format!("bibles/{id}.opal-bible")],
+            }
+            .into(),
+        );
     }
 
     /// Remove…: asks first, naming the services with passages from it.
@@ -464,37 +483,31 @@ mod tests {
     }
 
     #[test]
-    fn the_default_bible_is_marked_with_a_badge() {
+    fn the_name_comes_first_and_the_default_is_ticked() {
         let mut web = bible("web", "World English Bible", true);
         web.words_of_jesus = true;
         web.notes = true;
         let kjv = bible("kjv", "King James Version", false);
         let language = |_: &str| "English".to_owned();
-        let table = rows(
-            &[&web, &kjv],
-            Some("kjv"),
-            &language,
-            ["Yes", "No", "Default"],
-        );
+        let table = rows(&[&web, &kjv], Some("kjv"), &language, ["Yes", "No"]);
         let cells = |row: &TableRow| -> Vec<String> {
             row.cells.iter().map(|cell| cell.to_string()).collect()
         };
         assert_eq!(
             cells(&table[0]),
             [
-                "WEB",
                 "World English Bible",
+                "WEB",
                 "English",
                 "66",
                 "Yes",
                 "Yes",
                 "No",
-                "Yes",
-                ""
+                "Yes"
             ]
         );
         assert!(!table[0].marked);
-        assert_eq!(cells(&table[1])[4..], ["No", "No", "No", "No", "Default"]);
+        assert_eq!(cells(&table[1])[4..], ["No", "No", "No", "No"]);
         assert!(table[1].marked);
     }
 }

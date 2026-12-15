@@ -136,8 +136,8 @@ export global ServiceModel {
     // The service's name, or "Unsaved service" until it has a file.
     in property <string> title;
     in property <bool> saved;
-    // It has a file, and changes since it was saved: the mark after its
-    // name, with `changed-text` as its tooltip.
+    // It has changes not saved yet (saved once and changed since, or new
+    // with something in it): the status bar says `changed-text`.
     in property <bool> changed;
     in property <string> changed-text;
     // It was recovered after Opal stopped unexpectedly: an info bar that
@@ -1192,26 +1192,6 @@ export component ServicePanel inherits Rectangle {
                 }
             }
 
-            // As tall as the name's line; the mark sits level with the
-            // middle of its capitals, a little above the line's middle
-            // (which allows for descenders).
-            if ServiceModel.changed: Rectangle {
-                width: 14px;
-                accessible-role: AccessibleRole.text;
-                accessible-label: ServiceModel.changed-text;
-                Image {
-                    source: Icons.unsaved;
-                    colorize: FluentTheme.text-muted;
-                    width: 12px;
-                    height: 12px;
-                    y: (parent.height - self.height) / 2 - 1.5px;
-                    accessible-role: none;
-                }
-
-                Tooltip {
-                    text: @markdown("\{ServiceModel.changed-text}");
-                }
-            }
         }
 
         if ServiceModel.recovered && !root.recovered-dismissed: HorizontalLayout {
@@ -1324,13 +1304,6 @@ export component ServicePanel inherits Rectangle {
                 }
             }
 
-            // While the list has the keyboard, its border says so, as
-            // Live's and Preview's do.
-            Rectangle {
-                border-width: list-keys.has-focus ? 2px : 0;
-                border-color: FluentTheme.accent;
-                border-radius: FluentTheme.control-radius;
-            }
 
             // Renaming, over the entry's title: Return keeps the new
             // title, Escape the old one, and clicking elsewhere keeps what

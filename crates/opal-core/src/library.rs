@@ -1671,8 +1671,8 @@ impl Lane {
         Ok(path)
     }
 
-    /// `bible.set_details`: a Bible's name, short name, copyright and
-    /// permissions.
+    /// `bible.set_details`: a Bible's name, short name, language,
+    /// copyright and permissions.
     fn set_bible_details(
         &mut self,
         id: &'static str,
@@ -1684,6 +1684,7 @@ impl Lane {
             abbreviation,
             attribution,
             copyright,
+            language,
         } = change;
         let invalid = |problem: &str| ApiError::InvalidArguments {
             command: id.to_owned(),
@@ -1692,6 +1693,10 @@ impl Lane {
         let name = name.map(|name| name.trim().to_owned());
         if name.as_deref() == Some("") {
             return Err(invalid("a Bible needs a name"));
+        }
+        let language = language.map(|language| language.trim().to_owned());
+        if language.as_deref() == Some("") {
+            return Err(invalid("a Bible's language can't be empty"));
         }
         let text = |value: String| Some(value.trim().to_owned()).filter(|v| !v.is_empty());
         let info = self
@@ -1708,6 +1713,9 @@ impl Lane {
                 }
                 if let Some(copyright) = copyright {
                     info.copyright = text(copyright);
+                }
+                if let Some(language) = language {
+                    info.language = Some(language);
                 }
             })
             .map_err(|error| api_error(error, id))?;

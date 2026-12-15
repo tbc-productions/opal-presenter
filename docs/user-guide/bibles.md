@@ -28,17 +28,13 @@ used: their terms don’t allow keeping the text.
 
 ## Managing Bibles
 
-**Manage Bibles…** lists the library’s Bibles with their short name,
-language, whether they keep paragraphs, and which is the default. Open it
-from the button beside the Bible list in the Bible panel, from **Settings ›
-Bibles**, or by searching for “Bibles”. From there:
+**Manage Bibles…** lists the library’s Bibles with their name, short name, language and whether they keep paragraphs; the default has a tick. Open it from the button beside the Bible list in the Bible panel, from **Settings › Bibles**, or by searching for “Bibles”. The toolbar above the list acts on the Bible chosen:
 
 - **Add** downloads a Bible, imports a file, or installs Bibles;
 - **Set as default** makes a Bible the one the Bible panel starts with;
-- **Details…** changes its name, short name, copyright and permissions;
-- **Remove…** asks first, naming the services with passages from it. Those
-  passages keep their words, but their verses can’t change until the Bible
-  is added again. Its file goes to the library’s trash for 30 days.
+- **Edit details…** changes its name, short name, language, copyright and permissions;
+- **Show in Finder** (**Show in File Explorer** on Windows) shows its file;
+- **Delete…** asks first, naming the services with passages from it. Those passages keep their words, but their verses can’t change until the Bible is added again. Its file goes to the library’s trash for 30 days.
 
 The default and removals take effect when you choose **OK**; **Cancel**
 leaves the Bibles as they were.

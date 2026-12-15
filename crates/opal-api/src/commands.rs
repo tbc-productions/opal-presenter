@@ -913,6 +913,9 @@ define_api! {
                 /// the church's records (never shown).
                 #[serde(default)]
                 copyright: Option<String>,
+                /// Its language, as a tag such as "en" or "fr".
+                #[serde(default)]
+                language: Option<String>,
             },
         }
 

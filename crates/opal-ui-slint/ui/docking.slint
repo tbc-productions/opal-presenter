@@ -7,10 +7,10 @@ import { Button, Palette, ScrollView } from "std-widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { FocusRing, IconButton } from "@opal-fluent/widgets.slint";
 import { Icons } from "icons.slint";
-import { LivePanel, PreviewPanel } from "panels.slint";
-import { LibraryPanel } from "library.slint";
-import { ServicePanel } from "service.slint";
-import { BiblePanel } from "bible.slint";
+import { LiveModel, LivePanel, PreviewPanel } from "panels.slint";
+import { LibraryModel, LibraryPanel } from "library.slint";
+import { ServiceModel, ServicePanel } from "service.slint";
+import { BibleModel, BiblePanel } from "bible.slint";
 import { TourAnchor } from "tour.slint";
 
 import { ChoiceMenu, MenuChoice, Menus } from "@opal-fluent/menus.slint";
@@ -154,7 +154,24 @@ component Tab inherits Rectangle {
         DockModel.tab-pressed(group-index, index);
     }
 
-    // The showing tab is a filled chip with a short accent bar under it.
+    // Whether this panel has the keyboard: its list, table or slides take
+    // the keys. Preview and Live take the slide keys while nothing else
+    // does.
+    property <bool> elsewhere: LiveModel.keys-elsewhere || LibraryModel.keys-tab >= 0 || BibleModel.table-has-keys || TextInputInterface.text-input-focused;
+    property <bool> has-keys: tab.panel == "service" ? ServiceModel.has-keys
+        : tab.panel == "songs" ? LibraryModel.keys-tab == 0
+        : tab.panel == "presentations" ? LibraryModel.keys-tab == 1
+        : tab.panel == "media" ? LibraryModel.keys-tab == 2
+        : tab.panel == "themes" ? LibraryModel.keys-tab == 3
+        : tab.panel == "loops" ? LibraryModel.keys-tab == 4
+        : tab.panel == "bible" ? BibleModel.table-has-keys
+        : tab.panel == "preview" ? LiveModel.preview-active && !root.elsewhere
+        : tab.panel == "live" ? !LiveModel.preview-active && !root.elsewhere
+        : false;
+
+    // The showing tab is a filled chip with a short bar under it: accent
+    // in the panel that has the keyboard, grey in the others. This is how
+    // the window shows where the keys go; the lists draw no border.
     chip := Rectangle {
         x: 2px;
         y: 4px;
@@ -172,7 +189,7 @@ component Tab inherits Rectangle {
         width: 16px;
         height: 3px;
         border-radius: 1.5px;
-        background: tab.active ? FluentTheme.accent : transparent;
+        background: !tab.active ? transparent : root.has-keys ? FluentTheme.accent : FluentTheme.text-faint;
     }
 
     words := Text {

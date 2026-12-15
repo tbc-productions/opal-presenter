@@ -52,8 +52,9 @@ component StatusPart inherits Rectangle {
     in property <StatusItem> item;
     callback clicked();
     property <brush> ink: item.alert ? (item.icon == "unreadable" ? FluentTheme.caution : FluentTheme.critical) : item.icon == "shared" && item.text != "" ? FluentTheme.accent : touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
-    // The shared libraries part says it all in its label.
-    property <string> said: item.text == "" || item.icon == "shared" ? item.label : item.label + ": " + item.text;
+    // The shared libraries and unsaved changes parts say it all in their
+    // labels.
+    property <string> said: item.text == "" || item.icon == "shared" || item.icon == "unsaved" ? item.label : item.label + ": " + item.text;
     min-width: row.min-width + 12px;
     preferred-width: row.preferred-width + 12px;
     height: 22px;
@@ -87,7 +88,8 @@ component StatusPart inherits Rectangle {
         padding-left: 6px;
         padding-right: 6px;
         spacing: 5px;
-        Image {
+        // Unsaved changes is words alone.
+        if item.icon != "unsaved": Image {
             source: item.icon == "shared" ? Icons.people : item.icon == "library" ? Icons.library : item.icon == "theme" ? Icons.themes : item.icon == "screen" ? Icons.screen : item.icon == "sound" ? Icons.speaker : item.icon == "preview-sound" ? Icons.desktop-speaker : item.icon == "unreadable" ? Icons.alert : Icons.web;
             colorize: root.ink;
             width: 14px;
@@ -1670,6 +1672,16 @@ export component OperatorWindow inherits Window {
 
                     Rectangle {
                         horizontal-stretch: 1;
+                    }
+
+                    // At the right, while the service has changes to
+                    // save: a click saves it (asking where, if it has
+                    // never been saved). Nothing shows once it's saved.
+                    if ServiceModel.changed: StatusPart {
+                        item: { text: ServiceModel.changed-text, icon: "unsaved", label: ServiceModel.changed-text };
+                        clicked => {
+                            ServiceModel.save();
+                        }
                     }
                 }
             }

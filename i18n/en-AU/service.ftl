@@ -198,6 +198,9 @@ service-properties-ok = OK
 
 print-dialog-heading = Print service
 print-dialog-page = Page { $page } of { $count }
+# The page box under the preview, “[1] of 9”: the box is named Page.
+print-dialog-page-field = Page
+print-dialog-page-of = of { $count }
 print-dialog-previous = Previous page
 print-dialog-next = Next page
 print-dialog-zoom-in = Zoom in

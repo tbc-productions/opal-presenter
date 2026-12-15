@@ -372,6 +372,7 @@ impl Operator {
         let print = self.window.global::<crate::PrintModel<'_>>();
         print.set_heading(t("print-dialog-heading"));
         print.set_previous_text(t("print-dialog-previous"));
+        print.set_page_field_text(t("print-dialog-page-field"));
         print.set_next_text(t("print-dialog-next"));
         print.set_zoom_in_text(t("print-dialog-zoom-in"));
         print.set_zoom_out_text(t("print-dialog-zoom-out"));
@@ -833,6 +834,18 @@ impl Operator {
                                 "print-dialog-page",
                                 &[("page", &page.to_string()), ("count", &count.to_string())],
                             )
+                            .into()
+                    })
+            });
+        }
+        {
+            let weak = self.this.clone();
+            print.on_page_of(move |count| {
+                weak.upgrade()
+                    .map_or_else(slint::SharedString::new, |operator| {
+                        operator
+                            .text
+                            .text_with("print-dialog-page-of", &[("count", &count.to_string())])
                             .into()
                     })
             });
@@ -1370,7 +1383,9 @@ impl Operator {
         self.mark_added(service);
         model.set_title(self.service_name(service).into());
         model.set_saved(service.saved);
-        model.set_changed(service.file.is_some() && !service.saved);
+        // Saved once and changed since, or new with something in it.
+        model
+            .set_changed(!service.saved && (service.file.is_some() || !service.entries.is_empty()));
         model.set_recovered(service.recovered);
         // Running times only once something has a planned length.
         let times = times_shown(service) && model.get_times_on();

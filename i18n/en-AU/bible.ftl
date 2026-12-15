@@ -108,9 +108,13 @@ bibles-add-download = Download…
 bibles-add-import = Import file…
 bibles-add-free = Install Bibles
 bibles-set-default = Set as default
-bibles-details = Details…
+bibles-details = Edit details…
+bibles-show-in-folder = { $system ->
+    [macos] Show in Finder
+    [windows] Show in File Explorer
+   *[other] Show in folder
+}
 bibles-remove = Delete…
-bibles-more = More options
 bibles-column-name = Name
 bibles-column-short = Abbreviation
 bibles-column-language = Language
@@ -119,8 +123,6 @@ bibles-column-paragraphs = Paragraphs
 bibles-column-words-of-jesus = Jesus’ words
 bibles-column-headings = Headings
 bibles-column-notes = Footnotes
-bibles-column-default = Default
-bibles-default = Default
 bibles-yes = Yes
 bibles-no = No
 bibles-cancel = Cancel

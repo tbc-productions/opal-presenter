@@ -292,6 +292,8 @@ through it, <kbd>Space</kbd> to preview, <kbd>Delete</kbd> to remove,
 since they only work there. See
 [Using the keyboard](services.md#using-the-keyboard).
 
+The panel that has the keyboard has a blue bar under its tab; the other panels’ bars are grey. While you type in a box, no bar is blue.
+
 <kbd>Ctrl</kbd>+<kbd>A</kbd> (<kbd>⌘</kbd><kbd>A</kbd> on a Mac) selects
 everything in the list that has the keyboard: the running order, the
 library’s Songs, Presentations, Media, Themes and Loops lists, and the Bible

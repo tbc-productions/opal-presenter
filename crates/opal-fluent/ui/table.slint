@@ -35,8 +35,9 @@ export struct TableRow {
     // Lines shown under the row when it is open.
     children: [string],
     open: bool,
-    // The current one of its kind: a tick before it, and its first cell
-    // in semibold.
+    // The current one of its kind: a tick (in the tick column when the
+    // table has one, else before its first cell), and its first cell in
+    // semibold.
     marked: bool,
     // Its cells muted, such as something that can't be reached.
     muted: bool,
@@ -70,6 +71,10 @@ export component DataTable inherits Rectangle {
     // When set, each row ends with a More (…) button, named this for
     // screen readers, which opens a menu for its row.
     in property <string> row-menu-label;
+    // Rows can be ticked: a narrow column of their own, with no heading,
+    // comes first and holds the tick, so the words never move when a tick
+    // comes or goes.
+    in property <bool> ticks;
     callback row-chosen(row: int);
     // A row's More button: open its menu at `x`, `y` (the button's lower
     // left corner, in the table).
@@ -84,6 +89,7 @@ export component DataTable inherits Rectangle {
     property <length> row-height: 32px;
     property <length> child-height: 26px;
     property <length> list-y;
+    property <length> tick-width: 24px;
 
     pure function width-of(i: int) -> length {
         i < root.widths.length && root.widths[i] > 0 ? root.widths[i] : root.columns[i].width
@@ -159,6 +165,9 @@ export component DataTable inherits Rectangle {
                 padding-left: 10px;
                 padding-right: root.gutter;
                 spacing: 0;
+                if root.ticks: Rectangle {
+                    width: root.tick-width;
+                }
                 for column[i] in root.columns: Rectangle {
                     property <bool> stretches: column.width == 0;
                     min-width: self.stretches ? 80px : root.width-of(i);
@@ -273,6 +282,17 @@ export component DataTable inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: root.gutter;
+                        if root.ticks: Rectangle {
+                            width: root.tick-width;
+                            if row.marked: Image {
+                                x: 0;
+                                width: 14px;
+                                height: 14px;
+                                source: FluentIcons.ok;
+                                colorize: FluentTheme.accent;
+                                accessible-role: none;
+                            }
+                        }
                         for column[i] in root.columns: Rectangle {
                             property <bool> stretches: column.width == 0;
                             min-width: self.stretches ? 80px : root.width-of(i);
@@ -303,7 +323,7 @@ export component DataTable inherits Rectangle {
                             }
 
                             // The tick, before the first cell.
-                            if i == 0 && row.marked && !row-box.can-open: Image {
+                            if i == 0 && row.marked && !row-box.can-open && !root.ticks: Image {
                                 x: 0;
                                 width: 14px;
                                 height: 14px;
@@ -329,7 +349,7 @@ export component DataTable inherits Rectangle {
                             }
 
                             if !column.editable && column.tone != 4: Cell {
-                                x: i == 0 ? (row-box.can-open || row.marked ? 20px : 0) : (column.right ? 0 : 8px);
+                                x: i == 0 ? (row-box.can-open || (row.marked && !root.ticks) ? 20px : 0) : (column.right ? 0 : 8px);
                                 width: parent.width - self.x - 8px;
                                 column: column;
                                 text: i < row.cells.length ? row.cells[i] : "";

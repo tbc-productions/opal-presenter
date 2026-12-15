@@ -1323,6 +1323,15 @@ impl Operator {
                 self.import_settings_from(import.trim_start_matches("import-settings:").into());
             }
             "editor-guard" => self.dev_editor_guard(),
+            // Tidy words for the song open with `--edit`, once it shows.
+            "tidy-words" => {
+                let weak = self.this.clone();
+                slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
+                    if let Some(operator) = weak.upgrade() {
+                        operator.tidy_words();
+                    }
+                });
+            }
             // Words selected in the words page: `select:10-40`.
             select if select.starts_with("select:") => {
                 let (from, to) = select["select:".len()..]

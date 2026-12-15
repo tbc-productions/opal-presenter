@@ -411,6 +411,22 @@ component HomeTab inherits HorizontalLayout {
             }
         }
     }
+
+    // A song's words through the language model, while it is ready.
+    if EditorModel.kind == "song" && EditorModel.language-model-ready: RibbonSeparator { }
+    if EditorModel.kind == "song" && EditorModel.language-model-ready: RibbonGroup {
+        label: EditorModel.ribbon.group-language-model;
+        RibbonButton {
+            icon: Icons.sparkle;
+            label: EditorModel.ribbon.tidy-words;
+            tip: EditorModel.tidy-words-text;
+            size: RibbonSize.large;
+            enabled: Can.edit;
+            clicked => {
+                EditorModel.tidy-words();
+            }
+        }
+    }
 }
 
 // Insert: a section, a new slide, an optional break, and for songs a

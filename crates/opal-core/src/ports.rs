@@ -603,6 +603,10 @@ pub struct OrderRow {
     /// A small picture of it (PNG), when thumbnails are printed and it has
     /// one.
     pub picture: Option<Vec<u8>>,
+    /// Small pictures (PNG) of what it shows, when thumbnails are printed:
+    /// a presentation's slides, or the pictures, videos and presentations
+    /// in a loop.
+    pub slides: Vec<Vec<u8>>,
 }
 
 /// What turns a running order into a PDF file.

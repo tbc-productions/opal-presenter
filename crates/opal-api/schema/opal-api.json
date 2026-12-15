@@ -1695,6 +1695,14 @@
               "null"
             ]
           },
+          "language": {
+            "default": null,
+            "description": "Its language, as a tag such as \"en\" or \"fr\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "default": null,
             "description": "Its name, such as \"World English Bible\".",
