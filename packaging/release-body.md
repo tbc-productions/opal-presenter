@@ -1,15 +1,11 @@
 ## What’s new
 
-- MCP assistants see about a dozen tools instead of 287.
-- Type in language, Bible, theme and folder boxes to jump to a name.
-- Manage Bibles shows each Bible’s language, books and marks.
-- Adding a Bible asks for its language.
-- Settings uses switches and headed sections, and lists each library’s size.
-- Alerts have a background opacity setting.
-- The default service name can include the date and time.
-- Fixes: Install Bibles is off once they’re all installed, missing
-  presentation apps are off in Settings › Media, and Print’s buttons stay
-  in view.
+- NDI: show NDI sources as live feeds, and send the audience screen and stage display as NDI streams.
+- Footer and service name templates show fields as pills you can drag, copy and paste.
+- Copying a song between libraries asks which arrangement to keep when they differ.
+- What’s new previews each new or updated item.
+- Song editor: Tidy words, with the language model on.
+- Fixes: Bible footnote markers no longer show as boxes, and lyric lines aren’t put in Title Case.
 
 ## Download
 
