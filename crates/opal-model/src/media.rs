@@ -127,6 +127,10 @@ pub struct CameraContent {
     /// `https://` HLS playlist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// Or an NDI source's name, as NDI lists it, such as
+    /// "STUDIO-PC (Camera 1)".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ndi: Option<String>,
     /// Play the feed's sound too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<bool>,

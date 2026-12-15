@@ -75,6 +75,13 @@ pub trait OutputPort: Send + Sync {
     fn ndi_status(&self) -> opal_api::NdiStatus {
         opal_api::NdiStatus::default()
     }
+
+    /// The NDI sources on the network, by name, as last found. Looking
+    /// for them goes on in the background; the core asks only while NDI is
+    /// on. The default finds none.
+    fn ndi_sources(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// What the outputs report about themselves.

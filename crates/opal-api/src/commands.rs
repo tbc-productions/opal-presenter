@@ -2127,7 +2127,7 @@ define_api! {
 
         /// Sets a saved theme's background: a colour, a gradient, a
         /// picture or video from the library's files, a live feed (a
-        /// camera by name, or a stream's address), or transparent (for
+        /// camera by name, a stream's address or an NDI source), or transparent (for
         /// keying). What is left out is kept where it makes sense (another
         /// picture keeps the fit and focal point). Saved at once; undo puts
         /// it back.
@@ -2183,6 +2183,10 @@ define_api! {
                 /// `rtmp://`, `rtsp://`, or an `https://` playlist).
                 #[serde(default)]
                 url: Option<String>,
+                /// A live feed: an NDI source's name, as `output.list`
+                /// lists it (`ndi_sources`).
+                #[serde(default)]
+                ndi: Option<String>,
             },
         }
 
@@ -3393,6 +3397,10 @@ define_api! {
                 /// Or the stream's address.
                 #[serde(default)]
                 url: Option<String>,
+                /// Or an NDI source's name, as `output.list` lists it
+                /// (`ndi_sources`). NDI must be on to show it.
+                #[serde(default)]
+                ndi: Option<String>,
             },
         }
 

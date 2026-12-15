@@ -2104,6 +2104,15 @@ impl CoreHandle {
     pub async fn output_list(&self) -> Result<OutputList, ApiError> {
         let placements = boxed(|| self.read(|state| state.outputs().to_vec())).await?;
         let mut report = boxed(|| self.output_report()).await?;
+        let ndi = boxed(|| self.read(|state| state.settings().ndi.on)).await?;
+        let ndi_sources = if ndi {
+            let port = Arc::clone(&self.ports.output);
+            self.blocking(move || Ok(port.ndi_sources()))
+                .await
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         Ok(OutputList {
             outputs: placements
                 .into_iter()
@@ -2116,6 +2125,7 @@ impl CoreHandle {
             monitors: report.monitors,
             sound_outputs: report.sound_outputs,
             cameras: report.cameras,
+            ndi_sources,
         })
     }
 

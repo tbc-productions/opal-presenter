@@ -740,6 +740,15 @@ enum Source {
 }
 
 impl Source {
+    /// Whether it plays an NDI source.
+    fn is_ndi(&self) -> bool {
+        match self {
+            Self::Item(item) => item_ndi(item),
+            Self::BackgroundFeed(feed) => matches!(feed, opal_render::BackgroundFeed::Ndi(_)),
+            Self::Background(..) => false,
+        }
+    }
+
     fn same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Item(a), Self::Item(b)) => Arc::ptr_eq(a, b),
@@ -752,6 +761,15 @@ impl Source {
             _ => false,
         }
     }
+}
+
+/// Whether `item` is a live feed from an NDI source.
+fn item_ndi(item: &ItemSlides) -> bool {
+    matches!(
+        &item.item.body,
+        opal_model::Body::Camera { content, .. }
+            if content.device.is_none() && content.url.is_none() && content.ndi.is_some()
+    )
 }
 
 /// A video or sound item playing in Preview, for the operator only.
@@ -832,6 +850,8 @@ enum Feed {
     Stream(String),
     /// A camera or capture device, by name.
     Camera(String),
+    /// An NDI source, by name.
+    Ndi(String),
 }
 
 impl Feed {
@@ -844,6 +864,7 @@ impl Feed {
             (Self::File(path), frames) => VideoSource::play_file(frames, path, playback),
             (Self::Stream(url), Some(frames)) => VideoSource::play_stream(frames, url, playback),
             (Self::Camera(name), Some(frames)) => VideoSource::play_camera(frames, name),
+            (Self::Ndi(name), Some(frames)) => VideoSource::play_ndi(frames, name, playback),
             (_, None) => return Err("a live feed needs somewhere to show".into()),
         };
         result.map_err(|error| format!("{}: {error}", self.name()))
@@ -853,7 +874,7 @@ impl Feed {
         match self {
             Self::File(path) => path.display().to_string(),
             Self::Stream(url) => url.clone(),
-            Self::Camera(name) => name.clone(),
+            Self::Camera(name) | Self::Ndi(name) => name.clone(),
         }
     }
 }
@@ -886,10 +907,11 @@ fn playback_of(
             device: device.cloned(),
             ..Playback::default()
         };
-        let feed = match (&content.url, &content.device) {
-            (Some(url), _) => Feed::Stream(url.clone()),
-            (None, Some(name)) => Feed::Camera(name.clone()),
-            (None, None) => return None,
+        let feed = match (&content.url, &content.device, &content.ndi) {
+            (Some(url), _, _) => Feed::Stream(url.clone()),
+            (None, Some(name), _) => Feed::Camera(name.clone()),
+            (None, None, Some(name)) => Feed::Ndi(name.clone()),
+            (None, None, None) => return None,
         };
         return Some((Source::Item(item.clone()), feed, playback, true));
     }
@@ -900,6 +922,7 @@ fn playback_of(
         let feed = match &background {
             opal_render::BackgroundFeed::Device(name) => Feed::Camera(name.clone()),
             opal_render::BackgroundFeed::Stream(url) => Feed::Stream(url.clone()),
+            opal_render::BackgroundFeed::Ndi(name) => Feed::Ndi(name.clone()),
         };
         let playback = Playback {
             volume: 0.0,
@@ -1054,6 +1077,10 @@ struct LinkState {
     cameras: Option<(std::time::Instant, Vec<String>)>,
     /// Whether a camera listing is running in the background.
     listing_cameras: bool,
+    /// The NDI sources on the network, and when they were last listed.
+    ndi_sources: Option<(std::time::Instant, Vec<String>)>,
+    /// Set while the NDI sources are being listed.
+    listing_ndi: bool,
     /// The camera or stream shown while a live feed is set up.
     feed_preview: Option<VideoSource>,
     /// How many times a feed to show while setting one up was asked for.
@@ -1124,11 +1151,15 @@ impl OutputLink {
         self.preview_picture.clone()
     }
 
-    /// Shows the camera named `camera`, or the stream at `url`, small in
+    /// Shows a camera or NDI source by name, or a stream by address, small in
     /// `picture`, for the operator to check while setting up a live feed;
     /// `None` stops. Only one shows at a time. A feed that can't be opened
     /// is noted on `picture` ([`LatestPicture::failed`]).
-    pub fn preview_feed(&self, picture: &Arc<LatestPicture>, feed: Option<(bool, String)>) {
+    pub fn preview_feed(
+        &self,
+        picture: &Arc<LatestPicture>,
+        feed: Option<(api::FeedKind, String)>,
+    ) {
         // Opening a device can take seconds, so it happens without the
         // lock; a newer request in the meantime wins.
         let asked = {
@@ -1139,13 +1170,13 @@ impl OutputLink {
             state.feed_asked
         };
         picture.clear();
-        let Some((camera, name)) = feed else {
+        let Some((kind, name)) = feed else {
             return;
         };
-        let started = if camera {
-            VideoSource::preview_camera(picture.clone(), &name)
-        } else {
-            VideoSource::preview_stream(picture, &name)
+        let started = match kind {
+            api::FeedKind::Camera => VideoSource::preview_camera(picture.clone(), &name),
+            api::FeedKind::Stream => VideoSource::preview_stream(picture, &name),
+            api::FeedKind::Ndi => VideoSource::preview_ndi(picture, &name),
         };
         let mut state = self.lock();
         match started {
@@ -1197,6 +1228,7 @@ impl OutputLink {
             let mut state = self.lock();
             state.sound_output = settings.sound_output;
             state.preview_sound_output = settings.preview_sound_output;
+            opal_media::ndi::set_on(settings.ndi.on);
             state.regions = settings
                 .outputs
                 .iter()
@@ -1284,6 +1316,7 @@ impl OutputLink {
             Event::PreviewChanged { .. } => self.sync_preview(),
             Event::TrackChanged { track } => self.play_track(*track),
             Event::ScreensIdentified {} => self.identify_screens(),
+            Event::NdiSettingsChanged { on } => self.ndi_turned(*on),
             // Anything playing starts again through the new output.
             Event::SoundOutputChanged { device, role } => {
                 self.change_sound_output(device.as_ref(), *role);
@@ -1403,7 +1436,6 @@ impl OutputLink {
             | Event::McpTokenCreated { .. }
             | Event::McpAccessChanged {}
             | Event::ObsSettingsChanged {}
-            | Event::NdiSettingsChanged {}
             | Event::DefaultsChanged { .. }
             | Event::LibraryColumnsChanged { .. }
             | Event::LibraryViewChanged { .. }
@@ -1578,6 +1610,31 @@ impl OutputLink {
     /// Starts the video or sound in Preview when Preview changes (stopping
     /// the last), through the preview sound output, with its pictures for
     /// the operator's Preview panel only.
+    /// NDI was turned on or off: NDI feeds in Preview and Live start, or
+    /// stop. Anything else playing carries on.
+    fn ndi_turned(&self, on: bool) {
+        let mut state = self.lock();
+        // The interface may have set it already: what plays is checked
+        // either way.
+        opal_media::ndi::set_on(on);
+        if state.playing.as_ref().is_some_and(|p| p.source.is_ndi()) {
+            state.playing = None;
+        }
+        let preview_ndi = |item: &Arc<ItemSlides>| item_ndi(item);
+        if state
+            .previewing
+            .as_ref()
+            .is_some_and(|p| preview_ndi(&p.item))
+            || state.preview_stopped.as_ref().is_some_and(preview_ndi)
+        {
+            state.previewing = None;
+            state.preview_stopped = None;
+            self.preview_picture.clear();
+            self.start_preview(&mut state);
+        }
+        self.sync_playback(&mut state);
+    }
+
     fn sync_preview(&self) {
         let mut state = self.lock();
         let current = state
@@ -1619,6 +1676,12 @@ impl OutputLink {
             }
             return;
         };
+        // An NDI feed shows only while NDI is on.
+        if matches!(feed, Feed::Ndi(_)) && !opal_media::ndi::is_on() {
+            self.preview_picture.fail();
+            state.preview_stopped = Some(item);
+            return;
+        }
         // Shown as the outputs would show it: placed on a screen-shaped
         // picture, with its colour around it.
         self.preview_picture
@@ -1637,6 +1700,7 @@ impl OutputLink {
             ),
             (Feed::Camera(name), Some(picture)) => VideoSource::preview_camera(picture, name),
             (Feed::Stream(url), Some(picture)) => VideoSource::preview_stream(&picture, url),
+            (Feed::Ndi(name), Some(picture)) => VideoSource::preview_ndi(&picture, name),
             (_, None) => return,
         };
         match started {
@@ -1697,9 +1761,12 @@ impl OutputLink {
                 .unwrap_or(item)
                 .clone()
         });
+        let ndi_on = opal_media::ndi::is_on();
         let wanted = playing_item
             .as_ref()
-            .and_then(|item| playback_of(item, device.as_ref()));
+            .and_then(|item| playback_of(item, device.as_ref()))
+            // An NDI feed plays only while NDI is on.
+            .filter(|(_, feed, ..)| ndi_on || !matches!(feed, Feed::Ndi(_)));
         let unchanged = match (&state.playing, &wanted) {
             (Some(playing), Some((source, ..))) => playing.source.same(source),
             (None, None) => true,
@@ -2139,6 +2206,30 @@ impl OutputPort for OutputLink {
             .previewing
             .as_ref()
             .and_then(|previewing| progress_of(&previewing.player))
+    }
+
+    fn ndi_sources(&self) -> Vec<String> {
+        let mut state = self.lock();
+        let old = state
+            .ndi_sources
+            .as_ref()
+            .is_none_or(|(when, _)| when.elapsed() >= SOUND_OUTPUTS_FRESH);
+        if old && !state.listing_ndi {
+            state.listing_ndi = true;
+            let shared = self.state.clone();
+            let _ = std::thread::Builder::new()
+                .name("opal-output ndi".into())
+                .spawn(move || {
+                    let names = opal_media::ndi_sources();
+                    let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    state.ndi_sources = Some((std::time::Instant::now(), names));
+                    state.listing_ndi = false;
+                });
+        }
+        state
+            .ndi_sources
+            .as_ref()
+            .map_or_else(Vec::new, |(_, names)| names.clone())
     }
 
     fn ndi_status(&self) -> api::NdiStatus {

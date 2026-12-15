@@ -471,6 +471,7 @@ async fn a_dropped_background_changes_the_entry_for_this_service_only() {
                 title: "Stage camera".into(),
                 camera: Some("Stage camera".into()),
                 url: None,
+                ndi: None,
             })
             .await
             .unwrap()
@@ -620,6 +621,7 @@ async fn a_background_dropped_on_preview_or_live_lasts_until_something_else_show
                 title: "Stage camera".into(),
                 camera: Some("Stage camera".into()),
                 url: None,
+                ndi: None,
             })
             .await
             .unwrap()

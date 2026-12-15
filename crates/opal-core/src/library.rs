@@ -1146,7 +1146,12 @@ impl Lane {
                     .map_err(|error| api_error(error, id))?;
                 self.commit(id, outcome)
             }
-            Command::AddLiveFeed(opal_api::AddLiveFeed { title, camera, url }) => {
+            Command::AddLiveFeed(opal_api::AddLiveFeed {
+                title,
+                camera,
+                url,
+                ndi,
+            }) => {
                 let invalid = |problem: &str| ApiError::InvalidArguments {
                     command: id.into(),
                     problem: problem.into(),
@@ -1155,17 +1160,23 @@ impl Lane {
                     .map(|c| c.trim().to_owned())
                     .filter(|c| !c.is_empty());
                 let url = url.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
-                let content = match (camera, url) {
-                    (Some(camera), None) => serde_json::json!({ "device": camera }),
-                    (None, Some(url)) if opal_model::media::is_stream_url(url.as_str()) => {
+                let ndi = ndi.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+                let content = match (camera, url, ndi) {
+                    (Some(camera), None, None) => serde_json::json!({ "device": camera }),
+                    (None, Some(url), None) if opal_model::media::is_stream_url(url.as_str()) => {
                         serde_json::json!({ "url": url })
                     }
-                    (None, Some(_)) => {
+                    (None, Some(_), None) => {
                         return Err(invalid(
                             "a stream's address starts srt://, rtmp://, rtsp:// or https://",
                         ));
                     }
-                    _ => return Err(invalid("give a camera or a stream's address, not both")),
+                    (None, None, Some(ndi)) => serde_json::json!({ "ndi": ndi }),
+                    _ => {
+                        return Err(invalid(
+                            "give one source: a camera, a stream's address or an NDI source",
+                        ));
+                    }
                 };
                 let title = title.trim();
                 if title.is_empty() {
@@ -2730,6 +2741,7 @@ impl Lane {
             end: args.end,
             device: args.device.filter(|d| !d.trim().is_empty()),
             url: args.url.filter(|u| !u.trim().is_empty()),
+            ndi: args.ndi.filter(|n| !n.trim().is_empty()),
             ..Background::new(BackgroundKind::from(args.kind.as_str()))
         };
         if wanted

@@ -1496,6 +1496,18 @@ impl Appearance {
     }
 }
 
+/// What a live feed shows (`LiveItem::feed_kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedKind {
+    /// A camera or capture device on this computer.
+    Camera,
+    /// A network stream.
+    Stream,
+    /// An NDI source.
+    Ndi,
+}
+
 /// What a theme's background is (`theme.set_background`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -2220,11 +2232,15 @@ pub struct LiveItem {
     /// though how far it has got isn't known.
     #[serde(default)]
     pub page_media: bool,
-    /// For a live feed: the camera or capture device's name, or the
-    /// stream's address (empty when it names neither). Null for anything
-    /// else.
+    /// For a live feed: the camera or capture device's name, the stream's
+    /// address, or the NDI source's name (empty when it names none). Null
+    /// for anything else.
     #[serde(default)]
     pub feed: Option<String>,
+    /// For a live feed: what `feed` names. Null for anything else, or a
+    /// feed that names nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_kind: Option<FeedKind>,
     /// A song's tracks (backing, guide, rehearsal), by name; empty names
     /// for tracks without one. `live.play_track` plays one.
     #[serde(default)]
@@ -2554,6 +2570,10 @@ pub struct OutputList {
     /// them.
     #[serde(default)]
     pub cameras: Vec<String>,
+    /// The NDI sources on the network, by name, for live feeds
+    /// (`library.add_live_feed`). Empty while NDI is off or can't be used.
+    #[serde(default)]
+    pub ndi_sources: Vec<String>,
 }
 
 /// Everything the registry knows about one command or query, in a form that

@@ -271,6 +271,9 @@ pub struct BackgroundChange {
     /// A live feed: a network stream's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// A live feed: an NDI source's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ndi: Option<String>,
     /// Fields this version of Opal does not know, kept as they are.
     #[serde(flatten)]
     pub extra: Extra,
@@ -316,11 +319,12 @@ impl BackgroundChange {
         if above.filters.is_some() {
             self.filters.clone_from(&above.filters);
         }
-        // A feed is a camera or a stream: the one chosen above replaces
-        // either below.
-        if above.device.is_some() || above.url.is_some() {
+        // A feed is a camera, a stream or an NDI source: the one chosen
+        // above replaces any below.
+        if above.device.is_some() || above.url.is_some() || above.ndi.is_some() {
             self.device.clone_from(&above.device);
             self.url.clone_from(&above.url);
+            self.ndi.clone_from(&above.ndi);
         }
         for (key, value) in &above.extra {
             self.extra.insert(key.clone(), value.clone());

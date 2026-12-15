@@ -238,6 +238,10 @@ pub struct LayerProps {
     /// (as for a live feed item's `url`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// Video: a live feed instead of a file: an NDI source's name, as NDI
+    /// lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ndi: Option<String>,
 }
 
 patchable!(LayerProps {
@@ -809,11 +813,12 @@ impl Focus {
 }
 
 impl LayerProps {
-    /// Whether a video layer shows a live feed (a device or a stream)
-    /// rather than a file.
+    /// Whether a video layer shows a live feed (a device, a stream or an
+    /// NDI source) rather than a file.
     #[must_use]
     pub fn is_feed(&self) -> bool {
         self.device.as_deref().is_some_and(|d| !d.trim().is_empty())
             || self.url.as_deref().is_some_and(|u| !u.trim().is_empty())
+            || self.ndi.as_deref().is_some_and(|n| !n.trim().is_empty())
     }
 }

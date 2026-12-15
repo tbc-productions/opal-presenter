@@ -10,6 +10,14 @@ use opal_core::ports::{
 };
 use opal_render::RgbaImage;
 
+/// Where the NDI runtime was installed, when GStreamer's NDI plugin
+/// doesn't look there by itself: the app names it in
+/// `NDI_RUNTIME_DIR_V6` before GStreamer starts.
+#[must_use]
+pub fn ndi_runtime_folder() -> Option<std::path::PathBuf> {
+    opal_media::ndi::runtime_folder()
+}
+
 /// How long to spend reading one file.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 

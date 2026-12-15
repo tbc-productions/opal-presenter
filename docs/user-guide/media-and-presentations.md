@@ -52,18 +52,21 @@ In a service, a video or sound entry can play only part of its file:
 Pictures and videos can also be a theme’s background, behind the words
 (see [Themes](themes.md)).
 
-## Live feeds: cameras and streams
+## Live feeds: cameras, streams and NDI
 
 Choose **Media › New › Add a live feed…**. Give it a **Title**, then
 choose where it comes **From**: a **Camera** or capture device on this
-computer, or a **Network stream** by its address (`srt://`, `rtmp://`,
-`rtsp://` or `https://`). The window shows the feed as soon as you choose
-it. Show it live like any other item.
+computer, a **Network stream** by its address (`srt://`, `rtmp://`,
+`rtsp://` or `https://`), or an **NDI source** while
+[NDI](integrations.md#ndi) is on. Choose an NDI source from those found on
+the network, or type its name. The window shows the feed as soon as you
+choose it. Show it live like any other item.
 
 In **Preview**, a live feed shows its moving picture before it goes live.
 Its slide is a screen with the camera’s name.
-If the camera isn’t connected or the stream can’t be reached, Preview says
-so and what to check.
+If the camera isn’t connected, the stream can’t be reached or the NDI
+source can’t be found, Preview says so and what to check. An NDI feed
+shows only while NDI is on.
 
 A live feed can also be the background behind the words: choose it as a
 theme’s background, as a song’s or custom slides’ own background, or drop

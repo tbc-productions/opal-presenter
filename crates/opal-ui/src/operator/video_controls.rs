@@ -32,6 +32,7 @@ pub(super) fn wanted(content: &ThemeContent, root: Option<&Path>) -> Result<Opti
             source: match feed {
                 opal_render::BackgroundFeed::Device(name) => Source::Camera(name),
                 opal_render::BackgroundFeed::Stream(url) => Source::Stream(url),
+                opal_render::BackgroundFeed::Ndi(name) => Source::Ndi(name),
             },
             start: None,
             end: None,
@@ -328,6 +329,20 @@ impl Operator {
         };
         Ok(json!({ key: value }))
     }
+}
+
+/// A live feed background's name: its camera, stream address or NDI
+/// source. `None` for any other background.
+pub(super) fn feed_name(background: &opal_model::theme::edit::Background) -> Option<String> {
+    (background.kind == opal_model::theme::edit::BackgroundKind::Feed)
+        .then(|| {
+            background
+                .device
+                .clone()
+                .or_else(|| background.url.clone())
+                .or_else(|| background.ndi.clone())
+        })
+        .flatten()
 }
 
 #[cfg(test)]

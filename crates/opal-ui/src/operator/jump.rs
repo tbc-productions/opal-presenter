@@ -125,6 +125,7 @@ mod tests {
             theme: None,
             plays: false,
             page_media: false,
+            feed_kind: None,
             feed: None,
             tracks: Vec::new(),
             shown_in: None,

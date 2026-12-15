@@ -138,6 +138,21 @@ pub fn cameras() -> Vec<String> {
     }
 }
 
+/// The NDI sources on the network, by name, such as
+/// `STUDIO-PC (Camera 1)`. Empty without the `gstreamer` feature, without
+/// the NDI runtime, or when none answer in time.
+#[must_use]
+pub fn ndi_sources() -> Vec<String> {
+    #[cfg(feature = "gstreamer")]
+    {
+        gst::ndi_sources()
+    }
+    #[cfg(not(feature = "gstreamer"))]
+    {
+        Vec::new()
+    }
+}
+
 /// Why a file can't be played.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaError(pub String);
@@ -276,6 +291,49 @@ impl VideoSource {
         #[cfg(not(feature = "gstreamer"))]
         {
             let _ = (frames, name);
+            Err(MediaError(
+                "this copy of Opal was built without video playback".into(),
+            ))
+        }
+    }
+
+    /// Shows the NDI source named `name` (as [`ndi_sources`] lists it),
+    /// with its sound when `playback`'s volume isn't 0.
+    pub fn play_ndi(
+        frames: Arc<VideoFrames>,
+        name: &str,
+        playback: &Playback,
+    ) -> Result<Self, MediaError> {
+        #[cfg(feature = "gstreamer")]
+        {
+            gst::play_ndi_to(gst::Pictures::Output(frames), name, playback).map_err(MediaError)
+        }
+        #[cfg(not(feature = "gstreamer"))]
+        {
+            let _ = (frames, name, playback);
+            Err(MediaError(
+                "this copy of Opal was built without video playback".into(),
+            ))
+        }
+    }
+
+    /// Shows the NDI source named `name` for the operator rather than the
+    /// audience: small pictures into `picture`, without sound. When it
+    /// can't be opened, stops, or goes away, `picture` is told.
+    pub fn preview_ndi(picture: &Arc<LatestPicture>, name: &str) -> Result<Self, MediaError> {
+        #[cfg(feature = "gstreamer")]
+        {
+            let playback = Playback {
+                volume: 0.0,
+                ..Playback::default()
+            };
+            gst::play_ndi_to(gst::Pictures::Interface(picture.clone()), name, &playback)
+                .map_err(MediaError)
+        }
+        #[cfg(not(feature = "gstreamer"))]
+        {
+            picture.fail();
+            let _ = name;
             Err(MediaError(
                 "this copy of Opal was built without video playback".into(),
             ))
