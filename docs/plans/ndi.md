@@ -1,6 +1,6 @@
 # NDI in and out
 
-Status: agreed 2026-12-15. Phases 1 and 2 are merged; phase 3 is built on branch `ndi-phase-3`.
+Status: agreed 2026-12-15. Phases 1–3 are merged; phase 4 is built on branch `ndi-phase-4`.
 
 NDI® is a built-in integration, like OBS and Remote access. It is off by default and appears in **Settings › Integrations** with its own page. When it is on, Opal can:
 
@@ -78,7 +78,13 @@ Each phase is one branch and one pull request. Mockups for phases 1–3 start on
 - A stream set to "Same as its screen" follows the main output's (or the stage display's) monitor, and opens again when that moves; with no screen it is 1920 × 1080.
 - The stage stream gets the stage display look, as a screen given the stage role does.
 - The Live picture's label reads "Live · NDI" while the audience stream is sent.
-- **Transparent background** and **Sound** are in the settings and `output.set_ndi`, but not on the page until phase 4 makes them work.
+
+## Done in phase 4
+
+- **Transparent background** gives the stream the fill look (`keying: fill`), so no backgrounds are drawn, and the compositor writes straight alpha (a fade to black fades to transparent). Turning it off takes the fill look away again.
+- **Sound**: what plays live (its video, sound, live feed or song track) hands a copy of its sound, after its volume, through a `tee` to each stream sending sound, as 48 kHz stereo F32. Pictures and sound are stamped as they reach the stream, on the same clock, and go through `ndisinkcombiner`. A stream holds at most half a second of sound and drops the rest.
+- Media that started playing while NDI was off isn't heard on the streams until it plays again.
+- Not done: checking the frame budget with both streams at 4K60 needs the runtime.
 
 ## Open
 

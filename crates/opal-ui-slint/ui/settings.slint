@@ -294,14 +294,22 @@ export global SettingsModel {
     in property <string> ndi-frame-rate-label;
     in property <[string]> ndi-resolutions;
     in property <[string]> ndi-frame-rates;
+    in property <string> ndi-transparent-text;
+    in property <string> ndi-transparent-detail;
+    in property <string> ndi-sound-text;
+    in property <string> ndi-sound-detail;
     in-out property <bool> ndi-audience-on;
     in-out property <string> ndi-audience-name;
     in-out property <int> ndi-audience-resolution;
     in-out property <int> ndi-audience-frame-rate;
+    in-out property <bool> ndi-audience-transparent;
+    in-out property <bool> ndi-audience-sound;
     in-out property <bool> ndi-stage-on;
     in-out property <string> ndi-stage-name;
     in-out property <int> ndi-stage-resolution;
     in-out property <int> ndi-stage-frame-rate;
+    in-out property <bool> ndi-stage-transparent;
+    in-out property <bool> ndi-stage-sound;
     // Starts or stops a stream at once (0 the audience, 1 the stage).
     callback set-ndi-stream-on(stream: int, on: bool);
     callback open-ndi-website();
@@ -596,6 +604,8 @@ component NdiStreamCard inherits Card {
     in-out property <string> name;
     in-out property <int> resolution;
     in-out property <int> frame-rate;
+    in-out property <bool> transparent;
+    in-out property <bool> sound;
     callback toggled(on: bool);
     property <bool> editable: root.available && root.on;
     ActionCard {
@@ -656,6 +666,31 @@ component NdiStreamCard inherits Card {
 
         Rectangle {
             horizontal-stretch: 1;
+        }
+    }
+
+    ActionCard {
+        ToggleRow {
+            icon: Icons.opacity;
+            title: SettingsModel.ndi-transparent-text;
+            detail: SettingsModel.ndi-transparent-detail;
+            checked: root.transparent;
+            enabled: root.editable;
+            toggled(on) => {
+                root.transparent = on;
+            }
+        }
+
+        ToggleRow {
+            icon: Icons.speaker;
+            title: SettingsModel.ndi-sound-text;
+            detail: SettingsModel.ndi-sound-detail;
+            checked: root.sound;
+            enabled: root.editable;
+            divided: true;
+            toggled(on) => {
+                root.sound = on;
+            }
         }
     }
 }
@@ -2486,6 +2521,8 @@ export component SettingsDialog inherits DialogFrame {
                             name <=> SettingsModel.ndi-audience-name;
                             resolution <=> SettingsModel.ndi-audience-resolution;
                             frame-rate <=> SettingsModel.ndi-audience-frame-rate;
+                            transparent <=> SettingsModel.ndi-audience-transparent;
+                            sound <=> SettingsModel.ndi-audience-sound;
                             toggled(on) => {
                                 SettingsModel.set-ndi-stream-on(0, on);
                             }
@@ -2500,6 +2537,8 @@ export component SettingsDialog inherits DialogFrame {
                             name <=> SettingsModel.ndi-stage-name;
                             resolution <=> SettingsModel.ndi-stage-resolution;
                             frame-rate <=> SettingsModel.ndi-stage-frame-rate;
+                            transparent <=> SettingsModel.ndi-stage-transparent;
+                            sound <=> SettingsModel.ndi-stage-sound;
                             toggled(on) => {
                                 SettingsModel.set-ndi-stream-on(1, on);
                             }

@@ -170,6 +170,7 @@ impl EditorVideo {
             volume: 0.0,
             device: None,
             paused: false,
+            to_streams: false,
         };
         self.started = Instant::now();
         let frames = self.frames.clone();

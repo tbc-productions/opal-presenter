@@ -1638,6 +1638,7 @@ fn open_stream(
         stream: Some(render_thread::StreamOut {
             sink: stream.sink.clone(),
             period: Duration::from_secs_f64(1.0 / rate),
+            alpha: stream.alpha,
         }),
         refresh_hz: rate,
         pending_size: size,

@@ -860,6 +860,11 @@ impl Feed {
         frames: Option<Arc<VideoFrames>>,
         playback: &Playback,
     ) -> Result<VideoSource, String> {
+        // What plays live is heard on the NDI streams that send sound.
+        let playback = &Playback {
+            to_streams: true,
+            ..playback.clone()
+        };
         let result = match (self, frames) {
             (Self::File(path), frames) => VideoSource::play_file(frames, path, playback),
             (Self::Stream(url), Some(frames)) => VideoSource::play_stream(frames, url, playback),
@@ -944,6 +949,7 @@ fn playback_of(
             volume: if video.sound { 1.0 } else { 0.0 },
             device: device.cloned(),
             paused: false,
+            to_streams: false,
         };
         return Some((
             Source::Background(path.clone(), start, end),
@@ -963,6 +969,7 @@ fn playback_of(
         volume: content.volume.unwrap_or(1.0),
         device: device.cloned(),
         paused: false,
+        to_streams: false,
     };
     let video = content.media_type == opal_model::media::MediaType::Video;
     Some((
@@ -1563,6 +1570,7 @@ impl OutputLink {
                     && open.stream.name == stream.name
                     && open.stream.frame_rate == stream.frame_rate
                     && open.stream.transparent == stream.transparent
+                    && open.stream.sound == stream.sound
             });
             if alive && same {
                 return false;
@@ -1582,6 +1590,7 @@ impl OutputLink {
             size,
             frame_rate,
             stream.transparent,
+            stream.sound,
         ) {
             Ok(sender) => sender,
             Err(error) => {
@@ -1609,6 +1618,7 @@ impl OutputLink {
                 size,
                 frame_rate,
                 sink,
+                alpha: stream.transparent,
             }),
         });
         state.windows.insert(output.clone(), (window, None));
@@ -1742,6 +1752,7 @@ impl OutputLink {
         let playback = Playback {
             volume: found.volume.unwrap_or(1.0),
             device: state.sound_output.clone(),
+            to_streams: true,
             ..Playback::default()
         };
         match VideoSource::play_file(None, &path, &playback) {

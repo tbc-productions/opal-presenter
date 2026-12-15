@@ -437,6 +437,16 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let moving = over(ticker_at(band_uv), band) * clamp(m.y, 0.0, 1.0);
     let words = premul(textureSampleLevel(words_layer, samp, in.uv, 0.0)) * clamp(m.z, 0.0, 1.0);
     let top = over(words, moving) * mix;
+    // A transparent output (u.size.w of 2): the picture's own coverage,
+    // faded with it, under the overlay, in straight alpha.
+    if u.size.w > 1.5 {
+        let under = c * (1.0 - u.state.y);
+        let out_c = top + under * (1.0 - top.a);
+        if out_c.a <= 0.0 {
+            return vec4<f32>(0.0);
+        }
+        return vec4<f32>(out_c.rgb / out_c.a, out_c.a);
+    }
     // A key output: how much of each pixel the picture covers, white on
     // black, for a vision mixer's keyer (u.size.w).
     if u.size.w > 0.5 {
@@ -858,8 +868,26 @@ pub struct Frame<'a> {
     /// picture covers, white on black, for a vision mixer's keyer. Pictures
     /// for keying have no backgrounds.
     pub key: bool,
+    /// Keep the picture's transparency instead of drawing it over black:
+    /// straight (not premultiplied) alpha, for a stream a vision mixer
+    /// keys over cameras. Fading to black fades to transparent.
+    pub alpha: bool,
     /// Elapsed seconds for animated backgrounds (such as animated gradients).
     pub time: f32,
+}
+
+impl Frame<'_> {
+    /// How the shader finishes each pixel: 0 the picture over black, 1 the
+    /// key, 2 the picture with its transparency.
+    fn mode(&self) -> f32 {
+        if self.key {
+            1.0
+        } else if self.alpha {
+            2.0
+        } else {
+            0.0
+        }
+    }
 }
 
 /// An alert's scrolling words for one frame.
@@ -1060,7 +1088,7 @@ impl Compositor {
                     target_size.0 as f32,
                     target_size.1 as f32,
                     if frame.overlay.is_some() { 1.0 } else { 0.0 },
-                    if frame.key { 1.0 } else { 0.0 },
+                    frame.mode(),
                 ],
                 ticker_band: frame.ticker.map_or([0.0; 4], |ticker| ticker.band),
                 ticker: frame.ticker.map_or([0.0; 4], |ticker| {

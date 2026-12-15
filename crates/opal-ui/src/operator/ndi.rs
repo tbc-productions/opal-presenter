@@ -46,6 +46,8 @@ pub(super) struct StreamDraft {
     resolution: i32,
     /// Its place in [`FRAME_RATES`].
     frame_rate: i32,
+    transparent: bool,
+    sound: bool,
 }
 
 impl StreamDraft {
@@ -59,6 +61,8 @@ impl StreamDraft {
                     .iter()
                     .position(|(r, _)| *r == stream.frame_rate),
             ),
+            transparent: stream.transparent,
+            sound: stream.sound,
         }
     }
 
@@ -76,7 +80,14 @@ impl StreamDraft {
             pick(self.resolution, opened.resolution).and_then(|i| RESOLUTIONS.get(i).copied());
         let frame_rate = pick(self.frame_rate, opened.frame_rate)
             .and_then(|i| FRAME_RATES.get(i).map(|(rate, _)| *rate));
-        if name.is_none() && resolution.is_none() && frame_rate.is_none() {
+        let transparent = (self.transparent != opened.transparent).then_some(self.transparent);
+        let sound = (self.sound != opened.sound).then_some(self.sound);
+        if name.is_none()
+            && resolution.is_none()
+            && frame_rate.is_none()
+            && transparent.is_none()
+            && sound.is_none()
+        {
             return None;
         }
         Some(
@@ -86,8 +97,8 @@ impl StreamDraft {
                 name,
                 resolution,
                 frame_rate,
-                transparent: None,
-                sound: None,
+                transparent,
+                sound,
             }
             .into(),
         )
@@ -100,9 +111,13 @@ pub(super) fn show_stream_drafts(model: &SettingsModel<'_>, drafts: &[StreamDraf
     model.set_ndi_audience_name(audience.name.as_str().into());
     model.set_ndi_audience_resolution(audience.resolution);
     model.set_ndi_audience_frame_rate(audience.frame_rate);
+    model.set_ndi_audience_transparent(audience.transparent);
+    model.set_ndi_audience_sound(audience.sound);
     model.set_ndi_stage_name(stage.name.as_str().into());
     model.set_ndi_stage_resolution(stage.resolution);
     model.set_ndi_stage_frame_rate(stage.frame_rate);
+    model.set_ndi_stage_transparent(stage.transparent);
+    model.set_ndi_stage_sound(stage.sound);
 }
 
 /// The streams' settings as the page's fields show them now.
@@ -112,11 +127,15 @@ pub(super) fn stream_drafts(model: &SettingsModel<'_>) -> [StreamDraft; 2] {
             name: model.get_ndi_audience_name().to_string(),
             resolution: model.get_ndi_audience_resolution(),
             frame_rate: model.get_ndi_audience_frame_rate(),
+            transparent: model.get_ndi_audience_transparent(),
+            sound: model.get_ndi_audience_sound(),
         },
         StreamDraft {
             name: model.get_ndi_stage_name().to_string(),
             resolution: model.get_ndi_stage_resolution(),
             frame_rate: model.get_ndi_stage_frame_rate(),
+            transparent: model.get_ndi_stage_transparent(),
+            sound: model.get_ndi_stage_sound(),
         },
     ]
 }
@@ -161,6 +180,10 @@ impl Operator {
         model.set_ndi_name_label(t("settings-ndi-name"));
         model.set_ndi_resolution_label(t("settings-ndi-resolution"));
         model.set_ndi_frame_rate_label(t("settings-ndi-frame-rate"));
+        model.set_ndi_transparent_text(t("settings-ndi-transparent"));
+        model.set_ndi_transparent_detail(t("settings-ndi-transparent-detail"));
+        model.set_ndi_sound_text(t("settings-ndi-sound"));
+        model.set_ndi_sound_detail(t("settings-ndi-sound-detail"));
         model.set_ndi_resolutions(list(
             RESOLUTIONS
                 .iter()

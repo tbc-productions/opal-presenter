@@ -49,6 +49,9 @@ pub struct Playback {
     /// Held at its first picture once ready, until played (Preview: what
     /// is chosen waits for the operator).
     pub paused: bool,
+    /// Also hands its sound to the NDI streams that send sound (what plays
+    /// live, never Preview).
+    pub to_streams: bool,
 }
 
 impl Default for Playback {
@@ -60,6 +63,7 @@ impl Default for Playback {
             volume: 1.0,
             device: None,
             paused: false,
+            to_streams: false,
         }
     }
 }
@@ -164,22 +168,24 @@ pub struct NdiSender {
 impl NdiSender {
     /// Starts sending as `name`, `size` pixels at `frame_rate` (numerator
     /// and denominator) frames a second. With `alpha` the frames keep their
-    /// transparency. Fails while NDI is off or can't be used.
+    /// transparency. With `sound`, the sound of what plays live goes with
+    /// the frames. Fails while NDI is off or can't be used.
     pub fn start(
         name: &str,
         size: (u32, u32),
         frame_rate: (u32, u32),
         alpha: bool,
+        sound: bool,
     ) -> Result<Self, MediaError> {
         #[cfg(feature = "gstreamer")]
         {
-            gst::NdiSend::start(name, size, frame_rate, alpha)
+            gst::NdiSend::start(name, size, frame_rate, alpha, sound)
                 .map(|inner| Self { inner })
                 .map_err(MediaError)
         }
         #[cfg(not(feature = "gstreamer"))]
         {
-            let _ = (name, size, frame_rate, alpha);
+            let _ = (name, size, frame_rate, alpha, sound);
             Err(MediaError(
                 "this copy of Opal was built without video playback".into(),
             ))

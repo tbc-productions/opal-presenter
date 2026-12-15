@@ -87,6 +87,10 @@ pub(crate) struct StreamOut {
     pub(crate) sink: crate::types::FrameSink,
     /// Time between frames.
     pub(crate) period: Duration,
+    /// Keep the picture's transparency (see [`StreamConfig::alpha`]).
+    ///
+    /// [`StreamConfig::alpha`]: crate::types::StreamConfig::alpha
+    pub(crate) alpha: bool,
 }
 
 /// Frames of a stream being read back at once, at most. Another frame
@@ -734,6 +738,7 @@ impl Thread {
                 overlay_mix: picture.overlay_mix,
                 ticker,
                 key,
+                alpha: out.stream.as_ref().is_some_and(|stream| stream.alpha),
                 time,
             },
             targets,

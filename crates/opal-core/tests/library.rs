@@ -3772,6 +3772,23 @@ async fn an_ndi_stream_is_an_output_while_it_and_ndi_are_on() {
     assert!(saved.contains("Foyer"), "{saved}");
     assert_eq!(changed.frame_rate.fraction(), (60_000, 1001));
 
+    // A transparent stream shows what a fill output does, and stops when
+    // it is opaque again.
+    let transparent = |on: bool| SetNdiStream {
+        transparent: Some(on),
+        ..stream(None)
+    };
+    core.dispatch(transparent(true)).await.unwrap();
+    let settings = core.ask(GetSettings {}).await.unwrap();
+    assert!(settings.ndi.stage.transparent);
+    assert_eq!(
+        settings.outputs[&OutputId::ndi_stage()].keying,
+        Some(opal_api::Keying::Fill)
+    );
+    core.dispatch(transparent(false)).await.unwrap();
+    let settings = core.ask(GetSettings {}).await.unwrap();
+    assert_eq!(settings.outputs[&OutputId::ndi_stage()].keying, None);
+
     // A blank name and an output that isn't a stream are refused.
     let blank = SetNdiStream {
         name: Some(" ".into()),

@@ -309,6 +309,7 @@ impl HeadlessRenderer {
                 overlay_mix: picture.overlay_mix,
                 ticker,
                 key: self.key,
+                alpha: false,
                 time,
             },
             &[target],

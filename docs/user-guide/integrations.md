@@ -60,9 +60,9 @@ Opal can send two streams, each with no window, so they work without a second sc
 - **Audience stream**: what the audience screen shows.
 - **Stage display stream**: what a stage display shows.
 
-Turn on **Send the audience screen** or **Send the stage display**. Other apps list the stream under this computer’s name, followed by the stream’s **Name**. Choose its **Resolution** (or **Same as its screen**) and **Frame rate**. While the audience stream is sent, the Live picture’s label says **Live · NDI**.
+Turn on **Send the audience screen** or **Send the stage display**. Other apps list the stream under this computer’s name, followed by the stream’s **Name**. Choose its **Resolution** (or **Same as its screen**) and **Frame rate**. **Transparent background** leaves out the theme’s background, pictures and videos, so a vision mixer can key the words over cameras. **Sound** sends the sound of what plays live: videos, audio, live feeds and song tracks. While the audience stream is sent, the Live picture’s label says **Live · NDI**.
 
-Names, resolutions and frame rates travel with exported settings; whether each stream is on stays with this computer.
+Each stream’s settings travel with exported settings; whether each stream is on stays with this computer.
 
 ## OBS
 
