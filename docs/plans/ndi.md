@@ -1,6 +1,6 @@
 # NDI in and out
 
-Status: agreed 2026-12-15. Phase 1 is built on branch `ndi-phase-1`.
+Status: agreed 2026-12-15. Phase 1 is merged; phase 2 is built on branch `ndi-phase-2`.
 
 NDI® is a built-in integration, like OBS and Remote access. It is off by default and appears in **Settings › Integrations** with its own page. When it is on, Opal can:
 
@@ -66,10 +66,14 @@ It isn't an added plugin. Plugin code is sandboxed WebAssembly: it has no native
 
 Each phase is one branch and one pull request. Mockups for phases 1–3 start on their own canvas, and go to `opal-design` once agreed.
 
-## Open in phase 2
+## Done in phase 2
 
-- GStreamer remembers a plugin that failed to load (its registry cache), so if the NDI runtime is installed after Opal first ran, the NDI plugin may stay unloaded. Rescan or rebuild the registry when `ndi.status` finds the runtime but not the plugin.
-- A runtime found outside NDI's default places (such as the SDK's folder on macOS) must be passed to the plugin through `NDI_RUNTIME_DIR_V6` before GStreamer starts.
+- GStreamer remembers a plugin that failed to load, so Opal loads the NDI plugin again once the runtime is there.
+- A runtime in the SDK's folder on macOS is passed to the plugin through `NDI_RUNTIME_DIR_V6` when Opal starts.
+
+## Open
+
+- NDI playback hasn't been tried with a real source yet: the fake-source test needs the runtime, and none of the machines used so far has it.
 
 ## Decided (2026-12-15)
 

@@ -297,7 +297,12 @@ fn facts(text: &opal_i18n::Localiser, body: &Body) -> String {
         }
         Body::Web { content, .. } => facts.push(content.url.clone()),
         Body::Camera { content, .. } => {
-            if let Some(source) = content.device.as_ref().or(content.url.as_ref()) {
+            if let Some(source) = content
+                .device
+                .as_ref()
+                .or(content.url.as_ref())
+                .or(content.ndi.as_ref())
+            {
                 facts.push(source.clone());
             }
         }

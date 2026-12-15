@@ -51,9 +51,11 @@ pub(super) struct MediaView {
     volume_sent: Option<Instant>,
     /// The preview sound output's name, or `None` for the default.
     pub(super) preview_sound: Option<String>,
-    /// The live feed in Preview (its device's name or stream's address),
-    /// while one is there.
+    /// The live feed in Preview (its device's name, stream's address or
+    /// NDI source), while one is there.
     feed: Option<String>,
+    /// Whether that feed is an NDI source.
+    feed_ndi: bool,
 }
 
 /// Whether live media is playing, and Preview holds media.
@@ -265,6 +267,10 @@ impl Operator {
                 media.showing_video = false;
             }
             media.feed.clone_from(&feed);
+            media.feed_ndi = preview
+                .item
+                .as_ref()
+                .is_some_and(|item| item.feed_kind == Some(opal_api::FeedKind::Ndi));
         }
         match &feed {
             Some(_) if went_live => self.show_feed_notice(Some("preview-feed-live"), false),
@@ -289,7 +295,14 @@ impl Operator {
         let Some(feed) = self.media.borrow().feed.clone() else {
             return;
         };
+        let ndi = self.media.borrow().feed_ndi;
+        let ndi_on = self
+            .window
+            .global::<crate::SettingsModel<'_>>()
+            .get_ndi_on();
         let id = match (failed, feed.as_str()) {
+            (true, _) if ndi && !ndi_on => "preview-feed-ndi-off",
+            (true, _) if ndi => "preview-feed-failed-ndi",
             (true, "") => "preview-feed-failed-unset",
             (true, address) if address.contains("://") => "preview-feed-failed-stream",
             (true, _) => "preview-feed-failed",

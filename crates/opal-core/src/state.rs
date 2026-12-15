@@ -3140,7 +3140,9 @@ impl State {
             })?;
         }
         self.settings = settings;
-        events.push(Event::NdiSettingsChanged {});
+        events.push(Event::NdiSettingsChanged {
+            on: self.settings.ndi.on,
+        });
         Ok(())
     }
 
@@ -5838,14 +5840,18 @@ pub(crate) fn dropped_background(
         }
         opal_model::Body::Camera { content, .. } => {
             let clean = |text: &Option<String>| text.clone().filter(|t| !t.trim().is_empty());
-            match (clean(&content.device), clean(&content.url)) {
-                (Some(device), _) => change.device = Some(device),
-                (None, Some(url)) => change.url = Some(url),
-                (None, None) => {
+            match (
+                clean(&content.device),
+                clean(&content.url),
+                clean(&content.ndi),
+            ) {
+                (Some(device), _, _) => change.device = Some(device),
+                (None, Some(url), _) => change.url = Some(url),
+                (None, None, Some(ndi)) => change.ndi = Some(ndi),
+                (None, None, None) => {
                     return Err(ApiError::InvalidArguments {
                         command: command.to_owned(),
-                        problem: "this live feed has no camera or address; choose one in its \
-                                  details first"
+                        problem: "this live feed has no source; choose one in its details first"
                             .into(),
                     });
                 }
@@ -7110,6 +7116,7 @@ mod tests {
             theme: None,
             plays: false,
             page_media: false,
+            feed_kind: None,
             feed: None,
             tracks: Vec::new(),
             shown_in: None,

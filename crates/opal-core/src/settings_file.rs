@@ -267,7 +267,7 @@ pub(crate) fn events(current: &Settings, next: &Settings) -> Vec<Event> {
                 on: !next.usage_off,
             }),
             "obs" => events.push(Event::ObsSettingsChanged {}),
-            "ndi" => events.push(Event::NdiSettingsChanged {}),
+            "ndi" => events.push(Event::NdiSettingsChanged { on: next.ndi.on }),
             "live" => events.push(Event::LiveBehaviourChanged {
                 behaviour: next.live,
             }),
@@ -403,7 +403,7 @@ mod tests {
         let mut on_here = Settings::default();
         on_here.ndi.on = true;
         assert!(merged(&on_here, Settings::default()).ndi.on);
-        assert!(events(&here, &there).contains(&Event::NdiSettingsChanged {}));
+        assert!(events(&here, &there).contains(&Event::NdiSettingsChanged { on: true }));
     }
 
     #[test]

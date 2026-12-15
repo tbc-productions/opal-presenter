@@ -430,11 +430,15 @@ source-from = From
 source-camera = Camera
 source-stream = Network stream
 source-no-cameras = No cameras found
+source-ndi = NDI source
+source-ndi-placeholder = Source name
+source-no-ndi = No NDI sources found
 # The image of the chosen camera or stream in Add a live feed…
 source-preview = Live feed preview
 source-preview-opening = Opening…
 source-preview-failed-camera = Can’t show this camera. Check it’s connected and not in use.
 source-preview-failed-stream = Can’t show this stream. Check the address and network.
+source-preview-failed-ndi = Can’t find this NDI source. Check that it’s on.
 source-add = Add
 source-feed-title = Live feed
 source-page-title = Web page

@@ -2957,9 +2957,16 @@ async fn live_feeds_are_added_and_go_live() {
         title: title.into(),
         camera: camera.map(Into::into),
         url: url.map(Into::into),
+        ndi: None,
+    };
+    let ndi = |title: &str, source: &str, camera: Option<&str>| AddLiveFeed {
+        ndi: Some(source.into()),
+        ..feed(title, camera, None)
     };
     for bad in [
         feed("Both", Some("Stage camera"), Some("srt://10.0.0.5:9000")),
+        ndi("Two", "STUDIO-PC (Camera 1)", Some("Stage camera")),
+        ndi("Blank", " ", None),
         feed("Neither", None, None),
         feed("Odd", None, Some("file:///etc/passwd")),
         feed(" ", Some("Stage camera"), None),
@@ -2984,6 +2991,24 @@ async fn live_feeds_are_added_and_go_live() {
     core.dispatch(feed("Overflow stream", None, Some("srt://10.0.0.5:9000")))
         .await
         .unwrap();
+    let receipt = core
+        .dispatch(ndi("Studio", " STUDIO-PC (Camera 1) ", None))
+        .await
+        .unwrap();
+    let ndi_path = receipt
+        .events
+        .iter()
+        .find_map(|e| match e {
+            Event::LibraryItemAdded { path, kind, .. } if kind == "camera" => Some(path.clone()),
+            _ => None,
+        })
+        .expect("an NDI live feed item");
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(setup.library().join(&ndi_path)).unwrap()).unwrap();
+    assert_eq!(
+        saved["content"],
+        serde_json::json!({ "ndi": "STUDIO-PC (Camera 1)" })
+    );
 
     core.dispatch(opal_api::LoadItem {
         path: setup.library().join(&path).to_string_lossy().into_owned(),
@@ -3670,7 +3695,11 @@ async fn ndi_turns_on_and_off_and_is_saved() {
         "off at first"
     );
     let receipt = core.dispatch(SetNdi { on: true }).await.unwrap();
-    assert!(receipt.events.contains(&Event::NdiSettingsChanged {}));
+    assert!(
+        receipt
+            .events
+            .contains(&Event::NdiSettingsChanged { on: true })
+    );
     assert!(core.ask(GetSettings {}).await.unwrap().ndi.on);
     let saved = std::fs::read_to_string(&settings_file).unwrap();
     assert!(saved.contains("\"ndi\""), "{saved}");

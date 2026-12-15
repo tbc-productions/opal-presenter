@@ -640,13 +640,18 @@ fn check_presentation(
 }
 
 fn check_camera(c: &mut Checker, content: &crate::media::CameraContent) {
-    let device = content
-        .device
-        .as_deref()
-        .is_some_and(|d| !d.trim().is_empty());
-    match (&content.url, device) {
-        (Some(_), true) | (None, false) => c.push("/content", Problem::LiveFeedSource {}),
-        (Some(url), false) if !crate::media::is_stream_url(url) => c.push(
+    let given = |text: &Option<String>| text.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let sources = [
+        given(&content.device),
+        content.url.is_some(),
+        given(&content.ndi),
+    ];
+    if sources.iter().filter(|given| **given).count() != 1 {
+        c.push("/content", Problem::LiveFeedSource {});
+        return;
+    }
+    match &content.url {
+        Some(url) if !crate::media::is_stream_url(url) => c.push(
             "/content/url",
             Problem::InvalidStreamUrl { value: url.clone() },
         ),

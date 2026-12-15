@@ -441,7 +441,10 @@ pub enum Event {
     /// This computer's OBS settings changed (`settings.get` has them).
     ObsSettingsChanged {},
     /// This computer's NDI settings changed (`settings.get` has them).
-    NdiSettingsChanged {},
+    NdiSettingsChanged {
+        /// Whether NDI is on now.
+        on: bool,
+    },
     /// The first-run setup was finished or skipped.
     SetupFinished {},
     /// A tour of the interface was asked for (`app.start_tour`); the

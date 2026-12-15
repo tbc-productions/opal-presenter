@@ -420,6 +420,8 @@ const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 struct DeviceClass {
     /// GStreamer's class filter, such as `Audio/Sink`.
     filter: &'static str,
+    /// And the caps they must have, if any.
+    caps: Option<&'static str>,
     /// What the devices are, for the log.
     what: &'static str,
     /// Set once listing has not answered in time: on some computers the
@@ -432,6 +434,7 @@ struct DeviceClass {
 
 static SOUND_OUTPUTS: DeviceClass = DeviceClass {
     filter: "Audio/Sink",
+    caps: None,
     what: "sound outputs",
     gave_up: AtomicBool::new(false),
     listing: AtomicBool::new(false),
@@ -439,6 +442,7 @@ static SOUND_OUTPUTS: DeviceClass = DeviceClass {
 
 static CAMERAS: DeviceClass = DeviceClass {
     filter: "Video/Source",
+    caps: None,
     what: "cameras",
     gave_up: AtomicBool::new(false),
     listing: AtomicBool::new(false),
@@ -461,7 +465,8 @@ fn with_devices<T: Send + 'static>(
             let listed = (|| {
                 gst::init().ok()?;
                 let monitor = gst::DeviceMonitor::new();
-                monitor.add_filter(Some(class.filter), None);
+                let caps = class.caps.and_then(|caps| caps.parse::<gst::Caps>().ok());
+                monitor.add_filter(Some(class.filter), caps.as_ref());
                 monitor.start().ok()?;
                 let devices: Vec<gst::Device> = monitor.devices().into_iter().collect();
                 let found = each(&devices);
@@ -493,6 +498,25 @@ fn names(devices: &[gst::Device]) -> Vec<String> {
         }
     }
     names
+}
+
+static NDI_SOURCES: DeviceClass = DeviceClass {
+    filter: "Source/Network",
+    caps: Some("application/x-ndi"),
+    what: "NDI sources",
+    gave_up: AtomicBool::new(false),
+    listing: AtomicBool::new(false),
+};
+
+/// The NDI sources on the network, by name (such as
+/// `STUDIO-PC (Camera 1)`), each once. Empty without GStreamer's NDI
+/// plugin.
+#[must_use]
+pub fn ndi_sources() -> Vec<String> {
+    if !has_ndi() {
+        return Vec::new();
+    }
+    with_devices(&NDI_SOURCES, names).unwrap_or_default()
 }
 
 /// The computer's cameras and capture devices, by name, each once.
@@ -740,12 +764,207 @@ fn start_camera(pictures: Pictures, name: &str) -> Result<VideoSource, String> {
     Ok(VideoSource::from_parts(running, thread))
 }
 
-/// Whether GStreamer's NDI plugin is there to send and receive NDI. It
-/// loads only when it finds the NDI runtime.
+/// Plays the NDI source named `name` with its pictures going to
+/// `pictures`, and its sound through `playback`'s device when its volume
+/// isn't 0. A picture for the interface is told when the source can't be
+/// opened, stops with an error, or goes away.
+pub(crate) fn play_ndi_to(
+    pictures: Pictures,
+    name: &str,
+    playback: &Playback,
+) -> Result<VideoSource, String> {
+    let failed = match &pictures {
+        Pictures::Interface(latest) => Some(latest.clone()),
+        _ => None,
+    };
+    let result = start_ndi(pictures, name, playback);
+    if result.is_err()
+        && let Some(latest) = &failed
+    {
+        latest.fail();
+    }
+    result
+}
+
+fn start_ndi(pictures: Pictures, name: &str, playback: &Playback) -> Result<VideoSource, String> {
+    if !crate::ndi::is_on() {
+        return Err("NDI is off".into());
+    }
+    if !has_ndi() {
+        return Err("NDI isn't available: install the NDI runtime".into());
+    }
+    let make = |factory: &str| {
+        gst::ElementFactory::make(factory)
+            .build()
+            .map_err(|error| error.to_string())
+    };
+    let pipeline = gst::Pipeline::new();
+    let source = gst::ElementFactory::make("ndisrc")
+        .property("ndi-name", name)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let demux = make("ndisrcdemux")?;
+    let convert = make("videoconvert")?;
+    let failed = match &pictures {
+        Pictures::Interface(latest) => Some(latest.clone()),
+        _ => None,
+    };
+    let sink: gst::Element = match pictures {
+        Pictures::Output(frames) => {
+            let sink = video_sink(frames);
+            sink.set_property("sync", false);
+            sink.upcast()
+        }
+        Pictures::Interface(latest) => interface_sink(latest)?,
+        Pictures::None => make("fakesink")?,
+    };
+    pipeline
+        .add_many([&source, &demux, &convert, &sink])
+        .map_err(|error| error.to_string())?;
+    source.link(&demux).map_err(|error| error.to_string())?;
+    convert.link(&sink).map_err(|error| error.to_string())?;
+    let sound = ndi_sound(&pipeline, playback)?;
+    // The demuxer adds its video and audio pads once the source sends them.
+    let video_in = convert.static_pad("sink");
+    let sound_in = sound.as_ref().and_then(|bin| bin.static_pad("sink"));
+    let pipeline_weak = pipeline.downgrade();
+    demux.connect_pad_added(move |_, pad| {
+        let target = if pad.name().starts_with("video") {
+            video_in.as_ref()
+        } else if pad.name().starts_with("audio") {
+            sound_in.as_ref()
+        } else {
+            None
+        };
+        let linked = target.is_some_and(|target| pad.link(target).is_ok());
+        if !linked && let Some(pipeline) = pipeline_weak.upgrade() {
+            // Nowhere for it to go: drop it.
+            if let Ok(drop) = gst::ElementFactory::make("fakesink")
+                .property("sync", false)
+                .build()
+                && pipeline.add(&drop).is_ok()
+                && let Some(drop_in) = drop.static_pad("sink")
+            {
+                let _ = pad.link(&drop_in);
+                let _ = drop.sync_state_with_parent();
+            }
+        }
+    });
+    pipeline
+        .set_state(gst::State::Playing)
+        .map_err(|error| format!("could not start {name}: {error}"))?;
+    watch_ndi(pipeline, failed)
+}
+
+/// The NDI source's sound, when `playback` wants it (its volume isn't 0):
+/// converted, at its volume, and through its sound output. `None` when it
+/// isn't wanted, and the source's sound is dropped.
+fn ndi_sound(
+    pipeline: &gst::Pipeline,
+    playback: &Playback,
+) -> Result<Option<gst::Element>, String> {
+    let make = |factory: &str| {
+        gst::ElementFactory::make(factory)
+            .build()
+            .map_err(|error| error.to_string())
+    };
+    if playback.volume <= 0.0 {
+        return Ok(None);
+    }
+    let bin =
+        gst::parse::bin_from_description("audioconvert ! audioresample ! volume name=volume", true)
+            .map_err(|error| error.to_string())?;
+    if let Some(volume) = bin.by_name("volume") {
+        volume.set_property("volume", playback.volume.clamp(0.0, 1.0));
+    }
+    let output = match playback.device.as_deref() {
+        Some(device) => sound_sink(device),
+        None => None,
+    };
+    let output = match output {
+        Some(output) => output,
+        None => make("autoaudiosink")?,
+    };
+    output.set_property("sync", false);
+    let bin = bin.upcast::<gst::Element>();
+    pipeline
+        .add_many([&bin, &output])
+        .map_err(|error| error.to_string())?;
+    bin.link(&output).map_err(|error| error.to_string())?;
+    Ok(Some(bin))
+}
+
+/// Watches an NDI source's `pipeline` on a thread of its own, until it is
+/// dropped or the source stops; `failed` is told when it stops.
+fn watch_ndi(
+    pipeline: gst::Pipeline,
+    failed: Option<Arc<LatestPicture>>,
+) -> Result<VideoSource, String> {
+    let running = Arc::new(AtomicBool::new(true));
+    let keep_going = running.clone();
+    let thread = std::thread::Builder::new()
+        .name("opal-media ndi".into())
+        .spawn(move || {
+            let Some(bus) = pipeline.bus() else { return };
+            while keep_going.load(Ordering::Relaxed) {
+                let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(100)) else {
+                    continue;
+                };
+                // The source stops sending (it timed out) or fails.
+                let stopped = match message.view() {
+                    gst::MessageView::Error(error) => {
+                        eprintln!("[opal-media] {} ({:?})", error.error(), error.debug());
+                        true
+                    }
+                    gst::MessageView::Eos(_) => true,
+                    _ => false,
+                };
+                if stopped {
+                    if let Some(latest) = &failed {
+                        latest.fail();
+                    }
+                    break;
+                }
+            }
+            let _ = pipeline.set_state(gst::State::Null);
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(VideoSource::from_parts(running, thread))
+}
+
+/// Whether NDI can be sent and received: the NDI runtime is installed and
+/// GStreamer's NDI plugin is there. GStreamer remembers a plugin that
+/// failed to load, so once the runtime is installed, the plugin is loaded
+/// again by hand.
 pub(crate) fn has_ndi() -> bool {
-    gst::init().is_ok()
-        && gst::ElementFactory::find("ndisrc").is_some()
-        && gst::ElementFactory::find("ndisink").is_some()
+    let found = || {
+        gst::ElementFactory::find("ndisrc").is_some()
+            && gst::ElementFactory::find("ndisink").is_some()
+    };
+    // The plugin can be registered without the runtime: it loads the
+    // runtime only when an element starts.
+    if crate::ndi::runtime_version().is_none() || gst::init().is_err() {
+        return false;
+    }
+    if found() {
+        return true;
+    }
+    let Some(plugin) = gst::Registry::get().find_plugin("ndi") else {
+        return false;
+    };
+    let Some(file) = plugin.filename() else {
+        return false;
+    };
+    match gst::Plugin::load_file(&file) {
+        Ok(plugin) => {
+            gst::Registry::get().add_plugin(&plugin).ok();
+            found()
+        }
+        Err(error) => {
+            eprintln!("[opal-media] GStreamer's NDI plugin won't load: {error}");
+            false
+        }
+    }
 }
 
 #[cfg(test)]
@@ -784,6 +1003,49 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         false
+    }
+
+    /// With NDI off, an NDI source is never opened. With it on, a source
+    /// sent from this computer is found on the network and shown; that
+    /// part is skipped where the NDI runtime isn't installed.
+    #[test]
+    fn an_ndi_source_is_found_and_shown_only_while_ndi_is_on() {
+        crate::ndi::set_on(false);
+        let refused = Arc::new(LatestPicture::new());
+        assert!(VideoSource::preview_ndi(&refused, "STUDIO-PC (Camera 1)").is_err());
+        assert!(refused.failed());
+
+        crate::ndi::set_on(true);
+        if !has_ndi() {
+            eprintln!("skipped: the NDI runtime isn't installed");
+            return;
+        }
+        let name = format!("Opal test {}", std::process::id());
+        let sender = gst::parse::launch(&format!(
+            "videotestsrc is-live=true ! video/x-raw,format=UYVY,width=320,height=180,framerate=30/1 ! ndisink ndi-name=\"{name}\""
+        ))
+        .expect("the sender builds");
+        sender.set_state(gst::State::Playing).unwrap();
+
+        // NDI names a source "COMPUTER (name)".
+        let ending = format!("({name})");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let mut found = None;
+        while found.is_none() && std::time::Instant::now() < until {
+            found = ndi_sources()
+                .into_iter()
+                .find(|source| source.ends_with(&ending));
+        }
+        let found = found.expect("the source is found on the network");
+
+        let latest = Arc::new(LatestPicture::new());
+        let player = VideoSource::preview_ndi(&latest, &found).expect("it opens");
+        assert!(eventually(|| latest
+            .since(0)
+            .is_some_and(|(_, p)| p.is_some())));
+        player.stop();
+        sender.set_state(gst::State::Null).unwrap();
+        crate::ndi::set_on(false);
     }
 
     #[test]

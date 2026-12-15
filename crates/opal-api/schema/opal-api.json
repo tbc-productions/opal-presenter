@@ -5395,6 +5395,14 @@
               "null"
             ]
           },
+          "ndi": {
+            "default": null,
+            "description": "Or an NDI source's name, as `output.list` lists it\n(`ndi_sources`). NDI must be on to show it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "title": {
             "description": "Its title, such as \"Stage camera\".",
             "type": "string"
@@ -14804,6 +14812,26 @@
               }
             ]
           },
+          "FeedKind": {
+            "description": "What a live feed shows (`LiveItem::feed_kind`).",
+            "oneOf": [
+              {
+                "const": "camera",
+                "description": "A camera or capture device on this computer.",
+                "type": "string"
+              },
+              {
+                "const": "stream",
+                "description": "A network stream.",
+                "type": "string"
+              },
+              {
+                "const": "ndi",
+                "description": "An NDI source.",
+                "type": "string"
+              }
+            ]
+          },
           "LiveItem": {
             "description": "The item whose slides are loaded.",
             "properties": {
@@ -14818,11 +14846,22 @@
               },
               "feed": {
                 "default": null,
-                "description": "For a live feed: the camera or capture device's name, or the\nstream's address (empty when it names neither). Null for anything\nelse.",
+                "description": "For a live feed: the camera or capture device's name, the stream's\naddress, or the NDI source's name (empty when it names none). Null\nfor anything else.",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "feed_kind": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FeedKind"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a live feed: what `feed` names. Null for anything else, or a\nfeed that names nothing."
               },
               "languages": {
                 "description": "The languages shown: the main one first. Empty when the item does\nnot say what language it is in.",
@@ -16951,6 +16990,14 @@
             },
             "type": "array"
           },
+          "ndi_sources": {
+            "default": [],
+            "description": "The NDI sources on the network, by name, for live feeds\n(`library.add_live_feed`). Empty while NDI is off or can't be used.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "outputs": {
             "description": "Every output. The first is the main audience output.",
             "items": {
@@ -16971,7 +17018,8 @@
           "outputs",
           "monitors",
           "sound_outputs",
-          "cameras"
+          "cameras",
+          "ndi_sources"
         ],
         "title": "OutputList",
         "type": "object"
@@ -20103,6 +20151,26 @@
       "kind": "query",
       "output_schema": {
         "$defs": {
+          "FeedKind": {
+            "description": "What a live feed shows (`LiveItem::feed_kind`).",
+            "oneOf": [
+              {
+                "const": "camera",
+                "description": "A camera or capture device on this computer.",
+                "type": "string"
+              },
+              {
+                "const": "stream",
+                "description": "A network stream.",
+                "type": "string"
+              },
+              {
+                "const": "ndi",
+                "description": "An NDI source.",
+                "type": "string"
+              }
+            ]
+          },
           "LiveItem": {
             "description": "The item whose slides are loaded.",
             "properties": {
@@ -20117,11 +20185,22 @@
               },
               "feed": {
                 "default": null,
-                "description": "For a live feed: the camera or capture device's name, or the\nstream's address (empty when it names neither). Null for anything\nelse.",
+                "description": "For a live feed: the camera or capture device's name, the stream's\naddress, or the NDI source's name (empty when it names none). Null\nfor anything else.",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "feed_kind": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FeedKind"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a live feed: what `feed` names. Null for anything else, or a\nfeed that names nothing."
               },
               "languages": {
                 "description": "The languages shown: the main one first. Empty when the item does\nnot say what language it is in.",
@@ -28887,7 +28966,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Sets a saved theme's background: a colour, a gradient, a\npicture or video from the library's files, a live feed (a\ncamera by name, or a stream's address), or transparent (for\nkeying). What is left out is kept where it makes sense (another\npicture keeps the fit and focal point). Saved at once; undo puts\nit back.\n\nCommand id: `theme.set_background`.",
+        "description": "Sets a saved theme's background: a colour, a gradient, a\npicture or video from the library's files, a live feed (a\ncamera by name, a stream's address or an NDI source), or transparent (for\nkeying). What is left out is kept where it makes sense (another\npicture keeps the fit and focal point). Saved at once; undo puts\nit back.\n\nCommand id: `theme.set_background`.",
         "properties": {
           "asset": {
             "default": null,
@@ -28959,6 +29038,14 @@
           "kind": {
             "$ref": "#/$defs/ThemeBackground",
             "description": "What the background is."
+          },
+          "ndi": {
+            "default": null,
+            "description": "A live feed: an NDI source's name, as `output.list`\nlists it (`ndi_sources`).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "start": {
             "default": null,
@@ -37718,13 +37805,18 @@
       {
         "description": "This computer's NDI settings changed (`settings.get` has them).",
         "properties": {
+          "on": {
+            "description": "Whether NDI is on now.",
+            "type": "boolean"
+          },
           "type": {
             "const": "ndi_settings_changed",
             "type": "string"
           }
         },
         "required": [
-          "type"
+          "type",
+          "on"
         ],
         "type": "object"
       },

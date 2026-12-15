@@ -377,6 +377,8 @@ pub struct Background {
     pub device: Option<String>,
     /// A live feed's network stream address.
     pub url: Option<String>,
+    /// A live feed's NDI source, by name.
+    pub ndi: Option<String>,
 }
 
 impl Background {
@@ -395,6 +397,7 @@ impl Background {
             end: None,
             device: None,
             url: None,
+            ndi: None,
         }
     }
 }
@@ -480,6 +483,7 @@ fn stored_background(content: &ThemeContent) -> Background {
             focus: props.focus.clone(),
             device: props.device.clone().filter(|d| !d.trim().is_empty()),
             url: props.url.clone().filter(|u| !u.trim().is_empty()),
+            ndi: props.ndi.clone().filter(|n| !n.trim().is_empty()),
             ..Background::new(BackgroundKind::Feed)
         },
         _ => Background {
@@ -550,6 +554,7 @@ fn no_video(props: &mut super::LayerProps) {
     props.end = None;
     props.device = None;
     props.url = None;
+    props.ndi = None;
 }
 
 /// The part of a video to play: kept for the same video (unless `wanted`
@@ -693,6 +698,7 @@ pub fn set_content_background(
             props.asset_name = asset_name.filter(|n| !n.trim().is_empty());
             props.device = None;
             props.url = None;
+            props.ndi = None;
             props.fit = fit;
             props.focus = focus;
             if layer.layer_type == LayerType::Video {
@@ -707,14 +713,20 @@ pub fn set_content_background(
                 content.background = Some(linked_background(content, colour));
             }
             let clean = |text: Option<String>| text.filter(|t| !t.trim().is_empty());
-            // A camera, else a stream: kept from the feed there now when
-            // neither is given.
-            let (device, url) = match (clean(wanted.device), clean(wanted.url)) {
-                (Some(device), _) => (Some(device), None),
-                (None, Some(url)) => (None, Some(url)),
-                (None, None) if now.kind == BackgroundKind::Feed => (now.device, now.url),
-                (None, None) => return Err(EditError::Needs("a camera or stream")),
-            };
+            // A camera, else a stream, else an NDI source: kept from the
+            // feed there now when none is given.
+            let (device, url, ndi) =
+                match (clean(wanted.device), clean(wanted.url), clean(wanted.ndi)) {
+                    (Some(device), _, _) => (Some(device), None, None),
+                    (None, Some(url), _) => (None, Some(url), None),
+                    (None, None, Some(ndi)) => (None, None, Some(ndi)),
+                    (None, None, None) if now.kind == BackgroundKind::Feed => {
+                        (now.device, now.url, now.ndi)
+                    }
+                    (None, None, None) => {
+                        return Err(EditError::Needs("a camera, stream or NDI source"));
+                    }
+                };
             let fit = wanted.fit.or(now.fit);
             let focus = wanted.focus.or(now.focus);
             let layer = background_layer_mut(content, index, LayerType::Video);
@@ -728,6 +740,7 @@ pub fn set_content_background(
             no_video(props);
             props.device = device;
             props.url = url;
+            props.ndi = ndi;
             props.fit = fit;
             props.focus = focus;
         }
@@ -758,6 +771,7 @@ pub fn apply_background_change(content: &mut ThemeContent, change: &BackgroundCh
             end: change.end,
             device: change.device.clone(),
             url: change.url.clone(),
+            ndi: change.ndi.clone(),
         };
         let _ = set_content_background(content, wanted);
     } else {

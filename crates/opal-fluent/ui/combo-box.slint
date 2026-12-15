@@ -8,7 +8,9 @@
 // moves to where it would be in alphabetical order, with nothing
 // highlighted. Up and Down move through the list. Closing it (Return, Tab,
 // a click elsewhere) keeps the item it is on, or puts back the one chosen
-// before when it is on none; Escape always puts that one back.
+// before when it is on none; Escape always puts that one back. With
+// `any-text`, text that names no item is kept instead, and chosen with the
+// place -1.
 
 import { ListView } from "std-widgets.slint";
 import { FluentIcons } from "icons.slint";
@@ -42,6 +44,8 @@ export component EditableComboBox inherits Rectangle {
     in property <string> label;
     // Whether each item names a font, and is drawn in it.
     in property <bool> item-fonts;
+    // Whether text that names no item can be chosen too.
+    in property <bool> any-text;
     callback chosen(index: int, name: string);
 
     property <string> shown: root.current != "" ? root.current : root.current-index >= 0 && root.current-index < root.items.length ? root.items[root.current-index] : "";
@@ -88,7 +92,10 @@ export component EditableComboBox inherits Rectangle {
         root.highlight = root.place;
         // The chosen item a few rows down, so those before it show too.
         root.list-y = -clamp((root.highlight - 3) * root.row-height, 0px, max(0px, root.items.length * root.row-height - root.rows * root.row-height));
-        popup.show();
+        // An empty list has nothing to show.
+        if root.items.length > 0 {
+            popup.show();
+        }
         // The list mustn't take the keyboard from the field.
         input.focus();
     }
@@ -112,12 +119,16 @@ export component EditableComboBox inherits Rectangle {
     // shows the chosen item in the field.
     function commit() {
         let index = root.highlight;
+        let text = input.text;
+        let typed = root.typing;
         root.highlight = -1;
         root.typing = false;
         root.typed = "";
         if index >= 0 && index < root.items.length && index != root.place {
             input.text = root.items[index];
             root.chosen(index, root.items[index]);
+        } else if root.any-text && typed && index < 0 && text != root.shown {
+            root.chosen(-1, text);
         } else {
             input.text = root.shown;
         }

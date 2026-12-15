@@ -2151,6 +2151,9 @@ impl Operator {
             let recent = self.app.borrow().general.recent_services;
             self.show_app_settings(&settings);
             self.show_spelling(settings.spelling.clone());
+            // Whether NDI is on, for Preview's notices and the live feed
+            // dialog, before Settings is ever opened.
+            self.show_ndi(&settings.ndi);
             if settings.general.recent_services != recent {
                 self.refresh_services().await;
             }
@@ -2917,7 +2920,7 @@ impl Operator {
             Event::EditorSplitsChanged { splits } => self.show_editor_splits(&splits),
             Event::ThemeShapesChanged { shapes } => self.theme_editor_shapes(&shapes),
             Event::AlertsChanged { .. } => self.alerts_event(&event),
-            Event::NdiSettingsChanged {} => self.ndi_settings_changed(),
+            Event::NdiSettingsChanged { .. } => self.ndi_settings_changed(),
             Event::LanguageModelChanged { .. } | Event::LanguageModelStatusChanged { .. } => {
                 self.language_model_event(&event);
             }

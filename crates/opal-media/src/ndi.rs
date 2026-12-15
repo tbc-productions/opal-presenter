@@ -10,6 +10,22 @@
 use std::ffi::{CStr, c_char};
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether NDI is on in Opal's settings: NDI sources play only then.
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether NDI is on, as Opal's settings say. Until it is set, NDI
+/// sources don't play.
+pub fn set_on(on: bool) {
+    ON.store(on, Ordering::Relaxed);
+}
+
+/// Whether NDI is on ([`set_on`]).
+#[must_use]
+pub fn is_on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
 
 /// The runtime's version once found. Until then, each call looks again,
 /// so a runtime installed while Opal runs is found.
@@ -43,6 +59,33 @@ pub fn ready() -> bool {
     }
 }
 
+/// The folder the runtime was installed in, when it is somewhere GStreamer's
+/// NDI plugin doesn't look by itself (such as the SDK's folder on macOS)
+/// and `NDI_RUNTIME_DIR_V6` doesn't name it. Opal sets that variable to it
+/// before GStreamer starts. Only looks for the file: nothing is loaded.
+#[must_use]
+pub fn runtime_folder() -> Option<PathBuf> {
+    if std::env::var_os("NDI_RUNTIME_DIR_V6").is_some() {
+        return None;
+    }
+    unusual_places()
+        .into_iter()
+        .find(|path| path.is_file())
+        .and_then(|path| path.parent().map(PathBuf::from))
+}
+
+/// Where NDI's installers put the runtime that GStreamer's plugin doesn't
+/// look in by itself.
+fn unusual_places() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        vec![PathBuf::from(
+            "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
 /// The runtime library's file name on this system.
 fn library_names() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
@@ -67,10 +110,8 @@ fn candidates() -> Vec<PathBuf> {
     }
     if cfg!(target_os = "macos") {
         paths.push(PathBuf::from("/usr/local/lib/libndi.dylib"));
-        paths.push(PathBuf::from(
-            "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
-        ));
     }
+    paths.extend(unusual_places());
     paths.extend(library_names().iter().map(PathBuf::from));
     paths
 }

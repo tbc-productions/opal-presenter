@@ -69,6 +69,8 @@ impl Operator {
         self.window
             .global::<SettingsModel<'_>>()
             .set_ndi_on(settings.on);
+        opal_media::ndi::set_on(settings.on);
+        self.offer_ndi_feeds();
         self.refresh_ndi_status();
     }
 
