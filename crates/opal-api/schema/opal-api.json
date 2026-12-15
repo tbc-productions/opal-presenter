@@ -16534,6 +16534,12 @@
       "description_key": "command-ndi-status.description",
       "kind": "query",
       "output_schema": {
+        "$defs": {
+          "OutputId": {
+            "description": "Names an output (an audience screen, the stage display, an NDI stream).",
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "What this computer has for NDI (`ndi.status`).",
         "properties": {
@@ -16547,11 +16553,20 @@
               "string",
               "null"
             ]
+          },
+          "sending": {
+            "default": [],
+            "description": "The streams being sent now (`ndi-audience`, `ndi-stage`).",
+            "items": {
+              "$ref": "#/$defs/OutputId"
+            },
+            "type": "array"
           }
         },
         "required": [
           "runtime",
-          "ready"
+          "ready",
+          "sending"
         ],
         "title": "NdiStatus",
         "type": "object"
@@ -17350,6 +17365,194 @@
       "scope": "control",
       "shortcuts": [],
       "title_key": "command-output-set-monitor",
+      "undoable": false
+    },
+    "output.set_ndi": {
+      "area": "output",
+      "args_schema": {
+        "$defs": {
+          "NdiFrameRate": {
+            "description": "How many frames an NDI stream sends each second.",
+            "oneOf": [
+              {
+                "const": "25",
+                "description": "25.",
+                "type": "string"
+              },
+              {
+                "const": "29.97",
+                "description": "29.97 (30000/1001).",
+                "type": "string"
+              },
+              {
+                "const": "30",
+                "description": "30.",
+                "type": "string"
+              },
+              {
+                "const": "50",
+                "description": "50.",
+                "type": "string"
+              },
+              {
+                "const": "59.94",
+                "description": "59.94 (60000/1001).",
+                "type": "string"
+              },
+              {
+                "const": "60",
+                "description": "60.",
+                "type": "string"
+              }
+            ]
+          },
+          "NdiResolution": {
+            "description": "How big an NDI stream is.",
+            "oneOf": [
+              {
+                "const": "screen",
+                "description": "The size of the screen its output covers (the audience screen or the\nstage display), or 1920 × 1080 while it covers none.",
+                "type": "string"
+              },
+              {
+                "const": "1280x720",
+                "description": "1280 × 720.",
+                "type": "string"
+              },
+              {
+                "const": "1920x1080",
+                "description": "1920 × 1080.",
+                "type": "string"
+              },
+              {
+                "const": "3840x2160",
+                "description": "3840 × 2160.",
+                "type": "string"
+              }
+            ]
+          },
+          "OutputId": {
+            "description": "Names an output (an audience screen, the stage display, an NDI stream).",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Sets an NDI stream: `ndi-audience` sends what the audience sees,\n`ndi-stage` what the stage display shows, each with no window\nwhile NDI is on. Only the settings given change; `on: false`\nstops sending.\n\nCommand id: `output.set_ndi`.",
+        "properties": {
+          "frame_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/NdiFrameRate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Frames each second."
+          },
+          "name": {
+            "default": null,
+            "description": "What other apps list it as, after the computer's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on": {
+            "default": null,
+            "description": "Whether it is sent.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/OutputId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`ndi-audience` or `ndi-stage`. Defaults to `ndi-audience`."
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/NdiResolution"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Its size."
+          },
+          "sound": {
+            "default": null,
+            "description": "Sends the live media's sound with it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "transparent": {
+            "default": null,
+            "description": "Sends the words without the background, for keying.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "SetNdiStream",
+        "type": "object"
+      },
+      "description_key": "command-output-set-ndi.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-output-set-ndi",
       "undoable": false
     },
     "output.set_region": {
@@ -24944,17 +25147,147 @@
               }
             ]
           },
+          "NdiFrameRate": {
+            "description": "How many frames an NDI stream sends each second.",
+            "oneOf": [
+              {
+                "const": "25",
+                "description": "25.",
+                "type": "string"
+              },
+              {
+                "const": "29.97",
+                "description": "29.97 (30000/1001).",
+                "type": "string"
+              },
+              {
+                "const": "30",
+                "description": "30.",
+                "type": "string"
+              },
+              {
+                "const": "50",
+                "description": "50.",
+                "type": "string"
+              },
+              {
+                "const": "59.94",
+                "description": "59.94 (60000/1001).",
+                "type": "string"
+              },
+              {
+                "const": "60",
+                "description": "60.",
+                "type": "string"
+              }
+            ]
+          },
+          "NdiResolution": {
+            "description": "How big an NDI stream is.",
+            "oneOf": [
+              {
+                "const": "screen",
+                "description": "The size of the screen its output covers (the audience screen or the\nstage display), or 1920 × 1080 while it covers none.",
+                "type": "string"
+              },
+              {
+                "const": "1280x720",
+                "description": "1280 × 720.",
+                "type": "string"
+              },
+              {
+                "const": "1920x1080",
+                "description": "1920 × 1080.",
+                "type": "string"
+              },
+              {
+                "const": "3840x2160",
+                "description": "3840 × 2160.",
+                "type": "string"
+              }
+            ]
+          },
           "NdiSettings": {
             "description": "How Opal works with NDI (video and sound over the network) on this\ncomputer.",
             "properties": {
+              "audience": {
+                "$ref": "#/$defs/NdiStream",
+                "default": {
+                  "frame_rate": "30",
+                  "name": "Opal Presenter – Audience",
+                  "on": false,
+                  "resolution": "1920x1080",
+                  "sound": true,
+                  "transparent": false
+                },
+                "description": "The audience stream (`output.set_ndi` with `ndi-audience`)."
+              },
               "on": {
                 "default": false,
                 "description": "NDI is turned on (`settings.set_ndi`). It starts off. Whether it is\non stays with each computer: it isn't exported.",
                 "type": "boolean"
+              },
+              "stage": {
+                "$ref": "#/$defs/NdiStream",
+                "default": {
+                  "frame_rate": "30",
+                  "name": "Opal Presenter – Stage display",
+                  "on": false,
+                  "resolution": "1920x1080",
+                  "sound": false,
+                  "transparent": false
+                },
+                "description": "The stage display stream (`output.set_ndi` with `ndi-stage`)."
               }
             },
             "required": [
-              "on"
+              "on",
+              "audience",
+              "stage"
+            ],
+            "type": "object"
+          },
+          "NdiStream": {
+            "description": "One NDI stream Opal sends: the audience picture or the stage display,\nwith no window.",
+            "properties": {
+              "frame_rate": {
+                "$ref": "#/$defs/NdiFrameRate",
+                "default": "30",
+                "description": "Frames each second."
+              },
+              "name": {
+                "default": "Opal Presenter – Audience",
+                "description": "What other apps list it as, after the computer's name.",
+                "type": "string"
+              },
+              "on": {
+                "default": false,
+                "description": "Whether it is sent, while NDI is on. It starts off. Whether it is\non stays with each computer: it isn't exported.",
+                "type": "boolean"
+              },
+              "resolution": {
+                "$ref": "#/$defs/NdiResolution",
+                "default": "1920x1080",
+                "description": "Its size."
+              },
+              "sound": {
+                "default": true,
+                "description": "Sends the live media's sound with it.",
+                "type": "boolean"
+              },
+              "transparent": {
+                "default": false,
+                "description": "Sends the words without the theme's background, transparent around\nthem, so a vision mixer can key them over cameras.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on",
+              "name",
+              "resolution",
+              "frame_rate",
+              "transparent",
+              "sound"
             ],
             "type": "object"
           },
@@ -35496,6 +35829,110 @@
           }
         ]
       },
+      "NdiFrameRate": {
+        "description": "How many frames an NDI stream sends each second.",
+        "oneOf": [
+          {
+            "const": "25",
+            "description": "25.",
+            "type": "string"
+          },
+          {
+            "const": "29.97",
+            "description": "29.97 (30000/1001).",
+            "type": "string"
+          },
+          {
+            "const": "30",
+            "description": "30.",
+            "type": "string"
+          },
+          {
+            "const": "50",
+            "description": "50.",
+            "type": "string"
+          },
+          {
+            "const": "59.94",
+            "description": "59.94 (60000/1001).",
+            "type": "string"
+          },
+          {
+            "const": "60",
+            "description": "60.",
+            "type": "string"
+          }
+        ]
+      },
+      "NdiResolution": {
+        "description": "How big an NDI stream is.",
+        "oneOf": [
+          {
+            "const": "screen",
+            "description": "The size of the screen its output covers (the audience screen or the\nstage display), or 1920 × 1080 while it covers none.",
+            "type": "string"
+          },
+          {
+            "const": "1280x720",
+            "description": "1280 × 720.",
+            "type": "string"
+          },
+          {
+            "const": "1920x1080",
+            "description": "1920 × 1080.",
+            "type": "string"
+          },
+          {
+            "const": "3840x2160",
+            "description": "3840 × 2160.",
+            "type": "string"
+          }
+        ]
+      },
+      "NdiStream": {
+        "description": "One NDI stream Opal sends: the audience picture or the stage display,\nwith no window.",
+        "properties": {
+          "frame_rate": {
+            "$ref": "#/$defs/NdiFrameRate",
+            "default": "30",
+            "description": "Frames each second."
+          },
+          "name": {
+            "default": "Opal Presenter – Audience",
+            "description": "What other apps list it as, after the computer's name.",
+            "type": "string"
+          },
+          "on": {
+            "default": false,
+            "description": "Whether it is sent, while NDI is on. It starts off. Whether it is\non stays with each computer: it isn't exported.",
+            "type": "boolean"
+          },
+          "resolution": {
+            "$ref": "#/$defs/NdiResolution",
+            "default": "1920x1080",
+            "description": "Its size."
+          },
+          "sound": {
+            "default": true,
+            "description": "Sends the live media's sound with it.",
+            "type": "boolean"
+          },
+          "transparent": {
+            "default": false,
+            "description": "Sends the words without the theme's background, transparent around\nthem, so a vision mixer can key them over cameras.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on",
+          "name",
+          "resolution",
+          "frame_rate",
+          "transparent",
+          "sound"
+        ],
+        "type": "object"
+      },
       "OutputId": {
         "description": "Names an output (an audience screen, the stage display, an NDI stream).",
         "type": "string"
@@ -37817,6 +38254,29 @@
         "required": [
           "type",
           "on"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "An NDI stream's settings changed (`output.set_ndi`).",
+        "properties": {
+          "output": {
+            "$ref": "#/$defs/OutputId",
+            "description": "`ndi-audience` or `ndi-stage`."
+          },
+          "stream": {
+            "$ref": "#/$defs/NdiStream",
+            "description": "Its settings now."
+          },
+          "type": {
+            "const": "ndi_stream_changed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "output",
+          "stream"
         ],
         "type": "object"
       },

@@ -234,6 +234,8 @@ impl State {
             self.settings = settings;
             plain_paths(&mut self.settings);
         }
+        // The NDI streams turned on here are outputs from the start.
+        let _ = self.sync_ndi_outputs(&mut Vec::new());
         self.obs_password = std::fs::read_to_string(obs_password_file(&file))
             .ok()
             .filter(|password| !password.is_empty());
@@ -1913,6 +1915,11 @@ impl State {
             }
             Command::SetNdi(opal_api::SetNdi { on }) => {
                 self.change_ndi(&mut events, |ndi| ndi.on = on)?;
+                self.sync_ndi_outputs(&mut events)?;
+                None
+            }
+            Command::SetNdiStream(change) => {
+                self.set_ndi_stream(change, &mut events)?;
                 None
             }
             Command::SetObsTextSource(opal_api::SetObsTextSource { source }) => {
@@ -3143,6 +3150,108 @@ impl State {
         events.push(Event::NdiSettingsChanged {
             on: self.settings.ndi.on,
         });
+        Ok(())
+    }
+
+    /// Changes an NDI stream's settings (`output.set_ndi`), then starts or
+    /// stops it.
+    fn set_ndi_stream(
+        &mut self,
+        change: opal_api::SetNdiStream,
+        events: &mut Vec<Event>,
+    ) -> Result<(), ApiError> {
+        let opal_api::SetNdiStream {
+            output,
+            on,
+            name,
+            resolution,
+            frame_rate,
+            transparent,
+            sound,
+        } = change;
+        let output = output.unwrap_or_else(OutputId::ndi_audience);
+        let invalid = |problem: String| ApiError::InvalidArguments {
+            command: "output.set_ndi".to_owned(),
+            problem,
+        };
+        if !output.is_ndi() {
+            return Err(invalid(format!(
+                "`{output}` isn't an NDI stream: give `ndi-audience` or `ndi-stage`"
+            )));
+        }
+        let name = match name {
+            Some(name) if name.trim().is_empty() => {
+                return Err(invalid("give the stream a name".to_owned()));
+            }
+            name => name.map(|name| name.trim().to_owned()),
+        };
+        let mut settings = self.settings.clone();
+        let stream = if output == OutputId::ndi_stage() {
+            &mut settings.ndi.stage
+        } else {
+            &mut settings.ndi.audience
+        };
+        let before = stream.clone();
+        if let Some(on) = on {
+            stream.on = on;
+        }
+        if let Some(name) = name {
+            stream.name = name;
+        }
+        if let Some(resolution) = resolution {
+            stream.resolution = resolution;
+        }
+        if let Some(frame_rate) = frame_rate {
+            stream.frame_rate = frame_rate;
+        }
+        if let Some(transparent) = transparent {
+            stream.transparent = transparent;
+        }
+        if let Some(sound) = sound {
+            stream.sound = sound;
+        }
+        if *stream == before {
+            return Ok(());
+        }
+        let stream = stream.clone();
+        if let Some(file) = &self.settings_file {
+            save_settings(file, &settings).map_err(|error| ApiError::Internal {
+                problem: format!("could not save settings to {}: {error}", file.display()),
+            })?;
+        }
+        self.settings = settings;
+        events.push(Event::NdiStreamChanged { output, stream });
+        self.sync_ndi_outputs(events)
+    }
+
+    /// Makes each NDI stream an output while NDI and the stream are on, and
+    /// takes it away otherwise. A stream has no monitor: it has no window.
+    fn sync_ndi_outputs(&mut self, events: &mut Vec<Event>) -> Result<(), ApiError> {
+        let ndi = &self.settings.ndi;
+        let wanted = [
+            (OutputId::ndi_audience(), ndi.on && ndi.audience.on),
+            (OutputId::ndi_stage(), ndi.on && ndi.stage.on),
+        ];
+        for (output, wanted) in wanted {
+            let present = self.outputs.iter().any(|(id, _)| *id == output);
+            if wanted && !present {
+                self.outputs.push((output.clone(), None));
+                // The stage stream shows what a stage display does.
+                if output == OutputId::ndi_stage() {
+                    self.change_output(&output, events, |settings, look| {
+                        settings.stage = true;
+                        look.stage = true;
+                    })?;
+                }
+                events.push(Event::OutputMonitorChanged {
+                    output,
+                    monitor: None,
+                });
+            } else if !wanted && present {
+                self.outputs.retain(|(id, _)| *id != output);
+                events.push(Event::OutputRemoved { output });
+            }
+        }
         Ok(())
     }
 

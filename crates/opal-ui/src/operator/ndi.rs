@@ -2,10 +2,131 @@
 //! computer has the NDI runtime. NDI is off until it is turned on, and can
 //! only be turned on once the runtime is found.
 
-use slint::{ComponentHandle, SharedString};
+use opal_api::{NdiFrameRate, NdiResolution, NdiStream, OutputId};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{Operator, spawn};
 use crate::SettingsModel;
+
+/// The sizes offered for a stream, in the list's order.
+const RESOLUTIONS: [NdiResolution; 4] = [
+    NdiResolution::Screen,
+    NdiResolution::Hd720,
+    NdiResolution::Hd1080,
+    NdiResolution::Uhd2160,
+];
+
+/// The frame rates offered for a stream, in the list's order.
+const FRAME_RATES: [(NdiFrameRate, &str); 6] = [
+    (NdiFrameRate::Fps25, "25"),
+    (NdiFrameRate::Fps29_97, "29.97"),
+    (NdiFrameRate::Fps30, "30"),
+    (NdiFrameRate::Fps50, "50"),
+    (NdiFrameRate::Fps59_94, "59.94"),
+    (NdiFrameRate::Fps60, "60"),
+];
+
+/// How long after a change to look again whether the streams are sent.
+const STREAM_START: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The streams, in the page's order: the audience, then the stage display.
+fn stream_output(stream: usize) -> OutputId {
+    if stream == 0 {
+        OutputId::ndi_audience()
+    } else {
+        OutputId::ndi_stage()
+    }
+}
+
+/// A stream's settings as the page shows them, to tell what changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct StreamDraft {
+    name: String,
+    /// Its place in [`RESOLUTIONS`].
+    resolution: i32,
+    /// Its place in [`FRAME_RATES`].
+    frame_rate: i32,
+}
+
+impl StreamDraft {
+    pub(super) fn from_settings(stream: &NdiStream) -> Self {
+        let place = |found: Option<usize>| found.and_then(|i| i32::try_from(i).ok()).unwrap_or(0);
+        Self {
+            name: stream.name.clone(),
+            resolution: place(RESOLUTIONS.iter().position(|r| *r == stream.resolution)),
+            frame_rate: place(
+                FRAME_RATES
+                    .iter()
+                    .position(|(r, _)| *r == stream.frame_rate),
+            ),
+        }
+    }
+
+    /// The command that changes `opened` to this, if anything changed. An
+    /// empty name keeps the old one.
+    pub(super) fn command(&self, stream: usize, opened: &Self) -> Option<opal_api::Command> {
+        let name = self.name.trim();
+        let name = (!name.is_empty() && name != opened.name).then(|| name.to_owned());
+        let pick = |index: i32, before: i32| {
+            (index != before)
+                .then(|| usize::try_from(index).ok())
+                .flatten()
+        };
+        let resolution =
+            pick(self.resolution, opened.resolution).and_then(|i| RESOLUTIONS.get(i).copied());
+        let frame_rate = pick(self.frame_rate, opened.frame_rate)
+            .and_then(|i| FRAME_RATES.get(i).map(|(rate, _)| *rate));
+        if name.is_none() && resolution.is_none() && frame_rate.is_none() {
+            return None;
+        }
+        Some(
+            opal_api::SetNdiStream {
+                output: Some(stream_output(stream)),
+                on: None,
+                name,
+                resolution,
+                frame_rate,
+                transparent: None,
+                sound: None,
+            }
+            .into(),
+        )
+    }
+}
+
+/// Shows the streams' settings in the page's fields.
+pub(super) fn show_stream_drafts(model: &SettingsModel<'_>, drafts: &[StreamDraft; 2]) {
+    let [audience, stage] = drafts;
+    model.set_ndi_audience_name(audience.name.as_str().into());
+    model.set_ndi_audience_resolution(audience.resolution);
+    model.set_ndi_audience_frame_rate(audience.frame_rate);
+    model.set_ndi_stage_name(stage.name.as_str().into());
+    model.set_ndi_stage_resolution(stage.resolution);
+    model.set_ndi_stage_frame_rate(stage.frame_rate);
+}
+
+/// The streams' settings as the page's fields show them now.
+pub(super) fn stream_drafts(model: &SettingsModel<'_>) -> [StreamDraft; 2] {
+    [
+        StreamDraft {
+            name: model.get_ndi_audience_name().to_string(),
+            resolution: model.get_ndi_audience_resolution(),
+            frame_rate: model.get_ndi_audience_frame_rate(),
+        },
+        StreamDraft {
+            name: model.get_ndi_stage_name().to_string(),
+            resolution: model.get_ndi_stage_resolution(),
+            frame_rate: model.get_ndi_stage_frame_rate(),
+        },
+    ]
+}
+
+/// What other apps list this computer's NDI streams under: its name in
+/// capitals, without a network domain.
+fn computer_name() -> String {
+    let name = gethostname::gethostname().to_string_lossy().into_owned();
+    name.split('.').next().unwrap_or_default().to_uppercase()
+}
 
 /// Which system's way of getting GStreamer's NDI plugin to name: Linux
 /// installs it apart from Opal.
@@ -27,6 +148,51 @@ impl Operator {
         model.set_ndi_on_detail(t("settings-ndi-on-detail"));
         model.set_ndi_runtime_label(t("settings-ndi-runtime"));
         model.set_ndi_download_text(t("settings-ndi-download"));
+        let list = |items: Vec<SharedString>| ModelRc::new(VecModel::from(items));
+        model.set_ndi_stream_headings(list(vec![
+            t("settings-ndi-audience-stream"),
+            t("settings-ndi-stage-stream"),
+        ]));
+        model.set_ndi_send_texts(list(vec![
+            t("settings-ndi-send-audience"),
+            t("settings-ndi-send-stage"),
+        ]));
+        model.set_ndi_computer(computer_name().into());
+        model.set_ndi_name_label(t("settings-ndi-name"));
+        model.set_ndi_resolution_label(t("settings-ndi-resolution"));
+        model.set_ndi_frame_rate_label(t("settings-ndi-frame-rate"));
+        model.set_ndi_resolutions(list(
+            RESOLUTIONS
+                .iter()
+                .map(|resolution| match resolution.size() {
+                    Some((width, height)) => format!("{width} × {height}").into(),
+                    None => t("settings-ndi-same-as-screen"),
+                })
+                .collect(),
+        ));
+        model.set_ndi_frame_rates(list(
+            FRAME_RATES.iter().map(|(_, text)| (*text).into()).collect(),
+        ));
+        let weak = self.this.clone();
+        model.on_set_ndi_stream_on(move |stream, on| {
+            opal_crash::guard(|| {
+                if let Some(operator) = weak.upgrade() {
+                    let stream = usize::try_from(stream).unwrap_or(0);
+                    operator.dispatch(
+                        opal_api::SetNdiStream {
+                            output: Some(stream_output(stream)),
+                            on: Some(on),
+                            name: None,
+                            resolution: None,
+                            frame_rate: None,
+                            transparent: None,
+                            sound: None,
+                        }
+                        .into(),
+                    );
+                }
+            });
+        });
 
         let weak = self.this.clone();
         model.on_set_ndi_on(move |on| {
@@ -66,9 +232,10 @@ impl Operator {
 
     /// Shows whether NDI is on, then asks whether the runtime is there.
     pub(super) fn show_ndi(&self, settings: &opal_api::NdiSettings) {
-        self.window
-            .global::<SettingsModel<'_>>()
-            .set_ndi_on(settings.on);
+        let model = self.window.global::<SettingsModel<'_>>();
+        model.set_ndi_on(settings.on);
+        model.set_ndi_audience_on(settings.audience.on);
+        model.set_ndi_stage_on(settings.stage.on);
         opal_media::ndi::set_on(settings.on);
         self.offer_ndi_feeds();
         self.refresh_ndi_status();
@@ -78,12 +245,22 @@ impl Operator {
     /// Looking can take a moment the first time, so it is done off the
     /// interface's thread.
     pub(super) fn refresh_ndi_status(&self) {
+        self.ask_ndi_status();
+        // A stream starts a moment after it is turned on: look again.
+        let weak = self.this.clone();
+        slint::Timer::single_shot(STREAM_START, move || {
+            if let Some(operator) = weak.upgrade() {
+                operator.ask_ndi_status();
+            }
+        });
+    }
+
+    fn ask_ndi_status(&self) {
         let operator = self.rc();
         spawn(async move {
-            let Ok(status) = operator.core.ask(opal_api::GetNdiStatus {}).await else {
-                return;
-            };
-            operator.show_ndi_status(&status);
+            if let Ok(status) = operator.core.ask(opal_api::GetNdiStatus {}).await {
+                operator.show_ndi_status(&status);
+            }
         });
     }
 
@@ -103,6 +280,10 @@ impl Operator {
         let model = self.window.global::<SettingsModel<'_>>();
         let text = &self.text;
         model.set_ndi_ready(status.ready);
+        let sending = status.sending.contains(&OutputId::ndi_audience());
+        if self.ndi_sending.replace(sending) != sending {
+            self.show_blank();
+        }
         model.set_ndi_runtime(
             status
                 .runtime

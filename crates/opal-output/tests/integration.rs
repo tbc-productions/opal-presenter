@@ -6,3 +6,4 @@
 
 mod headless_link;
 mod slides_file;
+mod stream;

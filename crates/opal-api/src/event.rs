@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{BlankMode, OutputId, Problem};
+use crate::{BlankMode, NdiStream, OutputId, Problem};
 
 /// Something that changed in the core. Subscribers (the interface, outputs,
 /// the MCP `/events` stream and autosave) receive these in order.
@@ -444,6 +444,13 @@ pub enum Event {
     NdiSettingsChanged {
         /// Whether NDI is on now.
         on: bool,
+    },
+    /// An NDI stream's settings changed (`output.set_ndi`).
+    NdiStreamChanged {
+        /// `ndi-audience` or `ndi-stage`.
+        output: OutputId,
+        /// Its settings now.
+        stream: NdiStream,
     },
     /// The first-run setup was finished or skipped.
     SetupFinished {},

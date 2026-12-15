@@ -75,6 +75,9 @@ live-alert-label = Alert
 live-alert-hide = Hide
 # On the live picture: what the audience sees.
 live-on-air = Live
+# The Live picture's label while the audience NDI stream is sent, such as
+# “Live · NDI”.
+live-status-ndi = { $status } · NDI
 live-showing-black = Black
 live-showing-background = Theme
 live-showing-logo = Logo

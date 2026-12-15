@@ -361,6 +361,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::SetObs(_)
         | Command::SetObsEnabled(_)
         | Command::SetNdi(_)
+        | Command::SetNdiStream(_)
         | Command::SetObsTextSource(_)
         | Command::SetObsScene(_)
         | Command::SwitchObsScene(_)

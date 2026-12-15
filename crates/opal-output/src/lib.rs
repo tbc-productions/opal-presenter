@@ -51,6 +51,6 @@ pub use slides_file::SlidesWriter;
 pub use stats::FrameStats;
 pub use system::{OutputSystem, PREVIEW_FORMAT, SCREENSHOT_TIMEOUT, preview_texture};
 pub use types::{
-    MonitorInfo, OutputConfig, OutputError, OutputEvent, OutputId, OutputKey, OutputStatus,
-    Placement,
+    FrameSink, MonitorInfo, OutputConfig, OutputError, OutputEvent, OutputId, OutputKey,
+    OutputStatus, Placement, StreamConfig,
 };

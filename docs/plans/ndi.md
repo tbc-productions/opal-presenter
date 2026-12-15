@@ -1,6 +1,6 @@
 # NDI in and out
 
-Status: agreed 2026-12-15. Phase 1 is merged; phase 2 is built on branch `ndi-phase-2`.
+Status: agreed 2026-12-15. Phases 1 and 2 are merged; phase 3 is built on branch `ndi-phase-3`.
 
 NDI® is a built-in integration, like OBS and Remote access. It is off by default and appears in **Settings › Integrations** with its own page. When it is on, Opal can:
 
@@ -71,9 +71,18 @@ Each phase is one branch and one pull request. Mockups for phases 1–3 start on
 - GStreamer remembers a plugin that failed to load, so Opal loads the NDI plugin again once the runtime is there.
 - A runtime in the SDK's folder on macOS is passed to the plugin through `NDI_RUNTIME_DIR_V6` when Opal starts.
 
+## Done in phase 3
+
+- Each stream is an output with no window (`Placement::Stream`): its render thread draws at the stream's rate into a readable texture, reads up to three frames back at once, and drops a frame rather than queue more.
+- The sender (`opal_media::NdiSender`) is `appsrc ! ndisink`, with frames timestamped from the rate. A frame the network can't take is dropped.
+- A stream set to "Same as its screen" follows the main output's (or the stage display's) monitor, and opens again when that moves; with no screen it is 1920 × 1080.
+- The stage stream gets the stage display look, as a screen given the stage role does.
+- The Live picture's label reads "Live · NDI" while the audience stream is sent.
+- **Transparent background** and **Sound** are in the settings and `output.set_ndi`, but not on the page until phase 4 makes them work.
+
 ## Open
 
-- NDI playback hasn't been tried with a real source yet: the fake-source test needs the runtime, and none of the machines used so far has it.
+- NDI playback and sending haven't been tried with the runtime yet: the tests that need it are skipped on the machines used so far.
 
 ## Decided (2026-12-15)
 

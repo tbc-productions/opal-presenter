@@ -153,6 +153,49 @@ pub fn ndi_sources() -> Vec<String> {
     }
 }
 
+/// An NDI stream Opal sends: frames pushed in go out as NDI video, under a
+/// name other apps on the network list (after the computer's name). Stops
+/// when dropped.
+pub struct NdiSender {
+    #[cfg(feature = "gstreamer")]
+    inner: gst::NdiSend,
+}
+
+impl NdiSender {
+    /// Starts sending as `name`, `size` pixels at `frame_rate` (numerator
+    /// and denominator) frames a second. With `alpha` the frames keep their
+    /// transparency. Fails while NDI is off or can't be used.
+    pub fn start(
+        name: &str,
+        size: (u32, u32),
+        frame_rate: (u32, u32),
+        alpha: bool,
+    ) -> Result<Self, MediaError> {
+        #[cfg(feature = "gstreamer")]
+        {
+            gst::NdiSend::start(name, size, frame_rate, alpha)
+                .map(|inner| Self { inner })
+                .map_err(MediaError)
+        }
+        #[cfg(not(feature = "gstreamer"))]
+        {
+            let _ = (name, size, frame_rate, alpha);
+            Err(MediaError(
+                "this copy of Opal was built without video playback".into(),
+            ))
+        }
+    }
+
+    /// Sends one frame of the stream's size; others are skipped. Never
+    /// waits: a frame the network can't take yet is dropped.
+    pub fn send(&self, frame: &opal_render::RgbaImage) {
+        #[cfg(feature = "gstreamer")]
+        self.inner.send(frame);
+        #[cfg(not(feature = "gstreamer"))]
+        let _ = frame;
+    }
+}
+
 /// Why a file can't be played.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaError(pub String);

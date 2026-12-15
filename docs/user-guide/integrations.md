@@ -53,6 +53,17 @@ as NDI streams. Learn more at [ndi.video](https://ndi.video).
 NDI is off until you turn it on, and only on the computers where you do:
 exported settings leave it out.
 
+### Sending NDI streams
+
+Opal can send two streams, each with no window, so they work without a second screen:
+
+- **Audience stream**: what the audience screen shows.
+- **Stage display stream**: what a stage display shows.
+
+Turn on **Send the audience screen** or **Send the stage display**. Other apps list the stream under this computer’s name, followed by the stream’s **Name**. Choose its **Resolution** (or **Same as its screen**) and **Frame rate**. While the audience stream is sent, the Live picture’s label says **Live · NDI**.
+
+Names, resolutions and frame rates travel with exported settings; whether each stream is on stays with this computer.
+
 ## OBS
 
 Opal can switch OBS scenes when something goes live, and show the words of
