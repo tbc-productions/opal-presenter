@@ -142,7 +142,7 @@ directories = "=6.0.0"
 fluent-bundle = "=0.16.0"
 unic-langid = "=0.9.6"
 opal-docking = { path = "crates/opal-docking" }
-opal-fluent = { path = "crates/opal-fluent" }
+opal-fluent = { git = "https://github.com/tbc-productions/opal-fluent.git", tag = "v0.4.0" }
 opal-dirs = { path = "crates/opal-dirs" }
 opal-crash = { path = "crates/opal-crash" }
 opal-spell = { path = "crates/opal-spell" }

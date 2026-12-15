@@ -4899,19 +4899,10 @@ dependencies = [
 
 [[package]]
 name = "opal-fluent"
-version = "0.1.1"
+version = "0.4.0"
+source = "git+https://github.com/tbc-productions/opal-fluent.git?tag=v0.4.0#bca1b329c3aeddb0eaee47d13931123b2700a3ca"
 dependencies = [
  "windows",
-]
-
-[[package]]
-name = "opal-fluent-gallery"
-version = "0.1.1"
-dependencies = [
- "opal-fluent",
- "png",
- "slint",
- "slint-build",
 ]
 
 [[package]]

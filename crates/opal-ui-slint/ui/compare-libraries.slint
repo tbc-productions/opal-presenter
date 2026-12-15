@@ -4,7 +4,8 @@
 // `CompareLibrariesModel` from `library.compare` and runs
 // `library.copy_items`.
 
-import { Button, ComboBox, LineEdit } from "std-widgets.slint";
+import { Button } from "std-widgets.slint";
+import { ComboBox, SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { DialogButton, DialogFooter, DialogFrame, DialogSpacer } from "@opal-fluent/widgets.slint";
@@ -122,11 +123,10 @@ export component CompareLibrariesDialog inherits DialogFrame {
                     }
                 }
 
-                LineEdit {
+                SearchField {
                     width: 220px;
                     text: CompareLibrariesModel.query;
-                    placeholder-text: CompareLibrariesModel.search-placeholder;
-                    accessible-label: CompareLibrariesModel.search-placeholder;
+                    placeholder: CompareLibrariesModel.search-placeholder;
                     edited(text) => {
                         CompareLibrariesModel.search(text);
                     }

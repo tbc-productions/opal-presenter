@@ -16,14 +16,16 @@
 // Rust fills `ServiceModel` from `service.state`; every action runs a
 // command on the command bus.
 
+import { ComboBox } from "@opal-fluent/fields.slint";
 import { Icons, MenuIcons } from "icons.slint";
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 import { SpellText } from "spelling.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { KindColours, OpalColours, SectionColours } from "theme.slint";
 import { Segmented } from "theme-editor.slint";
 import { ClockFormat } from "clock-format.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
+import { DateField } from "@opal-fluent/calendar.slint";
 import { ClockText, DialogBody, EmptyState, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, FieldMessage, Flyout, FocusRing, IconButton, InfoBar, InfoBarText, InfoSeverity, Link, NumberField, ProblemMark, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DragModel, InsertLine, LoopHint } from "drag.slint";
 import { LiveModel } from "panels.slint";
@@ -389,13 +391,15 @@ export global ServiceModel {
     // its labels and placeholders, and what was wrong with the last OK.
     in-out property <bool> details-open;
     in-out property <string> details-title;
-    in-out property <string> details-date;
+    // The service's date in days since 1 January 1970; -1 for none.
+    in-out property <int> details-date: -1;
+    // Today, where the calendar opens while there's no date.
+    in property <int> details-today: -1;
     // The service's start time in seconds after midnight; -1 for none.
     in-out property <int> details-time-seconds: -1;
     in property <string> date-label;
-    in property <string> date-hint;
+    in property <string> date-empty;
     in property <string> time-label;
-    in property <string> details-problem;
     callback details-accepted();
 
     // Clicking an entry previews it (Settings › Service); when it
@@ -2145,13 +2149,15 @@ export component ServiceDetailsDialog inherits DialogFrame {
 
         PropertyRow {
             label: ServiceModel.date-label;
-            LineEdit {
-                width: 140px;
-                text <=> ServiceModel.details-date;
-                placeholder-text: ServiceModel.date-hint;
-                accessible-label: ServiceModel.date-label;
-                accepted => {
-                    ServiceModel.details-accepted();
+            DateField {
+                width: 180px;
+                value: max(0, ServiceModel.details-date);
+                empty: ServiceModel.details-date < 0;
+                today: ServiceModel.details-today;
+                placeholder: ServiceModel.date-empty;
+                label: ServiceModel.date-label;
+                edited(days) => {
+                    ServiceModel.details-date = days;
                 }
             }
 
@@ -2179,12 +2185,6 @@ export component ServiceDetailsDialog inherits DialogFrame {
             Rectangle {
                 horizontal-stretch: 1;
             }
-        }
-
-        InfoBar {
-            text: ServiceModel.details-problem;
-            severity: InfoSeverity.error;
-            keep-lines: 1;
         }
     }
 

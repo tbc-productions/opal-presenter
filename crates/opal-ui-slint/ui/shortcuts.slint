@@ -3,7 +3,8 @@
 // button and the keys. Nothing changes until Save changes. Rust fills
 // `ShortcutsModel` and runs `settings.set_shortcuts` for each change.
 
-import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { Button, ListView } from "std-widgets.slint";
+import { SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer, InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
 
@@ -121,9 +122,8 @@ export component ShortcutsDialog inherits DialogFrame {
             padding-top: 16px;
             spacing: 12px;
 
-            LineEdit {
-                placeholder-text: ShortcutsModel.search-hint;
-                accessible-label: ShortcutsModel.search-hint;
+            SearchField {
+                placeholder: ShortcutsModel.search-hint;
                 edited(text) => {
                     ShortcutsModel.search(text);
                 }

@@ -211,28 +211,21 @@ fn loops_to_add_to(service: &ServiceInfo, chosen: &[String]) -> Vec<(String, Str
         .collect()
 }
 
-/// Typed date as `YYYY-MM-DD`, if it is a real day.
-fn parse_date(typed: &str) -> Option<String> {
-    let parts: Vec<&str> = typed.trim().split('-').collect();
-    let [year, month, day] = parts.as_slice() else {
-        return None;
-    };
-    let (year, month, day): (i32, u32, u32) = (
-        year.trim().parse().ok()?,
-        month.trim().parse().ok()?,
-        day.trim().parse().ok()?,
-    );
-    if !(1..=12).contains(&month) || day == 0 || !(1000..=9999).contains(&year) {
-        return None;
-    }
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let days = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    (day <= days).then(|| format!("{year:04}-{month:02}-{day:02}"))
+/// A service's `YYYY-MM-DD` date as days since 1 January 1970, as the
+/// date field holds it.
+fn date_days(date: &str) -> Option<i32> {
+    let date: jiff::civil::Date = date.trim().parse().ok()?;
+    Some(opal_fluent::dates::days_from_ymd(
+        i32::from(date.year()),
+        u32::try_from(date.month()).ok()?,
+        u32::try_from(date.day()).ok()?,
+    ))
+}
+
+/// Days since 1 January 1970 as a `YYYY-MM-DD` date.
+fn days_date(days: i32) -> String {
+    let (year, month, day) = opal_fluent::dates::ymd_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// A typed time of day as `HH:MM` (24-hour): `10:30`, `18:00`, `7pm`,
@@ -271,7 +264,7 @@ impl Operator {
         model.set_new_loop_text(t("service-add-loop"));
         model.set_details_text(t("service-details-heading"));
         model.set_date_label(t("service-details-date"));
-        model.set_date_hint(t("service-details-date-hint"));
+        model.set_date_empty(t("service-details-no-date"));
         model.set_time_label(t("service-details-time"));
         model.set_go_live_text(t("service-panel-go-live"));
         model.set_add_to_loop_text(t("service-panel-add-to-loop"));
@@ -657,12 +650,17 @@ impl Operator {
         };
         let model = self.window.global::<ServiceModel<'_>>();
         model.set_details_title(title.into());
-        model.set_details_date(date.into());
+        model.set_details_date(date_days(&date).unwrap_or(-1));
+        let today = opal_core::service_name::now().date();
+        model.set_details_today(opal_fluent::dates::days_from_ymd(
+            i32::from(today.year()),
+            u32::try_from(today.month()).unwrap_or(1),
+            u32::try_from(today.day()).unwrap_or(1),
+        ));
         model.set_details_time_seconds(parse_time_of_day(&time).map_or(-1, |t| {
             let (hours, minutes) = t.split_once(':').unwrap_or_default();
             hours.parse::<i32>().unwrap_or(0) * 3600 + minutes.parse::<i32>().unwrap_or(0) * 60
         }));
-        model.set_details_problem(SharedString::new());
         model.set_details_open(true);
     }
 
@@ -680,15 +678,9 @@ impl Operator {
             model.set_details_open(false);
             return;
         };
-        let typed_date = model.get_details_date().trim().to_owned();
-        let new_date = if typed_date.is_empty() {
-            None
-        } else {
-            let Some(date) = parse_date(&typed_date) else {
-                model.set_details_problem(self.text.text("service-details-date-problem").into());
-                return;
-            };
-            Some(date)
+        let new_date = match model.get_details_date() {
+            days if days >= 0 => Some(days_date(days)),
+            _ => None,
         };
         let new_time = match model.get_details_time_seconds() {
             seconds if seconds >= 0 => {
@@ -728,12 +720,14 @@ mod tests {
     }
 
     #[test]
-    fn dates_read_as_real_days() {
-        assert_eq!(parse_date("2026-12-07").as_deref(), Some("2026-12-07"));
-        assert_eq!(parse_date(" 2026-2-9 ").as_deref(), Some("2026-02-09"));
-        assert_eq!(parse_date("2026-02-29"), None);
-        assert_eq!(parse_date("2028-02-29").as_deref(), Some("2028-02-29"));
-        assert_eq!(parse_date("7/12/2026"), None);
+    fn dates_go_to_days_and_back() {
+        assert_eq!(date_days("2026-12-07"), Some(20_794));
+        assert_eq!(date_days("not a date"), None);
+        assert_eq!(days_date(20_794), "2026-12-07");
+        assert_eq!(
+            days_date(date_days("2028-02-29").unwrap_or(0)),
+            "2028-02-29"
+        );
     }
 
     #[test]

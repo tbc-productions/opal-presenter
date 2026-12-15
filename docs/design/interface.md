@@ -20,13 +20,15 @@ earns its place.
   build custom controls only from the tokens below, so they match.
 - **Shared controls work in any app.** Every Fluent control Opal builds
   (fields, pickers, info bars, dialogs, tables, the ribbon) lives in the
-  `opal-fluent` library (`crates/opal-fluent`), and other apps will use
-  it. A control there holds no words, icons or colours of Opal's own:
+  `opal-fluent` library, which has its own repository
+  ([tbc-productions/opal-fluent](https://github.com/tbc-productions/opal-fluent))
+  and which Opal pins by tag, and other apps use it. A control there holds no words, icons or colours of Opal's own:
   labels come in as properties, shared words through globals the app fills
   (`opal_fluent::install!`), and what only Opal needs stays in `opal-ui`.
-  The file names below are the library's unless they say otherwise. Check
-  a control in the gallery (`cargo run -p opal-fluent-gallery`), in light
-  and dark, with **Worst-case text** and a narrow window.
+  The file names below are the library's unless they say otherwise. A
+  change to a control is made there, checked in its gallery in light and
+  dark, with **Worst-case text** and a narrow window, and released as a
+  new tag that Opal then moves to.
 - **Colour means something.** The accent marks the selection and the main
   action. Red means live; amber means held (blanked). Item kinds have their
   own colours, used as thin bars and dots. Section types have theirs too,
@@ -40,7 +42,7 @@ earns its place.
 ## Tokens
 
 The shared ones are `FluentTheme`, in the `opal-fluent` library
-(`crates/opal-fluent/ui/theme.slint`); Opal's own (`on-air`, `held`,
+(`ui/theme.slint`); Opal's own (`on-air`, `held`,
 `spotlight` and the section and kind colours) are `OpalColours`,
 `SectionColours` and `KindColours` in `crates/opal-ui-slint/ui/theme.slint`.
 Dark values follow WinUI 3's dark theme; light values its light theme.

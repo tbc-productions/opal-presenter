@@ -335,7 +335,7 @@ impl Operator {
         model.set_item_transition_label(t("settings-item-transition"));
         model.set_transitions_heading(t("settings-transitions-heading"));
         model.set_service_name_label(t("settings-service-name"));
-        model.set_service_name_fields(insert_fields(
+        let (fields, tokens) = insert_fields(
             opal_core::service_name::PLACEHOLDERS
                 .iter()
                 .map(|code| {
@@ -348,7 +348,9 @@ impl Operator {
                     )
                 })
                 .collect(),
-        ));
+        );
+        model.set_service_name_fields(fields);
+        model.set_service_name_tokens(tokens);
         model.set_theme_heading(t("settings-theme"));
         model.set_song_theme_label(t("settings-song-theme"));
         model.set_theme_level_label(t("settings-theme-level"));
@@ -390,7 +392,7 @@ impl Operator {
         );
         model.set_reference_heading(t("settings-reference"));
         model.set_reference_label(t("settings-reference-label"));
-        model.set_bible_footer_fields(insert_fields(
+        let (fields, tokens) = insert_fields(
             opal_model::theme::Footer::BIBLE_FIELDS
                 .iter()
                 .map(|field| {
@@ -400,7 +402,9 @@ impl Operator {
                     )
                 })
                 .collect(),
-        ));
+        );
+        model.set_bible_footer_fields(fields);
+        model.set_bible_footer_tokens(tokens);
         model.set_section_colours_heading(t("settings-section-colours"));
         model.set_restore_defaults_text(t("settings-restore-defaults"));
         model.set_colour_label(t("settings-colour"));
@@ -907,7 +911,7 @@ impl Operator {
     /// Puts the defaults in the draft. Library and connection details
     /// (the logo, the CCLI number, OBS) are left as they are.
     /// Asks before a Settings reset button puts something back.
-    fn ask_reset_settings(&self, what: &str) {
+    pub(super) fn ask_reset_settings(&self, what: &str) {
         let Some(reset) = SettingsReset::from_name(what) else {
             return;
         };
@@ -1031,17 +1035,24 @@ impl Operator {
             .filter(|field| *field != "songbook")
             .filter(|field| !template.contains(&format!("{{{field}}}")))
             .collect();
+        let named = |field: &&str| {
+            (
+                self.text.text(&format!("settings-footer-field-{field}")),
+                format!("{{{field}}}"),
+            )
+        };
         let model = self.window.global::<SettingsModel<'_>>();
-        model.set_footer_fields(insert_fields(
-            left.iter()
-                .map(|field| {
-                    (
-                        self.text.text(&format!("settings-footer-field-{field}")),
-                        format!("{{{field}}}"),
-                    )
-                })
-                .collect(),
-        ));
+        model.set_footer_fields(insert_fields(left.iter().map(named).collect()).0);
+        // Every field shows as a chip, the used ones too.
+        model.set_footer_tokens(
+            insert_fields(
+                opal_model::theme::Footer::FIELDS
+                    .iter()
+                    .map(named)
+                    .collect(),
+            )
+            .1,
+        );
     }
 
     /// Chooses the folder services are saved in to begin with; it is set
@@ -1537,17 +1548,29 @@ fn service_name_example(pattern: &str, day: i32, time: &str) -> String {
     opal_core::service_name::name(pattern, at)
 }
 
-/// A field text box's pills: each pill's words and the code it puts in.
-fn insert_fields(fields: Vec<(String, String)>) -> ModelRc<crate::InsertField> {
-    ModelRc::new(VecModel::from(
-        fields
-            .into_iter()
-            .map(|(label, code)| crate::InsertField {
-                label: label.into(),
-                code: code.into(),
-            })
-            .collect::<Vec<_>>(),
-    ))
+/// A field text box's pills (each pill's words and the code it puts in),
+/// and the chips its text shows for them while it doesn't have the cursor.
+fn insert_fields(
+    fields: Vec<(String, String)>,
+) -> (ModelRc<crate::InsertField>, ModelRc<crate::TemplateToken>) {
+    let tokens: Vec<crate::TemplateToken> = fields
+        .iter()
+        .map(|(label, code)| crate::TemplateToken {
+            key: code.trim_start_matches('{').trim_end_matches('}').into(),
+            label: label.as_str().into(),
+        })
+        .collect();
+    let fields: Vec<crate::InsertField> = fields
+        .into_iter()
+        .map(|(label, code)| crate::InsertField {
+            label: label.into(),
+            code: code.into(),
+        })
+        .collect();
+    (
+        ModelRc::new(VecModel::from(fields)),
+        ModelRc::new(VecModel::from(tokens)),
+    )
 }
 
 /// The template to save: blank lines at the ends dropped, and nothing for

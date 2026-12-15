@@ -143,7 +143,7 @@ Every user-visible action is a typed `Command` (changes something) or `Query`
 | `opal-output` | Output windows (one per screen), a render thread per output, the stage display, and fill and key outputs. |
 | `opal-media` | GStreamer playback, live and preview audio devices, cameras, network streams, and NDI in and out. |
 | `opal-docking` | Dockable panels: the split and tab tree, layout solver and saved layouts. |
-| `opal-fluent` | Fluent (WinUI 3) controls for Slint, with no Opal words, icons or colours, so other apps can use them: theme tokens, the icons they draw, fields, pickers, info bars, dialogs, tables and the ribbon, a Slint library imported as `@opal-fluent/…`, and `install!`, which fills their shared words and helpers in a window. `apps/opal-fluent-gallery` shows every control for checking by eye. |
+| `opal-fluent` | Fluent (WinUI 3) controls for Slint, with no Opal words, icons or colours, so other apps can use them: theme tokens, the icons they draw, fields, pickers, info bars, dialogs, tables and the ribbon, a Slint library imported as `@opal-fluent/…`, and `install!`, which fills their shared words and helpers in a window. It has its own repository ([tbc-productions/opal-fluent](https://github.com/tbc-productions/opal-fluent)), with a gallery of every control, and Opal pins it by tag. |
 | `opal-ui` | The Slint operator interface: its logic in Rust. |
 | `opal-ui-slint` | The operator interface’s Slint files (`ui/`) and their icons, compiled to Rust and re-exported by `opal-ui`. Kept apart so changing `opal-ui`’s Rust doesn’t recompile the generated code. |
 | `opal-present` | PDF rendering, conversion of presentations to images, and live control of PowerPoint, Keynote and Impress. |

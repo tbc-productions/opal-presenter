@@ -21,8 +21,14 @@ use crate::{SpellField, SpellLine, SpellPlace, SpellWord, Spelling};
 /// How many fields are checked; the `.slint` files number them: 0 the
 /// song and slides editor's words, 1 an arrangement's words, 2 copyright,
 /// 3 an item's notes, 4 a service entry's notes, 5 an alert's message, 6
-/// Import song's words.
-const FIELDS: usize = 7;
+/// Import song's words, and 7 to 10 Settings' templates (a new service's
+/// name, the song footer, the Bible reference and the Bible footer).
+const FIELDS: usize = 11;
+
+/// The fields that are templates, whose field pills aren't checked.
+const fn is_template(field: usize) -> bool {
+    field >= 7 && field <= 10
+}
 
 /// Import song's words.
 pub(super) const IMPORT_FIELD: usize = 6;
@@ -689,6 +695,11 @@ impl Operator {
                     text: line.to_owned(),
                     hidden: if is_sheet(field) {
                         chords_in(line)
+                    } else if is_template(field) {
+                        opal_fluent::fields::runs(line)
+                            .into_iter()
+                            .map(|run| run.start..run.end)
+                            .collect()
                     } else {
                         Vec::new()
                     },

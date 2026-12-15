@@ -3,7 +3,8 @@
 // slide by slide, with the slide the keyboard is in as the audience sees
 // it.
 
-import { Button, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { ComboBox, SearchField } from "@opal-fluent/fields.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { SectionColours } from "theme.slint";
 import { EmptyState, Flyout, FocusRing, IconButton } from "@opal-fluent/widgets.slint";
@@ -234,21 +235,24 @@ component LanguagePicker inherits VerticalLayout {
     padding: 8px;
     spacing: 4px;
 
-    if !TranslationModel.custom-form: search := LineEdit {
-        placeholder-text: TranslationModel.search-label;
-        accessible-label: TranslationModel.search-label;
+    if !TranslationModel.custom-form: search := SearchField {
+        placeholder: TranslationModel.search-label;
         edited(text) => {
             TranslationModel.searched(text);
         }
-        accepted => {
+        key-pressed(event) => {
+            if event.text != Key.Return {
+                return reject;
+            }
             if TranslationModel.yours.length > 0 {
                 TranslationModel.picked(true, 0);
             } else if TranslationModel.all.length > 0 {
                 TranslationModel.picked(false, 0);
             }
+            accept
         }
         init => {
-            self.focus();
+            self.focus-field();
         }
     }
 
