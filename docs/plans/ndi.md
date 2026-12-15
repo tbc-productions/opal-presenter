@@ -1,6 +1,6 @@
 # NDI in and out
 
-Status: agreed 2026-12-15. Phases 1–3 are merged; phase 4 is built on branch `ndi-phase-4`.
+Status: agreed 2026-12-15. Phases 1–4 are merged.
 
 NDI® is a built-in integration, like OBS and Remote access. It is off by default and appears in **Settings › Integrations** with its own page. When it is on, Opal can:
 
