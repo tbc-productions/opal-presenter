@@ -86,11 +86,13 @@ pub fn served_file(folder: &Path, path: &str) -> Option<PathBuf> {
 pub type Dark = Option<bool>;
 
 /// `dark` as a page's `data-scheme`, or `None` to follow the computer.
+#[cfg(any(target_os = "macos", windows, test))]
 fn scheme_name(dark: Dark) -> Option<&'static str> {
     dark.map(|dark| if dark { "dark" } else { "light" })
 }
 
 /// `page` (a guide page's HTML) marked light or dark as `dark` says.
+#[cfg(any(target_os = "macos", windows, test))]
 fn with_scheme(page: Vec<u8>, dark: Dark) -> Vec<u8> {
     const TAG: &[u8] = b"<html ";
     let Some(name) = scheme_name(dark) else {
