@@ -42,6 +42,7 @@ mod autosave;
 mod bible_usage;
 mod cloud;
 mod history;
+mod item_preview;
 pub mod items;
 mod layout;
 mod library;

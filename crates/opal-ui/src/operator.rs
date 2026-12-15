@@ -31,6 +31,7 @@ mod alerts;
 mod app;
 #[cfg(target_os = "macos")]
 mod app_menu;
+mod arrangement_choice;
 mod arrangements;
 mod bible;
 mod bible_manager;
@@ -199,6 +200,7 @@ pub struct Operator {
     compare: RefCell<compare_libraries::CompareView>,
     /// The open What's new.
     whats_new: RefCell<whats_new::WhatsNewView>,
+    arrangement_choice: RefCell<arrangement_choice::ArrangementChoiceView>,
     /// The settings dialog's draft.
     settings: RefCell<settings::SettingsView>,
     /// The media picker's filters and items.
@@ -394,6 +396,7 @@ impl Operator {
             history: RefCell::default(),
             compare: RefCell::default(),
             whats_new: RefCell::default(),
+            arrangement_choice: RefCell::default(),
             alerts: RefCell::new(alerts::AlertsView::default()),
             import_song: RefCell::new(None),
             language: RefCell::new(language_model::LanguageView::default()),
@@ -1227,6 +1230,30 @@ impl Operator {
             "pack" => self.open_pack(),
             "choose-pack" => self.choose_pack(),
             "settings" => self.open_settings(),
+            // What's new, a moment on so the shared libraries are read;
+            // `whats-new-copy` also copies the first row.
+            "whats-new" | "whats-new-copy" => {
+                let copy = dialog == "whats-new-copy";
+                let weak = self.this.clone();
+                slint::Timer::single_shot(Duration::from_millis(1500), move || {
+                    opal_crash::guard(|| {
+                        if let Some(operator) = weak.upgrade() {
+                            operator.open_whats_new(None);
+                        }
+                    });
+                });
+                let weak = self.this.clone();
+                slint::Timer::single_shot(Duration::from_millis(2500), move || {
+                    opal_crash::guard(|| {
+                        if let Some(operator) = weak.upgrade() {
+                            operator.choose_whats_new(0);
+                            if copy {
+                                operator.copy_whats_new();
+                            }
+                        }
+                    });
+                });
+            }
             // The editors' background video, paused on its frame.
             "pause-video" => self.toggle_editor_video(),
             // The Arrangements page with arrangement N chosen; `+tag` adds
@@ -1988,6 +2015,7 @@ impl Operator {
         self.connect_history();
         self.connect_compare_libraries();
         self.connect_whats_new();
+        self.connect_arrangement_choice();
         self.connect_access();
         self.connect_tidy();
         self.connect_source();
@@ -2193,12 +2221,20 @@ impl Operator {
                 Err(ApiError::NameRequired { library }) => {
                     operator.ask_contributor_name(library, retry);
                 }
+                Err(ApiError::ArrangementsDiffer { .. })
+                    if matches!(*retry, Command::CopyItems(_)) =>
+                {
+                    if let Command::CopyItems(copy) = *retry {
+                        operator.ask_arrangements(copy);
+                    }
+                }
                 Err(error @ ApiError::LookalikeFound { .. }) => {
                     if let Command::CopyItems(opal_api::CopyItems {
                         items,
                         to,
                         from,
                         version,
+                        arrangements,
                         ..
                     }) = *retry
                     {
@@ -2208,6 +2244,7 @@ impl Operator {
                                 to,
                                 from,
                                 version,
+                                arrangements,
                             },
                             &operator.text.text("copy-lookalike-heading"),
                             &text::error(&operator.text, &error),
@@ -2654,6 +2691,7 @@ impl Operator {
                 }
                 let message = parts.join(" ");
                 self.compare_libraries_event();
+                self.whats_new_copied(&library);
                 self.show_message(&message, false);
             }
             // The Service panel marks the item a live loop shows.

@@ -629,6 +629,93 @@ pub struct LibraryComparison {
     pub only_mine: Vec<LibraryDifference>,
 }
 
+/// What to do with an arrangement both libraries have that differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangementKeep {
+    /// Keep the other library's, and add the copied one beside it as
+    /// "… (from <library>)".
+    Both,
+    /// Use the copied one; the other library's stays in History.
+    Copied,
+    /// Keep the other library's and leave the copied one out.
+    Mine,
+}
+
+/// The choice for one arrangement that differs (`library.copy_items`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ArrangementChoice {
+    /// The song, by id.
+    pub item: String,
+    /// The arrangement, by id.
+    pub arrangement: String,
+    /// What to do with it.
+    pub keep: ArrangementKeep,
+}
+
+/// One side of an arrangement that differs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ArrangementOutline {
+    /// Its name.
+    pub name: String,
+    /// Its key, if it sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Its sections in order, by label, such as `V1`.
+    pub order: Vec<String>,
+}
+
+/// A song's arrangement both libraries have that differs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ArrangementDifference {
+    /// The song's id.
+    pub item: String,
+    /// Its title.
+    pub title: String,
+    /// The arrangement's id.
+    pub arrangement: String,
+    /// The arrangement in the library copied to.
+    pub mine: ArrangementOutline,
+    /// The arrangement being copied.
+    pub copied: ArrangementOutline,
+}
+
+/// The answer to `library.differing_arrangements`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ArrangementDifferences {
+    /// The name of the library copied to.
+    pub to: String,
+    /// The name of the library copied from.
+    pub from: String,
+    /// The arrangements that differ.
+    pub arrangements: Vec<ArrangementDifference>,
+}
+
+/// The answer to `library.item_preview`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemPreview {
+    /// The item's title.
+    pub title: String,
+    /// Its kind, such as `song`.
+    pub kind: String,
+    /// Its slides' words, one string a slide; empty for media and
+    /// presentations.
+    pub slides: Vec<String>,
+    /// A picture's or video's file on this computer, when it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Whether the file is a video.
+    #[serde(default)]
+    pub video: bool,
+    /// How many pictures `library.thumbnail` draws for it: a presentation's
+    /// slides, or 1 for a picture or video; 0 when it shows words.
+    #[serde(default)]
+    pub pictures: u32,
+    /// A video's length, in seconds, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+}
+
 /// One row of What's new (`library.list_changes`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SharedChange {

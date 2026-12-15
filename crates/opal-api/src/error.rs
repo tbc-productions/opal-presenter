@@ -275,6 +275,22 @@ pub enum ApiError {
         /// How many items being copied look like ones there.
         count: u32,
     },
+    /// Songs being copied have arrangements the other library has too,
+    /// differently; nothing was copied. `library.differing_arrangements`
+    /// lists them; copy again choosing for each in `arrangements`.
+    #[error(
+        "{library} has its own “{arrangement}” of “{title}” ({count} in all); copy again with a choice for each in `arrangements`"
+    )]
+    ArrangementsDiffer {
+        /// The other library's name.
+        library: String,
+        /// The first song with an arrangement that differs.
+        title: String,
+        /// That arrangement's name.
+        arrangement: String,
+        /// How many arrangements differ.
+        count: u32,
+    },
     /// The item has no kept version with that name.
     #[error("item `{id}` has no version `{version}`; `item.list_versions` lists them")]
     VersionNotFound {
@@ -482,6 +498,7 @@ pub enum ErrorCode {
     NameRequired,
     LibraryUnavailable,
     LookalikeFound,
+    ArrangementsDiffer,
     VersionNotFound,
     NoThemeToBlankTo,
     NoPresentationApp,
@@ -508,7 +525,7 @@ pub enum ErrorCode {
 impl ErrorCode {
     /// Every error code. Keep in step with the enum: the Fluent test only
     /// checks codes listed here.
-    pub const ALL: [Self; 59] = [
+    pub const ALL: [Self; 60] = [
         Self::UnknownCommand,
         Self::InvalidArguments,
         Self::PermissionDenied,
@@ -547,6 +564,7 @@ impl ErrorCode {
         Self::NameRequired,
         Self::LibraryUnavailable,
         Self::LookalikeFound,
+        Self::ArrangementsDiffer,
         Self::VersionNotFound,
         Self::NoThemeToBlankTo,
         Self::NoPresentationApp,
@@ -613,6 +631,7 @@ impl ErrorCode {
             Self::NameRequired => "error-name-required",
             Self::LibraryUnavailable => "error-library-unavailable",
             Self::LookalikeFound => "error-lookalike-found",
+            Self::ArrangementsDiffer => "error-arrangements-differ",
             Self::VersionNotFound => "error-version-not-found",
             Self::NoThemeToBlankTo => "error-no-theme-to-blank-to",
             Self::NoPresentationApp => "error-no-presentation-app",
@@ -745,6 +764,12 @@ impl ErrorCode {
                 theirs: "Amazing Grace (My chains are gone)".into(),
                 count: 1,
             },
+            Self::ArrangementsDiffer => ApiError::ArrangementsDiffer {
+                library: "My library".into(),
+                title: "Amazing Grace".into(),
+                arrangement: "Youth band".into(),
+                count: 1,
+            },
             Self::VersionNotFound => ApiError::VersionNotFound {
                 id: "0193b6c2-6d1e-7c55-9a0e-2f4d9c1b7f10".into(),
                 version: "2026-12-08T09-14-03.120Z--3f9a1c2e.opal".into(),
@@ -865,6 +890,7 @@ impl ApiError {
             Self::NameRequired { .. } => ErrorCode::NameRequired,
             Self::LibraryUnavailable { .. } => ErrorCode::LibraryUnavailable,
             Self::LookalikeFound { .. } => ErrorCode::LookalikeFound,
+            Self::ArrangementsDiffer { .. } => ErrorCode::ArrangementsDiffer,
             Self::VersionNotFound { .. } => ErrorCode::VersionNotFound,
             Self::NoThemeToBlankTo { .. } => ErrorCode::NoThemeToBlankTo,
             Self::NoPresentationApp { .. } => ErrorCode::NoPresentationApp,

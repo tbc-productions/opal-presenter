@@ -698,6 +698,108 @@ export component NavItem inherits Rectangle {
     }
 }
 
+// One choice in a SelectorBar.
+component SelectorItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    // The arrow keys: -1 for the one before, 1 for the one after.
+    callback step(int);
+
+    property <bool> pressed: touch.pressed;
+
+    height: 36px;
+    min-width: words.preferred-width + 20px;
+    border-radius: FluentTheme.control-radius;
+    background: root.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    words := Text {
+        text: root.text;
+        color: root.selected || touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        font-weight: root.selected ? 600 : 400;
+        vertical-alignment: center;
+    }
+
+    // The accent pill under the chosen one.
+    Rectangle {
+        y: parent.height - 5px;
+        width: 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: FluentTheme.accent;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Motion.fade; easing: ease; }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.step(1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// A row of words that chooses what a view shows (Fluent's SelectorBar):
+// the chosen one bold with a short accent pill under it. Arrow keys move
+// the choice.
+export component SelectorBar inherits Rectangle {
+    in property <[string]> items;
+    in property <int> current;
+    in property <string> label;
+    callback chosen(int);
+
+    height: 36px;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        for item[n] in root.items: SelectorItem {
+            text: item;
+            selected: n == root.current;
+            clicked => {
+                root.chosen(n);
+            }
+            step(by) => {
+                if n + by >= 0 && n + by < root.items.length {
+                    root.chosen(n + by);
+                }
+            }
+        }
+    }
+}
+
 // The accent pill beside the selected NavItem: 3 by 16 px, centred on the
 // item at `item-y` (its top) with `item-height`. It travels to a newly
 // selected item rather than jumping, unless motion is reduced.

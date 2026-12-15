@@ -274,8 +274,11 @@ what happened:
 - An item it already has as it is stays as it is.
 - An item it has an older version of gets this one as a new version, so
   nothing there is lost: its history keeps the old one.
-- Where both have changed the same arrangement of a song, both are kept;
-  the copy is named “(from …)” after the library it came from.
+- Where both have the same arrangement of a song but it differs, Opal
+  shows the two side by side and asks: **Keep both** (the copy is named
+  “(from …)” after the library it came from), **Use the copied one** (the
+  other stays in History) or **Keep mine**. With several, **Do the same**
+  answers for the rest. Copying never removes an arrangement.
 
 If the other library has a song with the same CCLI number or title that
 isn’t the same item, Opal asks before adding it anyway.
@@ -298,11 +301,15 @@ it since you last looked. New arrangements of a song count on their own;
 removals don’t. The first time Opal looks at a shared library, nothing
 counts as new.
 
-Click the icon to open **What’s new**. It lists each change with its type,
-size, whether it is new or updated, who made it and when. Tick items and
-choose **Copy** to copy them into the open library, or **Open** to open the
-shared library itself. Opening What’s new, or the library, counts as
-looking: the count starts again from there.
+Click the icon to open **What’s new**. It lists each change by title, with
+its type, size, whether it is new or updated, who made it and when; the bar
+above it shows one type at a time. Click a row to preview it beside the
+list: a song’s or custom slides’ words slide by slide, a picture, a video’s
+still with its length, or a presentation’s slides. Under the preview,
+**Copy to** copies the item into the open library, and **History…** shows
+the versions the shared library keeps of it. **Open** opens the shared
+library itself. Opening What’s new, or the library, counts as looking: the
+count starts again from there.
 
 Turning **Shared** or **Require a name to make changes** off affects
 everyone who uses the library: Opal asks first, and asks for your name if

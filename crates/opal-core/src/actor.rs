@@ -1453,12 +1453,13 @@ impl CoreHandle {
             query @ (Query::GetBibleBooks(_) | Query::GetPassage(_) | Query::SearchBible(_)) => {
                 boxed(|| self.bible_query(query)).await
             }
-            Query::GetThumbnail(opal_api::GetThumbnail { id, index }) => {
+            Query::GetThumbnail(opal_api::GetThumbnail { id, index, library }) => {
                 let (reply, answer) = oneshot::channel();
                 self.library
                     .send(Job::ThumbnailPlan {
                         id,
                         index: index.unwrap_or(0),
+                        library,
                         reply,
                     })
                     .map_err(|_| ApiError::CoreStopped)?;
@@ -1481,6 +1482,8 @@ impl CoreHandle {
             | Query::GetVersion(_)
             | Query::CompareVersions(_)
             | Query::CompareLibraries(_)
+            | Query::DifferingArrangements(_)
+            | Query::GetItemPreview(_)
             | Query::ListConflicts(_)
             | Query::Search(_)
             | Query::MatchSongs(_)
@@ -4745,6 +4748,7 @@ impl CoreHandle {
             .send(Job::ThumbnailPlan {
                 id: item.to_owned(),
                 index: 0,
+                library: None,
                 reply,
             })
             .ok()?;

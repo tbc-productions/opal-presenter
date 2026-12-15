@@ -23,6 +23,7 @@ mod help_tips;
 mod item_details;
 mod logo;
 mod print_dialog;
+mod shared_libraries;
 mod slide_keys;
 mod slide_properties;
 mod slider_fields;
@@ -58,6 +59,7 @@ macro_rules! test {
 
 const TESTS: &[Test] = &[
     test!(dialogs::conflicts_and_packs_through_the_dialogs),
+    test!(shared_libraries::whats_new_previews_copies_and_asks_about_arrangements),
     test!(editing::editing_a_song_through_the_panels),
     test!(footer_template::the_footer_field_holds_the_template_and_resets),
     test!(help_tips::help_tips_open_close_and_describe),

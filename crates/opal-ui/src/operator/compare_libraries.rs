@@ -368,6 +368,7 @@ impl Operator {
                 from: Some(other),
                 add_anyway: false,
                 version: None,
+                arrangements: Vec::new(),
             }
         } else {
             CopyItems {
@@ -376,6 +377,7 @@ impl Operator {
                 from: None,
                 add_anyway: false,
                 version: None,
+                arrangements: Vec::new(),
             }
         };
         self.dispatch(command.into());

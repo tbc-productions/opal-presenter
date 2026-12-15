@@ -5216,6 +5216,7 @@ dependencies = [
  "opal-fluent",
  "opal-i18n",
  "opal-import",
+ "opal-library",
  "opal-media",
  "opal-model",
  "opal-present",
