@@ -5203,6 +5203,7 @@ version = "0.1.1"
 dependencies = [
  "arboard",
  "block2 0.6.2",
+ "gethostname",
  "i-slint-backend-testing",
  "jiff 1.0.3",
  "objc2 0.6.5",

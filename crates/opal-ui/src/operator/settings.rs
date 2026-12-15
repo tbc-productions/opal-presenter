@@ -115,6 +115,8 @@ pub(super) struct Draft {
     preview_sound: i32,
     obs_address: String,
     obs_source: String,
+    /// The NDI streams: the audience, then the stage display.
+    ndi_streams: [super::ndi::StreamDraft; 2],
     /// OBS's scene for each moment, in `OBS_MOMENTS`' order.
     obs_scenes: [String; 6],
     /// How Preview and Live behave.
@@ -811,6 +813,10 @@ impl Operator {
                 preview_sound: operator.preview_sound_choice(),
                 obs_address: settings.obs.address.clone().unwrap_or_default(),
                 obs_source: settings.obs.text_source.clone().unwrap_or_default(),
+                ndi_streams: [
+                    super::ndi::StreamDraft::from_settings(&settings.ndi.audience),
+                    super::ndi::StreamDraft::from_settings(&settings.ndi.stage),
+                ],
                 obs_scenes: OBS_MOMENTS.map(|moment| {
                     settings
                         .obs
@@ -1308,6 +1314,14 @@ impl Operator {
                 .into(),
             );
         }
+        for (stream, (now, before)) in draft
+            .ndi_streams
+            .iter()
+            .zip(&opened.ndi_streams)
+            .enumerate()
+        {
+            commands.extend(now.command(stream, before));
+        }
         if draft.obs_source.trim() != opened.obs_source.trim() {
             commands.push(
                 SetObsTextSource {
@@ -1479,6 +1493,7 @@ fn show_draft(model: &SettingsModel<'_>, draft: &Draft) {
     model.set_preview_sound_index(draft.preview_sound);
     model.set_obs_address(draft.obs_address.as_str().into());
     model.set_obs_source(draft.obs_source.as_str().into());
+    super::ndi::show_stream_drafts(model, &draft.ndi_streams);
     model.set_obs_scenes(ModelRc::new(VecModel::from(
         draft
             .obs_scenes
@@ -1674,6 +1689,7 @@ fn read_draft(model: &SettingsModel<'_>) -> Draft {
         preview_sound: model.get_preview_sound_index(),
         obs_address: model.get_obs_address().to_string(),
         obs_source: model.get_obs_source().to_string(),
+        ndi_streams: super::ndi::stream_drafts(model),
         obs_scenes: std::array::from_fn(|i| {
             model
                 .get_obs_scenes()

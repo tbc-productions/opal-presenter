@@ -284,6 +284,26 @@ export global SettingsModel {
     in property <string> ndi-download-text;
     in-out property <bool> ndi-on;
     callback set-ndi-on(on: bool);
+    // The streams Opal sends: 0 the audience, 1 the stage display.
+    in property <[string]> ndi-stream-headings;
+    in property <[string]> ndi-send-texts;
+    // What other apps list streams under: the computer's name.
+    in property <string> ndi-computer;
+    in property <string> ndi-name-label;
+    in property <string> ndi-resolution-label;
+    in property <string> ndi-frame-rate-label;
+    in property <[string]> ndi-resolutions;
+    in property <[string]> ndi-frame-rates;
+    in-out property <bool> ndi-audience-on;
+    in-out property <string> ndi-audience-name;
+    in-out property <int> ndi-audience-resolution;
+    in-out property <int> ndi-audience-frame-rate;
+    in-out property <bool> ndi-stage-on;
+    in-out property <string> ndi-stage-name;
+    in-out property <int> ndi-stage-resolution;
+    in-out property <int> ndi-stage-frame-rate;
+    // Starts or stops a stream at once (0 the audience, 1 the stage).
+    callback set-ndi-stream-on(stream: int, on: bool);
     callback open-ndi-website();
     callback download-ndi-runtime();
     // Settings › Integrations: the table, sorted by name.
@@ -562,6 +582,81 @@ component ColourRow inherits Row {
 
     Rectangle {
         horizontal-stretch: 1;
+    }
+}
+
+// One NDI stream on the NDI page: a switch to send it, then its name,
+// size and rate, greyed while it is off (and all of it while NDI is).
+component NdiStreamCard inherits Card {
+    in property <string> send-text;
+    in property <image> icon;
+    // NDI is on, so the stream can be sent.
+    in property <bool> available;
+    in-out property <bool> on;
+    in-out property <string> name;
+    in-out property <int> resolution;
+    in-out property <int> frame-rate;
+    callback toggled(on: bool);
+    property <bool> editable: root.available && root.on;
+    ActionCard {
+        ToggleRow {
+            icon: root.icon;
+            title: root.send-text;
+            detail: SettingsModel.ndi-computer + " (" + root.name + ")";
+            checked: root.on;
+            enabled: root.available;
+            toggled(on) => {
+                root.on = on;
+                root.toggled(on);
+            }
+        }
+    }
+
+    Row {
+        label: SettingsModel.ndi-name-label;
+        enabled: root.editable;
+        LineEdit {
+            width: 260px;
+            enabled: root.editable;
+            text <=> root.name;
+            accessible-label: SettingsModel.ndi-name-label;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    Row {
+        label: SettingsModel.ndi-resolution-label;
+        enabled: root.editable;
+        ComboBox {
+            width: 220px;
+            enabled: root.editable;
+            model: SettingsModel.ndi-resolutions;
+            current-index <=> root.resolution;
+            accessible-label: SettingsModel.ndi-resolution-label;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    Row {
+        label: SettingsModel.ndi-frame-rate-label;
+        enabled: root.editable;
+        ComboBox {
+            width: 220px;
+            enabled: root.editable;
+            model: SettingsModel.ndi-frame-rates;
+            current-index <=> root.frame-rate;
+            accessible-label: SettingsModel.ndi-frame-rate-label;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
     }
 }
 
@@ -2379,6 +2474,34 @@ export component SettingsDialog inherits DialogFrame {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if SettingsModel.page == 12 && SettingsModel.shows(31): NdiStreamCard {
+                            heading: SettingsModel.ndi-stream-headings[0];
+                            send-text: SettingsModel.ndi-send-texts[0];
+                            icon: Icons.screen;
+                            available: SettingsModel.ndi-on;
+                            on <=> SettingsModel.ndi-audience-on;
+                            name <=> SettingsModel.ndi-audience-name;
+                            resolution <=> SettingsModel.ndi-audience-resolution;
+                            frame-rate <=> SettingsModel.ndi-audience-frame-rate;
+                            toggled(on) => {
+                                SettingsModel.set-ndi-stream-on(0, on);
+                            }
+                        }
+
+                        if SettingsModel.page == 12 && SettingsModel.shows(31): NdiStreamCard {
+                            heading: SettingsModel.ndi-stream-headings[1];
+                            send-text: SettingsModel.ndi-send-texts[1];
+                            icon: Icons.screen;
+                            available: SettingsModel.ndi-on;
+                            on <=> SettingsModel.ndi-stage-on;
+                            name <=> SettingsModel.ndi-stage-name;
+                            resolution <=> SettingsModel.ndi-stage-resolution;
+                            frame-rate <=> SettingsModel.ndi-stage-frame-rate;
+                            toggled(on) => {
+                                SettingsModel.set-ndi-stream-on(1, on);
                             }
                         }
 

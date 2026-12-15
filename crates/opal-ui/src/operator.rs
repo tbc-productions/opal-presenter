@@ -135,6 +135,9 @@ pub struct Operator {
     /// Whether Opal quits once the editor window has closed (the operator
     /// window was closed while the editor had changes).
     quit_after_editor: std::cell::Cell<bool>,
+    /// The audience NDI stream is being sent (`ndi.status`), which the
+    /// Live picture's label says.
+    ndi_sending: std::cell::Cell<bool>,
     /// The changes made, as steps to undo, since the service entry's
     /// properties flyout opened; its Cancel undoes them.
     properties_steps: std::cell::Cell<u32>,
@@ -343,6 +346,7 @@ impl Operator {
             window,
             editor_window,
             quit_after_editor: std::cell::Cell::new(false),
+            ndi_sending: std::cell::Cell::new(false),
             properties_steps: std::cell::Cell::new(0),
             print_drawn: std::cell::Cell::new(0),
             ccli_tracking: std::cell::Cell::new(true),
@@ -2389,6 +2393,11 @@ impl Operator {
         }));
         model.set_status(if status.is_empty() {
             slint::SharedString::new()
+        } else if self.ndi_sending.get() {
+            // What the audience sees goes out over NDI too.
+            self.text
+                .text_with("live-status-ndi", &[("status", &self.text.text(status))])
+                .into()
         } else {
             self.text.text(status).into()
         });
@@ -2920,7 +2929,9 @@ impl Operator {
             Event::EditorSplitsChanged { splits } => self.show_editor_splits(&splits),
             Event::ThemeShapesChanged { shapes } => self.theme_editor_shapes(&shapes),
             Event::AlertsChanged { .. } => self.alerts_event(&event),
-            Event::NdiSettingsChanged { .. } => self.ndi_settings_changed(),
+            Event::NdiSettingsChanged { .. } | Event::NdiStreamChanged { .. } => {
+                self.ndi_settings_changed();
+            }
             Event::LanguageModelChanged { .. } | Event::LanguageModelStatusChanged { .. } => {
                 self.language_model_event(&event);
             }

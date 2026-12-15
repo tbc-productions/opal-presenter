@@ -116,6 +116,7 @@ impl Mirror {
             | Event::McpAccessChanged {}
             | Event::ObsSettingsChanged {}
             | Event::NdiSettingsChanged { .. }
+            | Event::NdiStreamChanged { .. }
             | Event::ScreensIdentified { .. }
             | Event::TrackChanged { .. }
             | Event::MediaControlled { .. }

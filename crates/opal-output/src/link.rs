@@ -1085,7 +1085,22 @@ struct LinkState {
     feed_preview: Option<VideoSource>,
     /// How many times a feed to show while setting one up was asked for.
     feed_asked: u64,
+    /// The NDI settings, for the streams' names, sizes and rates.
+    ndi: api::NdiSettings,
+    /// Each NDI stream being sent, and the size and rate it was opened
+    /// with. Stopped before a stream opens again, so its name is free.
+    ndi_streams: HashMap<api::OutputId, NdiStreamOpen>,
 }
+
+/// An NDI stream as it was opened.
+struct NdiStreamOpen {
+    sender: Arc<Mutex<Option<opal_media::NdiSender>>>,
+    stream: api::NdiStream,
+    size: (u32, u32),
+}
+
+/// An NDI stream's size when it follows a screen that isn't there.
+const NDI_FALLBACK_SIZE: (u32, u32) = (1920, 1080);
 
 /// Drives output windows from the core and answers the core's output port.
 ///
@@ -1229,6 +1244,7 @@ impl OutputLink {
             state.sound_output = settings.sound_output;
             state.preview_sound_output = settings.preview_sound_output;
             opal_media::ndi::set_on(settings.ndi.on);
+            state.ndi = settings.ndi;
             state.regions = settings
                 .outputs
                 .iter()
@@ -1358,11 +1374,29 @@ impl OutputLink {
                 self.show_everywhere();
             }
             Event::OutputMonitorChanged { output, monitor } => {
-                if self.place(output, *monitor) {
+                let placed = self.place(output, *monitor);
+                let resized = !output.is_ndi() && self.resize_streams();
+                if placed || resized {
+                    self.show_everywhere();
+                }
+            }
+            // A stream being sent opens again with its new settings.
+            Event::NdiStreamChanged { output, stream } => {
+                let sending = {
+                    let mut state = self.lock();
+                    if *output == api::OutputId::ndi_stage() {
+                        state.ndi.stage = stream.clone();
+                    } else {
+                        state.ndi.audience = stream.clone();
+                    }
+                    state.ndi_streams.contains_key(output)
+                };
+                if sending && self.place_stream(output) {
                     self.show_everywhere();
                 }
             }
             Event::OutputRemoved { output } => {
+                self.stop_stream(output);
                 let mut state = self.lock();
                 state.regions.remove(output);
                 state.placed_regions.remove(output);
@@ -1450,6 +1484,9 @@ impl OutputLink {
     /// Makes sure `output` has a window on `monitor`, opening a new one if
     /// it has none or is elsewhere. Returns whether it opened one.
     fn place(&self, output: &api::OutputId, monitor: Option<usize>) -> bool {
+        if output.is_ndi() {
+            return self.place_stream(output);
+        }
         let mut state = self.lock();
         let region = state.regions.get(output).copied();
         if let Some((window, current)) = state.windows.get(output) {
@@ -1485,6 +1522,135 @@ impl OutputLink {
         self.system
             .set_audience(window, *output != api::OutputId::stage());
         true
+    }
+
+    /// Makes sure NDI stream `output` is being sent as its settings say,
+    /// opening it again when its name, size, rate or transparency changed.
+    /// Returns whether it opened.
+    fn place_stream(&self, output: &api::OutputId) -> bool {
+        let mut state = self.lock();
+        let stream = if *output == api::OutputId::ndi_stage() {
+            state.ndi.stage.clone()
+        } else {
+            state.ndi.audience.clone()
+        };
+        let size = stream.resolution.size().unwrap_or_else(|| {
+            // The screen its kind of output covers.
+            let follows = if *output == api::OutputId::ndi_stage() {
+                api::OutputId::stage()
+            } else {
+                api::OutputId::main()
+            };
+            state
+                .windows
+                .get(&follows)
+                .and_then(|(_, monitor)| *monitor)
+                .and_then(|index| {
+                    self.system
+                        .monitors()
+                        .into_iter()
+                        .find(|monitor| monitor.index == index)
+                })
+                .map_or(NDI_FALLBACK_SIZE, |monitor| monitor.size)
+        });
+        if let Some((window, _)) = state.windows.get(output) {
+            let alive = !matches!(
+                self.system.status(*window),
+                None | Some(OutputStatus::Closed | OutputStatus::Failed(_))
+            );
+            let same = state.ndi_streams.get(output).is_some_and(|open| {
+                open.size == size
+                    && open.stream.name == stream.name
+                    && open.stream.frame_rate == stream.frame_rate
+                    && open.stream.transparent == stream.transparent
+            });
+            if alive && same {
+                return false;
+            }
+            self.system.close(*window);
+        }
+        // The old stream stops first, so the new one can take its name.
+        if let Some(open) = state.ndi_streams.remove(output) {
+            open.sender
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+        }
+        let frame_rate = stream.frame_rate.fraction();
+        let sender = match opal_media::NdiSender::start(
+            &stream.name,
+            size,
+            frame_rate,
+            stream.transparent,
+        ) {
+            Ok(sender) => sender,
+            Err(error) => {
+                eprintln!("[opal-output] the NDI stream {output} won't start: {error}");
+                state.windows.remove(output);
+                return false;
+            }
+        };
+        let sender = Arc::new(Mutex::new(Some(sender)));
+        let sink = {
+            let sender = sender.clone();
+            crate::types::FrameSink::new(move |frame| {
+                if let Some(sender) = sender
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                {
+                    sender.send(&frame);
+                }
+            })
+        };
+        let window = self.system.open(OutputConfig {
+            title: (self.config.title)(output),
+            placement: Placement::Stream(crate::types::StreamConfig {
+                size,
+                frame_rate,
+                sink,
+            }),
+        });
+        state.windows.insert(output.clone(), (window, None));
+        state.ndi_streams.insert(
+            output.clone(),
+            NdiStreamOpen {
+                sender,
+                stream,
+                size,
+            },
+        );
+        self.system
+            .set_audience(window, *output != api::OutputId::ndi_stage());
+        true
+    }
+
+    /// Stops NDI stream `output`, if it is being sent.
+    fn stop_stream(&self, output: &api::OutputId) {
+        let mut state = self.lock();
+        if let Some(open) = state.ndi_streams.remove(output) {
+            open.sender
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+        }
+    }
+
+    /// Opens again the NDI streams that follow the size of a screen, after
+    /// an output moved to another one.
+    fn resize_streams(&self) -> bool {
+        let following: Vec<api::OutputId> = self
+            .lock()
+            .ndi_streams
+            .iter()
+            .filter(|(_, open)| open.stream.resolution == api::NdiResolution::Screen)
+            .map(|(output, _)| output.clone())
+            .collect();
+        let mut opened = false;
+        for output in following {
+            opened |= self.place_stream(&output);
+        }
+        opened
     }
 
     fn show_everywhere(&self) {
@@ -2236,7 +2402,23 @@ impl OutputPort for OutputLink {
         let runtime = opal_media::ndi::runtime_version();
         // GStreamer's NDI plugin can only load with the runtime.
         let ready = runtime.is_some() && opal_media::ndi::ready();
-        api::NdiStatus { runtime, ready }
+        let state = self.lock();
+        let mut sending: Vec<api::OutputId> = state
+            .ndi_streams
+            .keys()
+            .filter(|output| {
+                state.windows.get(*output).is_some_and(|(window, _)| {
+                    matches!(self.system.status(*window), Some(OutputStatus::Open { .. }))
+                })
+            })
+            .cloned()
+            .collect();
+        sending.sort();
+        api::NdiStatus {
+            runtime,
+            ready,
+            sending,
+        }
     }
 
     fn audience_frame(&self) -> BoxFuture<'_, Option<api::ScreenArea>> {

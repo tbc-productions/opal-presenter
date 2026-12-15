@@ -768,6 +768,109 @@ fn start_camera(pictures: Pictures, name: &str) -> Result<VideoSource, String> {
 /// `pictures`, and its sound through `playback`'s device when its volume
 /// isn't 0. A picture for the interface is told when the source can't be
 /// opened, stops with an error, or goes away.
+/// An NDI stream being sent: frames pushed in are sent as NDI video under
+/// a name other apps list.
+pub(crate) struct NdiSend {
+    pipeline: gst::Pipeline,
+    source: gst_app::AppSrc,
+    /// Time between frames, for each frame's timestamp.
+    period: gst::ClockTime,
+    /// Frames pushed so far.
+    count: std::sync::atomic::AtomicU64,
+    size: (u32, u32),
+}
+
+impl NdiSend {
+    /// Starts sending as `name`, `size` pixels at `frame_rate` (numerator
+    /// and denominator) frames a second. With `alpha` the frames keep
+    /// their transparency; otherwise they are sent opaque.
+    pub(crate) fn start(
+        name: &str,
+        size: (u32, u32),
+        frame_rate: (u32, u32),
+        alpha: bool,
+    ) -> Result<Self, String> {
+        if !crate::ndi::is_on() {
+            return Err("NDI is off".into());
+        }
+        if !has_ndi() {
+            return Err("NDI isn't available: install the NDI runtime".into());
+        }
+        let (width, height) = size;
+        let (numerator, denominator) = frame_rate;
+        let format = if alpha {
+            gst_video::VideoFormat::Rgba
+        } else {
+            gst_video::VideoFormat::Rgbx
+        };
+        let info = gst_video::VideoInfo::builder(format, width, height)
+            .fps(gst::Fraction::new(
+                i32::try_from(numerator).map_err(|error| error.to_string())?,
+                i32::try_from(denominator).map_err(|error| error.to_string())?,
+            ))
+            .build()
+            .map_err(|error| error.to_string())?;
+        let caps = info.to_caps().map_err(|error| error.to_string())?;
+        let source = gst_app::AppSrc::builder()
+            .caps(&caps)
+            .format(gst::Format::Time)
+            .is_live(true)
+            .build();
+        let sink = gst::ElementFactory::make("ndisink")
+            .property("ndi-name", name)
+            // Frames are already paced by whoever pushes them.
+            .property("sync", false)
+            .build()
+            .map_err(|error| error.to_string())?;
+        let pipeline = gst::Pipeline::new();
+        pipeline
+            .add_many([source.upcast_ref(), &sink])
+            .map_err(|error| error.to_string())?;
+        source.link(&sink).map_err(|error| error.to_string())?;
+        pipeline
+            .set_state(gst::State::Playing)
+            .map_err(|error| format!("the NDI stream won't start: {error}"))?;
+        let period = gst::ClockTime::SECOND
+            .mul_div_floor(u64::from(denominator), u64::from(numerator).max(1))
+            .unwrap_or(gst::ClockTime::from_mseconds(33));
+        Ok(Self {
+            pipeline,
+            source,
+            period,
+            count: std::sync::atomic::AtomicU64::new(0),
+            size,
+        })
+    }
+
+    /// Sends one frame: tightly packed RGBA rows of the stream's size.
+    /// Frames of another size are skipped.
+    pub(crate) fn send(&self, frame: &RgbaImage) {
+        if (frame.width, frame.height) != self.size {
+            return;
+        }
+        // A frame the sender can't keep up with is dropped, never queued:
+        // the stream stays live.
+        let frame_bytes = frame.pixels.len() as u64;
+        if self.source.current_level_bytes() >= frame_bytes * 2 {
+            return;
+        }
+        let count = self.count.fetch_add(1, Ordering::Relaxed);
+        let mut buffer = gst::Buffer::from_slice(frame.pixels.clone());
+        if let Some(buffer) = buffer.get_mut() {
+            buffer.set_pts(self.period * count);
+            buffer.set_duration(self.period);
+        }
+        let _ = self.source.push_buffer(buffer);
+    }
+}
+
+impl Drop for NdiSend {
+    fn drop(&mut self) {
+        let _ = self.source.end_of_stream();
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
 pub(crate) fn play_ndi_to(
     pictures: Pictures,
     name: &str,
@@ -1014,6 +1117,7 @@ mod tests {
         let refused = Arc::new(LatestPicture::new());
         assert!(VideoSource::preview_ndi(&refused, "STUDIO-PC (Camera 1)").is_err());
         assert!(refused.failed());
+        assert!(crate::NdiSender::start("Opal off", (64, 36), (30, 1), false).is_err());
 
         crate::ndi::set_on(true);
         if !has_ndi() {
@@ -1045,6 +1149,42 @@ mod tests {
             .is_some_and(|(_, p)| p.is_some())));
         player.stop();
         sender.set_state(gst::State::Null).unwrap();
+
+        // Opal's own stream is found and shows what it is sent.
+        let name = format!("Opal stream {}", std::process::id());
+        let stream = crate::NdiSender::start(&name, (64, 36), (30, 1), false).expect("it starts");
+        let frame = RgbaImage {
+            width: 64,
+            height: 36,
+            pixels: [255, 0, 0, 255].repeat(64 * 36),
+        };
+        let sending = Arc::new(AtomicBool::new(true));
+        let pusher = {
+            let sending = sending.clone();
+            std::thread::spawn(move || {
+                while sending.load(Ordering::Relaxed) {
+                    stream.send(&frame);
+                    std::thread::sleep(std::time::Duration::from_millis(33));
+                }
+            })
+        };
+        let ending = format!("({name})");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let mut found = None;
+        while found.is_none() && std::time::Instant::now() < until {
+            found = ndi_sources()
+                .into_iter()
+                .find(|source| source.ends_with(&ending));
+        }
+        let found = found.expect("Opal's stream is found on the network");
+        let latest = Arc::new(LatestPicture::new());
+        let player = VideoSource::preview_ndi(&latest, &found).expect("it opens");
+        assert!(eventually(|| latest
+            .since(0)
+            .is_some_and(|(_, p)| p.is_some())));
+        player.stop();
+        sending.store(false, Ordering::Relaxed);
+        pusher.join().unwrap();
         crate::ndi::set_on(false);
     }
 

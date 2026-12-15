@@ -63,6 +63,47 @@ pub enum Placement {
         /// choose.
         position: Option<(f64, f64)>,
     },
+    /// No window: frames drawn at a steady rate and handed to a sink, such
+    /// as an NDI stream. It opens without the event loop and works with no
+    /// screen at all.
+    Stream(StreamConfig),
+}
+
+/// How a windowless output draws: its size, how often, and where each
+/// frame goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StreamConfig {
+    /// Width and height in pixels.
+    pub size: (u32, u32),
+    /// Frames each second, as a numerator and denominator (30000/1001 for
+    /// 29.97).
+    pub frame_rate: (u32, u32),
+    /// Takes each frame drawn.
+    pub sink: FrameSink,
+}
+
+/// Where a windowless output's frames go. Called on the output's render
+/// thread, so it must not wait long: a slow sink holds up the next frame.
+#[derive(Clone)]
+pub struct FrameSink(pub std::sync::Arc<dyn Fn(opal_render::RgbaImage) + Send + Sync>);
+
+impl FrameSink {
+    /// A sink that calls `send` with each frame.
+    pub fn new(send: impl Fn(opal_render::RgbaImage) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(send))
+    }
+}
+
+impl std::fmt::Debug for FrameSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FrameSink")
+    }
+}
+
+impl PartialEq for FrameSink {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// How to open an output.
