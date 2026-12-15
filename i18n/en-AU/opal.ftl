@@ -661,6 +661,7 @@ settings-ndi-runtime-version = NDI { $version }
 settings-ndi-no-runtime = NDI runtime not installed
 settings-ndi-no-runtime-detail = Install it, then turn on NDI.
 settings-ndi-download = Download NDI runtime
+settings-ndi-check = Check again
 settings-ndi-audience-stream = Audience stream
 settings-ndi-stage-stream = Stage display stream
 settings-ndi-send-audience = Send the audience screen
@@ -675,6 +676,7 @@ settings-ndi-sound = Sound
 settings-ndi-sound-detail = Live videos and audio.
 settings-ndi-unavailable = Can’t use NDI
 settings-ndi-unavailable-detail = { $system ->
+        [no-video] This copy of Opal can’t play video.
         [linux] Install GStreamer’s NDI plugin, then restart Opal.
        *[other] Reinstall Opal.
     }

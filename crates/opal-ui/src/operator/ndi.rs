@@ -149,7 +149,12 @@ fn computer_name() -> String {
 
 /// Which system's way of getting GStreamer's NDI plugin to name: Linux
 /// installs it apart from Opal.
-const SYSTEM: &str = if cfg!(target_os = "linux") {
+/// Why NDI can't be used once the runtime is there: this copy can't play
+/// video at all, or (on Linux) GStreamer's NDI plugin is missing, or
+/// otherwise Opal's own copy of it is.
+const SYSTEM: &str = if !opal_media::plays_media() {
+    "no-video"
+} else if cfg!(target_os = "linux") {
     "linux"
 } else {
     "other"
@@ -166,6 +171,7 @@ impl Operator {
         model.set_ndi_on_text(t("settings-ndi-on"));
         model.set_ndi_on_detail(t("settings-ndi-on-detail"));
         model.set_ndi_runtime_label(t("settings-ndi-runtime"));
+        model.set_ndi_check_text(t("settings-ndi-check"));
         model.set_ndi_download_text(t("settings-ndi-download"));
         let list = |items: Vec<SharedString>| ModelRc::new(VecModel::from(items));
         model.set_ndi_stream_headings(list(vec![
@@ -235,6 +241,20 @@ impl Operator {
                         }
                         .into(),
                     );
+                }
+            });
+        });
+        self.connect_ndi_runtime();
+    }
+
+    /// The runtime's buttons: Check again and Download NDI runtime.
+    fn connect_ndi_runtime(&self) {
+        let model = self.window.global::<SettingsModel<'_>>();
+        let weak = self.this.clone();
+        model.on_check_ndi_runtime(move || {
+            opal_crash::guard(|| {
+                if let Some(operator) = weak.upgrade() {
+                    operator.ask_ndi_status();
                 }
             });
         });
