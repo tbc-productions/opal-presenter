@@ -669,6 +669,10 @@ settings-ndi-name = Name
 settings-ndi-resolution = Resolution
 settings-ndi-same-as-screen = Same as its screen
 settings-ndi-frame-rate = Frame rate
+settings-ndi-transparent = Transparent background
+settings-ndi-transparent-detail = For keying over cameras.
+settings-ndi-sound = Sound
+settings-ndi-sound-detail = Live videos and audio.
 settings-ndi-unavailable = Can’t use NDI
 settings-ndi-unavailable-detail = { $system ->
         [linux] Install GStreamer’s NDI plugin, then restart Opal.

@@ -80,6 +80,9 @@ pub struct StreamConfig {
     pub frame_rate: (u32, u32),
     /// Takes each frame drawn.
     pub sink: FrameSink,
+    /// Frames keep the picture's transparency, in straight alpha, instead
+    /// of being drawn over black.
+    pub alpha: bool,
 }
 
 /// Where a windowless output's frames go. Called on the output's render

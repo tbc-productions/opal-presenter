@@ -3,8 +3,8 @@
 //! the sink's thread (or, for the interface, small RGBA pictures into a
 //! [`LatestPicture`]), and sound to the chosen output.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -47,6 +47,97 @@ pub fn play_looping(frames: Arc<VideoFrames>, uri: &str) -> Result<VideoSource, 
             ..Playback::default()
         },
     )
+}
+
+/// The sound NDI streams take: 48 kHz stereo, as 32-bit floats.
+const STREAM_SOUND_RATE: i32 = 48_000;
+const STREAM_SOUND_CHANNELS: i32 = 2;
+
+/// The NDI streams sending sound, each by its id with where its sound goes
+/// in. Live media hands its sound to all of them.
+static STREAM_SOUND: Mutex<Vec<(u64, gst_app::AppSrc)>> = Mutex::new(Vec::new());
+static NEXT_STREAM_SOUND: AtomicU64 = AtomicU64::new(1);
+
+/// How much sound a stream holds before more is dropped: half a second.
+const STREAM_SOUND_HELD: u64 = 48_000 * 2 * 4 / 2;
+
+fn stream_sound_caps() -> gst::Caps {
+    gst::Caps::builder("audio/x-raw")
+        .field("format", "F32LE")
+        .field("layout", "interleaved")
+        .field("rate", STREAM_SOUND_RATE)
+        .field("channels", STREAM_SOUND_CHANNELS)
+        .build()
+}
+
+/// Hands `buffer` to every NDI stream sending sound. Each copy is stamped
+/// when its stream takes it, so it lines up with that stream's pictures.
+fn share_sound(buffer: &gst::BufferRef) {
+    let streams = STREAM_SOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    for (_, source) in streams.iter() {
+        if source.current_level_bytes() >= STREAM_SOUND_HELD {
+            continue;
+        }
+        let mut copy = buffer.copy();
+        if let Some(copy) = copy.get_mut() {
+            copy.set_pts(gst::ClockTime::NONE);
+            copy.set_dts(gst::ClockTime::NONE);
+        }
+        let _ = source.push_buffer(copy);
+    }
+}
+
+/// A sound output that plays through `output` and also hands the sound to
+/// the NDI streams sending sound, as they want it.
+fn shared_sound_output(output: gst::Element) -> Result<gst::Element, String> {
+    let make = |factory: &str| {
+        gst::ElementFactory::make(factory)
+            .build()
+            .map_err(|error| error.to_string())
+    };
+    let bin = gst::Bin::new();
+    let tee = make("tee")?;
+    let to_speakers = make("queue")?;
+    let to_streams = make("queue")?;
+    let convert = make("audioconvert")?;
+    let resample = make("audioresample")?;
+    let appsink = gst_app::AppSink::builder()
+        .caps(&stream_sound_caps())
+        // In step with the speakers, so the streams hear it when the room
+        // does.
+        .sync(true)
+        .build();
+    appsink.set_callbacks(
+        gst_app::AppSinkCallbacks::builder()
+            .new_sample(|sink| {
+                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                if let Some(buffer) = sample.buffer() {
+                    share_sound(buffer);
+                }
+                Ok(gst::FlowSuccess::Ok)
+            })
+            .build(),
+    );
+    let appsink = appsink.upcast::<gst::Element>();
+    bin.add_many([
+        &tee,
+        &to_speakers,
+        &output,
+        &to_streams,
+        &convert,
+        &resample,
+        &appsink,
+    ])
+    .map_err(|error| error.to_string())?;
+    gst::Element::link_many([&tee, &to_speakers, &output]).map_err(|error| error.to_string())?;
+    gst::Element::link_many([&tee, &to_streams, &convert, &resample, &appsink])
+        .map_err(|error| error.to_string())?;
+    let pad = tee
+        .static_pad("sink")
+        .ok_or_else(|| "the tee has no input".to_owned())?;
+    let ghost = gst::GhostPad::with_target(&pad).map_err(|error| error.to_string())?;
+    bin.add_pad(&ghost).map_err(|error| error.to_string())?;
+    Ok(bin.upcast())
 }
 
 /// An appsink that uploads each NV12 frame to `frames`.
@@ -334,6 +425,15 @@ pub(crate) fn play_to(
         if let Ok(fakesink) = gst::ElementFactory::make("fakesink").build() {
             playbin.set_property("audio-sink", &fakesink);
         }
+    } else if playback.to_streams && crate::ndi::is_on() {
+        // Live sound goes to the NDI streams too.
+        let output = match playback.device.as_deref().and_then(sound_sink) {
+            Some(sink) => sink,
+            None => gst::ElementFactory::make("autoaudiosink")
+                .build()
+                .map_err(|error| error.to_string())?,
+        };
+        playbin.set_property("audio-sink", shared_sound_output(output)?);
     } else if let Some(sink) = playback.device.as_deref().and_then(sound_sink) {
         playbin.set_property("audio-sink", &sink);
     }
@@ -773,22 +873,24 @@ fn start_camera(pictures: Pictures, name: &str) -> Result<VideoSource, String> {
 pub(crate) struct NdiSend {
     pipeline: gst::Pipeline,
     source: gst_app::AppSrc,
-    /// Time between frames, for each frame's timestamp.
+    /// Each frame's length.
     period: gst::ClockTime,
-    /// Frames pushed so far.
-    count: std::sync::atomic::AtomicU64,
     size: (u32, u32),
+    /// Its place in [`STREAM_SOUND`], while it sends sound.
+    sound: Option<u64>,
 }
 
 impl NdiSend {
     /// Starts sending as `name`, `size` pixels at `frame_rate` (numerator
     /// and denominator) frames a second. With `alpha` the frames keep
-    /// their transparency; otherwise they are sent opaque.
+    /// their transparency; otherwise they are sent opaque. With `sound`
+    /// the live media's sound goes with them.
     pub(crate) fn start(
         name: &str,
         size: (u32, u32),
         frame_rate: (u32, u32),
         alpha: bool,
+        sound: bool,
     ) -> Result<Self, String> {
         if !crate::ndi::is_on() {
             return Err("NDI is off".into());
@@ -811,10 +913,13 @@ impl NdiSend {
             .build()
             .map_err(|error| error.to_string())?;
         let caps = info.to_caps().map_err(|error| error.to_string())?;
+        // Pictures and sound are stamped as they arrive, on the same
+        // clock, so they stay together.
         let source = gst_app::AppSrc::builder()
             .caps(&caps)
             .format(gst::Format::Time)
             .is_live(true)
+            .do_timestamp(true)
             .build();
         let sink = gst::ElementFactory::make("ndisink")
             .property("ndi-name", name)
@@ -826,19 +931,51 @@ impl NdiSend {
         pipeline
             .add_many([source.upcast_ref(), &sink])
             .map_err(|error| error.to_string())?;
-        source.link(&sink).map_err(|error| error.to_string())?;
+        let sound_source = if sound {
+            let sound_source = gst_app::AppSrc::builder()
+                .caps(&stream_sound_caps())
+                .format(gst::Format::Time)
+                .is_live(true)
+                .do_timestamp(true)
+                .build();
+            let combiner = gst::ElementFactory::make("ndisinkcombiner")
+                .build()
+                .map_err(|error| error.to_string())?;
+            pipeline
+                .add_many([sound_source.upcast_ref(), &combiner])
+                .map_err(|error| error.to_string())?;
+            source
+                .link_pads(None, &combiner, Some("video"))
+                .map_err(|error| error.to_string())?;
+            sound_source
+                .link_pads(None, &combiner, Some("audio"))
+                .map_err(|error| error.to_string())?;
+            combiner.link(&sink).map_err(|error| error.to_string())?;
+            Some(sound_source)
+        } else {
+            source.link(&sink).map_err(|error| error.to_string())?;
+            None
+        };
         pipeline
             .set_state(gst::State::Playing)
             .map_err(|error| format!("the NDI stream won't start: {error}"))?;
         let period = gst::ClockTime::SECOND
             .mul_div_floor(u64::from(denominator), u64::from(numerator).max(1))
             .unwrap_or(gst::ClockTime::from_mseconds(33));
+        let sound = sound_source.map(|sound_source| {
+            let id = NEXT_STREAM_SOUND.fetch_add(1, Ordering::Relaxed);
+            STREAM_SOUND
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((id, sound_source));
+            id
+        });
         Ok(Self {
             pipeline,
             source,
             period,
-            count: std::sync::atomic::AtomicU64::new(0),
             size,
+            sound,
         })
     }
 
@@ -854,10 +991,8 @@ impl NdiSend {
         if self.source.current_level_bytes() >= frame_bytes * 2 {
             return;
         }
-        let count = self.count.fetch_add(1, Ordering::Relaxed);
         let mut buffer = gst::Buffer::from_slice(frame.pixels.clone());
         if let Some(buffer) = buffer.get_mut() {
-            buffer.set_pts(self.period * count);
             buffer.set_duration(self.period);
         }
         let _ = self.source.push_buffer(buffer);
@@ -866,6 +1001,12 @@ impl NdiSend {
 
 impl Drop for NdiSend {
     fn drop(&mut self) {
+        if let Some(id) = self.sound {
+            STREAM_SOUND
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|(each, _)| *each != id);
+        }
         let _ = self.source.end_of_stream();
         let _ = self.pipeline.set_state(gst::State::Null);
     }
@@ -989,6 +1130,11 @@ fn ndi_sound(
         None => make("autoaudiosink")?,
     };
     output.set_property("sync", false);
+    let output = if playback.to_streams {
+        shared_sound_output(output)?
+    } else {
+        output
+    };
     let bin = bin.upcast::<gst::Element>();
     pipeline
         .add_many([&bin, &output])
@@ -1096,6 +1242,36 @@ mod tests {
         pipeline.set_state(gst::State::Null).unwrap();
     }
 
+    #[test]
+    fn live_sound_reaches_the_streams_sending_sound() {
+        gst::init().unwrap();
+        let taker = gst_app::AppSrc::builder()
+            .caps(&stream_sound_caps())
+            .format(gst::Format::Time)
+            .build();
+        STREAM_SOUND.lock().unwrap().push((u64::MAX, taker.clone()));
+        let speakers = gst::ElementFactory::make("fakesink")
+            .property("sync", true)
+            .build()
+            .unwrap();
+        let output = shared_sound_output(speakers).unwrap();
+        let source = gst::ElementFactory::make("audiotestsrc")
+            .property("num-buffers", 20)
+            .build()
+            .unwrap();
+        let pipeline = gst::Pipeline::new();
+        pipeline.add_many([&source, &output]).unwrap();
+        source.link(&output).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let heard = eventually(|| taker.current_level_bytes() > 0);
+        pipeline.set_state(gst::State::Null).unwrap();
+        STREAM_SOUND
+            .lock()
+            .unwrap()
+            .retain(|(id, _)| *id != u64::MAX);
+        assert!(heard, "the stream got the sound");
+    }
+
     /// Waits up to five seconds for `check`.
     fn eventually(check: impl Fn() -> bool) -> bool {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -1117,7 +1293,7 @@ mod tests {
         let refused = Arc::new(LatestPicture::new());
         assert!(VideoSource::preview_ndi(&refused, "STUDIO-PC (Camera 1)").is_err());
         assert!(refused.failed());
-        assert!(crate::NdiSender::start("Opal off", (64, 36), (30, 1), false).is_err());
+        assert!(crate::NdiSender::start("Opal off", (64, 36), (30, 1), false, false).is_err());
 
         crate::ndi::set_on(true);
         if !has_ndi() {
@@ -1152,7 +1328,8 @@ mod tests {
 
         // Opal's own stream is found and shows what it is sent.
         let name = format!("Opal stream {}", std::process::id());
-        let stream = crate::NdiSender::start(&name, (64, 36), (30, 1), false).expect("it starts");
+        let stream =
+            crate::NdiSender::start(&name, (64, 36), (30, 1), false, true).expect("it starts");
         let frame = RgbaImage {
             width: 64,
             height: 36,

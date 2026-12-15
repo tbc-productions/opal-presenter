@@ -3185,6 +3185,20 @@ impl State {
             }
             name => name.map(|name| name.trim().to_owned()),
         };
+        // A transparent stream shows what a fill output does: no
+        // backgrounds, so only the words and shapes are left to key.
+        let current = if output == OutputId::ndi_stage() {
+            &self.settings.ndi.stage
+        } else {
+            &self.settings.ndi.audience
+        };
+        if let Some(transparent) = transparent.filter(|t| *t != current.transparent) {
+            let keying = transparent.then_some(opal_api::Keying::Fill);
+            self.change_output(&output, events, |settings, look| {
+                settings.keying = keying;
+                look.keying = keying;
+            })?;
+        }
         let mut settings = self.settings.clone();
         let stream = if output == OutputId::ndi_stage() {
             &mut settings.ndi.stage
