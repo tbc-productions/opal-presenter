@@ -145,8 +145,12 @@ pub fn for_command(id: &str) -> &'static str {
         "library.delete_item" | "library.delete_folder" | "library.delete_filter" => "delete",
         "library.duplicate_item" | "library.find_duplicates" => "copy",
         "library.add_presentation" => "presentations",
-        "library.add_web_page" => "web",
-        "library.add_live_feed" | "library.add_asset" | "library.add_media" => "media",
+        "library.add_web_page" | "ndi.open_website" => "web",
+        "library.add_live_feed"
+        | "library.add_asset"
+        | "library.add_media"
+        | "settings.set_ndi"
+        | "ndi.status" => "media",
         "library.resolve_conflict" | "library.list_conflicts" => "alert",
         "library.search" | "library.match_songs" | "commands.list" | "library.tags" => "search",
         "bible.download" | "bible.catalogue" => "download",

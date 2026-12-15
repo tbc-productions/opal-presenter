@@ -850,6 +850,7 @@ impl Operator {
             operator.refresh_libraries();
             model.set_obs_password(SharedString::new());
             model.set_obs_on(!settings.obs.off);
+            operator.show_ndi(&settings.ndi);
             operator
                 .window
                 .global::<crate::AccessModel<'_>>()

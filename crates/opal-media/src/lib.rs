@@ -14,6 +14,7 @@ use opal_render::{LatestPicture, TestPattern, VideoFrames};
 
 #[cfg(feature = "gstreamer")]
 pub mod gst;
+pub mod ndi;
 
 /// How far a playing file has got.
 #[derive(Debug, Clone, Copy, PartialEq)]

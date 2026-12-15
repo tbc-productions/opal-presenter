@@ -1,7 +1,7 @@
 //! Settings › Integrations: every integration in a table, sorted by name,
-//! each with a page of its own under Integrations in the page list. OBS and
-//! Remote access come with Opal: they can be turned off and configured,
-//! not removed, and show Opal's version.
+//! each with a page of its own under Integrations in the page list. NDI,
+//! OBS and Remote access come with Opal: they can be turned off and
+//! configured, not removed, and show Opal's version.
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -14,6 +14,8 @@ use crate::{AccessModel, IntegrationEntry, SettingsModel, TableColumn, TableRow}
 pub(super) const OBS_PAGE: i32 = 10;
 /// Remote access's page.
 pub(super) const REMOTE_PAGE: i32 = 11;
+/// NDI's page.
+pub(super) const NDI_PAGE: i32 = 12;
 
 /// One integration, before it is sorted and shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,7 +204,7 @@ impl Operator {
     }
 
     /// Turns an integration on or off at once, as its switch shows.
-    fn set_integration_on(&self, page: i32, on: bool) {
+    pub(super) fn set_integration_on(&self, page: i32, on: bool) {
         match page {
             OBS_PAGE => {
                 self.window.global::<SettingsModel<'_>>().set_obs_on(on);
@@ -211,6 +213,17 @@ impl Operator {
             REMOTE_PAGE => {
                 self.window.global::<AccessModel<'_>>().set_enabled(on);
                 self.dispatch(opal_api::SetRemoteControl { enabled: on }.into());
+            }
+            NDI_PAGE => {
+                let model = self.window.global::<SettingsModel<'_>>();
+                // NDI can't be turned on without the runtime: its page says
+                // what to install.
+                if on && !model.get_ndi_ready() {
+                    model.set_page(NDI_PAGE);
+                    return;
+                }
+                model.set_ndi_on(on);
+                self.dispatch(opal_api::SetNdi { on }.into());
             }
             _ => return,
         }
@@ -237,8 +250,17 @@ impl Operator {
                     page: INTEGRATION_PAGES[1],
                     name: text.text("settings-remote"),
                     description: text.text("settings-remote-hint"),
-                    version,
+                    version: version.clone(),
                     on: self.window.global::<AccessModel<'_>>().get_enabled(),
+                    built_in: true,
+                    plugin: String::new(),
+                },
+                Integration {
+                    page: INTEGRATION_PAGES[2],
+                    name: text.text("settings-page-ndi"),
+                    description: text.text("settings-ndi-on-detail"),
+                    version,
+                    on: model.get_ndi_on(),
                     built_in: true,
                     plugin: String::new(),
                 },

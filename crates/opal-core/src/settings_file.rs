@@ -45,6 +45,13 @@ pub(crate) fn exported(settings: &Settings) -> Value {
     if let Some(Value::Object(obs)) = fields.get_mut("obs") {
         obs.remove("password_set");
     }
+    // Whether NDI is on stays here.
+    if let Some(Value::Object(ndi)) = fields.get_mut("ndi") {
+        ndi.remove("on");
+        if ndi.is_empty() {
+            fields.remove("ndi");
+        }
+    }
     // A model file is on this computer only.
     if let Some(Value::Object(model)) = fields.get_mut("language_model") {
         model.remove("custom_file");
@@ -124,6 +131,8 @@ pub(crate) fn merged(current: &Settings, imported: Settings) -> Settings {
             password_set: current.obs.password_set,
             ..imported.obs
         },
+        // Whether NDI is on stays as it is here.
+        ndi: opal_api::NdiSettings { on: current.ndi.on },
         language_model: opal_api::LanguageModelSettings {
             custom_file: current.language_model.custom_file.clone(),
             ..imported.language_model
@@ -258,6 +267,7 @@ pub(crate) fn events(current: &Settings, next: &Settings) -> Vec<Event> {
                 on: !next.usage_off,
             }),
             "obs" => events.push(Event::ObsSettingsChanged {}),
+            "ndi" => events.push(Event::NdiSettingsChanged {}),
             "live" => events.push(Event::LiveBehaviourChanged {
                 behaviour: next.live,
             }),
@@ -381,6 +391,19 @@ mod tests {
         assert_eq!(next.language_model.custom_file, None);
         assert_eq!(next.ccli_licence.as_deref(), Some("123456"));
         assert!(next.panels_unlocked);
+    }
+
+    #[test]
+    fn whether_ndi_is_on_stays_here() {
+        let mut there = Settings::default();
+        there.ndi.on = true;
+        assert!(exported(&there)["settings"].get("ndi").is_none());
+        let here = Settings::default();
+        assert!(!merged(&here, there.clone()).ndi.on);
+        let mut on_here = Settings::default();
+        on_here.ndi.on = true;
+        assert!(merged(&on_here, Settings::default()).ndi.on);
+        assert!(events(&here, &there).contains(&Event::NdiSettingsChanged {}));
     }
 
     #[test]

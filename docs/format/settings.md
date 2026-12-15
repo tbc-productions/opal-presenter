@@ -248,7 +248,8 @@ model file on this computer). When this computer last looked at each shared
 library is kept in `shared-libraries.json` in the app's data folder, by
 library id. `obs.password_set` is left out too: the OBS password, like MCP
 tokens, is stored apart from the settings, so no secret is written to the
-file.
+file. So is `ndi.on`: whether NDI is on stays with each computer, as each
+plugin's `off` does.
 
 **Importing replaces.** Everything else in the file replaces this
 computer's settings, and a field the file leaves out goes back to its

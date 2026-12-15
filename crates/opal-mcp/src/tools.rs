@@ -109,11 +109,12 @@ pub const GROUPS: [Group; 13] = [
     },
     Group {
         name: "output",
-        areas: &["output", "obs"],
+        areas: &["output", "obs", "ndi"],
         about: "Outputs and screens: list them, choose the audience screen and \
                 each screen's use, stage, keying and safe area, take a screenshot \
                 of what an output shows (output.screenshot returns a PNG image), \
-                and switch OBS scenes.",
+                switch OBS scenes, and see whether the NDI runtime is installed \
+                (ndi.status).",
     },
     Group {
         name: "service",

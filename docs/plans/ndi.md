@@ -1,6 +1,6 @@
 # NDI in and out
 
-Status: proposed, 2026-12-15. Nothing is built yet.
+Status: agreed 2026-12-15. Phase 1 is built on branch `ndi-phase-1`.
 
 NDI® is a built-in integration, like OBS and Remote access. It is off by default and appears in **Settings › Integrations** with its own page. When it is on, Opal can:
 
@@ -11,7 +11,7 @@ It isn't an added plugin. Plugin code is sandboxed WebAssembly: it has no native
 
 ## Runtime and licence
 
-- Opal never bundles the NDI runtime; people install it themselves, as `docs/architecture.md` already says. It is loaded at run time only when NDI is turned on. Without the runtime, nothing NDI-related loads.
+- Opal never bundles the NDI runtime; people install it themselves, as `docs/architecture.md` already says. Opal loads it at run time: to read its version when `ndi.status` is asked, and through GStreamer's plugin to send and receive. Without the runtime, nothing NDI-related loads.
 - We use GStreamer's `ndi` plugin from gst-plugins-rs (MPL-2.0), not a crate of our own. It provides `ndisrc`, `ndisrcdemux`, `ndisinkcombiner`, `ndisink` and a device provider for discovery. It loads libndi itself through `NDI_RUNTIME_DIR_V6`, then `NDI_RUNTIME_DIR_V5`, then the system path. The plugin is in the official GStreamer installers we bundle (macOS and Windows) and in Homebrew's GStreamer. Debian has no package for it, so on Linux NDI depends on the person having it.
 - NDI is behind the existing `video` feature. Builds without GStreamer don't offer NDI at all, and CI is unchanged.
 - **Status** (`ndi.status`): whether Opal found the runtime and its version, or what's missing (the runtime, or GStreamer's NDI plugin). The page links to the runtime downloads (`ndi.link/NDIRedistV6`, `ndi.link/NDIRedistV6Apple`) and, on Linux, to the SDK.
@@ -20,7 +20,6 @@ It isn't an added plugin. Plugin code is sandboxed WebAssembly: it has no native
   - The About box adds "NDI® is a registered trademark of Vizrt NDI AB."
   - A link to ndi.video goes on the NDI page and in the user guide.
   - "NDI" is never part of Opal's own name.
-- **GPL**: this is the pattern OBS uses (user-installed runtime, loaded at run time, Opal never links against it). Before 1.0, confirm with licensing@ndi.video.
 
 ## NDI in: a live feed source
 
@@ -50,12 +49,13 @@ It isn't an added plugin. Plugin code is sandboxed WebAssembly: it has no native
 
 | Id | Kind | Does |
 |---|---|---|
-| `settings.set_ndi` | command, control | Turns NDI on or off. |
-| `ndi.status` | query, read | Whether the runtime and plugin were found, their version, and each stream's state. |
+| `settings.set_ndi` | command, edit | Turns NDI on or off. |
+| `ndi.status` | query, read | Whether the runtime was found, its version, and whether NDI can be used (GStreamer's NDI plugin loaded). Phase 3 adds each stream's state. |
+| `ndi.open_website` | command, control | Opens ndi.video, or the runtime's download for this computer. |
 | `output.set_ndi` | command, control | A stream's settings above (`output`: `ndi-audience` or `ndi-stage`); `on: false` stops sending. |
 | `output.list` | query (changed) | Gains `ndi_sources`. |
 | `library.add_live_feed` | command (changed) | Takes `ndi` beside `camera` and `url`. |
-| `ndi_status_changed` | event | The runtime was found or lost, or a stream started or stopped. |
+| `ndi_settings_changed` | event | NDI was turned on or off (phase 3: a stream's settings changed). |
 
 ## Phases
 
@@ -65,6 +65,11 @@ It isn't an added plugin. Plugin code is sandboxed WebAssembly: it has no native
 4. **Sound and transparency**: the live player's audio on the stream, alpha, and checking the frame budget with both streams at 4K60.
 
 Each phase is one branch and one pull request. Mockups for phases 1–3 start on their own canvas, and go to `opal-design` once agreed.
+
+## Open in phase 2
+
+- GStreamer remembers a plugin that failed to load (its registry cache), so if the NDI runtime is installed after Opal first ran, the NDI plugin may stay unloaded. Rescan or rebuild the registry when `ndi.status` finds the runtime but not the plugin.
+- A runtime found outside NDI's default places (such as the SDK's folder on macOS) must be passed to the plugin through `NDI_RUNTIME_DIR_V6` before GStreamer starts.
 
 ## Decided (2026-12-15)
 

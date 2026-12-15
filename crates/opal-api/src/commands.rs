@@ -20,13 +20,13 @@ use crate::{
     EntrySlides, FieldFilter, FolderList, FolderTab, ItemDetails, ItemFromFile, ItemPreview,
     ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
     LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
-    MediaAction, ObsMoment, ObsState, OrderPreview, OutputId, OutputList, OutputRegion,
-    PackContents, PackItemChoice, PackStyleChoice, PanelId, PassageStatus, PassageText,
-    PresentationApps, PreviewState, PrintOptions, ReferenceSeparators, Scope, Screenshot,
-    SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges,
-    SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole, SpellingLanguages,
-    TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets,
-    VerseLayout, VersionComparison,
+    MediaAction, NdiPage, NdiStatus, ObsMoment, ObsState, OrderPreview, OutputId, OutputList,
+    OutputRegion, PackContents, PackItemChoice, PackStyleChoice, PanelId, PassageStatus,
+    PassageText, PresentationApps, PreviewState, PrintOptions, ReferenceSeparators, Scope,
+    Screenshot, SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport,
+    SharedChanges, SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole,
+    SpellingLanguages, TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour,
+    UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -2916,6 +2916,35 @@ define_api! {
             },
         }
 
+        /// Turns NDI on or off on this computer. On, Opal can show NDI
+        /// sources as live feeds and send NDI streams; it needs the NDI
+        /// runtime (`ndi.status`). It starts off.
+        SetNdi {
+            id: "settings.set_ndi",
+            fluent: "command-settings-set-ndi",
+            scope: Edit,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// Whether Opal works with NDI.
+                on: bool,
+            },
+        }
+
+        /// Opens a web page about NDI in the browser: NDI's own site, or
+        /// where to download the NDI runtime for this computer.
+        OpenNdiWebsite {
+            id: "ndi.open_website",
+            fluent: "command-ndi-open-website",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// Which page.
+                page: NdiPage,
+            },
+        }
+
         /// Chooses a text source in OBS to show the live slide's words, such
         /// as a lower third on the stream. Null or empty stops.
         SetObsTextSource {
@@ -4946,6 +4975,17 @@ define_api! {
             scope: Read,
             shortcuts: [],
             output: ObsState,
+            args: {},
+        }
+
+        /// Says whether the NDI runtime is installed, and its version, and
+        /// whether this copy of Opal can send and receive NDI.
+        GetNdiStatus {
+            id: "ndi.status",
+            fluent: "command-ndi-status",
+            scope: Read,
+            shortcuts: [],
+            output: NdiStatus,
             args: {},
         }
 

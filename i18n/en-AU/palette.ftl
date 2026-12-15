@@ -129,6 +129,7 @@ palette-arg-address = Address (host:port)
 palette-arg-password = Password
 palette-arg-source = Text source
 palette-arg-moment = When
+palette-arg-page = Page
 palette-arg-scene = Scene
 palette-arg-first-day = From (YYYY-MM-DD)
 palette-arg-last-day = To (YYYY-MM-DD)

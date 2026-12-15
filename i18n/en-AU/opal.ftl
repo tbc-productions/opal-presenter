@@ -412,6 +412,7 @@ settings-page-media = Media
 settings-page-integrations = Integrations
 settings-page-obs = OBS
 settings-page-remote = Remote access
+settings-page-ndi = NDI
 settings-page-advanced = Libraries
 settings-reset = Reset to defaults
 settings-reset-all-heading = Reset all settings?
@@ -650,6 +651,21 @@ settings-obs-scene-media = Media
 settings-obs-scene-presentation = Presentation
 settings-obs-scene-blank = Blank screen
 settings-obs-source-help = The OBS text source that shows the live slide’s words, such as a lower third.
+settings-ndi = NDI®
+settings-ndi-help = NDI sends video and sound over your network. Opal can show NDI sources as live feeds, and send the audience screen and stage display.
+settings-ndi-website = ndi.video
+settings-ndi-on = Use NDI
+settings-ndi-on-detail = Show NDI sources and send streams.
+settings-ndi-runtime = Runtime
+settings-ndi-runtime-version = NDI { $version }
+settings-ndi-no-runtime = NDI runtime not installed
+settings-ndi-no-runtime-detail = Install it, then turn on NDI.
+settings-ndi-download = Download NDI runtime
+settings-ndi-unavailable = Can’t use NDI
+settings-ndi-unavailable-detail = { $system ->
+        [linux] Install GStreamer’s NDI plugin, then restart Opal.
+       *[other] Reinstall Opal.
+    }
 integrations-configure = Configure
 integrations-remove = Remove
 integrations-add-plugin = Add plugin…
@@ -740,7 +756,7 @@ name-prompt-hint = “{ $library }” shows who changes each item.
 # $version is the app's version, such as 0.1.0.
 about-version = Version { $version }
 about-summary = Songs, Bible passages, slides, images, videos and presentations on your church’s screens.
-about-licence = Free software under the Mozilla Public Licence, version 2.0. Interface icons by Microsoft (MIT).
+about-licence = Free software under the Mozilla Public Licence, version 2.0. Interface icons by Microsoft (MIT). NDI® is a registered trademark of Vizrt NDI AB.
 about-close = Close
 about-check = Check for updates
 about-checking = Checking for updates…
