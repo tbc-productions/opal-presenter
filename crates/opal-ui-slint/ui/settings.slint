@@ -279,6 +279,7 @@ export global SettingsModel {
     in property <string> ndi-on-text;
     in property <string> ndi-on-detail;
     in property <string> ndi-runtime-label;
+    in property <string> ndi-check-text;
     // The runtime's version as shown ("NDI 6.2.1"); empty when it isn't
     // installed.
     in property <string> ndi-runtime;
@@ -320,6 +321,7 @@ export global SettingsModel {
     callback set-ndi-stream-on(stream: int, on: bool);
     callback open-ndi-website();
     callback download-ndi-runtime();
+    callback check-ndi-runtime();
     // Settings › Integrations: the table, sorted by name.
     in property <[IntegrationEntry]> integrations;
     in property <[TableColumn]> integration-columns;
@@ -2460,20 +2462,36 @@ export component SettingsDialog inherits DialogFrame {
                                         SettingsModel.set-ndi-on(on);
                                     }
                                 }
-                            }
 
-                            if SettingsModel.ndi-runtime != "": Row {
-                                label: SettingsModel.ndi-runtime-label;
-                                Text {
-                                    text: SettingsModel.ndi-runtime;
-                                    color: FluentTheme.text;
-                                    font-size: TypeScale.body;
-                                    vertical-alignment: center;
-                                    height: 32px;
-                                }
+                                // The runtime's version, lined up with the
+                                // title above.
+                                if SettingsModel.ndi-runtime != "": Rectangle {
+                                    min-height: 48px;
+                                    Rectangle {
+                                        y: 0;
+                                        height: 1px;
+                                        background: FluentTheme.divider;
+                                    }
 
-                                Rectangle {
-                                    horizontal-stretch: 1;
+                                    HorizontalLayout {
+                                        padding-left: 50px;
+                                        padding-right: 16px;
+                                        spacing: 12px;
+                                        Text {
+                                            text: SettingsModel.ndi-runtime-label;
+                                            color: FluentTheme.text;
+                                            font-size: TypeScale.body;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        Text {
+                                            text: SettingsModel.ndi-runtime;
+                                            color: FluentTheme.text-muted;
+                                            font-size: TypeScale.body;
+                                            vertical-alignment: center;
+                                        }
+                                    }
                                 }
                             }
 
@@ -2512,12 +2530,26 @@ export component SettingsDialog inherits DialogFrame {
                                         }
                                     }
 
-                                    if SettingsModel.ndi-runtime == "": VerticalLayout {
-                                        alignment: center;
-                                        Button {
-                                            text: SettingsModel.ndi-download-text;
-                                            clicked => {
-                                                SettingsModel.download-ndi-runtime();
+                                    if SettingsModel.ndi-runtime == "": HorizontalLayout {
+                                        alignment: end;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Button {
+                                                text: SettingsModel.ndi-check-text;
+                                                clicked => {
+                                                    SettingsModel.check-ndi-runtime();
+                                                }
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Button {
+                                                text: SettingsModel.ndi-download-text;
+                                                clicked => {
+                                                    SettingsModel.download-ndi-runtime();
+                                                }
                                             }
                                         }
                                     }
