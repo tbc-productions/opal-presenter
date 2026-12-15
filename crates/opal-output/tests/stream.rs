@@ -40,11 +40,14 @@ fn a_stream_sends_frames_at_its_rate_until_closed() {
     let started = Instant::now();
     std::thread::sleep(Duration::from_secs(1));
     let count = frames.lock().unwrap().len() - before;
-    // About 30 in a second; a busy test machine may manage fewer.
+    let elapsed = started.elapsed();
+    // About 30 a second, counted over the time that really passed, give or
+    // take the few frames that finish together; a busy test machine may
+    // manage fewer.
+    let most = usize::try_from(elapsed.as_millis() * 30 / 1000).unwrap_or(usize::MAX) + 4;
     assert!(
-        (10..=32).contains(&count),
-        "{count} frames in {:?}",
-        started.elapsed()
+        (10..=most).contains(&count),
+        "{count} frames in {elapsed:?}"
     );
     let frame = frames.lock().unwrap()[0].clone();
     assert_eq!((frame.width, frame.height), (64, 36));
