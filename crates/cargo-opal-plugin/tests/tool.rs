@@ -99,7 +99,9 @@ fn the_example_builds_and_packs() {
 
     tool(&dir, &["build", example.to_str().unwrap()]);
     assert!(example.join("plugin.wasm").is_file());
-    std::fs::rename(example.join("plugin.wasm"), copy.join("plugin.wasm")).unwrap();
+    // Copied, not moved: the temporary folder can be on another drive.
+    std::fs::copy(example.join("plugin.wasm"), copy.join("plugin.wasm")).unwrap();
+    std::fs::remove_file(example.join("plugin.wasm")).unwrap();
     tool(&dir, &["pack", "service-notes"]);
     let file = copy.join("org.opalpresenter.service-notes-1.0.0.opalplugin");
     let package = opal_plugins::package::read(&file, "0.1.0").unwrap();
