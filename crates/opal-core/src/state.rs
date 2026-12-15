@@ -1911,6 +1911,10 @@ impl State {
                 self.change_obs(&mut events, |obs| obs.off = !enabled)?;
                 None
             }
+            Command::SetNdi(opal_api::SetNdi { on }) => {
+                self.change_ndi(&mut events, |ndi| ndi.on = on)?;
+                None
+            }
             Command::SetObsTextSource(opal_api::SetObsTextSource { source }) => {
                 let source = trimmed(source);
                 self.change_obs(&mut events, |obs| obs.text_source = source)?;
@@ -1959,6 +1963,7 @@ impl State {
             | Command::RunPlugin(_)
             | Command::ShowPluginFolder(_)
             | Command::OpenPluginWebsite(_)
+            | Command::OpenNdiWebsite(_)
             | Command::CancelImport(_)
             | Command::NewPlugin(_)
             | Command::PackPlugin(_) => None,
@@ -3116,6 +3121,26 @@ impl State {
         }
         self.settings = settings;
         events.push(Event::PluginsChanged {});
+        Ok(())
+    }
+
+    fn change_ndi(
+        &mut self,
+        events: &mut Vec<Event>,
+        change: impl FnOnce(&mut opal_api::NdiSettings),
+    ) -> Result<(), ApiError> {
+        let mut settings = self.settings.clone();
+        change(&mut settings.ndi);
+        if settings.ndi == self.settings.ndi {
+            return Ok(());
+        }
+        if let Some(file) = &self.settings_file {
+            save_settings(file, &settings).map_err(|error| ApiError::Internal {
+                problem: format!("could not save settings to {}: {error}", file.display()),
+            })?;
+        }
+        self.settings = settings;
+        events.push(Event::NdiSettingsChanged {});
         Ok(())
     }
 

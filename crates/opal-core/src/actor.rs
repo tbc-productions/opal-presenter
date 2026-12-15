@@ -1438,6 +1438,12 @@ impl CoreHandle {
                         problem: format!("the MCP access task failed: {error}"),
                     })
             }
+            Query::GetNdiStatus(_) => {
+                let port = Arc::clone(&self.ports.output);
+                self.blocking(move || Ok(port.ndi_status()))
+                    .await
+                    .map(QueryResponse::GetNdiStatus)
+            }
             Query::GetObsState(_) => {
                 let connection = boxed(|| self.read(State::obs_connection)).await?;
                 let port = Arc::clone(&self.ports.obs);
@@ -2653,6 +2659,19 @@ impl CoreHandle {
             // The file manager shows the file; nothing in the state changes.
             Command::ShowInFolder(opal_api::ShowInFolder { id, others }) => {
                 boxed(|| self.show_in_folder(id, others)).await?;
+                Ok(None)
+            }
+            Command::OpenNdiWebsite(opal_api::OpenNdiWebsite { page }) => {
+                let address = ndi_website(*page).to_owned();
+                let port = Arc::clone(&self.ports.files);
+                self.blocking(move || {
+                    port.open(std::path::Path::new(&address))
+                        .map_err(|problem| ApiError::FileError {
+                            path: address,
+                            problem,
+                        })
+                })
+                .await?;
                 Ok(None)
             }
             Command::OpenPluginWebsite(opal_api::OpenPluginWebsite { id }) => {
@@ -5341,6 +5360,20 @@ fn spelling_word<'a>(word: &'a str, command: &str) -> Result<&'a str, ApiError> 
         });
     }
     Ok(word)
+}
+
+/// The address of a page about NDI (`ndi.open_website`). The runtime's
+/// download is NDI's own link for this system; Linux has no runtime
+/// installer, so it goes to NDI's SDK downloads.
+fn ndi_website(page: opal_api::NdiPage) -> &'static str {
+    match page {
+        opal_api::NdiPage::About => "https://ndi.video",
+        opal_api::NdiPage::Runtime if cfg!(target_os = "macos") => {
+            "https://ndi.link/NDIRedistV6Apple"
+        }
+        opal_api::NdiPage::Runtime if cfg!(windows) => "https://ndi.link/NDIRedistV6",
+        opal_api::NdiPage::Runtime => "https://ndi.video/for-developers/ndi-sdk/download/",
+    }
 }
 
 /// The presentation format `path`'s extension asks for.

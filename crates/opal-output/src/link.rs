@@ -1403,6 +1403,7 @@ impl OutputLink {
             | Event::McpTokenCreated { .. }
             | Event::McpAccessChanged {}
             | Event::ObsSettingsChanged {}
+            | Event::NdiSettingsChanged {}
             | Event::DefaultsChanged { .. }
             | Event::LibraryColumnsChanged { .. }
             | Event::LibraryViewChanged { .. }
@@ -2138,6 +2139,13 @@ impl OutputPort for OutputLink {
             .previewing
             .as_ref()
             .and_then(|previewing| progress_of(&previewing.player))
+    }
+
+    fn ndi_status(&self) -> api::NdiStatus {
+        let runtime = opal_media::ndi::runtime_version();
+        // GStreamer's NDI plugin can only load with the runtime.
+        let ready = runtime.is_some() && opal_media::ndi::ready();
+        api::NdiStatus { runtime, ready }
     }
 
     fn audience_frame(&self) -> BoxFuture<'_, Option<api::ScreenArea>> {

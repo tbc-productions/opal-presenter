@@ -39,6 +39,20 @@ If the SongSelect window can’t open on this computer, download songs in your
 web browser, then add the files with **File › Import › Songs and slides
 from files…**.
 
+## NDI
+
+NDI® sends video and sound over your network. With NDI on, Opal will show
+NDI sources as live feeds and send the audience screen and the stage display
+as NDI streams. Learn more at [ndi.video](https://ndi.video).
+
+1. Install the NDI runtime. In **Opal Presenter › Settings… › Integrations ›
+   NDI**, **Download NDI runtime** gets it for this computer; on Linux,
+   install the NDI SDK and GStreamer’s NDI plugin.
+2. Turn on **Use NDI**. **Runtime** shows the version Opal found.
+
+NDI is off until you turn it on, and only on the computers where you do:
+exported settings leave it out.
+
 ## OBS
 
 Opal can switch OBS scenes when something goes live, and show the words of

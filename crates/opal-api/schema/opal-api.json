@@ -16405,6 +16405,123 @@
       "title_key": "command-mcp-set-network",
       "undoable": false
     },
+    "ndi.open_website": {
+      "area": "ndi",
+      "args_schema": {
+        "$defs": {
+          "NdiPage": {
+            "description": "A web page about NDI (`ndi.open_website`).",
+            "oneOf": [
+              {
+                "const": "about",
+                "description": "NDI's own site, ndi.video.",
+                "type": "string"
+              },
+              {
+                "const": "runtime",
+                "description": "Where to download the NDI runtime for this computer.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Opens a web page about NDI in the browser: NDI's own site, or\nwhere to download the NDI runtime for this computer.\n\nCommand id: `ndi.open_website`.",
+        "properties": {
+          "page": {
+            "$ref": "#/$defs/NdiPage",
+            "description": "Which page."
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "title": "OpenNdiWebsite",
+        "type": "object"
+      },
+      "description_key": "command-ndi-open-website.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-ndi-open-website",
+      "undoable": false
+    },
+    "ndi.status": {
+      "area": "ndi",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says whether the NDI runtime is installed, and its version, and\nwhether this copy of Opal can send and receive NDI.\n\nQuery id: `ndi.status`.",
+        "title": "GetNdiStatus",
+        "type": "object"
+      },
+      "description_key": "command-ndi-status.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What this computer has for NDI (`ndi.status`).",
+        "properties": {
+          "ready": {
+            "description": "Whether this copy of Opal can send and receive NDI: it plays video,\nand GStreamer's NDI plugin loaded (which needs the runtime).",
+            "type": "boolean"
+          },
+          "runtime": {
+            "description": "The NDI runtime's version, such as `6.2.1`, when it is installed.\nThe runtime is installed by the person, never with Opal.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "runtime",
+          "ready"
+        ],
+        "title": "NdiStatus",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-ndi-status",
+      "undoable": false
+    },
     "obs.state": {
       "area": "obs",
       "args_schema": {
@@ -24748,6 +24865,20 @@
               }
             ]
           },
+          "NdiSettings": {
+            "description": "How Opal works with NDI (video and sound over the network) on this\ncomputer.",
+            "properties": {
+              "on": {
+                "default": false,
+                "description": "NDI is turned on (`settings.set_ndi`). It starts off. Whether it is\non stays with each computer: it isn't exported.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          },
           "ObsSettings": {
             "description": "How Opal works with OBS (through obs-websocket 5) on this computer.",
             "properties": {
@@ -25510,6 +25641,10 @@
               "string",
               "null"
             ]
+          },
+          "ndi": {
+            "$ref": "#/$defs/NdiSettings",
+            "description": "How Opal works with NDI on this computer."
           },
           "obs": {
             "$ref": "#/$defs/ObsSettings",
@@ -27292,6 +27427,67 @@
       "scope": "edit",
       "shortcuts": [],
       "title_key": "command-settings-set-logo-look",
+      "undoable": false
+    },
+    "settings.set_ndi": {
+      "area": "settings",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Turns NDI on or off on this computer. On, Opal can show NDI\nsources as live feeds and send NDI streams; it needs the NDI\nruntime (`ndi.status`). It starts off.\n\nCommand id: `settings.set_ndi`.",
+        "properties": {
+          "on": {
+            "description": "Whether Opal works with NDI.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "SetNdi",
+        "type": "object"
+      },
+      "description_key": "command-settings-set-ndi.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-settings-set-ndi",
       "undoable": false
     },
     "settings.set_obs": {
@@ -37511,6 +37707,19 @@
         "properties": {
           "type": {
             "const": "obs_settings_changed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "This computer's NDI settings changed (`settings.get` has them).",
+        "properties": {
+          "type": {
+            "const": "ndi_settings_changed",
             "type": "string"
           }
         },

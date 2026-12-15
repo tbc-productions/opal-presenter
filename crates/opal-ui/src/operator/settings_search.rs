@@ -11,7 +11,7 @@ use crate::SettingsModel;
 /// The pages' names, by page number. The page list shows them in another
 /// order ([`nav_order`]): each integration's page is indented under
 /// Integrations.
-pub(super) const PAGES: [&str; 12] = [
+pub(super) const PAGES: [&str; 13] = [
     "settings-page-general",
     "settings-page-screens",
     "settings-page-service",
@@ -24,13 +24,14 @@ pub(super) const PAGES: [&str; 12] = [
     "settings-page-advanced",
     "settings-page-obs",
     "settings-page-remote",
+    "settings-page-ndi",
 ];
 
 /// The Integrations page: the table of every integration.
 pub(super) const INTEGRATIONS_PAGE: usize = 7;
 
 /// Each integration's own page, shown under Integrations.
-pub(super) const INTEGRATION_PAGES: [usize; 2] = [10, 11];
+pub(super) const INTEGRATION_PAGES: [usize; 3] = [10, 11, 12];
 
 /// The first added plugin's page; each plugin has the next.
 pub(super) const PLUGIN_PAGES: usize = PAGES.len();
@@ -62,7 +63,7 @@ pub(super) fn nav_order(names: &[String]) -> Vec<(usize, bool)> {
 
 /// Each card, in the order `settings.slint` numbers them for
 /// `SettingsModel.shows`: its page, and the words it is found by.
-const CARDS: [(usize, &[&str]); 31] = [
+const CARDS: [(usize, &[&str]); 32] = [
     // General.
     (0, &["settings-ccli", "setup-licence"]),
     (
@@ -318,6 +319,7 @@ const CARDS: [(usize, &[&str]); 31] = [
         &[
             "settings-obs",
             "settings-remote",
+            "settings-ndi",
             "integrations-description",
         ],
     ),
@@ -332,6 +334,17 @@ const CARDS: [(usize, &[&str]); 31] = [
             "settings-obs-scene-media",
             "settings-obs-scene-presentation",
             "settings-obs-scene-blank",
+        ],
+    ),
+    // NDI.
+    (
+        12,
+        &[
+            "settings-ndi",
+            "settings-ndi-on",
+            "settings-ndi-on-detail",
+            "settings-ndi-runtime",
+            "settings-ndi-help",
         ],
     ),
 ];

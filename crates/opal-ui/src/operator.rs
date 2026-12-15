@@ -69,6 +69,7 @@ mod media;
 mod media_details;
 mod media_picker;
 mod menu;
+mod ndi;
 mod passage;
 mod plugins;
 mod presets;
@@ -2021,6 +2022,7 @@ impl Operator {
         self.connect_screens();
         self.connect_libraries();
         self.connect_integrations();
+        self.connect_ndi();
         self.connect_history();
         self.connect_compare_libraries();
         self.connect_whats_new();
@@ -2915,6 +2917,7 @@ impl Operator {
             Event::EditorSplitsChanged { splits } => self.show_editor_splits(&splits),
             Event::ThemeShapesChanged { shapes } => self.theme_editor_shapes(&shapes),
             Event::AlertsChanged { .. } => self.alerts_event(&event),
+            Event::NdiSettingsChanged {} => self.ndi_settings_changed(),
             Event::LanguageModelChanged { .. } | Event::LanguageModelStatusChanged { .. } => {
                 self.language_model_event(&event);
             }

@@ -788,6 +788,9 @@ pub struct Settings {
     /// How Opal works with OBS on this computer.
     #[serde(default)]
     pub obs: ObsSettings,
+    /// How Opal works with NDI on this computer.
+    #[serde(default, skip_serializing_if = "NdiSettings::is_default")]
+    pub ndi: NdiSettings,
     /// Each plugin's on/off and settings, by plugin id. Kept for plugins
     /// that aren't installed, so settings brought from another computer
     /// apply once the plugin is added.
@@ -1125,6 +1128,46 @@ pub struct ObsState {
     pub current: Option<String>,
     /// Why Opal isn't connected, if it tried.
     pub problem: Option<String>,
+}
+
+/// How Opal works with NDI (video and sound over the network) on this
+/// computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct NdiSettings {
+    /// NDI is turned on (`settings.set_ndi`). It starts off. Whether it is
+    /// on stays with each computer: it isn't exported.
+    pub on: bool,
+}
+
+impl NdiSettings {
+    /// Whether these are the defaults, which the settings file leaves out.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// What this computer has for NDI (`ndi.status`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NdiStatus {
+    /// The NDI runtime's version, such as `6.2.1`, when it is installed.
+    /// The runtime is installed by the person, never with Opal.
+    pub runtime: Option<String>,
+    /// Whether this copy of Opal can send and receive NDI: it plays video,
+    /// and GStreamer's NDI plugin loaded (which needs the runtime).
+    pub ready: bool,
+}
+
+/// A web page about NDI (`ndi.open_website`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NdiPage {
+    /// NDI's own site, ndi.video.
+    #[default]
+    About,
+    /// Where to download the NDI runtime for this computer.
+    Runtime,
 }
 
 /// What moving on from an item's last slide (or back from its first)

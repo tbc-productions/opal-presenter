@@ -170,6 +170,7 @@ and whether it’s on. Choose one and turn it on or off below the list, or
 double-click it (or choose **Configure**) to open its page. Each also has
 its own page, indented under **Integrations**:
 
+- **NDI**: see [Integrations](integrations.md#ndi).
 - **OBS**: see [Integrations](integrations.md#obs).
 - **Remote access**: tokens for assistants and remotes; see
   [Integrations](integrations.md#assistants-and-remotes).

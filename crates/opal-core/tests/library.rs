@@ -3659,6 +3659,31 @@ async fn songs_shown_are_logged_for_the_ccli_report() {
 }
 
 #[tokio::test]
+async fn ndi_turns_on_and_off_and_is_saved() {
+    use opal_api::{GetNdiStatus, GetSettings, SetNdi};
+
+    let dir = TempDir::new("ndi");
+    let settings_file = dir.0.join("config").join("settings.json");
+    let core = CoreBuilder::new().settings_file(&settings_file).spawn();
+    assert!(
+        !core.ask(GetSettings {}).await.unwrap().ndi.on,
+        "off at first"
+    );
+    let receipt = core.dispatch(SetNdi { on: true }).await.unwrap();
+    assert!(receipt.events.contains(&Event::NdiSettingsChanged {}));
+    assert!(core.ask(GetSettings {}).await.unwrap().ndi.on);
+    let saved = std::fs::read_to_string(&settings_file).unwrap();
+    assert!(saved.contains("\"ndi\""), "{saved}");
+
+    // Without outputs there is no NDI to use.
+    let status = core.ask(GetNdiStatus {}).await.unwrap();
+    assert_eq!(status, opal_api::NdiStatus::default());
+
+    core.dispatch(SetNdi { on: false }).await.unwrap();
+    assert!(!core.ask(GetSettings {}).await.unwrap().ndi.on);
+}
+
+#[tokio::test]
 async fn obs_settings_keep_the_password_apart() {
     use opal_api::{GetObsState, GetSettings, ObsMoment, SetObs, SetObsScene, SwitchObsScene};
 

@@ -68,6 +68,13 @@ pub trait OutputPort: Send + Sync {
     fn audience_frame(&self) -> BoxFuture<'_, Option<opal_api::ScreenArea>> {
         Box::pin(async { None })
     }
+
+    /// Whether the NDI runtime is installed, and whether NDI can be sent
+    /// and received. It may load a library or start GStreamer, so the core
+    /// asks off its own thread. The default has no NDI.
+    fn ndi_status(&self) -> opal_api::NdiStatus {
+        opal_api::NdiStatus::default()
+    }
 }
 
 /// What the outputs report about themselves.

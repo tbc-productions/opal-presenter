@@ -5034,6 +5034,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "gstreamer-video",
+ "libloading",
  "opal-render",
 ]
 

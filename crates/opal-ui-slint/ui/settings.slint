@@ -266,6 +266,26 @@ export global SettingsModel {
     callback obs-scene-edited(moment: int, scene: string);
     in-out property <bool> obs-on;
     callback set-obs-on(on: bool);
+    // Settings › Integrations › NDI.
+    in property <string> ndi-heading;
+    in property <string> ndi-help;
+    in property <string> ndi-website-text;
+    in property <string> ndi-on-text;
+    in property <string> ndi-on-detail;
+    in property <string> ndi-runtime-label;
+    // The runtime's version as shown ("NDI 6.2.1"); empty when it isn't
+    // installed.
+    in property <string> ndi-runtime;
+    // Whether NDI can be sent and received here (`ndi.status`).
+    in property <bool> ndi-ready;
+    // Why NDI can't be used, when it can't, and what to do.
+    in property <string> ndi-problem;
+    in property <string> ndi-problem-detail;
+    in property <string> ndi-download-text;
+    in-out property <bool> ndi-on;
+    callback set-ndi-on(on: bool);
+    callback open-ndi-website();
+    callback download-ndi-runtime();
     // Settings › Integrations: the table, sorted by name.
     in property <[IntegrationEntry]> integrations;
     in property <[TableColumn]> integration-columns;
@@ -647,9 +667,9 @@ export component SettingsDialog inherits DialogFrame {
                                 height: 36px;
                                 text: SettingsModel.pages[entry.page];
                                 indent: entry.indent ? 20px : 0px;
-                                icon: entry.page >= 12 ? (SettingsModel.plugin-pages[entry.page - 12].has-icon ? SettingsModel.plugin-pages[entry.page - 12].icon : Icons.puzzle) : [Icons.settings, Icons.screen, Icons.service, Icons.songs, Icons.bible, Icons.media, Icons.megaphone, Icons.web, Icons.sparkle, Icons.library, Icons.record, Icons.remote][entry.page];
+                                icon: entry.page >= 13 ? (SettingsModel.plugin-pages[entry.page - 13].has-icon ? SettingsModel.plugin-pages[entry.page - 13].icon : Icons.puzzle) : [Icons.settings, Icons.screen, Icons.service, Icons.songs, Icons.bible, Icons.media, Icons.megaphone, Icons.web, Icons.sparkle, Icons.library, Icons.record, Icons.remote, Icons.live-feed][entry.page];
                                 icon-size: entry.indent ? 16px : 18px;
-                                tint: entry.page >= 12 ? #8a5ad0 : [#60cdff, #4f8fd6, #2a978a, #d6409f, #5f9a37, #d98a2b, #d0514c, #8a5ad0, #c08a1e, #767a85, #8a5ad0, #8a5ad0][entry.page];
+                                tint: entry.page >= 13 ? #8a5ad0 : [#60cdff, #4f8fd6, #2a978a, #d6409f, #5f9a37, #d98a2b, #d0514c, #8a5ad0, #c08a1e, #767a85, #8a5ad0, #8a5ad0, #8a5ad0][entry.page];
                                 selected: SettingsModel.page == entry.page;
                                 // Pages with nothing that matches the search
                                 // step back.
@@ -2056,8 +2076,8 @@ export component SettingsDialog inherits DialogFrame {
                         }
 
                         // An added plugin's page.
-                        if SettingsModel.page >= 12 && SettingsModel.page - 12 < SettingsModel.plugin-pages.length: plugin-page := VerticalLayout {
-                            property <int> at: SettingsModel.page - 12;
+                        if SettingsModel.page >= 13 && SettingsModel.page - 13 < SettingsModel.plugin-pages.length: plugin-page := VerticalLayout {
+                            property <int> at: SettingsModel.page - 13;
                             property <PluginPage> shown: SettingsModel.plugin-pages[self.at];
                             spacing: 12px;
 
@@ -2273,6 +2293,91 @@ export component SettingsDialog inherits DialogFrame {
 
                                 Rectangle {
                                     horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // NDI.
+                        if SettingsModel.page == 12 && SettingsModel.shows(31): Card {
+                            heading: SettingsModel.ndi-heading;
+                            help: SettingsModel.ndi-help;
+                            link-text: SettingsModel.ndi-website-text;
+                            link => {
+                                SettingsModel.open-ndi-website();
+                            }
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.live-feed;
+                                    title: SettingsModel.ndi-on-text;
+                                    detail: SettingsModel.ndi-on-detail;
+                                    checked: SettingsModel.ndi-on;
+                                    // Turning it off always works.
+                                    enabled: SettingsModel.ndi-ready || SettingsModel.ndi-on;
+                                    toggled(on) => {
+                                        SettingsModel.set-ndi-on(on);
+                                    }
+                                }
+                            }
+
+                            if SettingsModel.ndi-runtime != "": Row {
+                                label: SettingsModel.ndi-runtime-label;
+                                Text {
+                                    text: SettingsModel.ndi-runtime;
+                                    color: FluentTheme.text;
+                                    font-size: TypeScale.body;
+                                    vertical-alignment: center;
+                                    height: 32px;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            if SettingsModel.ndi-problem != "": ActionCard {
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+                                    spacing: 16px;
+                                    min-height: 60px;
+                                    Image {
+                                        source: Icons.download;
+                                        colorize: FluentTheme.text-muted;
+                                        width: 20px;
+                                        height: 20px;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 1px;
+                                        horizontal-stretch: 1;
+                                        Text {
+                                            text: SettingsModel.ndi-problem;
+                                            color: FluentTheme.text;
+                                            font-size: TypeScale.body;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: SettingsModel.ndi-problem-detail;
+                                            color: FluentTheme.text-muted;
+                                            font-size: TypeScale.caption;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
+                                    if SettingsModel.ndi-runtime == "": VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            text: SettingsModel.ndi-download-text;
+                                            clicked => {
+                                                SettingsModel.download-ndi-runtime();
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

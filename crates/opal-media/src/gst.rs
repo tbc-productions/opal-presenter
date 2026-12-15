@@ -740,6 +740,14 @@ fn start_camera(pictures: Pictures, name: &str) -> Result<VideoSource, String> {
     Ok(VideoSource::from_parts(running, thread))
 }
 
+/// Whether GStreamer's NDI plugin is there to send and receive NDI. It
+/// loads only when it finds the NDI runtime.
+pub(crate) fn has_ndi() -> bool {
+    gst::init().is_ok()
+        && gst::ElementFactory::find("ndisrc").is_some()
+        && gst::ElementFactory::find("ndisink").is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
