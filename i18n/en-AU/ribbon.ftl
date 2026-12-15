@@ -15,6 +15,7 @@ ribbon-group-clipboard = Clipboard
 ribbon-group-font = Font
 ribbon-group-styles = Styles
 ribbon-group-editing = Editing
+ribbon-group-language-model = Language model
 ribbon-group-slides = Slides
 ribbon-group-symbols = Symbols
 ribbon-group-apply-to = Apply to
@@ -42,6 +43,7 @@ ribbon-size = Size
 
 ## Find and replace in the words.
 ribbon-find = Find & Replace
+ribbon-tidy-words = Tidy words
 ribbon-find-label = Find
 ribbon-replace-label = Replace with
 ribbon-find-previous = Previous match

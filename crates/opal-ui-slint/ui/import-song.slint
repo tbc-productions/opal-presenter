@@ -59,6 +59,8 @@ export global ImportSongModel {
     in property <string> no-words-text;
     in property <string> cancel-text;
     in property <string> add-text;
+    // Tidy words: only the words, for the song editor's song.
+    in property <bool> words-only;
 
     callback choose-file();
     callback pasted-changed();
@@ -207,53 +209,56 @@ export component ImportSongWindow inherits Window {
                     text: ImportSongModel.problem;
                 }
 
-                Detail {
-                    label: ImportSongModel.title-label;
-                    text <=> ImportSongModel.title;
-                }
-
-                HorizontalLayout {
+                if !ImportSongModel.words-only: VerticalLayout {
                     spacing: 12px;
                     Detail {
-                        horizontal-stretch: 2;
-                        label: ImportSongModel.authors-label;
-                        text <=> ImportSongModel.authors;
+                        label: ImportSongModel.title-label;
+                        text <=> ImportSongModel.title;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Detail {
+                            horizontal-stretch: 2;
+                            label: ImportSongModel.authors-label;
+                            text <=> ImportSongModel.authors;
+                        }
+
+                        Detail {
+                            horizontal-stretch: 1;
+                            label: ImportSongModel.ccli-label;
+                            text <=> ImportSongModel.ccli;
+                        }
+
+                        Detail {
+                            horizontal-stretch: 1;
+                            label: ImportSongModel.key-label;
+                            text <=> ImportSongModel.key;
+                        }
                     }
 
                     Detail {
-                        horizontal-stretch: 1;
-                        label: ImportSongModel.ccli-label;
-                        text <=> ImportSongModel.ccli;
+                        label: ImportSongModel.copyright-label;
+                        text <=> ImportSongModel.copyright;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Detail {
+                            label: ImportSongModel.publisher-label;
+                            text <=> ImportSongModel.publisher;
+                        }
+
+                        Detail {
+                            label: ImportSongModel.topics-label;
+                            text <=> ImportSongModel.topics;
+                        }
                     }
 
                     Detail {
-                        horizontal-stretch: 1;
-                        label: ImportSongModel.key-label;
-                        text <=> ImportSongModel.key;
+                        label: ImportSongModel.verse-order-label;
+                        text <=> ImportSongModel.verse-order;
                     }
-                }
-
-                Detail {
-                    label: ImportSongModel.copyright-label;
-                    text <=> ImportSongModel.copyright;
-                }
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    Detail {
-                        label: ImportSongModel.publisher-label;
-                        text <=> ImportSongModel.publisher;
-                    }
-
-                    Detail {
-                        label: ImportSongModel.topics-label;
-                        text <=> ImportSongModel.topics;
-                    }
-                }
-
-                Detail {
-                    label: ImportSongModel.verse-order-label;
-                    text <=> ImportSongModel.verse-order;
                 }
 
                 VerticalLayout {
@@ -286,7 +291,7 @@ export component ImportSongWindow inherits Window {
 
         // Choose file… on the left, then Cancel and Add song.
         DialogFooter {
-            DialogButton {
+            if !ImportSongModel.words-only: DialogButton {
                 text: ImportSongModel.choose-file-text;
                 clicked => {
                     ImportSongModel.choose-file();

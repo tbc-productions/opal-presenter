@@ -40,6 +40,7 @@ impl PrintPort for OrderPrinter {
                         })
                         .collect(),
                     picture: row.picture.clone(),
+                    slides: row.slides.clone(),
                 })
                 .collect(),
             choices: Choices {

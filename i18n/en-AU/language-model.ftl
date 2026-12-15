@@ -81,6 +81,12 @@ import-song-choose-title = Choose a song file
 import-song-file-kind = Song documents
 import-song-added = “{ $title }” added
 import-song-replaced = Song replaced. Save to keep it.
+# The song editor's Tidy words: the same window, for the song's words only.
+tidy-words-title = Tidy words
+tidy-words-tip = Fix line breaks and find the sections with the language model
+tidy-words-original = Now
+tidy-words-use = Use these words
+tidy-words-done = Words tidied. Save to keep them.
 menu-import-song = From text…
 editor-import-copied-song = Import song…
 

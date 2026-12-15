@@ -46,6 +46,8 @@ pub(super) struct BibleView {
     bible: Option<String>,
     /// The Bible whose details are open.
     details_for: Option<String>,
+    /// The languages its details offer, as tags, in their list's order.
+    details_languages: Vec<String>,
     /// The Bibles remembered from last time have been chosen.
     restored: bool,
     /// Increases with every lookup, so a slow answer to an older one is
@@ -80,16 +82,14 @@ const JESUS_DARK: &str = "#FF8F85";
 const NOTE_LIGHT: &str = "#005FB8";
 const NOTE_DARK: &str = "#60CDFF";
 
-/// Raised letters for footnote callers: a, b, c … then aa, ab ….
+/// Letters for footnote callers: a, b, c … then aa, ab …. Plain
+/// letters, as the list's text can't be raised and the interface fonts
+/// have no raised letters; the note colour sets them apart.
 pub(super) fn caller(index: usize) -> String {
-    const RAISED: [char; 26] = [
-        'ᵃ', 'ᵇ', 'ᶜ', 'ᵈ', 'ᵉ', 'ᶠ', 'ᵍ', 'ʰ', 'ⁱ', 'ʲ', 'ᵏ', 'ˡ', 'ᵐ', 'ⁿ', 'ᵒ', 'ᵖ', 'ᑫ', 'ʳ',
-        'ˢ', 'ᵗ', 'ᵘ', 'ᵛ', 'ʷ', 'ˣ', 'ʸ', 'ᶻ',
-    ];
     let mut letters = Vec::new();
     let mut n = index;
     loop {
-        letters.push(RAISED[n % 26]);
+        letters.push(char::from(b'a' + u8::try_from(n % 26).unwrap_or(0)));
         if n < 26 {
             break;
         }
@@ -564,7 +564,12 @@ impl Operator {
             view.bibles.iter().find(|b| b.id == id).cloned()
         };
         let Some(summary) = summary else { return };
+        let (tags, chosen) = bible_languages(summary.language.as_deref());
+        let names: Vec<String> = tags.iter().map(|tag| language_label(tag)).collect();
+        self.bible.borrow_mut().details_languages = tags;
         let model = self.window.global::<BibleDetailsModel<'_>>();
+        model.set_languages(strings(names));
+        model.set_language_index(chosen.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
         model.set_name(summary.name.as_str().into());
         model.set_abbreviation(summary.abbreviation.as_str().into());
         model.set_attribution(summary.attribution.unwrap_or_default().into());
@@ -583,6 +588,7 @@ impl Operator {
         model.set_attribution_label(t("bible-details-attribution"));
         model.set_copyright_hint(t("bible-details-copyright-hint"));
         model.set_copyright_label(t("bible-details-copyright"));
+        model.set_language_label(t("bible-name-language"));
         model.set_save_text(t("bible-details-save"));
         model.set_cancel_text(t("bible-details-cancel"));
     }
@@ -618,6 +624,9 @@ impl Operator {
             model.set_open(false);
             return;
         };
+        let language = usize::try_from(model.get_language_index())
+            .ok()
+            .and_then(|at| self.bible.borrow().details_languages.get(at).cloned());
         if name.is_empty() {
             return;
         }
@@ -629,6 +638,7 @@ impl Operator {
                 abbreviation: Some(model.get_abbreviation().trim().to_owned()),
                 attribution: Some(model.get_attribution().trim().to_owned()),
                 copyright: Some(model.get_copyright().trim().to_owned()),
+                language,
             }
             .into(),
         );
@@ -1430,15 +1440,7 @@ impl Operator {
         };
         *self.bible_naming.borrow_mut() = paths;
         let (tags, chosen) = bible_languages(info.language.as_deref());
-        let names: Vec<String> = tags
-            .iter()
-            .map(|tag| {
-                super::translations::language_name(
-                    &opal_model::LanguageTag::from(tag.as_str()),
-                    &[],
-                )
-            })
-            .collect();
+        let names: Vec<String> = tags.iter().map(|tag| language_label(tag)).collect();
         *self.bible_naming_languages.borrow_mut() = tags;
         let yes_no = |marked: bool| {
             self.text
@@ -1504,6 +1506,11 @@ impl Operator {
             }
         });
     }
+}
+
+/// A language's name in the list, from its tag.
+fn language_label(tag: &str) -> String {
+    super::translations::language_name(&opal_model::LanguageTag::from(tag), &[])
 }
 
 /// The languages an imported Bible may be in: Opal's list, with the
@@ -1626,10 +1633,10 @@ mod chosen_tests {
     }
 
     #[test]
-    fn footnote_letters_are_raised() {
-        assert_eq!(caller(0), "ᵃ");
-        assert_eq!(caller(25), "ᶻ");
-        assert_eq!(caller(26), "ᵃᵃ");
+    fn footnote_letters_count_on_past_z() {
+        assert_eq!(caller(0), "a");
+        assert_eq!(caller(25), "z");
+        assert_eq!(caller(26), "aa");
     }
 
     #[test]
@@ -1640,7 +1647,7 @@ mod chosen_tests {
         verse.notes = vec![(31, "Leviticus 19:18".into())];
         assert_eq!(
             verse_markdown(&verse, 1, "#red", "#blue"),
-            "He said\\, <font color=\"#red\">\\*Love\\* your neighbour\\.</font><font color=\"#blue\">ᵇ</font> Then"
+            "He said\\, <font color=\"#red\">\\*Love\\* your neighbour\\.</font><font color=\"#blue\">b</font> Then"
         );
         // Slint reads it.
         let markdown = verse_markdown(&verse, 0, super::JESUS_LIGHT, super::NOTE_LIGHT);

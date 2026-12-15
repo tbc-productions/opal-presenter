@@ -4669,8 +4669,8 @@ impl CoreHandle {
             } else {
                 None
             };
-            let (words, sections) = shown.map_or_else(Default::default, |shown| {
-                let sections = shown
+            let (mut words, mut sections) = shown.map_or_else(Default::default, |shown| {
+                let sections: Vec<crate::ports::OrderSection> = shown
                     .sections
                     .iter()
                     .filter(|section| section.count > 0)
@@ -4690,10 +4690,20 @@ impl CoreHandle {
             };
             let picture = match (&entry.item, options.thumbnails) {
                 (Some(item), true) if matches!(kind.as_str(), "media" | "presentation") => {
-                    boxed(|| self.order_picture(item)).await
+                    boxed(|| self.order_picture(item, 0)).await
                 }
                 _ => None,
             };
+            let slides = if options.thumbnails {
+                boxed(|| self.order_slides(entry, &kind, words.len())).await
+            } else {
+                Vec::new()
+            };
+            // A presentation's slides print as pictures, not as words.
+            if kind == "presentation" && !slides.is_empty() {
+                words.clear();
+                sections.clear();
+            }
             rows.push(crate::ports::OrderRow {
                 heading,
                 kind,
@@ -4705,6 +4715,7 @@ impl CoreHandle {
                 words,
                 sections,
                 picture,
+                slides,
             });
         }
         let section_colours = boxed(|| self.read(|state| state.settings().section_colours))
@@ -4737,14 +4748,51 @@ impl CoreHandle {
         })
     }
 
-    /// A library item's thumbnail, as PNG, for a printed running order (as
-    /// `library.thumbnail` draws it).
-    async fn order_picture(&self, item: &str) -> Option<Vec<u8>> {
+    /// The pictures a printed entry shows under its title: each slide of
+    /// a presentation (`counted` of them when its words were read, else
+    /// read now), or the pictures, videos and presentations in a loop.
+    async fn order_slides(
+        &self,
+        entry: &opal_api::EntryInfo,
+        kind: &str,
+        counted: usize,
+    ) -> Vec<Vec<u8>> {
+        // Enough for any running order; a longer one would fill pages.
+        const MOST: usize = 200;
+        let mut pictures = Vec::new();
+        if let Some(looping) = &entry.looping {
+            for item in looping.items.iter().take(MOST) {
+                if matches!(item.kind.as_deref(), Some("media" | "presentation"))
+                    && let Some(picture) = boxed(|| self.order_picture(&item.item, 0)).await
+                {
+                    pictures.push(picture);
+                }
+            }
+        } else if let ("presentation", Some(item)) = (kind, &entry.item) {
+            let count = if counted > 0 {
+                counted
+            } else {
+                boxed(|| self.entry_slides(&entry.id))
+                    .await
+                    .map_or(0, |shown| shown.slides.len())
+            };
+            for index in 0..u32::try_from(count.min(MOST)).unwrap_or(0) {
+                if let Some(picture) = boxed(|| self.order_picture(item, index)).await {
+                    pictures.push(picture);
+                }
+            }
+        }
+        pictures
+    }
+
+    /// A library item's thumbnail (its slide `index`), as PNG, for a
+    /// printed running order (as `library.thumbnail` draws it).
+    async fn order_picture(&self, item: &str, index: u32) -> Option<Vec<u8>> {
         let (reply, answer) = oneshot::channel();
         self.library
             .send(Job::ThumbnailPlan {
                 id: item.to_owned(),
-                index: 0,
+                index,
                 reply,
             })
             .ok()?;

@@ -2574,6 +2574,10 @@ export global BibleDetailsModel {
     in-out property <string> attribution;
     in property <string> copyright-label;
     in-out property <string> copyright;
+    // Its language, chosen again from the list given at import.
+    in property <string> language-label;
+    in property <[string]> languages;
+    in-out property <int> language-index: -1;
     in property <string> save-text;
     in property <string> cancel-text;
     callback accepted();
@@ -2691,6 +2695,24 @@ export component BibleDetailsDialog inherits DialogFrame {
             }
         }
 
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: BibleDetailsModel.language-label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
+            }
+
+            EditableComboBox {
+                items: BibleDetailsModel.languages;
+                current-index: BibleDetailsModel.language-index;
+                label: BibleDetailsModel.language-label;
+                chosen(index, name) => {
+                    BibleDetailsModel.language-index = index;
+                }
+            }
+        }
+
         DetailsArea {
             label: BibleDetailsModel.attribution-label;
             help: BibleDetailsModel.attribution-hint;
@@ -2746,6 +2768,10 @@ export global PrintModel {
     in property <string> next-text;
     // “Page 1 of 2”.
     pure callback page-label(page: int, count: int) -> string;
+    // The page box between the arrows: the number to type, named “Page”
+    // for screen readers, then “of 2”.
+    in property <string> page-field-text;
+    pure callback page-of(count: int) -> string;
     // How big the page shows: 1 fits it in the preview, up to 3 times that.
     in-out property <float> zoom: 1;
     in property <string> zoom-in-text;
@@ -2939,8 +2965,42 @@ export component PrintDialog inherits DialogFrame {
                     }
 
                     scroller := ScrollView {
+                        // The page is bigger than the well: it can be
+                        // dragged about.
+                        property <bool> draggable: self.content-width > self.visible-width + 1px || self.content-height > self.visible-height + 1px;
                         content-width: max(self.visible-width, well.page-width + 40px);
                         content-height: max(self.visible-height, well.page-height + 40px);
+
+                        // Dragging moves the page with the pointer. Where
+                        // the pointer is in the well, not on the moving
+                        // page, so the page doesn't run away from it.
+                        drag := TouchArea {
+                            property <length> start-x;
+                            property <length> start-y;
+                            property <length> from-x;
+                            property <length> from-y;
+                            width: scroller.content-width;
+                            height: scroller.content-height;
+                            enabled: scroller.draggable;
+                            mouse-cursor: !scroller.draggable ? default : self.pressed ? grabbing : grab;
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                    self.start-x = scroller.content-x;
+                                    self.start-y = scroller.content-y;
+                                    self.from-x = self.absolute-position.x + self.mouse-x;
+                                    self.from-y = self.absolute-position.y + self.mouse-y;
+                                }
+                            }
+                            moved => {
+                                if !self.pressed {
+                                    return;
+                                }
+                                let x = self.absolute-position.x + self.mouse-x;
+                                let y = self.absolute-position.y + self.mouse-y;
+                                scroller.content-x = clamp(self.start-x + x - self.from-x, min(0px, scroller.visible-width - scroller.content-width), 0px);
+                                scroller.content-y = clamp(self.start-y + y - self.from-y, min(0px, scroller.visible-height - scroller.content-height), 0px);
+                            }
+                        }
 
                         Rectangle {
                             width: well.page-width;
@@ -3048,13 +3108,51 @@ export component PrintDialog inherits DialogFrame {
                         }
                     }
 
-                    Text {
+                    if PrintModel.pages == 0: Text {
                         min-width: 84px;
-                        text: PrintModel.pages > 0 ? PrintModel.page-label(PrintModel.page, PrintModel.pages) : "…";
+                        text: "…";
                         color: FluentTheme.text-muted;
                         font-size: TypeScale.body-compact;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                    }
+
+                    // “[1] of 9”: a page number can be typed, and Return
+                    // goes to it. Screen readers hear the box as “Page”.
+                    if PrintModel.pages > 0: HorizontalLayout {
+                        spacing: 6px;
+                        page-field := LineEdit {
+                            // The page shown; kept in step when the arrows
+                            // or Page Up and Page Down turn the page.
+                            property <int> shown: PrintModel.page;
+                            width: 48px;
+                            text: PrintModel.page;
+                            horizontal-alignment: center;
+                            input-type: number;
+                            accessible-label: PrintModel.page-field-text;
+                            changed shown => {
+                                self.text = self.shown;
+                            }
+                            accepted(text) => {
+                                if text.is-float() {
+                                    PrintModel.page = clamp(text.to-float(), 1, PrintModel.pages);
+                                }
+                                self.text = PrintModel.page;
+                            }
+                            edited(text) => {
+                                if text.is-float() && text.to-float() >= 1 && text.to-float() <= PrintModel.pages {
+                                    PrintModel.page = text.to-float();
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: PrintModel.page-of(PrintModel.pages);
+                            color: FluentTheme.text-muted;
+                            font-size: TypeScale.body-compact;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
                     }
 
                     IconButton {
@@ -3429,13 +3527,14 @@ export global BiblesModel {
     in property <string> default-text;
     in property <string> details-text;
     in property <string> remove-text;
-    in property <string> more-text;
+    in property <string> show-text;
     in property <string> cancel-text;
     in property <string> ok-text;
     callback add-chosen(index: int);
     callback selection-changed(row: int);
     callback set-default(row: int);
     callback details(row: int);
+    callback show-in-folder(row: int);
     callback remove(row: int);
     callback cancelled();
     callback accepted();
@@ -3475,14 +3574,64 @@ export component BiblesDialog inherits DialogFrame {
             min-height: toolbar.min-height;
             preferred-height: toolbar.preferred-height;
 
+            // Add, then what can be done to the chosen Bible: off when
+            // it can't be.
             toolbar := HorizontalLayout {
                 alignment: start;
+                spacing: 8px;
                 add := Button {
                     text: BiblesModel.add-text;
                     icon: Icons.add;
                     colorize-icon: true;
                     clicked => {
                         add-menu.open-below(self.x, self.y + self.height);
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    background: FluentTheme.divider;
+                }
+
+                Button {
+                    text: BiblesModel.default-text;
+                    icon: Icons.tick;
+                    colorize-icon: true;
+                    enabled: root.has-choice && !BiblesModel.chosen-is-default;
+                    clicked => {
+                        BiblesModel.set-default(BiblesModel.selected);
+                    }
+                }
+
+                Button {
+                    text: BiblesModel.details-text;
+                    icon: Icons.edit;
+                    colorize-icon: true;
+                    enabled: root.has-choice;
+                    clicked => {
+                        BiblesModel.details(BiblesModel.selected);
+                    }
+                }
+
+                Button {
+                    text: BiblesModel.show-text;
+                    icon: Icons.folder;
+                    colorize-icon: true;
+                    enabled: root.has-choice;
+                    clicked => {
+                        BiblesModel.show-in-folder(BiblesModel.selected);
+                    }
+                }
+
+                Button {
+                    text: BiblesModel.remove-text;
+                    icon: Icons.delete;
+                    colorize-icon: true;
+                    enabled: root.has-choice;
+                    clicked => {
+                        BiblesModel.remove(BiblesModel.selected);
                     }
                 }
             }
@@ -3499,8 +3648,8 @@ export component BiblesDialog inherits DialogFrame {
             }
         }
 
-        // The Bibles in the shared table: what each holds, and its actions
-        // behind its “…”.
+        // The Bibles in the shared table: what each holds, the default
+        // ticked.
         rows-card := Rectangle {
             vertical-stretch: 1;
             min-height: 200px;
@@ -3508,42 +3657,17 @@ export component BiblesDialog inherits DialogFrame {
             DataTable {
                 columns: BiblesModel.columns;
                 rows: BiblesModel.rows;
+                ticks: true;
                 widths <=> BiblesModel.widths;
                 selected <=> BiblesModel.selected;
                 selectable: true;
                 empty-text: BiblesModel.empty-text;
                 label: BiblesModel.table-label;
-                row-menu-label: BiblesModel.more-text;
                 row-chosen(row) => {
                     BiblesModel.selection-changed(row);
                 }
                 row-activated(row) => {
                     BiblesModel.details(row);
-                }
-                row-menu(row, x, y) => {
-                    BiblesModel.selection-changed(row);
-                    row-menu.open-below(x, y);
-                }
-            }
-
-            row-menu := MenuFlyout {
-                x: 0;
-                y: 0;
-                items: [
-                    { text: BiblesModel.default-text, enabled: root.has-choice && !BiblesModel.chosen-is-default },
-                    { text: BiblesModel.details-text, enabled: root.has-choice },
-                    { text: BiblesModel.remove-text, enabled: root.has-choice },
-                ];
-                label: BiblesModel.more-text;
-                window-width: rows-card.width;
-                activated(index) => {
-                    if index == 0 {
-                        BiblesModel.set-default(BiblesModel.selected);
-                    } else if index == 1 {
-                        BiblesModel.details(BiblesModel.selected);
-                    } else {
-                        BiblesModel.remove(BiblesModel.selected);
-                    }
                 }
             }
         }

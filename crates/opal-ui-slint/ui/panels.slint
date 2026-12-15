@@ -1219,8 +1219,6 @@ component SlideList inherits Rectangle {
     in property <string> empty-label;
     // The item's title, for its slides' thumbnails.
     in property <string> item-title;
-    // The slide keys move this list.
-    in property <bool> active;
     // Live's list: the current slide in the tally colours.
     in property <bool> tally;
     in property <bool> held;
@@ -1552,13 +1550,12 @@ component SlideList inherits Rectangle {
         icon-only: true;
     }
 
-    // Over the rows: 2 px of accent while the slide keys move this list, a
-    // hairline otherwise (and while empty, since there is nothing to move).
+    // Over the rows: a hairline. Which list the slide keys move shows in
+    // the panel's tab, not here.
     Rectangle {
-        property <bool> ring: root.active && root.slides.length > 0;
         border-radius: FluentTheme.control-radius;
-        border-width: ring ? 2px : 1px;
-        border-color: ring ? FluentTheme.accent : FluentTheme.divider;
+        border-width: 1px;
+        border-color: FluentTheme.divider;
     }
 }
 
@@ -1802,7 +1799,6 @@ export component LivePanel inherits Rectangle {
                 item-title: LiveModel.title;
                 current: LiveModel.current;
                 follow: LiveModel.follow;
-                active: !LiveModel.preview-active && !LiveModel.keys-elsewhere && !TextInputInterface.text-input-focused;
                 tally: true;
                 held: LiveModel.blanked;
                 chosen(index) => {
@@ -1982,7 +1978,6 @@ export component PreviewPanel inherits Rectangle {
                 item-title: PreviewModel.title;
                 current: PreviewModel.current;
                 follow: LiveModel.follow;
-                active: LiveModel.preview-active && !LiveModel.keys-elsewhere && !TextInputInterface.text-input-focused;
                 chosen(index) => {
                     LiveModel.take-keys(true);
                     PreviewModel.select(index);

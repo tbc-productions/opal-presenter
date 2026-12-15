@@ -372,6 +372,7 @@ async fn a_bibles_details_can_be_changed() {
             abbreviation: Some("ST".into()),
             attribution: Some("© The Translators".into()),
             copyright: Some("Shown in church with permission".into()),
+            language: Some("fr-CA".into()),
         })
         .await
         .unwrap();
@@ -382,6 +383,7 @@ async fn a_bibles_details_can_be_changed() {
     let bibles = core.ask(ListBibles {}).await.unwrap().bibles;
     assert_eq!(bibles[0].name, "Sample Translation");
     assert_eq!(bibles[0].abbreviation, "ST");
+    assert_eq!(bibles[0].language.as_deref(), Some("fr-CA"));
     assert_eq!(bibles[0].attribution.as_deref(), Some("© The Translators"));
     assert_eq!(
         bibles[0].copyright.as_deref(),
@@ -405,6 +407,7 @@ async fn a_bibles_details_can_be_changed() {
         abbreviation: None,
         attribution: Some(" ".into()),
         copyright: None,
+        language: None,
     })
     .await
     .unwrap();
@@ -418,6 +421,7 @@ async fn a_bibles_details_can_be_changed() {
                 abbreviation: None,
                 attribution: None,
                 copyright: None,
+                language: None,
             })
             .await,
             Err(ApiError::InvalidArguments { .. })

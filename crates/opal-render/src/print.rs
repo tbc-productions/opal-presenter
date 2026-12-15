@@ -76,6 +76,10 @@ pub struct Row {
     pub sections: Vec<Section>,
     /// A small picture of it (PNG or JPEG), when thumbnails are printed.
     pub picture: Option<Vec<u8>>,
+    /// Small pictures of what it shows, in order, when thumbnails are
+    /// printed: a presentation's slides, or the pictures, videos and
+    /// presentations in a loop. Printed in a grid under its title.
+    pub slides: Vec<Vec<u8>>,
 }
 
 /// Where a section starts in a row's words.
@@ -154,6 +158,10 @@ const ICON_GAP: f32 = 6.0;
 const THUMB_WIDTH: f32 = 64.0;
 const THUMB_HEIGHT: f32 = 48.0;
 const THUMB_GAP: f32 = 10.0;
+// The grid of a row's slides: each fits a 16:9 box.
+const SLIDE_WIDTH: f32 = 96.0;
+const SLIDE_HEIGHT: f32 = 54.0;
+const SLIDE_GAP: f32 = 6.0;
 
 // The Fluent selectors for months and days of the week.
 const MONTHS: [&str; 12] = [
@@ -601,16 +609,31 @@ impl Writer {
     /// top left at `x`, `top`; the space it takes down the page, or
     /// `None` when it can't be read.
     fn picture(&mut self, picture: &[u8], left: f32, top: f32, grey: bool) -> Option<f32> {
+        self.picture_in(picture, (left, top), (THUMB_WIDTH, THUMB_HEIGHT), grey)
+    }
+
+    /// Draws `picture` (PNG or JPEG) to fit a `room` (width, height) box
+    /// with its top left at `at`; the space it takes down the page, or
+    /// `None` when it can't be read.
+    fn picture_in(
+        &mut self,
+        picture: &[u8],
+        at: (f32, f32),
+        room: (f32, f32),
+        grey: bool,
+    ) -> Option<f32> {
+        let (left, top) = at;
+        let (most_width, most_height) = room;
         let decoded = crate::theme::decode_rgba(picture)?;
         if decoded.width == 0 || decoded.height == 0 {
             return None;
         }
         #[allow(clippy::cast_precision_loss, reason = "thumbnail sizes")]
         let aspect = decoded.width as f32 / decoded.height as f32;
-        let (width, height) = if aspect >= THUMB_WIDTH / THUMB_HEIGHT {
-            (THUMB_WIDTH, THUMB_WIDTH / aspect)
+        let (width, height) = if aspect >= most_width / most_height {
+            (most_width, most_width / aspect)
         } else {
-            (THUMB_HEIGHT * aspect, THUMB_HEIGHT)
+            (most_height * aspect, most_height)
         };
         // Transparent parts go on white paper.
         let mut pixels = Vec::with_capacity(decoded.pixels.len());
@@ -998,6 +1021,29 @@ fn draw_length(w: &mut Writer, length: f64, top: f32) {
     w.draw(&layout, &text, x, top, DETAIL);
 }
 
+/// A row's slides as small pictures, as many to a line as fit `width`,
+/// starting at `left`; a line that doesn't fit goes on the next page.
+fn lay_out_slides(w: &mut Writer, slides: &[Vec<u8>], left: f32, width: f32, grey: bool) {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a handful of pictures to a line"
+    )]
+    let per_line = (((width + SLIDE_GAP) / (SLIDE_WIDTH + SLIDE_GAP)).floor() as usize).max(1);
+    w.y += 6.0;
+    for line in slides.chunks(per_line) {
+        w.room_for(SLIDE_HEIGHT + SLIDE_GAP);
+        let top = w.y;
+        let mut x = left;
+        for slide in line {
+            // A picture that can't be read leaves its place empty.
+            let _ = w.picture_in(slide, (x, top), (SLIDE_WIDTH, SLIDE_HEIGHT), grey);
+            x += SLIDE_WIDTH + SLIDE_GAP;
+        }
+        w.y += SLIDE_HEIGHT + SLIDE_GAP;
+    }
+}
+
 fn lay_out_entry(w: &mut Writer, row: &Row, order: &Order, words: &Words, columns: &Columns) {
     let choices = order.choices;
     let width = columns.text_width;
@@ -1051,6 +1097,9 @@ fn lay_out_entry(w: &mut Writer, row: &Row, order: &Order, words: &Words, column
     {
         w.y += 2.0;
         w.flow(notes, columns.text, width, BODY);
+    }
+    if !row.slides.is_empty() && columns.picture.is_some() {
+        lay_out_slides(w, &row.slides, columns.text, width, !choices.colour);
     }
     if !row.words.is_empty() {
         w.y += 4.0;
@@ -1535,6 +1584,32 @@ mod tests {
             all.contains(" f\n") || all.contains("\nf\n"),
             "icons are drawn"
         );
+    }
+
+    #[test]
+    fn a_rows_slides_print_as_pictures_only_with_thumbnails() {
+        let words = Words::en_au();
+        let images = |thumbnails: bool| {
+            let order = Order {
+                title: "Sunday".into(),
+                rows: vec![Row {
+                    kind: "presentation".into(),
+                    title: "Announcements".into(),
+                    slides: vec![tiny_png(); 9],
+                    ..Row::default()
+                }],
+                choices: Choices {
+                    thumbnails,
+                    ..Choices::default()
+                },
+                ..order()
+            };
+            String::from_utf8_lossy(&order_pdf(&order, &words))
+                .matches("/Subtype /Image")
+                .count()
+        };
+        assert_eq!(images(true), 9, "one picture a slide");
+        assert_eq!(images(false), 0);
     }
 
     #[test]

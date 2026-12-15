@@ -3,7 +3,9 @@
 //! reads it (`library.prepare_song`), with the language model's help when
 //! it is on, and shows what it read beside the text as it came. Add song
 //! runs `library.add_song`;
-//! from the editor, Use song replaces the editor's song instead.
+//! from the editor, Use song replaces the editor's song instead. The
+//! editor's Tidy words opens the same window with the song's words, and
+//! Use these words puts the tidied words back, keeping everything else.
 
 use std::time::Duration;
 
@@ -26,6 +28,8 @@ pub(super) struct ImportSongView {
     window: ImportSongWindow,
     /// The song editor's item the song replaces, when opened from there.
     replaces: Option<String>,
+    /// Tidy words: only the words, which go back to the editor's song.
+    tidying: bool,
     /// What was read.
     draft: Option<SongDraft>,
     /// The section labels Opal guessed, which say so on their bands.
@@ -66,6 +70,8 @@ impl Operator {
     pub(super) fn open_import_song(&self, replaces: Option<String>) {
         if let Some(view) = &mut *self.import_song.borrow_mut() {
             view.replaces = replaces;
+            view.tidying = false;
+            self.set_import_mode(view);
             Self::clear_import(view);
             self.show_import_stage(view, 0);
             wgpu_bridge::raise(view.window.window());
@@ -93,6 +99,7 @@ impl Operator {
         let view = ImportSongView {
             window,
             replaces,
+            tidying: false,
             draft: None,
             guessed: Vec::new(),
             pasted: 0,
@@ -106,19 +113,66 @@ impl Operator {
         }
         super::colour_taskbar_icon(&view.window);
         let mut view = view;
+        self.set_import_mode(&view);
         Self::clear_import(&mut view);
         self.show_import_stage(&mut view, 0);
         *self.import_song.borrow_mut() = Some(view);
     }
 
+    /// Opens Tidy words for the song editor's song: its words, read with
+    /// the language model and shown beside them.
+    pub(super) fn tidy_words(&self) {
+        let (id, words) = {
+            let view = self.editor.borrow();
+            let Some(draft) = &view.draft else { return };
+            (
+                draft.item().id.to_string(),
+                self.editor_model().get_words_text().to_string(),
+            )
+        };
+        if words.trim().is_empty() {
+            return;
+        }
+        self.open_import_song(Some(id));
+        {
+            let mut borrowed = self.import_song.borrow_mut();
+            let Some(view) = borrowed.as_mut() else {
+                return;
+            };
+            view.tidying = true;
+            self.set_import_mode(view);
+            view.pasted = words.chars().count();
+            view.window
+                .global::<ImportSongModel<'_>>()
+                .set_pasted(words.as_str().into());
+        }
+        self.read_import_song(Some(words), None);
+    }
+
+    /// The window's title and headings for Import song or Tidy words.
+    fn set_import_mode(&self, view: &ImportSongView) {
+        let model = view.window.global::<ImportSongModel<'_>>();
+        let t = |key: &str| SharedString::from(self.text.text(key));
+        let tidying = view.tidying;
+        model.set_words_only(tidying);
+        model.set_window_title(t(if tidying {
+            "tidy-words-title"
+        } else {
+            "import-song-title"
+        }));
+        model.set_original_heading(t(if tidying {
+            "tidy-words-original"
+        } else {
+            "import-song-original"
+        }));
+    }
+
     fn set_import_song_texts(&self, window: &ImportSongWindow) {
         let model = window.global::<ImportSongModel<'_>>();
         let t = |key: &str| SharedString::from(self.text.text(key));
-        model.set_window_title(t("import-song-title"));
         model.set_paste_placeholder(t("import-song-paste"));
         model.set_choose_file_text(t("import-song-choose-file"));
         model.set_stop_text(t("import-song-stop"));
-        model.set_original_heading(t("import-song-original"));
         model.set_empty_text(t("import-song-empty"));
         model.set_title_label(t("import-song-field-title"));
         model.set_authors_label(t("import-song-authors"));
@@ -197,16 +251,14 @@ impl Operator {
     /// Shows `stage`: 0 nothing read, 1 reading, 2 read.
     fn show_import_stage(&self, view: &mut ImportSongView, stage: i32) {
         let model = view.window.global::<ImportSongModel<'_>>();
-        let replacing = view.replaces.is_some();
-        model.set_add_text(
-            self.text
-                .text(if replacing {
-                    "import-song-replace"
-                } else {
-                    "import-song-add"
-                })
-                .into(),
-        );
+        let key = if view.tidying {
+            "tidy-words-use"
+        } else if view.replaces.is_some() {
+            "import-song-replace"
+        } else {
+            "import-song-add"
+        };
+        model.set_add_text(self.text.text(key).into());
         model.set_stage(stage);
     }
 
@@ -516,8 +568,11 @@ impl Operator {
         Some(song)
     }
 
-    /// Add song (or, from the editor, Use song).
+    /// Add song (or, from the editor, Use song or Use these words).
     fn add_imported_song(&self) {
+        if self.use_tidied_words() {
+            return;
+        }
         let (song, replaces) = {
             let view = self.import_song.borrow();
             let Some(view) = view.as_ref() else { return };
@@ -561,6 +616,38 @@ impl Operator {
                 Err(error) => operator.show_error(&error),
             }
         });
+    }
+
+    /// Tidy words' Use these words: the words go back in the editor, as
+    /// one step for Undo. Whether the window was Tidy words.
+    fn use_tidied_words(&self) -> bool {
+        let (words, id) = {
+            let view = self.import_song.borrow();
+            let Some(view) = view.as_ref().filter(|view| view.tidying) else {
+                return false;
+            };
+            (
+                view.window
+                    .global::<ImportSongModel<'_>>()
+                    .get_words()
+                    .to_string(),
+                view.replaces.clone(),
+            )
+        };
+        let editing = self
+            .editor
+            .borrow()
+            .draft
+            .as_ref()
+            .is_some_and(|draft| Some(draft.item().id.to_string()) == id);
+        if !editing {
+            self.show_message(&self.text.text("import-song-editor-gone"), true);
+            return true;
+        }
+        self.close_import_song();
+        self.replace_editor_words(&words);
+        self.show_message(&self.text.text("tidy-words-done"), false);
+        true
     }
 
     /// Closes the window, stopping any reading under way.

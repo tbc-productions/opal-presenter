@@ -23,6 +23,7 @@ export struct RibbonLabels {
     group-font: string,
     group-styles: string,
     group-editing: string,
+    group-language-model: string,
     group-slides: string,
     group-symbols: string,
     group-apply-to: string,
@@ -45,6 +46,7 @@ export struct RibbonLabels {
     shrink: string,
     change-case: string,
     find: string,
+    tidy-words: string,
     find-label: string,
     replace-label: string,
     find-previous: string,
@@ -410,6 +412,10 @@ export global EditorModel {
     // its own window; with the sparkle while the language model helps.
     in property <string> import-copied-text;
     in property <bool> language-model-ready;
+    // Tidy words: the song's words sent through the language model, and
+    // shown beside them to use or not. Only while the model is ready.
+    in property <string> tidy-words-text;
+    callback tidy-words();
     in property <string> import-theme-text;
 
     // The window: its title, the header's fields and buttons, and the

@@ -190,6 +190,64 @@ fn same_words(old: &str, new: &str) -> bool {
         })
 }
 
+/// Words for God, and Jesus' names, which keep a capital in a line the
+/// model wrote in title case.
+const NAMES: [&str; 9] = [
+    "god", "lord", "jesus", "christ", "father", "spirit", "saviour", "savior", "lamb",
+];
+
+fn starts_upper(word: &str) -> bool {
+    word.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(char::is_uppercase)
+}
+
+/// `new` with the capitals `old` had, when the model wrote it in title
+/// case (as small models do, whatever they are asked) and `old` wasn't:
+/// only its first word and names for God keep a capital the source didn't
+/// have.
+fn untitled(old: &str, new: &str) -> String {
+    let (olds, news): (Vec<&str>, Vec<&str>) = (
+        old.split_whitespace().collect(),
+        new.split_whitespace().collect(),
+    );
+    let worded = |words: &[&str]| -> Vec<bool> {
+        words
+            .iter()
+            .filter(|word| word.chars().any(char::is_alphabetic))
+            .map(|word| starts_upper(word))
+            .collect()
+    };
+    let titled = |words: &[&str]| {
+        let capitals = worded(words);
+        capitals.len() >= 3 && capitals.iter().all(|&upper| upper)
+    };
+    if olds.len() != news.len() || !titled(&news) || titled(&olds) {
+        return new.to_owned();
+    }
+    let mut words = Vec::with_capacity(news.len());
+    for (i, (old, new)) in olds.iter().zip(&news).enumerate() {
+        let name = letters(new);
+        let keep = i == 0 || starts_upper(old) || NAMES.contains(&name.as_str());
+        if keep {
+            words.push((*new).to_owned());
+        } else {
+            let mut lowered = String::with_capacity(new.len());
+            let mut done = false;
+            for c in new.chars() {
+                if !done && c.is_alphabetic() {
+                    lowered.extend(c.to_lowercase());
+                    done = true;
+                } else {
+                    lowered.push(c);
+                }
+            }
+            words.push(lowered);
+        }
+    }
+    words.join(" ")
+}
+
 /// Character edits from `old` to `new`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Edit {
@@ -553,11 +611,12 @@ pub fn apply(text: &str, details: &str, lyrics: &str, model: &str) -> SongDraft 
     for (n, new) in pairs {
         let (section, slide, at) = traces[n].at;
         let old = song.sections[section].slides[slide][at].text();
+        let new = untitled(old.trim(), new);
         if new.is_empty() || new == old.trim() {
             continue;
         }
         song.sections[section].slides[slide][at] =
-            line_changes(old.trim(), new, &mut next, &mut song.changes, false);
+            line_changes(old.trim(), &new, &mut next, &mut song.changes, false);
         kept += 1;
     }
     if kept == 0 && refused > 0 {
@@ -570,6 +629,29 @@ pub fn apply(text: &str, details: &str, lyrics: &str, model: &str) -> SongDraft 
 
 #[cfg(test)]
 mod tests {
+    use super::untitled;
+
+    #[test]
+    fn title_case_lines_go_back_to_the_sources_capitals() {
+        assert_eq!(
+            untitled(
+                "and father how you brought us through",
+                "And Father How You Brought Us Through,"
+            ),
+            "And Father how you brought us through,"
+        );
+        // Lines the model didn't write in title case stay as it wrote them.
+        assert_eq!(
+            untitled(
+                "praise the lord praise the lord",
+                "Praise the Lord, praise the Lord"
+            ),
+            "Praise the Lord, praise the Lord"
+        );
+        // A source in title case was already so.
+        assert_eq!(untitled("It Is Well", "It Is Well,"), "It Is Well,");
+    }
+
     use super::*;
 
     const PAGE: &str = "mazing Grace\nAuthors\nJohn NewtonJohn Rees\nSong Number\n22025\n\nAmazing Grace (Live)\nHillside Choir\n\nLyrics Click To Copy\nVerse 1\nAmazing grace how sweet the sound\nThat saved a wretch like me\nThemes\nGrace\nCopyrights Click To Copy\nPublic Domain\n";
