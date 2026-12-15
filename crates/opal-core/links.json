@@ -1,0 +1,6 @@
+{
+  "ndi-website": "https://ndi.video",
+  "ndi-runtime-macos": "https://ndi.link/NDIRedistV6Apple",
+  "ndi-runtime-windows": "https://ndi.link/NDIRedistV6",
+  "ndi-runtime-linux": "https://ndi.video/for-developers/ndi-sdk/download/"
+}

@@ -2672,9 +2672,10 @@ impl CoreHandle {
                 Ok(None)
             }
             Command::OpenNdiWebsite(opal_api::OpenNdiWebsite { page }) => {
-                let address = ndi_website(*page).to_owned();
+                let page = *page;
                 let port = Arc::clone(&self.ports.files);
                 self.blocking(move || {
+                    let address = ndi_website(page).unwrap_or_default();
                     port.open(std::path::Path::new(&address))
                         .map_err(|problem| ApiError::FileError {
                             path: address,
@@ -5372,18 +5373,17 @@ fn spelling_word<'a>(word: &'a str, command: &str) -> Result<&'a str, ApiError> 
     Ok(word)
 }
 
-/// The address of a page about NDI (`ndi.open_website`). The runtime's
-/// download is NDI's own link for this system; Linux has no runtime
-/// installer, so it goes to NDI's SDK downloads.
-fn ndi_website(page: opal_api::NdiPage) -> &'static str {
-    match page {
-        opal_api::NdiPage::About => "https://ndi.video",
-        opal_api::NdiPage::Runtime if cfg!(target_os = "macos") => {
-            "https://ndi.link/NDIRedistV6Apple"
-        }
-        opal_api::NdiPage::Runtime if cfg!(windows) => "https://ndi.link/NDIRedistV6",
-        opal_api::NdiPage::Runtime => "https://ndi.video/for-developers/ndi-sdk/download/",
-    }
+/// The address of a page about NDI (`ndi.open_website`): NDI's site, or
+/// the runtime's download for this system. The addresses are in
+/// [`crate::links`]; this may wait a moment for GitHub.
+fn ndi_website(page: opal_api::NdiPage) -> Option<String> {
+    let key = match page {
+        opal_api::NdiPage::About => crate::links::NDI_WEBSITE,
+        opal_api::NdiPage::Runtime if cfg!(target_os = "macos") => crate::links::NDI_RUNTIME_MACOS,
+        opal_api::NdiPage::Runtime if cfg!(windows) => crate::links::NDI_RUNTIME_WINDOWS,
+        opal_api::NdiPage::Runtime => crate::links::NDI_RUNTIME_LINUX,
+    };
+    crate::links::link(key)
 }
 
 /// The presentation format `path`'s extension asks for.
