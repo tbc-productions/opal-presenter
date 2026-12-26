@@ -75,7 +75,7 @@ Animations that start with the slide, before any click, play once the slide’s 
 These play as they do in PowerPoint:
 
 - Coming in and going out: fade, fly in, wipe, zoom, float, split, blinds, box, circle, diamond, plus, checkerboard, dissolve, random bars, strips, wedge and wheel.
-- Emphasis: pulse, grow or shrink, spin, transparency, and fill, line and font colour. A shape stays grown, turned, see-through or in its new colour afterwards.
+- Emphasis: pulse, grow or shrink, spin, transparency, and fill, line and font colour, changed to another colour or made lighter, darker, duller or a different hue. A shape stays grown, turned, see-through or in its new colour afterwards.
 - Motion paths. A shape stays where its path ends.
 
 Any other effect that brings a shape in or takes it out does so at once.
@@ -86,7 +86,6 @@ A slide with animations has a pointer in the top right corner of its thumbnail, 
 
 Not yet:
 
-- Emphasis effects that lighten, darken or wash out a colour rather than change it to another. Their shapes stay as they are.
 - A motion path that turns its shape to follow it, or runs backwards. The shape moves along it without turning.
 - Movement when going back with **Previous**: each click shows at once.
 - Animations started by clicking a shape. Their shapes show from the start.

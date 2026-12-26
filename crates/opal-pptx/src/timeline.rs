@@ -203,6 +203,13 @@ pub struct Paint {
     pub line: Option<Rgba>,
     /// Its words.
     pub text: Option<Rgba>,
+    /// How far the fill's own colour is shifted instead: its hue in
+    /// degrees, and how strong and how light it is, each in hundredths.
+    pub fill_by: Option<[i32; 3]>,
+    /// The same for its line.
+    pub line_by: Option<[i32; 3]>,
+    /// The same for its words.
+    pub text_by: Option<[i32; 3]>,
 }
 
 /// A time in the file: thousandths of a second.
@@ -309,20 +316,40 @@ fn painted(node: Node<'_, '_>, palette: &Palette) -> Option<Paint> {
         .descendants()
         .filter(|found| found.has_tag_name("animClr"))
     {
-        let Some(to) = child(change, "to").and_then(|to| palette.colour(to)) else {
-            continue;
-        };
+        let to = child(change, "to").and_then(|to| palette.colour(to));
+        // A colour that is shifted from what it is, not changed to
+        // another: the file counts hue in 60,000ths of a degree and the
+        // rest in thousandths of a hundredth.
+        let by = crate::drawing::path(change, &["by", "hsl"]).map(|shift| {
+            let part = |name: &str, unit: f64, most: f64| {
+                let value = crate::drawing::number(shift, name).unwrap_or(0.0) / unit;
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    value.clamp(-most, most).round() as i32
+                }
+            };
+            [
+                part("h", 60_000.0, 360.0),
+                part("s", 1_000.0, 100.0),
+                part("l", 1_000.0, 100.0),
+            ]
+        });
         // What it colours is named by its behaviour.
         let named = change
             .descendants()
             .find(|found| found.has_tag_name("attrName"))
             .and_then(|name| name.text())
             .map(str::trim);
-        match named {
-            Some("fillcolor" | "fill.color") => paint.fill = Some(to),
-            Some("stroke.color") => paint.line = Some(to),
-            Some("style.color") => paint.text = Some(to),
-            _ => {}
+        let (colour, shift) = match named {
+            Some("fillcolor" | "fill.color") => (&mut paint.fill, &mut paint.fill_by),
+            Some("stroke.color") => (&mut paint.line, &mut paint.line_by),
+            Some("style.color") => (&mut paint.text, &mut paint.text_by),
+            _ => continue,
+        };
+        if to.is_some() {
+            *colour = to;
+        } else if by.is_some_and(|by| by != [0; 3]) {
+            *shift = by;
         }
     }
     (paint != Paint::default()).then_some(paint)
@@ -638,6 +665,14 @@ pub struct Changed {
     pub line: Option<(Rgba, f64)>,
     /// The same for its words.
     pub text: Option<(Rgba, f64)>,
+    /// How far the fill's own colour is being shifted (its hue in
+    /// degrees, and how strong and how light it is in hundredths), and
+    /// how far there it is, from 0 to 1.
+    pub fill_by: Option<([i32; 3], f64)>,
+    /// The same for its line.
+    pub line_by: Option<([i32; 3], f64)>,
+    /// The same for its words.
+    pub text_by: Option<([i32; 3], f64)>,
 }
 
 impl Default for Changed {
@@ -650,6 +685,9 @@ impl Default for Changed {
             fill: None,
             line: None,
             text: None,
+            fill_by: None,
+            line_by: None,
+            text_by: None,
         }
     }
 }
@@ -699,6 +737,15 @@ impl PartState {
                     ] {
                         if let Some(to) = to {
                             *part = Some((to, eased));
+                        }
+                    }
+                    for (by, part) in [
+                        (paint.fill_by, &mut changed.fill_by),
+                        (paint.line_by, &mut changed.line_by),
+                        (paint.text_by, &mut changed.text_by),
+                    ] {
+                        if let Some(by) = by {
+                            *part = Some((by, eased));
                         }
                     }
                 }
@@ -1135,6 +1182,7 @@ mod tests {
             fill: Some([255, 0, 0, 255]),
             line: None,
             text: Some([0, 255, 0, 255]),
+            ..Paint::default()
         };
         assert_eq!(
             timeline.builds[0].effects[0].kind,
@@ -1151,10 +1199,23 @@ mod tests {
             .changed
             .unwrap();
         assert_eq!(after.text, Some(([0, 255, 0, 255], 1.0)));
-        // A colour that is only shifted, with nothing to change to, is
-        // left alone.
+        // A colour that is only shifted is shifted from what it is: here
+        // a fifth lighter.
         let shifted = r#"<p:animClr><p:cBhvr><p:cTn dur="1000"/><p:attrNameLst><p:attrName>fillcolor</p:attrName></p:attrNameLst></p:cBhvr><p:by><p:hsl h="0" s="0" l="20000"/></p:by></p:animClr>"#;
         let timeline = read(&click(WAITS, &[(0, &node(emphasis, 0, "", shifted))]));
+        assert_eq!(
+            timeline.builds[0].effects[0].kind,
+            EffectKind::Colour(Paint {
+                fill_by: Some([0, 0, 20]),
+                ..Paint::default()
+            })
+        );
+        let shape = timeline.builds[0].effects[0].shape;
+        let half = timeline.at(Some(1), 0.5, &[shape], 0).body.changed.unwrap();
+        assert_eq!(half.fill_by, Some(([0, 0, 20], 0.5)));
+        // One shifted by nothing is left alone.
+        let still = shifted.replace(r#"l="20000""#, r#"l="0""#);
+        let timeline = read(&click(WAITS, &[(0, &node(emphasis, 0, "", &still))]));
         assert_eq!(timeline.builds[0].effects[0].kind, EffectKind::Nothing);
     }
 

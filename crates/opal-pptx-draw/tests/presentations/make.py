@@ -244,7 +244,8 @@ def text():
     hollow = ' sz="1800" b="1">' + lined("1F2A44", 12700) + "<a:noFill/>"
     filled = lambda colour: ' sz="1800" b="1">' + solid(colour)
     bent = (art(10, xfrm(838200, 1752600, 4800600, 1371600), "textFadeUp", ["Narrower towards the top"], hollow)
-            + art(11, xfrm(6400800, 1752600, 4800600, 1371600), "textSlantUp", ["Climbing to the right"], filled("D7263D"))
+            + art(11, xfrm(6400800, 1752600, 4800600, 1371600), "textSlantUp", ["Climbing to the right"],
+                  filled("D7263D") + '<a:effectLst><a:outerShdw blurRad="38100" dist="38100" dir="2700000" algn="tl"><a:srgbClr val="000000"><a:alpha val="45000"/></a:srgbClr></a:outerShdw></a:effectLst>')
             + art(12, xfrm(838200, 3505200, 3200400, 1371600), "textTriangle", ["Two lines that", "come to a point"], filled("2E6FDE"))
             + art(13, xfrm(4419600, 3505200, 3200400, 1371600), "textChevronInverted", ["Bent in the middle"], filled("1F2A44"), '<a:gd name="adj" fmla="val 60000"/>')
             + art(14, xfrm(8001000, 3505200, 3200400, 1371600), "textFadeRight", ["Shorter at the end"], hollow)

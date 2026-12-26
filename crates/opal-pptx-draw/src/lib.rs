@@ -786,7 +786,13 @@ fn one(
 /// `shape` in the colours an emphasis has changed it to, or is changing
 /// it to; `None` when none has.
 fn tinted(shape: &opal_pptx::Shape, changed: &opal_pptx::Changed) -> Option<opal_pptx::Shape> {
-    if changed.fill.is_none() && changed.line.is_none() && changed.text.is_none() {
+    if [changed.fill, changed.line, changed.text]
+        .iter()
+        .all(Option::is_none)
+        && [changed.fill_by, changed.line_by, changed.text_by]
+            .iter()
+            .all(Option::is_none)
+    {
         return None;
     }
     let mix = |from: opal_pptx::Rgba, (to, much): (opal_pptx::Rgba, f64)| {
@@ -820,8 +826,34 @@ fn tinted(shape: &opal_pptx::Shape, changed: &opal_pptx::Changed) -> Option<opal
             Some(_) => {}
         }
     }
+    if let (Some(by), Some(fill)) = (changed.fill_by, fill.as_mut()) {
+        match fill {
+            SlideFill::Solid(colour) => *colour = shifted(*colour, by),
+            SlideFill::Gradient { stops, .. } => {
+                for (_, colour) in stops {
+                    *colour = shifted(*colour, by);
+                }
+            }
+            SlideFill::Pattern { fore, back, .. } => {
+                (*fore, *back) = (shifted(*fore, by), shifted(*back, by));
+            }
+            SlideFill::Picture { .. } => {}
+        }
+    }
     if let (Some(to), Some(line)) = (changed.line, line.as_mut()) {
         line.colour = mix(line.colour, to);
+    }
+    if let (Some(by), Some(line)) = (changed.line_by, line.as_mut()) {
+        line.colour = shifted(line.colour, by);
+    }
+    if let (Some(by), Some(text)) = (changed.text_by, text.as_mut()) {
+        for run in text
+            .paragraphs
+            .iter_mut()
+            .flat_map(|paragraph| &mut paragraph.runs)
+        {
+            run.colour = shifted(run.colour, by);
+        }
     }
     if let (Some(to), Some(text)) = (changed.text, text.as_mut()) {
         for run in text
@@ -833,6 +865,41 @@ fn tinted(shape: &opal_pptx::Shape, changed: &opal_pptx::Changed) -> Option<opal
         }
     }
     Some(shape)
+}
+
+/// `colour` with its hue turned and its strength and lightness moved by
+/// `much` of `by`: degrees, and hundredths.
+fn shifted(colour: opal_pptx::Rgba, (by, much): ([i32; 3], f64)) -> opal_pptx::Rgba {
+    let [red, green, blue] = [colour[0], colour[1], colour[2]].map(|part| f64::from(part) / 255.0);
+    let (most, least) = (red.max(green).max(blue), red.min(green).min(blue));
+    let light = f64::midpoint(most, least);
+    let spread = most - least;
+    let (hue, strong) = if spread <= f64::EPSILON {
+        (0.0, 0.0)
+    } else {
+        let sixth = if (most - red).abs() <= f64::EPSILON {
+            ((green - blue) / spread).rem_euclid(6.0)
+        } else if (most - green).abs() <= f64::EPSILON {
+            (blue - red) / spread + 2.0
+        } else {
+            (red - green) / spread + 4.0
+        };
+        (sixth * 60.0, spread / (1.0 - (2.0 * light - 1.0).abs()))
+    };
+    let hue = (hue + f64::from(by[0]) * much).rem_euclid(360.0);
+    let strong = (strong + f64::from(by[1]) / 100.0 * much).clamp(0.0, 1.0);
+    let light = (light + f64::from(by[2]) / 100.0 * much).clamp(0.0, 1.0);
+    // Back to red, green and blue.
+    let reach = strong * light.min(1.0 - light);
+    let part = |turn: f64| {
+        let place = (turn + hue / 30.0).rem_euclid(12.0);
+        let value = light - reach * (place - 3.0).min(9.0 - place).clamp(-1.0, 1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            (value * 255.0).round().clamp(0.0, 255.0) as u8
+        }
+    };
+    [part(0.0), part(8.0), part(4.0), colour[3]]
 }
 
 /// A shape's box in points.
@@ -2057,18 +2124,50 @@ impl Painter<'_> {
                 continue;
             }
             let shaped = bend_path(letters, &bend, inked.width() / BEND_STEPS);
-            if let Some(blend) = &ink.blend {
-                // One blend across all the words, as across a shape.
-                let brush = blended(&blend.stops, blend.angle, blend.radial, room);
-                self.scene.fill(Fill::NonZero, at, &brush, None, &shaped);
-            } else if ink.colour.components[3] > 0.0 {
-                self.scene
-                    .fill(Fill::NonZero, at, ink.colour, None, &shaped);
+            self.bent_ink(&shaped, ink, room, at);
+        }
+    }
+
+    /// Inks one run of bent words, `shaped` already: its shadow, its
+    /// fill and its line.
+    fn bent_ink(&mut self, shaped: &BezPath, ink: &Ink, room: Rect, at: Affine) {
+        if let Some((shade, blur, fall)) = ink.shadow {
+            // As for straight words: a soft shadow is the letters
+            // again a few times, each fainter and a little aside.
+            // Hollow letters cast the shadow of their line.
+            let edge = ink
+                .outline
+                .filter(|_| ink.blend.is_none() && ink.colour.components[3] <= 0.0)
+                .map(|(_, width)| Stroke::new(width).with_join(Join::Round));
+            let mut cast = |aside: Vec2, shade: Color| {
+                let place = at * Affine::translate(aside);
+                match &edge {
+                    Some(edge) => self.scene.stroke(edge, place, shade, None, shaped),
+                    None => self.scene.fill(Fill::NonZero, place, shade, None, shaped),
+                }
+            };
+            let spread = blur * 0.35;
+            if spread > 0.1 {
+                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let aside = fall + Vec2::new(x * spread, y * spread);
+                    cast(aside, shade.multiply_alpha(0.2));
+                }
             }
-            if let Some((colour, width)) = ink.outline {
-                let edge = Stroke::new(width).with_join(Join::Round);
-                self.scene.stroke(&edge, at, colour, None, &shaped);
-            }
+            cast(
+                fall,
+                shade.multiply_alpha(if spread > 0.1 { 0.6 } else { 1.0 }),
+            );
+        }
+        if let Some(blend) = &ink.blend {
+            // One blend across all the words, as across a shape.
+            let brush = blended(&blend.stops, blend.angle, blend.radial, room);
+            self.scene.fill(Fill::NonZero, at, &brush, None, shaped);
+        } else if ink.colour.components[3] > 0.0 {
+            self.scene.fill(Fill::NonZero, at, ink.colour, None, shaped);
+        }
+        if let Some((colour, width)) = ink.outline {
+            let edge = Stroke::new(width).with_join(Join::Round);
+            self.scene.stroke(&edge, at, colour, None, shaped);
         }
     }
 
@@ -2311,6 +2410,25 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_is_shifted_by_hue_strength_and_lightness() {
+        let red = [255, 0, 0, 200];
+        // Nothing moved leaves it as it is, and keeps how solid it is.
+        assert_eq!(shifted(red, ([0, 0, 0], 1.0)), red);
+        assert_eq!(
+            shifted([12, 200, 90, 255], ([40, -10, 5], 0.0)),
+            [12, 200, 90, 255]
+        );
+        // A third of a turn makes red green, and two thirds blue.
+        assert_eq!(shifted(red, ([120, 0, 0], 1.0)), [0, 255, 0, 200]);
+        assert_eq!(shifted(red, ([240, 0, 0], 1.0)), [0, 0, 255, 200]);
+        // Lighter by half is white; half-way there is pink.
+        assert_eq!(shifted(red, ([0, 0, 50], 1.0)), [255, 255, 255, 200]);
+        assert_eq!(shifted(red, ([0, 0, 50], 0.5)), [255, 128, 128, 200]);
+        // With no strength left it is grey.
+        assert_eq!(shifted(red, ([0, -100, 0], 1.0)), [128, 128, 128, 200]);
+    }
 
     #[test]
     fn a_paths_reach_is_never_less_than_its_length() {
