@@ -1,19 +1,60 @@
 //! Reads `PowerPoint` (`.pptx`) presentations: their slides, in the order
 //! they show, with each slide's speaker notes and whether it plays
-//! animations on a click.
+//! animations on a click ([`Presentation`]), and each slide as something
+//! to draw ([`Deck`]): its shapes, pictures and text, with every property
+//! worked out through the slide's layout, master and theme.
 //!
 //! A `.pptx` file is a zip of XML parts. Nothing here draws a slide, and
 //! nothing needs `PowerPoint`. A part that is missing or can't be read
-//! costs only what it held: the slide is still listed.
+//! costs only what it held: the slide is still listed. What a slide has
+//! that isn't understood is named ([`Drawing::unknown`]) and left out.
 
 use std::io::{Read, Seek};
 use std::path::Path;
+
+mod colour;
+mod drawing;
+mod geometry;
+mod text;
+
+pub use colour::Rgba;
+pub use drawing::{Deck, Drawing, Fill, Frame, Line, Shape, ShapeKind};
+pub use geometry::{Outline, Segment};
+pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody};
 
 /// The most read of any one part of the file: a slide's XML is far smaller.
 const PART_LIMIT: u64 = 32 * 1024 * 1024;
 
 /// The relationships namespace, which `r:id` is in.
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/// The most read of one picture or other file kept in a presentation.
+const MEDIA_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// Reads the parts named `names` from the presentation file at `path`,
+/// such as its pictures. A part that is missing, or larger than Opal
+/// reads, is left out.
+#[must_use]
+pub fn parts(path: &Path, names: &[String]) -> Vec<(String, Vec<u8>)> {
+    let Some(mut zip) = std::fs::File::open(path)
+        .ok()
+        .and_then(|file| zip::ZipArchive::new(file).ok())
+    else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .filter_map(|name| {
+            let part = zip.by_name(name).ok()?;
+            if part.size() > MEDIA_LIMIT {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            part.take(MEDIA_LIMIT).read_to_end(&mut bytes).ok()?;
+            Some((name.clone(), bytes))
+        })
+        .collect()
+}
 
 /// A presentation's slides, in order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -58,6 +99,20 @@ impl Presentation {
             .map(|name| slide(&mut parts, &name))
             .collect();
         Some(Self { slides })
+    }
+
+    /// Every shown slide of the presentation file at `path` as something
+    /// to draw. `None` for a file that is missing or isn't a `.pptx` file.
+    #[must_use]
+    pub fn drawings(path: &Path) -> Option<Deck> {
+        drawing::deck(std::fs::File::open(path).ok()?)
+    }
+
+    /// Every shown slide of the presentation in `file`'s bytes as
+    /// something to draw.
+    #[must_use]
+    pub fn read_drawings(file: impl Read + Seek) -> Option<Deck> {
+        drawing::deck(file)
     }
 
     /// The slides a slide show shows: all but the hidden ones.

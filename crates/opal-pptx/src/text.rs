@@ -1,0 +1,479 @@
+//! A shape's text, with each run's font, size and colour worked out: from
+//! the run itself, then its paragraph's level in the shape, the matching
+//! placeholder of the layout and of the master, the master's text styles,
+//! and the presentation's defaults.
+
+use roxmltree::Node;
+
+use crate::colour::{Palette, Rgba};
+use crate::drawing::{Context, child, number, path};
+
+/// A shape's text and how it sits in the shape.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextBody {
+    /// Where the text sits top to bottom.
+    pub anchor: Anchor,
+    /// The space kept clear inside the shape's left, top, right and bottom.
+    pub insets: [f64; 4],
+    /// Whether lines wrap at the shape's edge.
+    pub wrap: bool,
+    /// What the file's author's app shrank the text by to fit: 1 for
+    /// none.
+    pub scale: f64,
+    /// How much of the space between lines that app took away to fit, as
+    /// a fraction of the line height: 0 for none.
+    pub line_reduction: f64,
+    /// The paragraphs.
+    pub paragraphs: Vec<Paragraph>,
+}
+
+/// Where text sits in its shape, top to bottom.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Anchor {
+    /// At the top.
+    #[default]
+    Top,
+    /// In the middle.
+    Middle,
+    /// At the bottom.
+    Bottom,
+}
+
+/// How a paragraph's lines are set across.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Align {
+    /// From the left.
+    #[default]
+    Left,
+    /// Centred.
+    Centre,
+    /// From the right.
+    Right,
+    /// To both edges.
+    Justify,
+}
+
+/// What starts a paragraph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bullet {
+    /// A mark, such as "•".
+    Mark(String),
+    /// Its number in the list, from 1.
+    Number(u32),
+}
+
+/// One paragraph.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Paragraph {
+    /// How its lines are set across.
+    pub align: Align,
+    /// How deep it is in an outline, from 0.
+    pub level: u8,
+    /// What starts it, if anything.
+    pub bullet: Option<Bullet>,
+    /// How far its lines start from the text's left edge.
+    pub margin: f64,
+    /// How far its first line starts from `margin`; negative hangs the
+    /// bullet to the left.
+    pub indent: f64,
+    /// Its line height as a multiple of the font's own.
+    pub line_spacing: f64,
+    /// The space above it, in points.
+    pub space_before: f64,
+    /// The text size at its end, in points: how tall it is when empty.
+    pub size: f64,
+    /// Its text, in runs of one look each. A line break is a run of "\n".
+    pub runs: Vec<Run>,
+}
+
+/// Text in one look.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    /// The words.
+    pub text: String,
+    /// The font's family name, when the file names one.
+    pub font: Option<String>,
+    /// The size in points.
+    pub size: f64,
+    /// The colour.
+    pub colour: Rgba,
+    /// Bold.
+    pub bold: bool,
+    /// Italic.
+    pub italic: bool,
+    /// Underlined.
+    pub underline: bool,
+}
+
+/// The text size when nothing sets one.
+const DEFAULT_SIZE: f64 = 18.0;
+
+/// A run's look, as far as one place sets it.
+#[derive(Default, Clone)]
+struct Look {
+    size: Option<f64>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    underline: Option<bool>,
+    colour: Option<Rgba>,
+    font: Option<String>,
+}
+
+impl Look {
+    fn read(node: Option<Node<'_, '_>>, palette: &Palette) -> Self {
+        let Some(node) = node else {
+            return Self::default();
+        };
+        let flag = |name: &str| {
+            node.attribute(name)
+                .map(|value| matches!(value, "1" | "true"))
+        };
+        Self {
+            // Hundredths of a point.
+            size: number(node, "sz").map(|size| size / 100.0),
+            bold: flag("b"),
+            italic: flag("i"),
+            underline: node.attribute("u").map(|line| line != "none"),
+            colour: child(node, "solidFill").and_then(|fill| palette.colour(fill)),
+            font: child(node, "latin")
+                .and_then(|face| face.attribute("typeface"))
+                .and_then(|name| palette.font(name)),
+        }
+    }
+
+    /// This look, with what it leaves unset taken from `other`.
+    fn or(self, other: Self) -> Self {
+        Self {
+            size: self.size.or(other.size),
+            bold: self.bold.or(other.bold),
+            italic: self.italic.or(other.italic),
+            underline: self.underline.or(other.underline),
+            colour: self.colour.or(other.colour),
+            font: self.font.or(other.font),
+        }
+    }
+}
+
+/// What a place says starts a paragraph: nothing, said outright, or a
+/// bullet.
+#[derive(Clone)]
+enum Start {
+    Nothing,
+    With(Bullet),
+}
+
+/// A paragraph's settings, as far as one place sets them.
+#[derive(Default, Clone)]
+struct Setting {
+    align: Option<Align>,
+    bullet: Option<Start>,
+    margin: Option<f64>,
+    indent: Option<f64>,
+    line_spacing: Option<f64>,
+    space_before: Option<f64>,
+}
+
+impl Setting {
+    fn read(node: Option<Node<'_, '_>>) -> Self {
+        let Some(node) = node else {
+            return Self::default();
+        };
+        let bullet = if child(node, "buNone").is_some() {
+            Some(Start::Nothing)
+        } else if let Some(mark) = child(node, "buChar").and_then(|mark| mark.attribute("char")) {
+            Some(Start::With(Bullet::Mark(mark.to_owned())))
+        } else {
+            child(node, "buAutoNum").map(|list| {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let start = number(list, "startAt").map_or(1, |start| start.max(1.0) as u32);
+                Start::With(Bullet::Number(start))
+            })
+        };
+        Self {
+            align: node.attribute("algn").map(|align| match align {
+                "ctr" => Align::Centre,
+                "r" => Align::Right,
+                "just" | "dist" => Align::Justify,
+                _ => Align::Left,
+            }),
+            bullet,
+            margin: number(node, "marL"),
+            indent: number(node, "indent"),
+            // A percentage in thousandths.
+            line_spacing: path(node, &["lnSpc", "spcPct"])
+                .and_then(|spacing| number(spacing, "val"))
+                .map(|spacing| spacing / 100_000.0),
+            // Hundredths of a point.
+            space_before: path(node, &["spcBef", "spcPts"])
+                .and_then(|spacing| number(spacing, "val"))
+                .map(|spacing| spacing / 100.0),
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        Self {
+            align: self.align.or(other.align),
+            bullet: self.bullet.or(other.bullet),
+            margin: self.margin.or(other.margin),
+            indent: self.indent.or(other.indent),
+            line_spacing: self.line_spacing.or(other.line_spacing),
+            space_before: self.space_before.or(other.space_before),
+        }
+    }
+}
+
+/// The layout's and the master's placeholder that the slide's `placeholder`
+/// stands in for, each if there is one.
+pub(crate) fn patterns<'a>(
+    placeholder: Node<'a, 'a>,
+    context: &Context<'a>,
+) -> [Option<Node<'a, 'a>>; 2] {
+    let find = |root: Node<'a, 'a>, kind: Option<&str>, index: Option<&str>| {
+        let all = || {
+            path(root, &["cSld", "spTree"])
+                .into_iter()
+                .flat_map(|tree| tree.children())
+                .filter_map(|shape| Some((shape, path(shape, &["nvSpPr", "nvPr", "ph"])?)))
+        };
+        let by_index =
+            index.and_then(|index| all().find(|(_, found)| found.attribute("idx") == Some(index)));
+        by_index
+            .or_else(|| {
+                all().find(|(_, found)| {
+                    kind.is_some() && family(found.attribute("type")) == family(kind)
+                })
+            })
+            .map(|(shape, _)| shape)
+    };
+    let (kind, index) = (placeholder.attribute("type"), placeholder.attribute("idx"));
+    let layout = context
+        .layout
+        .and_then(|layout| find(layout.xml, kind, index));
+    // The layout's placeholder says what kind it is when the slide's
+    // doesn't; the master's are matched by kind alone.
+    let kind = kind.or_else(|| {
+        path(layout?, &["nvSpPr", "nvPr", "ph"]).and_then(|found| found.attribute("type"))
+    });
+    let master = context
+        .master
+        .and_then(|master| find(master.xml, Some(kind.unwrap_or("body")), None));
+    [layout, master]
+}
+
+/// The kind of placeholder a kind behaves as: a centred title is a title,
+/// and a subtitle or content is body text.
+fn family(kind: Option<&str>) -> &str {
+    match kind {
+        Some("title" | "ctrTitle") => "title",
+        Some("body" | "subTitle" | "obj") | None => "body",
+        Some(other) => other,
+    }
+}
+
+/// Where a shape's text looks for what it doesn't set itself, nearest
+/// first.
+pub(crate) struct Chain<'a> {
+    /// Elements that hold a style for each level (`lvl1pPr` and so on).
+    styles: Vec<Node<'a, 'a>>,
+    /// The shape's own text settings, then its patterns'.
+    bodies: Vec<Node<'a, 'a>>,
+}
+
+impl<'a> Chain<'a> {
+    pub(crate) fn new(
+        shape: Node<'a, 'a>,
+        placeholder: Option<Node<'a, 'a>>,
+        patterns: [Option<Node<'a, 'a>>; 2],
+        context: &Context<'a>,
+    ) -> Self {
+        let shapes = std::iter::once(shape).chain(patterns.into_iter().flatten());
+        let mut styles = Vec::new();
+        let mut bodies = Vec::new();
+        for shape in shapes {
+            styles.extend(path(shape, &["txBody", "lstStyle"]));
+            bodies.extend(path(shape, &["txBody", "bodyPr"]));
+        }
+        if let Some(placeholder) = placeholder {
+            let kind = placeholder
+                .attribute("type")
+                .or_else(|| path(patterns[0]?, &["nvSpPr", "nvPr", "ph"])?.attribute("type"));
+            let style = match family(kind) {
+                "title" => "titleStyle",
+                "body" => "bodyStyle",
+                _ => "otherStyle",
+            };
+            styles.extend(
+                context
+                    .master
+                    .and_then(|master| path(master.xml, &["txStyles", style])),
+            );
+        }
+        styles.extend(context.defaults);
+        Self { styles, bodies }
+    }
+
+    /// Each place's settings for paragraphs at `level`, nearest first.
+    fn levels(&self, level: u8) -> impl Iterator<Item = Node<'a, 'a>> + '_ {
+        let name = format!("lvl{}pPr", level + 1);
+        self.styles
+            .iter()
+            .filter_map(move |style| child(*style, &name))
+    }
+
+    /// A text setting's value from the nearest place that has it.
+    fn body(&self, name: &str) -> Option<&'a str> {
+        self.bodies.iter().find_map(|body| body.attribute(name))
+    }
+}
+
+/// Reads the text in `body`.
+pub(crate) fn body(
+    body: Node<'_, '_>,
+    chain: &Chain<'_>,
+    style: Option<Node<'_, '_>>,
+    context: &Context<'_>,
+) -> TextBody {
+    let palette = context.palette;
+    let inset = |name: &str, usual: f64| {
+        chain
+            .body(name)
+            .and_then(|inset| inset.parse().ok())
+            .unwrap_or(usual)
+    };
+    // The shape's style can colour its text; then the theme's text colour.
+    let fallback = Look {
+        colour: style
+            .and_then(|style| child(style, "fontRef"))
+            .and_then(|font| palette.colour(font))
+            .or_else(|| palette.text()),
+        ..Look::default()
+    };
+    let mut counts: Vec<(u8, u32)> = Vec::new();
+    let mut paragraphs: Vec<Paragraph> = body
+        .children()
+        .filter(|node| node.has_tag_name("p"))
+        .map(|paragraph| self::paragraph(paragraph, chain, &fallback, context, &mut counts))
+        .collect();
+    // Text that is all empty paragraphs is no text: a placeholder nobody
+    // typed in shows nothing in a show.
+    if paragraphs
+        .iter()
+        .all(|paragraph| paragraph.runs.iter().all(|run| run.text.trim().is_empty()))
+    {
+        paragraphs.clear();
+    }
+    TextBody {
+        anchor: match chain.body("anchor") {
+            Some("ctr") => Anchor::Middle,
+            Some("b") => Anchor::Bottom,
+            _ => Anchor::Top,
+        },
+        insets: [
+            inset("lIns", 91_440.0),
+            inset("tIns", 45_720.0),
+            inset("rIns", 91_440.0),
+            inset("bIns", 45_720.0),
+        ],
+        wrap: chain.body("wrap") != Some("none"),
+        // A percentage in thousandths, on the shape's own settings only.
+        scale: path(body, &["bodyPr", "normAutofit"])
+            .and_then(|fit| number(fit, "fontScale"))
+            .map_or(1.0, |scale| scale / 100_000.0),
+        line_reduction: path(body, &["bodyPr", "normAutofit"])
+            .and_then(|fit| number(fit, "lnSpcReduction"))
+            .map_or(0.0, |less| less / 100_000.0),
+        paragraphs,
+    }
+}
+
+/// Reads one paragraph. `counts` is how far each level's numbered list
+/// has got.
+fn paragraph(
+    paragraph: Node<'_, '_>,
+    chain: &Chain<'_>,
+    fallback: &Look,
+    context: &Context<'_>,
+    counts: &mut Vec<(u8, u32)>,
+) -> Paragraph {
+    let palette = context.palette;
+    {
+        let own = child(paragraph, "pPr");
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let level = own
+            .and_then(|own| number(own, "lvl"))
+            .map_or(0, |level| level.clamp(0.0, 8.0) as u8);
+        let setting = chain
+            .levels(level)
+            .fold(Setting::read(own), |setting, level| {
+                setting.or(Setting::read(Some(level)))
+            });
+        let base = chain.levels(level).fold(Look::default(), |look, level| {
+            look.or(Look::read(child(level, "defRPr"), palette))
+        });
+        let runs: Vec<Run> = paragraph
+            .children()
+            .filter_map(|node| {
+                let text = match node.tag_name().name() {
+                    "br" => "\n".to_owned(),
+                    "fld" if node.attribute("type") == Some("slidenum") => {
+                        context.number.to_string()
+                    }
+                    "r" | "fld" => child(node, "t")?.text().unwrap_or_default().to_owned(),
+                    _ => return None,
+                };
+                let look = Look::read(child(node, "rPr"), palette)
+                    .or(base.clone())
+                    .or(fallback.clone());
+                Some(Run {
+                    text,
+                    font: look.font.or_else(|| palette.minor.clone()),
+                    size: look.size.unwrap_or(DEFAULT_SIZE),
+                    colour: look.colour.unwrap_or([0, 0, 0, 255]),
+                    bold: look.bold.unwrap_or(false),
+                    italic: look.italic.unwrap_or(false),
+                    underline: look.underline.unwrap_or(false),
+                })
+            })
+            .collect();
+        // A numbered paragraph counts on from the one before it at its
+        // level; anything else at that level, or shallower, starts again.
+        counts.retain(|(depth, _)| *depth <= level);
+        let start = match setting.bullet {
+            Some(Start::With(bullet)) if !runs.is_empty() => Some(bullet),
+            _ => None,
+        };
+        let bullet = match start {
+            Some(Bullet::Number(start)) => {
+                let number = match counts.last_mut() {
+                    Some((depth, count)) if *depth == level => {
+                        *count += 1;
+                        *count
+                    }
+                    _ => {
+                        counts.push((level, start));
+                        start
+                    }
+                };
+                Some(Bullet::Number(number))
+            }
+            other => {
+                counts.retain(|(depth, _)| *depth < level);
+                other
+            }
+        };
+        Paragraph {
+            align: setting.align.unwrap_or_default(),
+            level,
+            bullet,
+            margin: setting.margin.unwrap_or(0.0),
+            indent: setting.indent.unwrap_or(0.0),
+            line_spacing: setting.line_spacing.unwrap_or(1.0),
+            space_before: setting.space_before.unwrap_or(0.0),
+            size: Look::read(child(paragraph, "endParaRPr"), palette)
+                .or(base)
+                .size
+                .unwrap_or(DEFAULT_SIZE),
+            runs,
+        }
+    }
+}

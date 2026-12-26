@@ -1,0 +1,889 @@
+//! A slide as something to draw: its shapes with where they finally sit,
+//! their fills and outlines, and their text with every property worked
+//! out through the slide, its layout, its master and the theme.
+//!
+//! Lengths are in EMUs (914,400 to the inch), as the file has them, and
+//! text sizes in points. Whatever isn't understood is named in
+//! [`Drawing::unknown`] and left out; one odd shape never costs the slide.
+
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+
+use roxmltree::Node;
+
+use crate::colour::{Palette, Rgba};
+use crate::geometry::{self, Outline};
+use crate::text::{self, Chain, TextBody};
+use crate::{Links, Parts, RELATIONSHIPS};
+
+/// Every slide a show shows, ready to draw.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Deck {
+    /// The slides' width and height.
+    pub size: (f64, f64),
+    /// The slides, in order, without the hidden ones.
+    pub slides: Vec<Drawing>,
+}
+
+/// One slide to draw.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawing {
+    /// What fills the slide behind everything; `None` is white.
+    pub background: Option<Fill>,
+    /// Its shapes, from the back to the front: the master's, the layout's,
+    /// then its own.
+    pub shapes: Vec<Shape>,
+    /// What the slide has that isn't drawn, such as "chart", each once.
+    pub unknown: BTreeSet<String>,
+}
+
+/// One shape, placed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shape {
+    /// Where it is on the slide.
+    pub frame: Frame,
+    /// What it is.
+    pub kind: ShapeKind,
+}
+
+/// A shape's box before it is turned: its left, top, width and height,
+/// then its turn clockwise about its centre in degrees, and its flips.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Frame {
+    /// Left edge.
+    pub x: f64,
+    /// Top edge.
+    pub y: f64,
+    /// Width.
+    pub width: f64,
+    /// Height.
+    pub height: f64,
+    /// Degrees clockwise.
+    pub rotation: f64,
+    /// Mirrored left to right.
+    pub flip_h: bool,
+    /// Mirrored top to bottom.
+    pub flip_v: bool,
+}
+
+/// What a shape is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShapeKind {
+    /// A drawn shape, with any text in it.
+    Geometry {
+        /// Its outlines, in its own box with the top left at the origin.
+        outlines: Vec<Outline>,
+        /// Its fill, if it has one.
+        fill: Option<Fill>,
+        /// Its line, if it has one.
+        line: Option<Line>,
+        /// Its text, if it has any.
+        text: Option<TextBody>,
+    },
+    /// A picture.
+    Picture {
+        /// The part of the file that holds it, such as
+        /// `ppt/media/image1.png`.
+        part: String,
+        /// How much is cut from its left, top, right and bottom, each as a
+        /// fraction of its size.
+        crop: [f64; 4],
+    },
+}
+
+/// What fills a shape or a slide.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fill {
+    /// One colour.
+    Solid(Rgba),
+    /// Colours that run into each other.
+    Gradient {
+        /// Each colour and how far along it sits, from 0 to 1.
+        stops: Vec<(f64, Rgba)>,
+        /// The way the colours run, in degrees clockwise from left to
+        /// right. Unused when `radial`.
+        angle: f64,
+        /// Whether the colours run out from the middle instead.
+        radial: bool,
+    },
+    /// A picture, stretched to the box.
+    Picture {
+        /// The part of the file that holds it.
+        part: String,
+        /// How much is cut from its left, top, right and bottom, each as a
+        /// fraction of its size.
+        crop: [f64; 4],
+    },
+}
+
+/// What a part says of a fill.
+enum Said {
+    /// Nothing: it comes from somewhere else.
+    Nothing,
+    /// That there is none.
+    Unfilled,
+    /// This one.
+    Fill(Fill),
+}
+
+/// Reads the fill among `properties`' children. One this doesn't draw
+/// (a pattern) is named in `unknown` and taken as no fill.
+fn fill(
+    properties: Node<'_, '_>,
+    palette: &Palette,
+    links: &Links,
+    unknown: &mut BTreeSet<String>,
+) -> Said {
+    for node in properties.children().filter(Node::is_element) {
+        match node.tag_name().name() {
+            "noFill" => return Said::Unfilled,
+            "solidFill" => {
+                return palette
+                    .colour(node)
+                    .map_or(Said::Unfilled, |c| Said::Fill(Fill::Solid(c)));
+            }
+            "gradFill" => {
+                let mut stops: Vec<(f64, Rgba)> = child(node, "gsLst")
+                    .into_iter()
+                    .flat_map(|list| list.children())
+                    .filter(|stop| stop.has_tag_name("gs"))
+                    .filter_map(|stop| {
+                        Some((number(stop, "pos")? / 100_000.0, palette.colour(stop)?))
+                    })
+                    .collect();
+                stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+                if stops.is_empty() {
+                    return Said::Unfilled;
+                }
+                return Said::Fill(Fill::Gradient {
+                    stops,
+                    angle: child(node, "lin")
+                        .and_then(|line| number(line, "ang"))
+                        .unwrap_or(0.0)
+                        / 60_000.0,
+                    radial: child(node, "path").is_some(),
+                });
+            }
+            "blipFill" => {
+                let Some(part) = picture_part(node, links) else {
+                    return Said::Unfilled;
+                };
+                return Said::Fill(Fill::Picture {
+                    part,
+                    crop: crop(node),
+                });
+            }
+            "pattFill" | "grpFill" => {
+                unknown.insert("pattern fill".to_owned());
+                return Said::Unfilled;
+            }
+            _ => {}
+        }
+    }
+    Said::Nothing
+}
+
+/// The part holding the picture a `blipFill` names.
+fn picture_part(fill: Node<'_, '_>, links: &Links) -> Option<String> {
+    links.target(child(fill, "blip")?.attribute((RELATIONSHIPS, "embed"))?)
+}
+
+/// How much of its picture a `blipFill` cuts away.
+fn crop(fill: Node<'_, '_>) -> [f64; 4] {
+    child(fill, "srcRect").map_or([0.0; 4], |crop| {
+        ["l", "t", "r", "b"].map(|side| number(crop, side).unwrap_or(0.0) / 100_000.0)
+    })
+}
+
+/// A shape's line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    /// Its colour.
+    pub colour: Rgba,
+    /// Its width.
+    pub width: f64,
+}
+
+/// A line's width when the file gives none: three quarters of a point.
+const HAIRLINE: f64 = 9525.0;
+
+/// One part of the file with its XML read and the parts it names.
+pub(crate) struct Source<'a> {
+    pub(crate) xml: Node<'a, 'a>,
+    pub(crate) links: &'a Links,
+}
+
+/// What every shape of a slide is worked out against.
+pub(crate) struct Context<'a> {
+    pub(crate) palette: &'a Palette,
+    pub(crate) layout: Option<&'a Source<'a>>,
+    pub(crate) master: Option<&'a Source<'a>>,
+    /// The presentation's own text defaults.
+    pub(crate) defaults: Option<Node<'a, 'a>>,
+    /// The slide's number among the shown slides, from 1.
+    pub(crate) number: usize,
+}
+
+pub(crate) fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
+    node.children().find(|child| child.has_tag_name(name))
+}
+
+pub(crate) fn path<'a>(node: Node<'a, 'a>, names: &[&str]) -> Option<Node<'a, 'a>> {
+    names.iter().try_fold(node, |node, name| child(node, name))
+}
+
+pub(crate) fn number(node: Node<'_, '_>, name: &str) -> Option<f64> {
+    node.attribute(name)?.parse().ok()
+}
+
+fn flag(node: Node<'_, '_>, name: &str) -> bool {
+    matches!(node.attribute(name), Some("1" | "true"))
+}
+
+/// Reads every shown slide of the presentation in `file`. `None` when it
+/// isn't a `.pptx` file.
+pub(crate) fn deck(file: impl Read + Seek) -> Option<Deck> {
+    let mut parts = Parts(zip::ZipArchive::new(file).ok()?);
+    let name = "ppt/presentation.xml";
+    let text = parts.text(name)?;
+    let presentation = roxmltree::Document::parse(&text).ok()?;
+    let root = presentation.root_element();
+    let links = Links::of(&mut parts, name);
+    let size = child(root, "sldSz").map_or((12_192_000.0, 6_858_000.0), |size| {
+        (
+            number(size, "cx").unwrap_or(12_192_000.0),
+            number(size, "cy").unwrap_or(6_858_000.0),
+        )
+    });
+    let defaults = child(root, "defaultTextStyle");
+    let names: Vec<String> = root
+        .descendants()
+        .filter(|node| node.has_tag_name("sldId"))
+        .filter_map(|node| links.target(node.attribute((RELATIONSHIPS, "id"))?))
+        .collect();
+    let mut slides = Vec::new();
+    for name in names {
+        let Some(text) = parts.text(&name) else {
+            continue;
+        };
+        let Ok(xml) = roxmltree::Document::parse(&text) else {
+            continue;
+        };
+        if matches!(xml.root_element().attribute("show"), Some("0" | "false")) {
+            continue;
+        }
+        let number = slides.len() + 1;
+        slides.push(slide(
+            &mut parts,
+            &name,
+            xml.root_element(),
+            defaults,
+            number,
+        ));
+    }
+    Some(Deck { size, slides })
+}
+
+/// A part's text and links, for parsing where it is used.
+fn part<R: Read + Seek>(parts: &mut Parts<R>, name: Option<String>) -> Option<(String, Links)> {
+    let name = name?;
+    let text = parts.text(&name)?;
+    Some((text, Links::of(parts, &name)))
+}
+
+fn slide<'a, R: Read + Seek>(
+    parts: &mut Parts<R>,
+    name: &str,
+    xml: Node<'a, 'a>,
+    defaults: Option<Node<'a, 'a>>,
+    number: usize,
+) -> Drawing {
+    let links = Links::of(parts, name);
+    let layout = part(parts, links.of_kind("/slideLayout"));
+    let master = layout
+        .as_ref()
+        .and_then(|(_, links)| part(parts, links.of_kind("/slideMaster")));
+    let theme = master
+        .as_ref()
+        .and_then(|(_, links)| links.of_kind("/theme"))
+        .and_then(|name| parts.text(&name));
+    let layout_xml = layout
+        .as_ref()
+        .and_then(|(text, _)| roxmltree::Document::parse(text).ok());
+    let master_xml = master
+        .as_ref()
+        .and_then(|(text, _)| roxmltree::Document::parse(text).ok());
+    let theme_xml = theme
+        .as_ref()
+        .and_then(|text| roxmltree::Document::parse(text).ok());
+    let layout = layout_xml
+        .as_ref()
+        .zip(layout.as_ref())
+        .map(|(xml, part)| Source {
+            xml: xml.root_element(),
+            links: &part.1,
+        });
+    let master = master_xml
+        .as_ref()
+        .zip(master.as_ref())
+        .map(|(xml, part)| Source {
+            xml: xml.root_element(),
+            links: &part.1,
+        });
+    let palette = Palette::new(
+        theme_xml.as_ref().map(roxmltree::Document::root_element),
+        master.as_ref().map(|master| master.xml),
+    );
+    let context = Context {
+        palette: &palette,
+        layout: layout.as_ref(),
+        master: master.as_ref(),
+        defaults,
+        number,
+    };
+    let own = Source { xml, links: &links };
+    let mut drawing = Drawing::default();
+    drawing.background = [Some(&own), context.layout, context.master]
+        .into_iter()
+        .flatten()
+        .find_map(|source| background(source, &palette, &mut drawing.unknown));
+    // The master's and layout's own shapes sit behind the slide's, unless
+    // the slide or its layout turns them off.
+    let shows = |node: Node<'_, '_>| !matches!(node.attribute("showMasterSp"), Some("0" | "false"));
+    let layout_shows = context.layout.is_none_or(|layout| shows(layout.xml));
+    if shows(xml)
+        && layout_shows
+        && let Some(master) = context.master
+    {
+        tree(master, &context, false, &mut drawing);
+    }
+    if shows(xml)
+        && let Some(layout) = context.layout
+    {
+        tree(layout, &context, false, &mut drawing);
+    }
+    tree(&own, &context, true, &mut drawing);
+    drawing
+}
+
+/// The fill a part's background sets, if it sets one.
+fn background(
+    source: &Source<'_>,
+    palette: &Palette,
+    unknown: &mut BTreeSet<String>,
+) -> Option<Fill> {
+    let background = path(source.xml, &["cSld", "bg"])?;
+    if let Some(properties) = child(background, "bgPr") {
+        return match fill(properties, palette, source.links, unknown) {
+            Said::Fill(fill) => Some(fill),
+            Said::Nothing | Said::Unfilled => None,
+        };
+    }
+    // A reference to one of the theme's backgrounds, in this colour.
+    palette.colour(child(background, "bgRef")?).map(Fill::Solid)
+}
+
+/// Where a group puts its children: their own coordinates scaled and moved
+/// into the group's box.
+#[derive(Clone, Copy)]
+struct Placement {
+    scale: (f64, f64),
+    offset: (f64, f64),
+}
+
+impl Placement {
+    const NONE: Self = Self {
+        scale: (1.0, 1.0),
+        offset: (0.0, 0.0),
+    };
+
+    fn frame(self, frame: Frame) -> Frame {
+        Frame {
+            x: frame.x * self.scale.0 + self.offset.0,
+            y: frame.y * self.scale.1 + self.offset.1,
+            width: frame.width * self.scale.0,
+            height: frame.height * self.scale.1,
+            ..frame
+        }
+    }
+
+    /// The placement of a group's children, from its `xfrm`.
+    fn within(self, transform: Node<'_, '_>) -> Self {
+        let pair = |name: &str, x: &str, y: &str, or: f64| {
+            child(transform, name).map_or((or, or), |node| {
+                (number(node, x).unwrap_or(or), number(node, y).unwrap_or(or))
+            })
+        };
+        let (off, ext) = (pair("off", "x", "y", 0.0), pair("ext", "cx", "cy", 0.0));
+        let child_off = pair("chOff", "x", "y", 0.0);
+        let child_ext = child(transform, "chExt").map_or(ext, |_| pair("chExt", "cx", "cy", 0.0));
+        let ratio = |outer: f64, inner: f64| if inner > 0.0 { outer / inner } else { 1.0 };
+        let scale = (ratio(ext.0, child_ext.0), ratio(ext.1, child_ext.1));
+        Self {
+            scale: (self.scale.0 * scale.0, self.scale.1 * scale.1),
+            offset: (
+                (off.0 - child_off.0 * scale.0) * self.scale.0 + self.offset.0,
+                (off.1 - child_off.1 * scale.1) * self.scale.1 + self.offset.1,
+            ),
+        }
+    }
+}
+
+/// A shape's own box, from its `xfrm`.
+fn frame(transform: Node<'_, '_>) -> Option<Frame> {
+    let (off, ext) = (child(transform, "off")?, child(transform, "ext")?);
+    Some(Frame {
+        x: number(off, "x")?,
+        y: number(off, "y")?,
+        width: number(ext, "cx")?,
+        height: number(ext, "cy")?,
+        // Sixty-thousandths of a degree.
+        rotation: number(transform, "rot").unwrap_or(0.0) / 60_000.0,
+        flip_h: flag(transform, "flipH"),
+        flip_v: flag(transform, "flipV"),
+    })
+}
+
+/// Adds the shapes of `source`'s shape tree to `drawing`. Placeholders are
+/// drawn only from the slide itself (`own`): a layout's and a master's are
+/// patterns for the slide's.
+fn tree(source: &Source<'_>, context: &Context<'_>, own: bool, drawing: &mut Drawing) {
+    if let Some(tree) = path(source.xml, &["cSld", "spTree"]) {
+        group(tree, source, context, own, Placement::NONE, drawing);
+    }
+}
+
+fn group(
+    tree: Node<'_, '_>,
+    source: &Source<'_>,
+    context: &Context<'_>,
+    own: bool,
+    placement: Placement,
+    drawing: &mut Drawing,
+) {
+    for node in tree.children().filter(Node::is_element) {
+        match node.tag_name().name() {
+            "sp" | "cxnSp" => {
+                let placeholder = path(node, &["nvSpPr", "nvPr", "ph"]);
+                if placeholder.is_some() && !own {
+                    continue;
+                }
+                if let Some(shape) = shape(node, placeholder, source, context, placement, drawing) {
+                    drawing.shapes.push(shape);
+                }
+            }
+            "pic" => {
+                if let Some(shape) = picture(node, source, placement) {
+                    drawing.shapes.push(shape);
+                }
+            }
+            "grpSp" => {
+                let Some(transform) = path(node, &["grpSpPr", "xfrm"]) else {
+                    continue;
+                };
+                if number(transform, "rot").is_some_and(|turn| turn != 0.0) {
+                    drawing.unknown.insert("turned group".to_owned());
+                }
+                let inner = placement.within(transform);
+                group(node, source, context, own, inner, drawing);
+            }
+            "graphicFrame" => {
+                let what = node
+                    .descendants()
+                    .find(|node| node.has_tag_name("graphicData"))
+                    .and_then(|data| data.attribute("uri"))
+                    .map_or("object", |uri| match uri.rsplit('/').next() {
+                        Some("table") => "table",
+                        Some("chart") => "chart",
+                        Some("diagram") => "diagram",
+                        _ => "object",
+                    });
+                drawing.unknown.insert(what.to_owned());
+            }
+            "AlternateContent" => {
+                // Newer content with an older stand-in: the stand-in is
+                // what can be drawn.
+                if let Some(fallback) = child(node, "Fallback") {
+                    group(fallback, source, context, own, placement, drawing);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn picture(node: Node<'_, '_>, source: &Source<'_>, placement: Placement) -> Option<Shape> {
+    let frame = frame(path(node, &["spPr", "xfrm"])?)?;
+    let fill = child(node, "blipFill")?;
+    Some(Shape {
+        frame: placement.frame(frame),
+        kind: ShapeKind::Picture {
+            part: picture_part(fill, source.links)?,
+            crop: crop(fill),
+        },
+    })
+}
+
+fn shape(
+    node: Node<'_, '_>,
+    placeholder: Option<Node<'_, '_>>,
+    source: &Source<'_>,
+    context: &Context<'_>,
+    placement: Placement,
+    drawing: &mut Drawing,
+) -> Option<Shape> {
+    let properties = child(node, "spPr");
+    // A placeholder with no box of its own sits where its layout's does,
+    // or its master's.
+    let patterns = placeholder.map_or([None, None], |placeholder| {
+        text::patterns(placeholder, context)
+    });
+    let frame = properties
+        .and_then(|properties| child(properties, "xfrm"))
+        .into_iter()
+        .chain(
+            patterns
+                .iter()
+                .flatten()
+                .filter_map(|pattern| path(*pattern, &["spPr", "xfrm"])),
+        )
+        .find_map(frame)?;
+    let palette = context.palette;
+    let style = child(node, "style");
+    // With nothing said, the shape's style gives the fill and the line.
+    let styled = |name: &str| {
+        let reference = child(style?, name)?;
+        (number(reference, "idx")? > 0.0)
+            .then(|| palette.colour(reference))
+            .flatten()
+    };
+    let mut said = Said::Nothing;
+    if let Some(properties) = properties {
+        for (name, what) in [("effectLst", "effects"), ("scene3d", "3D"), ("sp3d", "3D")] {
+            if child(properties, name).is_some_and(|node| node.has_children()) {
+                drawing.unknown.insert(what.to_owned());
+            }
+        }
+        said = fill(properties, palette, source.links, &mut drawing.unknown);
+    }
+    let fill = match said {
+        Said::Fill(fill) => Some(fill),
+        Said::Unfilled => None,
+        Said::Nothing => styled("fillRef").map(Fill::Solid),
+    };
+    let line = match properties.and_then(|properties| child(properties, "ln")) {
+        Some(outline) if child(outline, "noFill").is_some() => None,
+        Some(outline) => child(outline, "solidFill")
+            .and_then(|fill| palette.colour(fill))
+            .or_else(|| styled("lnRef"))
+            .map(|colour| Line {
+                colour,
+                width: number(outline, "w").unwrap_or(HAIRLINE),
+            }),
+        None => styled("lnRef").map(|colour| Line {
+            colour,
+            width: HAIRLINE,
+        }),
+    };
+    let chain = Chain::new(node, placeholder, patterns, context);
+    let text = child(node, "txBody").map(|body| text::body(body, &chain, style, context));
+    // A shape in a group is drawn at the size the group gives it.
+    let frame = placement.frame(frame);
+    Some(Shape {
+        frame,
+        kind: ShapeKind::Geometry {
+            outlines: outlines(node, properties, frame, &mut drawing.unknown),
+            fill,
+            line,
+            text: text.filter(|text| !text.paragraphs.is_empty()),
+        },
+    })
+}
+
+/// A shape's outlines, in its own box. One this doesn't draw is named in
+/// `unknown` and drawn as its box.
+fn outlines(
+    node: Node<'_, '_>,
+    properties: Option<Node<'_, '_>>,
+    frame: Frame,
+    unknown: &mut BTreeSet<String>,
+) -> Vec<Outline> {
+    let (width, height) = (frame.width, frame.height);
+    let found = if let Some(custom) = properties.and_then(|found| child(found, "custGeom")) {
+        geometry::custom(custom, width, height).ok_or_else(|| "freeform shape".to_owned())
+    } else {
+        let preset = properties.and_then(|found| child(found, "prstGeom"));
+        let name = preset
+            .and_then(|preset| preset.attribute("prst"))
+            .unwrap_or(if node.has_tag_name("cxnSp") {
+                "line"
+            } else {
+                "rect"
+            });
+        let adjust: Vec<(String, f64)> = preset
+            .and_then(|preset| child(preset, "avLst"))
+            .into_iter()
+            .flat_map(|list| list.children())
+            .filter(|guide| guide.has_tag_name("gd"))
+            .filter_map(|guide| {
+                let value = guide.attribute("fmla")?.strip_prefix("val ")?;
+                Some((guide.attribute("name")?.to_owned(), value.parse().ok()?))
+            })
+            .collect();
+        geometry::preset(name, width, height, &adjust).ok_or_else(|| format!("shape: {name}"))
+    };
+    found.unwrap_or_else(|what| {
+        unknown.insert(what);
+        geometry::preset("rect", width, height, &[]).unwrap_or_default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+    use std::io::{Cursor, Write as _};
+
+    use super::*;
+    use crate::text::{Align, Anchor, Bullet};
+
+    const NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+    const KIND: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+    fn links(all: &[(&str, &str, &str)]) -> String {
+        let mut list = String::new();
+        for (id, kind, target) in all {
+            let _ = write!(
+                list,
+                r#"<Relationship Id="{id}" Type="{KIND}/{kind}" Target="{target}"/>"#
+            );
+        }
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{list}</Relationships>"#
+        )
+    }
+
+    fn placeholder(kind: &str, frame: &str, body: &str) -> String {
+        format!(
+            "<p:sp><p:nvSpPr><p:nvPr><p:ph {kind}/></p:nvPr></p:nvSpPr><p:spPr>{frame}</p:spPr><p:txBody>{body}</p:txBody></p:sp>"
+        )
+    }
+
+    fn frame(x: u32, y: u32, width: u32, height: u32) -> String {
+        format!(r#"<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm>"#)
+    }
+
+    /// A presentation with a theme, a master with a bar of its own and
+    /// styles for titles and body text, a layout that places both, and
+    /// the slides given (each its shape tree's contents).
+    fn presentation(slides: &[(&str, &str)]) -> Cursor<Vec<u8>> {
+        let mut parts = vec![
+            (
+                "ppt/theme/theme1.xml".to_owned(),
+                r#"<a:theme xmlns:a="a"><a:themeElements><a:clrScheme><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="102030"/></a:dk2><a:accent1><a:srgbClr val="2060C0"/></a:accent1></a:clrScheme><a:fontScheme><a:majorFont><a:latin typeface="Heading Font"/></a:majorFont><a:minorFont><a:latin typeface="Body Font"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#.to_owned(),
+            ),
+            (
+                "ppt/slideMasters/slideMaster1.xml".to_owned(),
+                format!(
+                    r#"<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>{}{}<p:sp><p:spPr>{}<a:prstGeom prst="rect"/><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></p:spPr></p:sp></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2"/><p:txStyles><p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400" b="1"><a:solidFill><a:schemeClr val="tx2"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr marL="342900" indent="-342900"><a:spcBef><a:spcPts val="1000"/></a:spcBef><a:buChar char="•"/><a:defRPr sz="2800"/></a:lvl1pPr><a:lvl2pPr marL="800100" indent="-342900"><a:buChar char="–"/><a:defRPr sz="2400"/></a:lvl2pPr></p:bodyStyle></p:txStyles></p:sldMaster>"#,
+                    placeholder(r#"type="title""#, &frame(100, 200, 9000, 1000), r#"<a:bodyPr anchor="ctr"/>"#),
+                    placeholder(r#"type="body" idx="1""#, &frame(100, 1500, 9000, 4000), "<a:bodyPr/>"),
+                    frame(0, 6700, 9144, 100),
+                ),
+            ),
+            (
+                "ppt/slideMasters/_rels/slideMaster1.xml.rels".to_owned(),
+                links(&[("rId1", "theme", "../theme/theme1.xml")]),
+            ),
+            (
+                "ppt/slideLayouts/slideLayout1.xml".to_owned(),
+                format!(
+                    "<p:sldLayout {NS}><p:cSld><p:spTree>{}{}</p:spTree></p:cSld></p:sldLayout>",
+                    placeholder(r#"type="title""#, &frame(500, 300, 8000, 1200), "<a:bodyPr/><a:p><a:r><a:t>Click to add a title</a:t></a:r></a:p>"),
+                    placeholder(r#"idx="1""#, "", "<a:bodyPr/>"),
+                ),
+            ),
+            (
+                "ppt/slideLayouts/_rels/slideLayout1.xml.rels".to_owned(),
+                links(&[("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")]),
+            ),
+        ];
+        let mut ids = String::new();
+        let mut rels = Vec::new();
+        for (index, (attributes, shapes)) in slides.iter().enumerate() {
+            let number = index + 1;
+            let _ = write!(
+                ids,
+                r#"<p:sldId id="{}" r:id="rId{number}"/>"#,
+                255 + number
+            );
+            rels.push((format!("rId{number}"), format!("slides/slide{number}.xml")));
+            parts.push((
+                format!("ppt/slides/slide{number}.xml"),
+                format!("<p:sld {NS} {attributes}><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>"),
+            ));
+            parts.push((
+                format!("ppt/slides/_rels/slide{number}.xml.rels"),
+                links(&[
+                    ("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"),
+                    ("rId2", "image", "../media/image1.png"),
+                ]),
+            ));
+        }
+        parts.push((
+            "ppt/presentation.xml".to_owned(),
+            format!(r#"<p:presentation {NS}><p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="9144" cy="6858"/></p:presentation>"#),
+        ));
+        let rels: Vec<(&str, &str, &str)> = rels
+            .iter()
+            .map(|(id, target)| (id.as_str(), "slide", target.as_str()))
+            .collect();
+        parts.push(("ppt/_rels/presentation.xml.rels".to_owned(), links(&rels)));
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, text) in parts {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap()
+    }
+
+    fn text_of(shape: &Shape) -> &crate::text::TextBody {
+        match &shape.kind {
+            ShapeKind::Geometry {
+                text: Some(text), ..
+            } => text,
+            other => panic!("no text in {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_placeholder_takes_its_box_and_its_look_from_its_layout_and_master() {
+        let title = placeholder(
+            r#"type="title""#,
+            "",
+            "<a:bodyPr/><a:p><a:r><a:t>Hello</a:t></a:r></a:p>",
+        );
+        let body = placeholder(
+            r#"idx="1""#,
+            "",
+            r#"<a:bodyPr/><a:p><a:r><a:t>One</a:t></a:r></a:p><a:p><a:pPr lvl="1"/><a:r><a:rPr i="1"/><a:t>Two</a:t></a:r></a:p>"#,
+        );
+        let deck = deck(presentation(&[("", &format!("{title}{body}"))])).unwrap();
+        assert_eq!(deck.size, (9144.0, 6858.0));
+        let slide = &deck.slides[0];
+        assert_eq!(slide.background, Some(Fill::Solid([255, 255, 255, 255])));
+        assert!(slide.unknown.is_empty());
+        // The master's own bar, behind; then the slide's two placeholders.
+        // The layout's and master's placeholders are patterns, not drawn.
+        assert_eq!(slide.shapes.len(), 3);
+        assert!(matches!(
+            &slide.shapes[0].kind,
+            ShapeKind::Geometry {
+                fill: Some(Fill::Solid([0x20, 0x60, 0xC0, 255])),
+                text: None,
+                ..
+            }
+        ));
+        // The title sits where the layout puts it, anchored as the master
+        // says, in the master's title style and the theme's heading font.
+        let frame = slide.shapes[1].frame;
+        assert_eq!(
+            (frame.x, frame.y, frame.width, frame.height),
+            (500.0, 300.0, 8000.0, 1200.0)
+        );
+        let text = text_of(&slide.shapes[1]);
+        assert_eq!(text.anchor, Anchor::Middle);
+        assert_eq!(text.paragraphs.len(), 1);
+        let paragraph = &text.paragraphs[0];
+        assert_eq!((paragraph.align, &paragraph.bullet), (Align::Centre, &None));
+        let run = &paragraph.runs[0];
+        assert_eq!(run.text, "Hello");
+        assert_eq!((run.size, run.bold, run.italic), (44.0, true, false));
+        assert_eq!(run.colour, [0x10, 0x20, 0x30, 255]);
+        assert_eq!(run.font.as_deref(), Some("Heading Font"));
+        // The body has no box in the layout either: the master's. Each
+        // level has its own size, bullet and indent.
+        let frame = slide.shapes[2].frame;
+        assert_eq!(
+            (frame.x, frame.y, frame.width, frame.height),
+            (100.0, 1500.0, 9000.0, 4000.0)
+        );
+        let text = text_of(&slide.shapes[2]);
+        let [one, two] = text.paragraphs.as_slice() else {
+            panic!("two paragraphs");
+        };
+        assert_eq!(
+            (one.level, one.margin, one.indent),
+            (0, 342_900.0, -342_900.0)
+        );
+        assert_eq!(one.bullet, Some(Bullet::Mark("•".into())));
+        assert_eq!((one.runs[0].size, one.space_before), (28.0, 10.0));
+        assert_eq!(one.runs[0].font.as_deref(), Some("Body Font"));
+        assert_eq!(one.runs[0].colour, [0, 0, 0, 255]);
+        assert_eq!((two.level, two.margin), (1, 800_100.0));
+        assert_eq!(two.bullet, Some(Bullet::Mark("–".into())));
+        assert_eq!((two.runs[0].size, two.runs[0].italic), (24.0, true));
+    }
+
+    #[test]
+    fn groups_place_their_shapes_and_hidden_slides_and_empty_placeholders_are_left_out() {
+        let group = format!(
+            r#"<p:grpSp><p:grpSpPr><a:xfrm><a:off x="1000" y="2000"/><a:ext cx="400" cy="200"/><a:chOff x="100" y="100"/><a:chExt cx="800" cy="400"/></a:xfrm></p:grpSpPr><p:sp><p:spPr>{}<a:prstGeom prst="ellipse"/><a:noFill/><a:ln w="12700"><a:solidFill><a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln></p:spPr></p:sp><p:pic><p:blipFill><a:blip r:embed="rId2"/><a:srcRect l="25000" b="10000"/></p:blipFill><p:spPr>{}</p:spPr></p:pic></p:grpSp>"#,
+            frame(100, 100, 400, 400),
+            frame(500, 100, 400, 400),
+        );
+        let number = r#"<p:sp><p:spPr><a:xfrm rot="5400000" flipH="1"><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:fld type="slidenum"><a:t>9</a:t></a:fld></a:p></p:txBody></p:sp>"#;
+        let empty = placeholder(r#"type="title""#, "", "<a:bodyPr/><a:p/>");
+        let deck = deck(presentation(&[
+            ("", ""),
+            (r#"show="0""#, number),
+            (r#"showMasterSp="0""#, &format!("{group}{number}{empty}")),
+        ]))
+        .unwrap();
+        // The hidden slide is not one of the show's.
+        assert_eq!(deck.slides.len(), 2);
+        let slide = &deck.slides[1];
+        // Without the master's bar: the two in the group, the number and
+        // the title nobody typed in, which is drawn with no text.
+        assert_eq!(slide.shapes.len(), 4);
+        // Half size, and moved to where the group is.
+        let ellipse = &slide.shapes[0];
+        assert_eq!(
+            (
+                ellipse.frame.x,
+                ellipse.frame.y,
+                ellipse.frame.width,
+                ellipse.frame.height
+            ),
+            (1000.0, 2000.0, 200.0, 200.0)
+        );
+        assert!(matches!(
+            &ellipse.kind,
+            ShapeKind::Geometry { fill: None, line: Some(Line { colour: [255, 0, 0, 128], width }), .. } if (*width - 12_700.0).abs() < 1e-9
+        ));
+        assert_eq!(
+            slide.shapes[1],
+            Shape {
+                frame: Frame {
+                    x: 1200.0,
+                    y: 2000.0,
+                    width: 200.0,
+                    height: 200.0,
+                    ..Frame::default()
+                },
+                kind: ShapeKind::Picture {
+                    part: "ppt/media/image1.png".into(),
+                    crop: [0.25, 0.0, 0.0, 0.1],
+                },
+            }
+        );
+        let number = &slide.shapes[2];
+        assert!((number.frame.rotation - 90.0).abs() < 1e-9 && number.frame.flip_h);
+        // The second slide the show shows, whatever the file last wrote.
+        assert_eq!(text_of(number).paragraphs[0].runs[0].text, "2");
+        assert!(matches!(
+            &slide.shapes[3].kind,
+            ShapeKind::Geometry { text: None, .. }
+        ));
+    }
+}

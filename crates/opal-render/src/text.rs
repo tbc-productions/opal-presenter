@@ -565,8 +565,17 @@ impl TextLayout {
         })
     }
 
+    /// The font and layout contexts and the fonts, for laying out text
+    /// that isn't a slide's own blocks.
+    pub(crate) fn parts(&mut self) -> (&mut FontContext, &mut LayoutContext<SpanIndex>, &Fonts) {
+        (&mut self.font_cx, &mut self.layout_cx, &self.fonts)
+    }
+
     /// Builds the vello scene for `slide` at the given output size.
     pub fn scene(&mut self, slide: &Slide, width: u32, height: u32) -> vello::Scene {
+        if let Some(drawn) = &slide.drawn {
+            return crate::drawn::scene(self, drawn, width, height);
+        }
         if let Some(theme) = &slide.theme {
             let mut state = std::mem::take(&mut self.theme);
             let scene = crate::theme::scene(self, &mut state, slide, theme, width, height);
@@ -1452,6 +1461,45 @@ fn shadow_copies(spec: &ShadowStyle) -> Vec<(f32, f32, f32)> {
         }
     }
     copies
+}
+
+/// Draws one glyph run filled with `colour`, with its underline and
+/// strikethrough.
+pub(crate) fn draw_run(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+) {
+    let run = glyph_run.run();
+    let font_size = f64::from(run.font_size());
+    let coords: Vec<i16> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| c.to_bits())
+        .collect();
+    let synthesis = run.synthesis();
+    let skew = synthesis
+        .skew()
+        .map(|angle| Affine::skew(f64::from(angle.to_radians().tan()), 0.0));
+    let embolden = if synthesis.embolden() {
+        vello::FontEmbolden::new(Diagonal2::new(font_size * EMBOLDEN, font_size * EMBOLDEN))
+    } else {
+        vello::FontEmbolden::default()
+    };
+    scene
+        .draw_glyphs(run.font())
+        .font_size(run.font_size())
+        .normalized_coords(&coords)
+        .transform(transform)
+        .glyph_transform(skew)
+        .font_embolden(embolden)
+        .brush(colour)
+        .hint(false)
+        .draw(Fill::NonZero, positioned_glyphs(glyph_run).into_iter());
+    for rect in decorations(glyph_run) {
+        scene.fill(Fill::NonZero, transform, colour, None, &rect);
+    }
 }
 
 /// A glyph run's glyphs at their places in the layout.

@@ -532,6 +532,9 @@ pub struct Slide {
     /// A Bible passage slide's footnotes, for the theme's `footnotes`
     /// placeholder (when it has none, they stay after the main text).
     pub footnotes: Option<TextBlock>,
+    /// A presentation's slide that Opal draws itself, in place of all the
+    /// above (see [`crate::drawn`]).
+    pub drawn: Option<crate::drawn::DrawnSlide>,
 }
 
 /// Maximum colour stops evaluated by the GPU animated gradient shader.
@@ -650,6 +653,7 @@ impl Slide {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.theme.is_none()
+            && self.drawn.is_none()
             && self.primary.is_empty()
             && self.secondary.as_ref().is_none_or(TextBlock::is_empty)
     }

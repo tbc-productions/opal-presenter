@@ -5169,6 +5169,7 @@ dependencies = [
  "flate2",
  "opal-i18n",
  "opal-model",
+ "opal-pptx",
  "parley",
  "pdf-writer",
  "png",
