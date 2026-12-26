@@ -33,6 +33,63 @@ const DECKS: usize = 4;
 static READ: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<opal_pptx_draw::DrawnDeck>)>> =
     std::sync::Mutex::new(Vec::new());
 
+/// How long each video or sound with its end left off plays for, by
+/// where it is kept: read once, as a presentation is made ready, since
+/// reading it takes a moment.
+static LENGTHS: std::sync::Mutex<Vec<(PathBuf, f64)>> = std::sync::Mutex::new(Vec::new());
+
+/// How long reading a video's or sound's length may take.
+const LENGTH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How many seconds into the video or sound kept at `file` it stops, with
+/// `start` seconds left off its start and `end` off its end. `None` when
+/// it plays to its end, its length isn't known, or the two would leave
+/// nothing to play.
+pub(crate) fn media_end(file: &Path, start: f64, end: f64) -> Option<f64> {
+    if end <= 0.0 {
+        return None;
+    }
+    let lengths = LENGTHS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_, length) = lengths.iter().find(|(kept, _)| kept == file)?;
+    stops_at(*length, start, end)
+}
+
+/// Where a video or sound `length` seconds long stops, with `start` left
+/// off its start and `end` off its end.
+fn stops_at(length: f64, start: f64, end: f64) -> Option<f64> {
+    let stop = length - end;
+    (end > 0.0 && stop.is_finite() && stop > start.max(0.0)).then_some(stop)
+}
+
+/// Reads how long the videos and sounds of `deck` with their ends left
+/// off play for, where it isn't read yet.
+fn keep_lengths(root: &Path, deck: &opal_pptx_draw::DrawnDeck) {
+    let trimmed = deck
+        .media
+        .iter()
+        .flatten()
+        .filter(|media| media.trim.1 > 0.0)
+        .filter_map(|media| media_file(root, &media.part, media.link.as_deref()));
+    for file in trimmed {
+        let known = LENGTHS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .any(|(kept, _)| *kept == file);
+        if known || !file.exists() {
+            continue;
+        }
+        if let (_, Some(length)) = opal_media::probe_file(&file, LENGTH_TIMEOUT) {
+            LENGTHS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((file, length));
+        }
+    }
+}
+
 /// Where a presentation's video or sound is kept for playing, beside the
 /// pictures under `root`: one in `part` of the file, or one the file
 /// reaches by `link`.
@@ -94,6 +151,7 @@ fn keep_media(
             eprintln!("[opal-output] {}: {error}", file.display());
         }
     }
+    keep_lengths(root, deck);
 }
 
 /// Keeps `deck` ready to draw, for the pictures under `root`.
@@ -606,6 +664,22 @@ mod tests {
         let read: Vec<PresentationFont> = text.lines().filter_map(font_line).collect();
         assert_eq!(read, fonts);
         assert_eq!(font_line("no slides"), None);
+    }
+
+    #[test]
+    fn a_trimmed_end_stops_before_the_files_end() {
+        // Two seconds off the end of a ten-second video.
+        assert_eq!(super::stops_at(10.0, 0.0, 2.0), Some(8.0));
+        assert_eq!(super::stops_at(10.0, 3.0, 2.0), Some(8.0));
+        // Nothing off the end plays to the end.
+        assert_eq!(super::stops_at(10.0, 3.0, 0.0), None);
+        // Trims that leave nothing are not kept to.
+        assert_eq!(super::stops_at(10.0, 8.0, 2.0), None);
+        assert_eq!(super::stops_at(10.0, 0.0, 12.0), None);
+        assert_eq!(super::stops_at(f64::NAN, 0.0, 2.0), None);
+        // A length nobody read gives no end.
+        let unread = std::path::Path::new("/Users/me/unread.mp4");
+        assert_eq!(super::media_end(unread, 0.0, 2.0), None);
     }
 
     #[test]
