@@ -773,6 +773,58 @@ fn one(
     painter.shape(shape, frame, onto, scale);
 }
 
+/// `shape` in the colours an emphasis has changed it to, or is changing
+/// it to; `None` when none has.
+fn tinted(shape: &opal_pptx::Shape, changed: &opal_pptx::Changed) -> Option<opal_pptx::Shape> {
+    if changed.fill.is_none() && changed.line.is_none() && changed.text.is_none() {
+        return None;
+    }
+    let mix = |from: opal_pptx::Rgba, (to, much): (opal_pptx::Rgba, f64)| {
+        let mut mixed = to;
+        for (mixed, from) in mixed.iter_mut().zip(from) {
+            let between = f64::from(from) + (f64::from(*mixed) - f64::from(from)) * much;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            {
+                *mixed = between.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        mixed
+    };
+    let mut shape = shape.clone();
+    let ShapeKind::Geometry {
+        fill, line, text, ..
+    } = &mut shape.kind
+    else {
+        return None;
+    };
+    if let Some(to) = changed.fill {
+        match fill {
+            Some(SlideFill::Solid(from)) => *from = mix(*from, to),
+            // An empty shape fills in from clear.
+            None => {
+                let [red, green, blue, _] = to.0;
+                *fill = Some(SlideFill::Solid(mix([red, green, blue, 0], to)));
+            }
+            // Any other fill gives way half-way through.
+            Some(_) if to.1 >= 0.5 => *fill = Some(SlideFill::Solid(to.0)),
+            Some(_) => {}
+        }
+    }
+    if let (Some(to), Some(line)) = (changed.line, line.as_mut()) {
+        line.colour = mix(line.colour, to);
+    }
+    if let (Some(to), Some(text)) = (changed.text, text.as_mut()) {
+        for run in text
+            .paragraphs
+            .iter_mut()
+            .flat_map(|paragraph| &mut paragraph.runs)
+        {
+            run.colour = mix(run.colour, to);
+        }
+    }
+    Some(shape)
+}
+
 /// A shape's box in points.
 fn in_points(frame: Frame) -> Frame {
     Frame {
@@ -1463,7 +1515,8 @@ impl Painter<'_> {
                 seen: Some(seen),
                 lines: None,
             };
-            painter.shape(shape, frame, onto, scale);
+            let tinted = state.changed.and_then(|changed| tinted(shape, &changed));
+            painter.shape(tinted.as_ref().unwrap_or(shape), frame, onto, scale);
             // Paragraphs by themselves play across their own lines; with
             // the shape, across its box and the room a shadow or glow
             // takes around it.
