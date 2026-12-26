@@ -704,6 +704,11 @@ item-details-heading = Item details
 # The details dialog of a picture, video, sound, presentation, web page or
 # live feed: how many slides a presentation has.
 item-details-ok = OK
+item-details-show-in = Show in
+item-details-show-in-opal = Opal
+item-details-show-in-pictures = Pictures
+item-details-show-in-help = Opal draws the slides itself, with no other app. { $app } shows them in its own app, with its animations and videos. Pictures shows a still picture of each slide.
+item-details-show-in-help-app = { $app } shows the slides in its own app, with its animations and videos. Pictures shows a still picture of each slide.
 item-details-slides = { $count ->
     [one] 1 slide
    *[other] { $count } slides

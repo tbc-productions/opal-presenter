@@ -3114,6 +3114,10 @@ impl Operator {
                         .get(index)
                         .filter(|_| *slide == number)
                         .map_or_else(SharedString::new, |notes| wrapped(notes, 64).into()),
+                    mark: item.map_or(0, |item| slide_mark(item, index)),
+                    mark_tip: item
+                        .map_or_else(String::new, |item| slide_mark_tip(&self.text, item, index))
+                        .into(),
                 }
             })
             .collect()
@@ -4296,6 +4300,56 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
             operator.send_edit_key("a", false);
         });
     });
+}
+
+/// How slide `index` of a presentation Opal draws is marked: 1 when an
+/// app's picture of it shows instead, 2 when it shows without something
+/// Opal doesn't draw, 0 when it is drawn in full.
+fn slide_mark(item: &opal_api::LiveItem, index: usize) -> i32 {
+    if item.stand_ins.contains(&index) {
+        1
+    } else if item
+        .undrawn
+        .get(index)
+        .is_some_and(|things| !things.is_empty())
+    {
+        2
+    } else {
+        0
+    }
+}
+
+/// What to say of a marked slide (see [`slide_mark`]): what it has that
+/// Opal doesn't draw, and whether a picture stands in for it.
+fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index: usize) -> String {
+    let mark = slide_mark(item, index);
+    if mark == 0 {
+        return String::new();
+    }
+    let mut things: Vec<String> = Vec::new();
+    for thing in item.undrawn.get(index).into_iter().flatten() {
+        let name = text.text(match thing.as_str() {
+            "chart" => "presentation-undrawn-chart",
+            "diagram" => "presentation-undrawn-diagram",
+            "object" => "presentation-undrawn-object",
+            "picture" => "presentation-undrawn-picture",
+            "pattern fill" => "presentation-undrawn-pattern",
+            "effects" => "presentation-undrawn-effects",
+            "3D" => "presentation-undrawn-3d",
+            "table style" => "presentation-undrawn-table-style",
+            "turned group" => "presentation-undrawn-turned-group",
+            _ => "presentation-undrawn-shape",
+        });
+        if !things.contains(&name) {
+            things.push(name);
+        }
+    }
+    let key = if mark == 1 {
+        "live-slide-stand-in"
+    } else {
+        "live-slide-undrawn"
+    };
+    text.text_with(key, &[("things", &things.join(", "))])
 }
 
 #[cfg(test)]

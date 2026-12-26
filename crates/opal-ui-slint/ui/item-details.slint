@@ -70,6 +70,15 @@ export global ItemDetailsModel {
     // or "-finished".
     callback countdown-edited(field: string, text: string);
 
+    // A presentation that can be shown more than one way: the ways (Opal,
+    // its own app, pictures), which one it is shown in, and what each
+    // means, for a help tip.
+    in property <string> show-in-label;
+    in property <string> show-in-help;
+    in property <[string]> show-in-ways;
+    in property <int> show-in;
+    callback show-in-chosen(way: int);
+
     callback title-edited(text: string);
     callback show-in-folder();
     callback cancelled();
@@ -302,6 +311,32 @@ export component ItemDetailsDialog inherits DialogFrame {
             }
 
             if ItemDetailsModel.kind == "countdown": CountdownFields { }
+
+            if ItemDetailsModel.show-in-ways.length > 1: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: ItemDetailsModel.show-in-label;
+                    }
+
+                    HelpButton {
+                        text: ItemDetailsModel.show-in-help;
+                    }
+
+                    Rectangle { }
+                }
+
+                Segmented {
+                    items: ItemDetailsModel.show-in-ways;
+                    current: ItemDetailsModel.show-in;
+                    enabled: !ItemDetailsModel.read-only;
+                    label: ItemDetailsModel.show-in-label;
+                    chosen(way) => {
+                        ItemDetailsModel.show-in-chosen(way);
+                    }
+                }
+            }
 
             if ItemDetailsModel.has-tags: VerticalLayout {
                 spacing: 2px;

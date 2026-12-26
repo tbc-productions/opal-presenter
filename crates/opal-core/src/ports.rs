@@ -896,6 +896,13 @@ pub enum ThumbnailSource {
         /// The page.
         page: u32,
     },
+    /// A slide of a presentation Opal draws itself (0 is the first shown).
+    DrawnSlide {
+        /// The presentation file.
+        path: std::path::PathBuf,
+        /// The slide.
+        slide: u32,
+    },
     /// A custom slide drawn as the outputs draw it: its words, in its
     /// theme, over its background.
     Slide(Box<SlideThumbnail>),

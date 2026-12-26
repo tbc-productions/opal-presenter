@@ -3306,6 +3306,10 @@ impl Lane {
                         .map_or(ThumbnailPlan::None(ThumbnailMissing::FileMissing), |path| {
                             ThumbnailPlan::Draw(ThumbnailSource::PdfPage { path, page: index })
                         })
+                } else if content.shown() == opal_model::presentation::PresentationShow::Drawn
+                    && let Some(path) = file(&content.asset)
+                {
+                    ThumbnailPlan::Draw(ThumbnailSource::DrawnSlide { path, slide: index })
                 } else {
                     // Other kinds show the pictures kept with them.
                     match usize::try_from(index)

@@ -51,7 +51,11 @@ fn failed(problem: impl std::fmt::Display) -> ApiError {
 }
 
 /// The pictures of the file at `path`, from the cache or drawn now.
-fn draw(cache: Option<&Path>, path: &Path, hash: &str) -> Result<SlidePictures, ApiError> {
+pub(crate) fn draw(
+    cache: Option<&Path>,
+    path: &Path,
+    hash: &str,
+) -> Result<SlidePictures, ApiError> {
     let not_imported = |reason: &str| ApiError::PresentationNotImported {
         file: path
             .file_name()

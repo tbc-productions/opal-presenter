@@ -1128,6 +1128,20 @@ impl opal_core::ports::DrawPort for FakeDrawer {
     }
 }
 
+/// Why slide `index` of item `id` has no thumbnail, if it has none.
+async fn thumbnail_missing(
+    setup: &Setup,
+    id: &str,
+    index: u32,
+) -> Option<opal_api::ThumbnailMissing> {
+    let thumbnail = opal_api::GetThumbnail {
+        id: id.to_owned(),
+        index: Some(index),
+        library: None,
+    };
+    setup.core.ask(thumbnail).await.unwrap().missing
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     let drawn = TempDir::new("drawn-pictures");
@@ -1178,6 +1192,13 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     assert_eq!(pictures.missing, [vec![], vec!["chart".to_owned()]]);
     assert_eq!(pictures.notes, ["Welcome everyone", ""]);
     assert_eq!(setup.apps.log.lock().unwrap().as_slice(), [] as [String; 0]);
+
+    // Its thumbnails are drawn from the file too, not looked for among
+    // pictures kept with it (nothing here draws them).
+    assert_eq!(
+        thumbnail_missing(&setup, &talk, 1).await,
+        Some(opal_api::ThumbnailMissing::Unreadable)
+    );
 
     // The older format isn't read: it needs an app, as before.
     let error = setup.import("old.ppt", b"slides").await.unwrap_err();

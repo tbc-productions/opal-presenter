@@ -11,6 +11,18 @@ live-unblank = Unblank
 live-blank-modes = Blank to
 # Read out after a slide's number when it plays animations on a click.
 live-slide-animated = Animations
+live-slide-stand-in = Shown as a picture. Opal doesn’t draw: { $things }
+live-slide-undrawn = Not drawn: { $things }
+presentation-undrawn-chart = chart
+presentation-undrawn-diagram = SmartArt
+presentation-undrawn-object = embedded object
+presentation-undrawn-picture = picture
+presentation-undrawn-pattern = pattern fill
+presentation-undrawn-effects = shadow or glow
+presentation-undrawn-3d = 3D
+presentation-undrawn-table-style = table style
+presentation-undrawn-turned-group = rotated group
+presentation-undrawn-shape = shape
 # The Theme blank button's tooltip while what's live has no theme.
 live-blank-no-theme = No theme to blank to
 # A blank button's tooltip: what it does, and its keys, such as “Blank to

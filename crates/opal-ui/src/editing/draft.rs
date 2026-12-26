@@ -331,6 +331,21 @@ impl Draft {
         self.change(|item| title.clone_into(&mut item.title));
     }
 
+    /// Chooses how a presentation is shown: `drawn`, `live` or `images`.
+    /// Does nothing for other kinds, or a way the file can't be shown.
+    pub fn set_presentation_show(&mut self, show: &str) {
+        self.change(|item| {
+            if let Body::Presentation { content, .. } = &mut item.body {
+                let _ = content.choose_show(Some(show));
+                // The usual way for the file isn't written down.
+                let chosen = content.show.take();
+                if chosen.as_ref() != Some(&content.shown()) {
+                    content.show = chosen;
+                }
+            }
+        });
+    }
+
     /// Marks the item as a favourite, or not.
     pub fn set_favourite(&mut self, favourite: bool) {
         self.change(|item| item.favourite = favourite);

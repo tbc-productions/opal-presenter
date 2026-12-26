@@ -248,6 +248,7 @@ pub(crate) fn cache_key(source: &ThumbnailSource) -> Option<String> {
         ThumbnailSource::Picture(path) => ("picture", path, String::new()),
         ThumbnailSource::Video { path, at } => ("video", path, format!("{at:.3}")),
         ThumbnailSource::PdfPage { path, page } => ("pdf", path, page.to_string()),
+        ThumbnailSource::DrawnSlide { path, slide } => ("drawn", path, slide.to_string()),
         ThumbnailSource::Slide(slide) => return Some(slide_key(slide)),
     };
     let meta = std::fs::metadata(path)

@@ -201,6 +201,7 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         .thumbnail_port(Arc::new(opal_output::MediaThumbnails {
             pdf: Some(opal_present::pictures::pdf_page),
             pdf_text: Some(opal_present::pictures::pdf_text),
+            cache: opal_dirs::cache_dir(),
         }))
         .print_port(Arc::new(opal_output::OrderPrinter))
         .slides_port(Arc::new(opal_output::SlidesWriter))
@@ -585,6 +586,7 @@ fn run_headless(args: &Args) -> Result<(), Box<dyn Error>> {
         .thumbnail_port(Arc::new(opal_output::MediaThumbnails {
             pdf: Some(opal_present::pictures::pdf_page),
             pdf_text: Some(opal_present::pictures::pdf_text),
+            cache: opal_dirs::cache_dir(),
         }))
         .print_port(Arc::new(opal_output::OrderPrinter))
         .slides_port(Arc::new(opal_output::SlidesWriter))
