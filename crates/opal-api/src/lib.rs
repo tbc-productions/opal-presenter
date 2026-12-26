@@ -69,7 +69,7 @@ pub use commands::{
     GetEntrySlides, GetEntryTheme, GetItem, GetItemPreview, GetItemTheme, GetLanguageModelStatus,
     GetLayout, GetLibraryState, GetLibraryStats, GetLiveState, GetLoopItems, GetMcpAccess,
     GetNdiStatus, GetObsState, GetPassage, GetPassageStatus, GetPluginLog, GetPreviewState,
-    GetServiceState, GetSettings, GetThemeUsage, GetThumbnail, GetVersion, GoLive, GoToEntry,
+    GetServiceState, GetSettings, GetPresentationFonts, GetThemeUsage, GetThumbnail, GetVersion, GoLive, GoToEntry,
     GoToSection, GoToSlide, HideAlert, IdentifyScreens, IgnoreSpelling, ImportBible, ImportFiles,
     ImportPack, ImportSettings, InsertCopyright, InspectBibleFiles, InspectPack, InspectPlugin,
     InstallPlugin, LearnSpelling, ListAlerts, ListBibles, ListCommands, ListConflicts,
@@ -95,7 +95,7 @@ pub use commands::{
     SetLoopTiming, SetLoopTransition, SetMcpNetwork, SetNdi, SetNdiStream, SetObs, SetObsEnabled,
     SetObsScene, SetObsTextSource, SetOutputKeying, SetOutputMonitor, SetOutputRegion,
     SetOutputSafeArea, SetOutputStage, SetOutputTheme, SetPanelsLocked, SetPluginEnabled,
-    SetPluginSetting, SetPresentationShow, SetPresentations, SetPreviewBackground, SetPreviewTheme,
+    SetPluginSetting, SetPresentationFont, SetPresentationShow, SetPresentations, SetPreviewBackground, SetPreviewTheme,
     SetRemoteControl, SetReopen, SetScreenRole, SetSectionColours, SetServiceDetails,
     SetServiceEntry, SetServiceTheme, SetShortcuts, SetSoundOutput, SetSpelling, SetTags,
     SetThemeBackground, SetThemeLevel, SetThemeShapes, SetUpSlideShow, SetUsageTracking, ShowAlert,
@@ -123,7 +123,7 @@ pub use library::{
     PackStyleChoice, PassageText, PassageVerseText, Problem, SavedFilterInfo, SearchHit,
     SearchResults, SearchSort, SharedChange, SharedChanges, SharedCount, SharedField,
     SharedLibraryChanges, SharedValue, SharedValues, SongMatch, SongMatches, TagCount, TagList,
-    ThemeUsage, ThemeUser, VariationSummary, VersionComparison,
+    PresentationFont, PresentationFonts, ThemeUsage, ThemeUser, VariationSummary, VersionComparison,
 };
 pub use list_keys::{LIST_KEYS, ListKey, list_key};
 pub use meta::{CommandSpec, FluentKey, Kind, Meta, QuerySpec};

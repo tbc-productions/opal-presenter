@@ -10150,6 +10150,83 @@
       "title_key": "command-library-prepare-song",
       "undoable": false
     },
+    "library.presentation_fonts": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Lists the fonts a presentation Opal draws names, each with how\nmany slides use it and where it comes from on this computer:\ninstalled, carried in the file, added or replaced by the item,\nor missing. Empty for a presentation Opal doesn't draw.\n\nQuery id: `library.presentation_fonts`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetPresentationFonts",
+        "type": "object"
+      },
+      "description_key": "command-library-presentation-fonts.description",
+      "kind": "query",
+      "output_schema": {
+        "$defs": {
+          "PresentationFont": {
+            "description": "A font a presentation names, and where it comes from on this\ncomputer.",
+            "properties": {
+              "name": {
+                "description": "Its family name, as the file has it.",
+                "type": "string"
+              },
+              "other": {
+                "description": "The font used instead, for `stand_in` and `replaced`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slides": {
+                "description": "How many of the slides shown use it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "description": "`installed` (this computer or Opal has it), `stand_in` (a font\nwith the same letter widths, `other`, is used), `in_file` (the\npresentation carries it), `added` (the item added its file),\n`replaced` (the item uses `other` in its place) or `missing`\n(nothing has it, and Opal's own font shows).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "slides",
+              "source"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.presentation_fonts`: the fonts a presentation\nnames.",
+        "properties": {
+          "fonts": {
+            "description": "Each font, by name.",
+            "items": {
+              "$ref": "#/$defs/PresentationFont"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fonts"
+        ],
+        "title": "PresentationFonts",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-presentation-fonts",
+      "undoable": false
+    },
     "library.read_item_file": {
       "area": "library",
       "args_schema": {
@@ -11623,6 +11700,88 @@
       "shortcuts": [],
       "title_key": "command-library-set-history",
       "undoable": false
+    },
+    "library.set_presentation_font": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Deals with a font a presentation Opal draws names. With\n`file`, that font file is copied into the library and used\nfor the font; with `replacement`, that font is used in its\nplace; with neither, the font goes back to being looked for\non each computer. The choice is kept in the item, so it goes\nwherever the item goes.\n\nCommand id: `library.set_presentation_font`.",
+        "properties": {
+          "file": {
+            "default": null,
+            "description": "A font file (`.ttf`, `.otf` or `.ttc`) to use for it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "font": {
+            "description": "The font's name, as the file has it.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "replacement": {
+            "default": null,
+            "description": "The font to use in its place.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "font"
+        ],
+        "title": "SetPresentationFont",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-font.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-font",
+      "undoable": true
     },
     "library.set_presentation_show": {
       "area": "library",
@@ -14931,6 +15090,13 @@
                   }
                 ],
                 "description": "For a live feed: what `feed` names. Null for anything else, or a\nfeed that names nothing."
+              },
+              "fonts_missing": {
+                "description": "For a presentation Opal draws itself: the fonts it names that\nnothing here has, so Opal's own font shows in their place.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "languages": {
                 "description": "The languages shown: the main one first. Empty when the item does\nnot say what language it is in.",
@@ -20499,6 +20665,13 @@
                   }
                 ],
                 "description": "For a live feed: what `feed` names. Null for anything else, or a\nfeed that names nothing."
+              },
+              "fonts_missing": {
+                "description": "For a presentation Opal draws itself: the fonts it names that\nnothing here has, so Opal's own font shows in their place.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "languages": {
                 "description": "The languages shown: the main one first. Empty when the item does\nnot say what language it is in.",

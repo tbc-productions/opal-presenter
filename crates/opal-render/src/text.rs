@@ -433,6 +433,8 @@ pub struct TextLayout {
     clock: u64,
     /// Decoded images and embedded fonts for themes.
     theme: crate::theme::DrawState,
+    /// The presentations whose own fonts are loaded, by their scope.
+    decks: std::collections::HashSet<FontScope>,
 }
 
 impl Default for TextLayout {
@@ -454,7 +456,28 @@ impl TextLayout {
             shaped: Vec::new(),
             clock: 0,
             theme: crate::theme::DrawState::default(),
+            decks: std::collections::HashSet::new(),
         }
+    }
+
+    /// Loads a presentation's own font `files` into `scope`, the first
+    /// time it is asked. A file that isn't a font is passed over.
+    pub(crate) fn embed_once<'a>(
+        &mut self,
+        scope: FontScope,
+        files: impl Iterator<Item = &'a Vec<u8>>,
+    ) {
+        if self.decks.insert(scope) {
+            for file in files {
+                let _ = self.embed_font(scope, file.clone());
+            }
+        }
+    }
+
+    /// True if some font provides `family`: one loaded into `scope`,
+    /// bundled, registered or installed.
+    pub(crate) fn has_family(&mut self, family: &str, scope: Option<FontScope>) -> bool {
+        self.fonts.has_family(&mut self.font_cx, family, scope)
     }
 
     /// Makes the fonts in `data` (a TrueType or OpenType file or

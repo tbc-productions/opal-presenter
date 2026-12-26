@@ -346,7 +346,8 @@ def missing():
                 + shape(20, "Cloud", "cloud", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
                 + pic(22, "rId2", xfrm(838200, 3429000, 2286000, 1371600)))
-    two = slide(title("Nothing missing here"))
+    nowhere = para("A font nobody has", props=">" + '<a:latin typeface="Opal Nowhere Sans"/>')
+    two = slide(title("Nothing missing here") + box(30, xfrm(838200, 1825625, 6096000, 914400), nowhere))
     return [(one, 2, [("rId2", "image", "../media/image1.emf")]), (two, 2, [])]
 
 

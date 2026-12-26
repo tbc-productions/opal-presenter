@@ -1483,6 +1483,11 @@ impl CoreHandle {
                     self.thumbnails.get(plan, &self.runtime).await,
                 ))
             }
+            Query::GetPresentationFonts(opal_api::GetPresentationFonts { id }) => {
+                boxed(|| self.presentation_fonts(id))
+                    .await
+                    .map(QueryResponse::GetPresentationFonts)
+            }
             Query::PreviewServiceOrder(opal_api::PreviewServiceOrder { options, longest }) => {
                 boxed(|| self.preview_order(options, longest))
                     .await
@@ -2378,7 +2383,8 @@ impl CoreHandle {
             .await
             .ok()
             .flatten()?;
-        let drawn = self.drawn_from(path, &hash, title).await?;
+        let fonts = crate::ports::DrawFonts::of(root, content);
+        let drawn = self.drawn_from(path, &hash, title, fonts).await?;
         if content.images_from.as_ref() != Some(&hash) || drawn.missing.is_empty() {
             return Some(drawn);
         }
@@ -2389,6 +2395,43 @@ impl CoreHandle {
             .ok()
     }
 
+    /// The fonts the presentation `id` names (`library.presentation_fonts`):
+    /// none for one Opal doesn't draw.
+    async fn presentation_fonts(
+        &self,
+        id: String,
+    ) -> Result<opal_api::PresentationFonts, ApiError> {
+        use crate::ports::ThumbnailSource;
+        use crate::thumbnails::ThumbnailPlan;
+        let (reply, answer) = oneshot::channel();
+        self.library
+            .send(Job::ThumbnailPlan {
+                id,
+                index: 0,
+                library: None,
+                reply,
+            })
+            .map_err(|_| ApiError::CoreStopped)?;
+        let plan = answer.await.map_err(|_| ApiError::CoreStopped)??;
+        let ThumbnailPlan::Draw(ThumbnailSource::DrawnSlide { path, fonts, .. }) = plan else {
+            return Ok(opal_api::PresentationFonts::default());
+        };
+        let hashed = path.clone();
+        let hash = self
+            .runtime
+            .spawn_blocking(move || opal_library::file_hash(&hashed).ok())
+            .await
+            .ok()
+            .flatten();
+        let drawn = match hash {
+            Some(hash) => self.drawn_from(path, &hash, "", fonts).await,
+            None => None,
+        };
+        Ok(opal_api::PresentationFonts {
+            fonts: drawn.map_or_default(|drawn| drawn.fonts),
+        })
+    }
+
     /// As [`Self::drawn`], for a file whose contents are known to hash to
     /// `hash`.
     pub(crate) async fn drawn_from(
@@ -2396,12 +2439,13 @@ impl CoreHandle {
         path: std::path::PathBuf,
         hash: &opal_model::AssetRef,
         title: &str,
+        fonts: crate::ports::DrawFonts,
     ) -> Option<crate::ports::SlidePictures> {
         let hash = hash.hash()?.to_owned();
         let drawings = Arc::clone(&self.ports.drawings);
         let drawn = self
             .runtime
-            .spawn(async move { drawings.draw(path, hash).await })
+            .spawn(async move { drawings.draw(path, hash, fonts).await })
             .await;
         match drawn {
             Ok(Ok(pictures)) => Some(pictures),

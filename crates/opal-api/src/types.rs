@@ -2424,6 +2424,10 @@ pub struct LiveItem {
     /// something Opal doesn't draw. Such a slide is whole, but still.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stand_ins: Vec<usize>,
+    /// For a presentation Opal draws itself: the fonts it names that
+    /// nothing here has, so Opal's own font shows in their place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts_missing: Vec<String>,
     /// It shows as it is, without an Opal theme: a presentation made in
     /// another app, a picture, video, sound, web page or live feed. It
     /// can't be given a theme, nor blanked to one

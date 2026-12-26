@@ -1096,12 +1096,20 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
 struct FakeDrawer {
     root: PathBuf,
     asked: Mutex<Vec<String>>,
+    /// The font choices it was last asked to draw with.
+    fonts: Mutex<opal_core::ports::DrawFonts>,
 }
 
 impl opal_core::ports::DrawPort for FakeDrawer {
-    fn draw(&self, path: PathBuf, hash: String) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
+    fn draw(
+        &self,
+        path: PathBuf,
+        hash: String,
+        fonts: opal_core::ports::DrawFonts,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
         Box::pin(async move {
             self.asked.lock().unwrap().push(hash.clone());
+            *self.fonts.lock().unwrap() = fonts.clone();
             let bytes = std::fs::read(&path).unwrap_or_default();
             if !bytes.starts_with(b"PK") {
                 return Err(ApiError::PresentationNotImported {
@@ -1122,6 +1130,20 @@ impl opal_core::ports::DrawPort for FakeDrawer {
                 root: self.root.clone(),
                 pages,
                 missing: vec![Vec::new(), vec!["chart".to_owned()]],
+                // It names one font, which nothing here has.
+                fonts: vec![opal_api::PresentationFont {
+                    name: "Gotham".into(),
+                    slides: 2,
+                    source: if fonts.files.iter().any(|(name, _)| name == "Gotham") {
+                        "added"
+                    } else if fonts.replacements.contains_key("Gotham") {
+                        "replaced"
+                    } else {
+                        "missing"
+                    }
+                    .into(),
+                    other: fonts.replacements.get("Gotham").cloned(),
+                }],
                 ..SlidePictures::default()
             })
         })
@@ -1148,6 +1170,7 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     let drawer = Arc::new(FakeDrawer {
         root: drawn.0.clone(),
         asked: Mutex::new(Vec::new()),
+        fonts: Mutex::default(),
     });
     // No app is installed.
     let setup = Setup::with("drawn", false, Some(drawer.clone())).await;
@@ -1269,4 +1292,96 @@ fn asset_refs(item: &serde_json::Value) -> Vec<String> {
         .iter()
         .map(|entry| format!("blake3:{}", entry["blake3"].as_str().unwrap()))
         .collect()
+}
+
+#[tokio::test]
+async fn a_drawn_presentations_fonts_are_listed_and_dealt_with_in_its_item() {
+    let drawn = TempDir::new("font-pictures");
+    let drawer = Arc::new(FakeDrawer {
+        root: drawn.0.clone(),
+        asked: Mutex::new(Vec::new()),
+        fonts: Mutex::default(),
+    });
+    let setup = Setup::with("fonts", false, Some(drawer.clone())).await;
+    let talk = setup.add("talk.pptx", &pptx(&[None, None], &[])).await;
+    let fonts = || async {
+        let ask = opal_api::GetPresentationFonts { id: talk.clone() };
+        let fonts = setup.core.ask(ask).await.unwrap().fonts;
+        assert_eq!(fonts.len(), 1);
+        assert_eq!((fonts[0].name.as_str(), fonts[0].slides), ("Gotham", 2));
+        (fonts[0].source.clone(), fonts[0].other.clone())
+    };
+    let change = |replacement: Option<&str>, file: Option<&Path>| {
+        setup.core.dispatch(opal_api::SetPresentationFont {
+            id: talk.clone(),
+            font: "Gotham".into(),
+            replacement: replacement.map(str::to_owned),
+            file: file.map(|file| file.to_string_lossy().into_owned()),
+        })
+    };
+    // Nothing here has its font, and the item on air says so.
+    assert_eq!(fonts().await, ("missing".to_owned(), None));
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let load = opal_api::LoadItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(load.clone()).await.unwrap();
+    let live = setup.core.live_item().borrow().clone().unwrap();
+    assert_eq!(live.info.fonts_missing, ["Gotham"]);
+
+    // Another font in its place is kept in the item.
+    change(Some("Inter"), None).await.unwrap();
+    let content = setup.item(&talk).await.item["content"].clone();
+    assert_eq!(
+        content["fontReplacements"],
+        serde_json::json!({ "Gotham": "Inter" })
+    );
+    assert_eq!(
+        fonts().await,
+        ("replaced".to_owned(), Some("Inter".to_owned()))
+    );
+    setup.core.dispatch(load).await.unwrap();
+    let live = setup.core.live_item().borrow().clone().unwrap();
+    assert_eq!(live.info.fonts_missing, [] as [&str; 0]);
+
+    // The font's own file goes into the library and is listed by the
+    // item, in place of the other font.
+    let file = setup.dir.0.join("Gotham-Book.otf");
+    std::fs::write(&file, b"a made-up font").unwrap();
+    change(None, Some(&file)).await.unwrap();
+    let item = setup.item(&talk).await.item;
+    let content = &item["content"];
+    assert_eq!(content.get("fontReplacements"), None);
+    assert_eq!(content["fonts"][0]["family"], "Gotham");
+    let asset = content["fonts"][0]["faces"][0]["asset"].as_str().unwrap();
+    assert_eq!(asset, hash_of(b"a made-up font"));
+    let listed = item["assets"].as_array().unwrap();
+    let entry = listed
+        .iter()
+        .find(|entry| asset.ends_with(entry["blake3"].as_str().unwrap()))
+        .expect("the font is one of the item's files");
+    assert!(
+        entry["path"].as_str().unwrap().starts_with("fonts/"),
+        "{entry}"
+    );
+    assert_eq!(fonts().await, ("added".to_owned(), None));
+    let asked = drawer.fonts.lock().unwrap().clone();
+    assert_eq!(asked.files.len(), 1);
+    assert_eq!(asked.files[0].0, "Gotham");
+    assert!(asked.files[0].1.starts_with(&setup.library), "{asked:?}");
+
+    // With neither, the font is looked for on each computer again.
+    change(None, None).await.unwrap();
+    let item = setup.item(&talk).await.item;
+    assert_eq!(item["content"].get("fonts"), None);
+    let fonts_listed = item["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["path"].as_str().unwrap().starts_with("fonts/"))
+        .count();
+    assert_eq!(fonts_listed, 0, "{}", item["assets"]);
+    assert_eq!(fonts().await, ("missing".to_owned(), None));
 }

@@ -2200,6 +2200,7 @@ impl State {
             | Command::DuplicateItem(_)
             | Command::RenameItem(_)
             | Command::SetPresentationShow(_)
+            | Command::SetPresentationFont(_)
             | Command::NewTheme(_)
             | Command::SetFavourite(_)
             | Command::ChangeTheme(_)
@@ -7260,6 +7261,7 @@ mod tests {
             animated: Vec::new(),
             undrawn: Vec::new(),
             stand_ins: Vec::new(),
+            fonts_missing: Vec::new(),
             sections: vec![
                 section("V1", 0, 2),
                 section("C", 2, 2),

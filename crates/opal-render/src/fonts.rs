@@ -403,6 +403,13 @@ impl Fonts {
     }
 }
 
+/// The family names in the font file `data`, without repeats; none when
+/// it isn't a font.
+#[must_use]
+pub fn family_names(data: &[u8]) -> Vec<String> {
+    family_names_in(&Blob::from(data.to_vec()))
+}
+
 /// The family names in a font file, without repeats, read with a
 /// throwaway collection so nothing is registered.
 fn family_names_in(blob: &Blob<u8>) -> Vec<String> {

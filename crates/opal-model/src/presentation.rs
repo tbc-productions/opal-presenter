@@ -93,6 +93,14 @@ pub struct PresentationContent {
     /// app can. Without it, `images` are taken as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images_from: Option<AssetRef>,
+    /// Font files added for the fonts the file names, for a presentation
+    /// Opal draws. They travel with the item, as a theme's do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<crate::theme::FontFamily>,
+    /// The font to use in place of one the file names, by that one's
+    /// name, for a presentation Opal draws.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub font_replacements: std::collections::BTreeMap<String, String>,
     /// Fields this version of Opal does not know, kept as they are.
     #[serde(flatten)]
     pub extra: Extra,

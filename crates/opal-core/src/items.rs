@@ -440,6 +440,7 @@ impl ItemSlides {
                 animated: Vec::new(),
                 undrawn: Vec::new(),
                 stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             texts: resolved.slides.iter().map(slide_text).collect(),
             slides: resolved.slides,
@@ -606,6 +607,7 @@ impl ItemSlides {
                 animated: Vec::new(),
                 undrawn: Vec::new(),
                 stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             slides,
             texts,
@@ -900,6 +902,7 @@ impl ItemSlides {
                 animated: Vec::new(),
                 undrawn: Vec::new(),
                 stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
                 // Pictures and videos have a thumbnail; sound doesn't.
                 pictured: matches!(
                     &item.body,
@@ -973,6 +976,12 @@ impl ItemSlides {
                 animated: pictures.animated.clone(),
                 undrawn: pictures.missing.clone(),
                 stand_ins: pictures.stand_ins.clone(),
+                fonts_missing: pictures
+                    .fonts
+                    .iter()
+                    .filter(|font| font.source == "missing")
+                    .map(|font| font.name.clone())
+                    .collect(),
             },
             texts: slides.iter().map(slide_text).collect(),
             slides,
@@ -1042,6 +1051,7 @@ impl ItemSlides {
                 animated: show.animated.clone(),
                 undrawn: Vec::new(),
                 stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             texts: slides.iter().map(slide_text).collect(),
             slides,
@@ -1102,6 +1112,7 @@ impl ItemSlides {
                 animated: Vec::new(),
                 undrawn: Vec::new(),
                 stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             texts: vec![slide_text(&slide)],
             slides: vec![slide],

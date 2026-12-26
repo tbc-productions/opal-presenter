@@ -23,6 +23,9 @@ pub struct Deck {
     pub size: (f64, f64),
     /// The slides, in order, without the hidden ones.
     pub slides: Vec<Drawing>,
+    /// The font files the presentation carries, as TrueType or OpenType
+    /// files; one it carries compressed is left out.
+    pub fonts: Vec<Vec<u8>>,
 }
 
 /// One slide to draw.
@@ -35,6 +38,26 @@ pub struct Drawing {
     pub shapes: Vec<Shape>,
     /// What the slide has that isn't drawn, such as "chart", each once.
     pub unknown: BTreeSet<String>,
+}
+
+impl Drawing {
+    /// The fonts the slide's text names, each once.
+    #[must_use]
+    pub fn fonts(&self) -> BTreeSet<String> {
+        let bodies = self.shapes.iter().filter_map(|shape| match &shape.kind {
+            ShapeKind::Geometry { text, .. } => text.as_ref(),
+            ShapeKind::Picture { .. } => None,
+        });
+        bodies
+            .flat_map(|body| &body.paragraphs)
+            .flat_map(|paragraph| &paragraph.runs)
+            .filter(|run| !run.text.trim().is_empty())
+            .filter_map(|run| run.font.as_deref())
+            .map(str::trim)
+            .filter(|font| !font.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
 }
 
 /// One shape, placed.
@@ -290,7 +313,12 @@ pub(crate) fn deck(file: impl Read + Seek) -> Option<Deck> {
             number,
         ));
     }
-    Some(Deck { size, slides })
+    let fonts = crate::fonts::embedded(&mut parts, root, &links);
+    Some(Deck {
+        size,
+        slides,
+        fonts,
+    })
 }
 
 /// A part's text and links, for parsing where it is used.

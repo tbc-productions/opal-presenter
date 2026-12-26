@@ -246,7 +246,13 @@ impl CoreHandle {
         // Opal draws the files it can read itself, with no app. Only one
         // it can't read after all is converted like the rest.
         let drawn = if opal_model::presentation::is_drawable(&name) {
-            self.drawn_from(path.clone(), &from, &name).await
+            self.drawn_from(
+                path.clone(),
+                &from,
+                &name,
+                crate::ports::DrawFonts::default(),
+            )
+            .await
         } else {
             None
         };

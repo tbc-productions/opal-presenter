@@ -9,9 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
-use opal_api::ApiError;
-use opal_core::ports::{BoxFuture, DrawPort, SlidePictures};
+use opal_api::{ApiError, PresentationFont};
+use opal_core::ports::{BoxFuture, DrawFonts, DrawPort, SlidePictures};
 use opal_render::HeadlessRenderer;
+use opal_render::drawn::FontChoices;
 
 /// How tall pictures are drawn, in pixels: enough for a 1080p output.
 const HEIGHT: u32 = 1080;
@@ -32,10 +33,15 @@ pub struct SlideDrawer {
 }
 
 impl DrawPort for SlideDrawer {
-    fn draw(&self, path: PathBuf, hash: String) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
+    fn draw(
+        &self,
+        path: PathBuf,
+        hash: String,
+        fonts: DrawFonts,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
         let cache = self.cache.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || draw(cache.as_deref(), &path, &hash))
+            tokio::task::spawn_blocking(move || draw(cache.as_deref(), &path, &hash, &fonts))
                 .await
                 .map_err(|error| ApiError::Internal {
                     problem: format!("the drawing task failed: {error}"),
@@ -55,6 +61,7 @@ pub(crate) fn draw(
     cache: Option<&Path>,
     path: &Path,
     hash: &str,
+    fonts: &DrawFonts,
 ) -> Result<SlidePictures, ApiError> {
     let not_imported = |reason: &str| ApiError::PresentationNotImported {
         file: path
@@ -63,22 +70,49 @@ pub(crate) fn draw(
         reason: reason.to_owned(),
     };
     let safe = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+    // The item's font files, read: one that is gone or unreadable is as
+    // if it were never added.
+    let choices = FontChoices {
+        replacements: fonts.replacements.clone(),
+        files: fonts
+            .files
+            .iter()
+            .filter_map(|(name, file)| Some((name.clone(), std::fs::read(file).ok()?)))
+            .collect(),
+    };
     let Some(root) = cache.filter(|_| safe).map(|cache| {
         cache
             .join("presentations")
             .join(format!("drawn-{ROUND}"))
-            .join(hash)
+            .join(folder(hash, &choices))
     }) else {
         return Err(failed("there is nowhere to keep the pictures"));
     };
     if let Some(kept) = read_index(&root) {
-        return Ok(kept);
+        // Drawn while a font was missing: drawn again once it is here.
+        let found = kept.fonts.iter().any(|font| font.source == "missing") && {
+            let installed = opal_render::fonts::installed_families();
+            kept.fonts
+                .iter()
+                .filter(|font| font.source == "missing")
+                .any(|font| {
+                    installed
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case(&font.name))
+                })
+        };
+        if !found {
+            return Ok(kept);
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
     let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
-    let deck = opal_render::drawn::deck(path, key).ok_or_else(|| not_imported("unreadable"))?;
+    let deck =
+        opal_render::drawn::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
     if deck.slides.is_empty() {
         return Err(not_imported("no_slides"));
     }
+    let used = fonts_of(&deck);
     let width = size(deck.aspect);
     let mut renderer = HeadlessRenderer::new().map_err(failed)?;
     let made = (|| {
@@ -98,19 +132,97 @@ pub(crate) fn draw(
         // The index is written last, so drawing cut short is done again.
         let missing: Vec<String> = deck.missing.iter().map(|slide| slide.join("\t")).collect();
         std::fs::write(root.join("missing.txt"), missing.join("\n")).map_err(failed)?;
+        std::fs::write(root.join("fonts.txt"), fonts_text(&used)).map_err(failed)?;
         let part = root.join("pages.txt.part");
         std::fs::write(&part, pages.join("\n")).map_err(failed)?;
         std::fs::rename(&part, root.join("pages.txt")).map_err(failed)?;
         Ok(pages)
     })();
     match made {
-        Ok(pages) => Ok(pictures(root, pages, deck.missing)),
+        Ok(pages) => Ok(SlidePictures {
+            fonts: used,
+            ..pictures(root, pages, deck.missing)
+        }),
         Err(error) => {
             // Nothing half made is left behind.
             let _ = std::fs::remove_dir_all(&root);
             Err(error)
         }
     }
+}
+
+/// The folder for a file with this hash drawn with these font choices:
+/// the hash alone when its item made none.
+fn folder(hash: &str, choices: &FontChoices) -> String {
+    if choices.replacements.is_empty() && choices.files.is_empty() {
+        return hash.to_owned();
+    }
+    let mut hasher = blake3::Hasher::new();
+    for (from, to) in &choices.replacements {
+        hasher.update(from.as_bytes());
+        hasher.update(&[0]);
+        hasher.update(to.as_bytes());
+        hasher.update(&[0]);
+    }
+    for (name, file) in &choices.files {
+        hasher.update(name.as_bytes());
+        hasher.update(&[1]);
+        hasher.update(blake3::hash(file).as_bytes());
+    }
+    format!("{hash}-{}", &hasher.finalize().to_hex()[..16])
+}
+
+/// The fonts `deck` names, and where each comes from here.
+fn fonts_of(deck: &opal_render::drawn::DrawnDeck) -> Vec<PresentationFont> {
+    use opal_render::drawn::FontSource;
+    deck.fonts()
+        .into_iter()
+        .map(|font| {
+            let (source, other) = match font.source {
+                FontSource::Installed => ("installed", None),
+                FontSource::StandIn(other) => ("stand_in", Some(other)),
+                FontSource::InFile => ("in_file", None),
+                FontSource::Added => ("added", None),
+                FontSource::Replaced(other) => ("replaced", Some(other)),
+                FontSource::Missing => ("missing", None),
+            };
+            PresentationFont {
+                name: font.name,
+                slides: font.slides,
+                source: source.to_owned(),
+                other,
+            }
+        })
+        .collect()
+}
+
+/// The fonts as kept beside the pictures: a line each, of its name, its
+/// slides, where it comes from and the font used instead.
+fn fonts_text(fonts: &[PresentationFont]) -> String {
+    let line = |font: &PresentationFont| {
+        let clean = |text: &str| text.replace(['\t', '\n'], " ");
+        format!(
+            "{}\t{}\t{}\t{}",
+            clean(&font.name),
+            font.slides,
+            font.source,
+            clean(font.other.as_deref().unwrap_or_default())
+        )
+    };
+    fonts.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn font_line(line: &str) -> Option<PresentationFont> {
+    let mut parts = line.split('\t');
+    Some(PresentationFont {
+        name: parts.next().filter(|name| !name.is_empty())?.to_owned(),
+        slides: parts.next()?.parse().ok()?,
+        source: parts.next()?.to_owned(),
+        other: parts
+            .next()
+            .filter(|other| !other.is_empty())
+            .map(str::to_owned),
+    })
 }
 
 /// How wide a slide `aspect` times as wide as it is tall is drawn: a whole,
@@ -169,7 +281,11 @@ fn read_index(root: &Path) -> Option<SlidePictures> {
         })
         .collect();
     missing.resize(pages.len(), Vec::new());
-    Some(pictures(root.to_owned(), pages, missing))
+    let fonts = std::fs::read_to_string(root.join("fonts.txt")).unwrap_or_default();
+    Some(SlidePictures {
+        fonts: fonts.lines().filter_map(font_line).collect(),
+        ..pictures(root.to_owned(), pages, missing)
+    })
 }
 
 #[cfg(test)]
@@ -217,17 +333,51 @@ mod tests {
     #[test]
     fn a_file_that_is_no_presentation_is_not_imported() {
         let cache = std::env::temp_dir().join(format!("opal-drawn-none-{}", std::process::id()));
-        let error = draw(
-            Some(&cache),
-            Path::new("/nowhere/talk.pptx"),
-            &"c".repeat(64),
-        );
+        let (file, none) = (Path::new("/nowhere/talk.pptx"), DrawFonts::default());
+        let error = draw(Some(&cache), file, &"c".repeat(64), &none);
         assert!(matches!(
             error,
             Err(ApiError::PresentationNotImported { reason, .. }) if reason == "unreadable"
         ));
         // A hash that isn't one names no folder.
-        assert!(draw(Some(&cache), Path::new("/nowhere/talk.pptx"), "../x").is_err());
-        assert!(draw(None, Path::new("/nowhere/talk.pptx"), &"c".repeat(64)).is_err());
+        assert!(draw(Some(&cache), file, "../x", &none).is_err());
+        assert!(draw(None, file, &"c".repeat(64), &none).is_err());
+    }
+
+    #[test]
+    fn font_choices_have_their_own_pictures_and_fonts_are_kept_as_lines() {
+        let hash = "c".repeat(64);
+        assert_eq!(folder(&hash, &FontChoices::default()), hash);
+        let replaced = FontChoices {
+            replacements: [("Gotham".to_owned(), "Inter".to_owned())].into(),
+            files: Vec::new(),
+        };
+        let added = FontChoices {
+            replacements: std::collections::BTreeMap::new(),
+            files: vec![("Gotham".to_owned(), b"a font".to_vec())],
+        };
+        let (one, two) = (folder(&hash, &replaced), folder(&hash, &added));
+        assert!(
+            one.starts_with(&format!("{hash}-")) && one.len() == 81,
+            "{one}"
+        );
+        assert_ne!(one, two);
+        assert_eq!(folder(&hash, &replaced), one);
+
+        let font = |name: &str, source: &str, other: Option<&str>| PresentationFont {
+            name: name.to_owned(),
+            slides: 3,
+            source: source.to_owned(),
+            other: other.map(str::to_owned),
+        };
+        let fonts = [
+            font("Gotham", "replaced", Some("Inter")),
+            font("Calibri", "missing", None),
+        ];
+        let text = fonts_text(&fonts);
+        assert_eq!(text, "Gotham\t3\treplaced\tInter\nCalibri\t3\tmissing\t");
+        let read: Vec<PresentationFont> = text.lines().filter_map(font_line).collect();
+        assert_eq!(read, fonts);
+        assert_eq!(font_line("no slides"), None);
     }
 }

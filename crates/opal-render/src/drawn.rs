@@ -53,6 +53,93 @@ pub struct DrawnSlide {
     drawing: Arc<Drawing>,
     /// The file's pictures this slide uses, decoded, by part name.
     pictures: Arc<HashMap<String, ImageData>>,
+    /// The presentation's own fonts and the ones chosen in place of
+    /// others.
+    fonts: Arc<DeckFonts>,
+}
+
+/// The fonts a presentation brings and the ones its item chose.
+#[derive(Default)]
+pub struct DeckFonts {
+    /// What tells this presentation's fonts from every other's.
+    scope: crate::FontScope,
+    /// The font files saved in the presentation.
+    carried: Vec<Vec<u8>>,
+    /// The font files its item added.
+    added: Vec<Vec<u8>>,
+    /// The fonts those files were added for, by name in lower case.
+    added_for: std::collections::HashSet<String>,
+    /// The font to use in place of another, by that one's name in lower
+    /// case.
+    replacements: HashMap<String, String>,
+}
+
+impl DeckFonts {
+    /// The family list for a font the file names: the one chosen in its
+    /// place if there is one, else the font itself; then the font with
+    /// the same widths that stands in where that isn't installed.
+    fn list(&self, font: &str) -> String {
+        let name = font.replace(['"', ','], " ");
+        let name = name.trim();
+        if name.is_empty() {
+            return String::new();
+        }
+        let name = self
+            .replacements
+            .get(&name.to_lowercase())
+            .map_or(name, |replacement| replacement.trim());
+        match stand_in(name) {
+            Some(stand_in) => format!("\"{name}\", \"{stand_in}\""),
+            None => format!("\"{name}\""),
+        }
+    }
+}
+
+/// The font with the same letter widths as `font`, where there is one.
+fn stand_in(font: &str) -> Option<&'static str> {
+    let lower = font.trim().to_lowercase();
+    SAME_WIDTHS
+        .iter()
+        .find(|(from, _)| *from == lower)
+        .map(|(_, stand_in)| *stand_in)
+}
+
+/// What an item says about its presentation's fonts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct FontChoices {
+    /// The font to use in place of another, by that one's name.
+    pub replacements: std::collections::BTreeMap<String, String>,
+    /// Font files the item added, each with the name of the font the
+    /// presentation names that it is for.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// Where a font a presentation names comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FontSource {
+    /// This computer has it, or Opal does.
+    Installed,
+    /// This font with the same letter widths is used instead.
+    StandIn(String),
+    /// The presentation carries it.
+    InFile,
+    /// Its item added the font's file.
+    Added,
+    /// Its item chose this font instead.
+    Replaced(String),
+    /// Nothing has it: Opal's own font shows instead.
+    Missing,
+}
+
+/// A font a presentation names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeckFont {
+    /// Its family name, as the file has it.
+    pub name: String,
+    /// How many slides use it.
+    pub slides: usize,
+    /// Where it comes from.
+    pub source: FontSource,
 }
 
 impl DrawnSlide {
@@ -72,6 +159,7 @@ impl DrawnSlide {
             size,
             drawing,
             pictures,
+            fonts: Arc::default(),
         }
     }
 }
@@ -109,15 +197,110 @@ pub struct DrawnDeck {
     pub missing: Vec<Vec<String>>,
     /// The slides' width over their height.
     pub aspect: f64,
+    /// Each font the slides name, with how many slides use it, by name.
+    pub used: Vec<(String, usize)>,
+    fonts: Arc<DeckFonts>,
+}
+
+impl fmt::Debug for DeckFonts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeckFonts")
+            .field("carried", &self.carried.len())
+            .field("added", &self.added.len())
+            .field("replacements", &self.replacements)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DrawnDeck {
+    /// Where each font the slides name comes from on this computer.
+    /// Reading the computer's fonts takes a moment.
+    #[must_use]
+    pub fn fonts(&self) -> Vec<DeckFont> {
+        let mut text = TextLayout::new();
+        let scope = Some(self.fonts.scope);
+        let mut families = |files: &[Vec<u8>]| -> Vec<String> {
+            files
+                .iter()
+                .filter_map(|file| text.embed_font(self.fonts.scope, file.clone()).ok())
+                .map(|family| family.to_lowercase())
+                .collect()
+        };
+        let (carried, added) = (families(&self.fonts.carried), families(&self.fonts.added));
+        self.used
+            .iter()
+            .map(|(name, slides)| {
+                let lower = name.to_lowercase();
+                let source = if self.fonts.added_for.contains(&lower) && !added.is_empty() {
+                    FontSource::Added
+                } else if let Some(other) = self.fonts.replacements.get(&lower) {
+                    FontSource::Replaced(other.clone())
+                } else if carried.contains(&lower) {
+                    FontSource::InFile
+                } else if text.has_family(name, scope) {
+                    FontSource::Installed
+                } else {
+                    match stand_in(name) {
+                        Some(other) if text.has_family(other, scope) => {
+                            FontSource::StandIn(other.to_owned())
+                        }
+                        _ => FontSource::Missing,
+                    }
+                };
+                DeckFont {
+                    name: name.clone(),
+                    slides: *slides,
+                    source,
+                }
+            })
+            .collect()
+    }
 }
 
 /// Reads the presentation file at `path` into slides to draw. `key` must
 /// change when the file does (its hash does): with the path, it tells
 /// this file's slides from every other's. `None` for a file that is missing or isn't a
-/// `.pptx` file.
+/// `.pptx` file. `choices` are its item's: the fonts it added and the ones
+/// it uses in place of others.
 #[must_use]
-pub fn deck(path: &std::path::Path, key: u64) -> Option<DrawnDeck> {
-    let deck = opal_pptx::Presentation::drawings(path)?;
+pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<DrawnDeck> {
+    let mut deck = opal_pptx::Presentation::drawings(path)?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (key, path, choices).hash(&mut hasher);
+    let key = hasher.finish();
+    let mut replacements: HashMap<String, String> = choices
+        .replacements
+        .iter()
+        .map(|(from, to)| (from.trim().to_lowercase(), to.clone()))
+        .collect();
+    let mut added_for = std::collections::HashSet::new();
+    for (name, file) in &choices.files {
+        // A file whose font has another name serves under its own.
+        let families = crate::fonts::family_names(file);
+        let Some(first) = families.first() else {
+            continue;
+        };
+        let lower = name.trim().to_lowercase();
+        if families.iter().any(|family| family.to_lowercase() == lower) {
+            replacements.remove(&lower);
+        } else {
+            replacements.insert(lower.clone(), first.clone());
+        }
+        added_for.insert(lower);
+    }
+    let fonts = Arc::new(DeckFonts {
+        scope: crate::FontScope(key),
+        carried: std::mem::take(&mut deck.fonts),
+        added: choices.files.iter().map(|(_, file)| file.clone()).collect(),
+        added_for,
+        replacements,
+    });
+    let mut used: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for drawing in &deck.slides {
+        for font in drawing.fonts() {
+            *used.entry(font).or_default() += 1;
+        }
+    }
     let mut wanted: Vec<String> = deck.slides.iter().flat_map(picture_parts).collect();
     wanted.sort_unstable();
     wanted.dedup();
@@ -132,6 +315,8 @@ pub fn deck(path: &std::path::Path, key: u64) -> Option<DrawnDeck> {
         } else {
             16.0 / 9.0
         },
+        used: used.into_iter().collect(),
+        fonts: Arc::clone(&fonts),
         ..DrawnDeck::default()
     };
     for (index, drawing) in deck.slides.into_iter().enumerate() {
@@ -143,12 +328,13 @@ pub fn deck(path: &std::path::Path, key: u64) -> Option<DrawnDeck> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (key, path, index).hash(&mut hasher);
         out.slides.push(Slide {
-            drawn: Some(DrawnSlide::new(
-                hasher.finish(),
-                deck.size,
-                Arc::new(drawing),
-                Arc::clone(&pictures),
-            )),
+            drawn: Some(DrawnSlide {
+                key: hasher.finish(),
+                size: deck.size,
+                drawing: Arc::new(drawing),
+                pictures: Arc::clone(&pictures),
+                fonts: Arc::clone(&fonts),
+            }),
             ..Slide::default()
         });
         out.missing.push(missing);
@@ -192,10 +378,15 @@ pub(crate) fn scene(text: &mut TextLayout, slide: &DrawnSlide, width: u32, heigh
     )) * Affine::scale(scale);
     let page = Rect::new(0.0, 0.0, slide_width, slide_height);
     scene.push_clip_layer(Fill::NonZero, onto, &page);
+    text.embed_once(
+        slide.fonts.scope,
+        slide.fonts.carried.iter().chain(&slide.fonts.added),
+    );
     let mut painter = Painter {
         scene: &mut scene,
         text,
         pictures: &slide.pictures,
+        fonts: &slide.fonts,
     };
     let white = SlideFill::Solid([255, 255, 255, 255]);
     painter.fill(
@@ -318,6 +509,7 @@ struct Painter<'a> {
     scene: &'a mut Scene,
     text: &'a mut TextLayout,
     pictures: &'a HashMap<String, ImageData>,
+    fonts: &'a DeckFonts,
 }
 
 impl Painter<'_> {
@@ -512,7 +704,7 @@ impl Painter<'_> {
             if let Some(font) = &run.font {
                 builder.push(
                     StyleProperty::FontFamily(FontFamily::List(Cow::Owned(
-                        fonts.families(&font_list(font), None),
+                        fonts.families(&self.fonts.list(font), Some(self.fonts.scope)),
                     ))),
                     range(),
                 );
@@ -545,27 +737,11 @@ impl Painter<'_> {
         builder.push_default(StyleProperty::LineHeight(LineHeight::MetricsRelative(1.0)));
         let font = first.and_then(|run| run.font.as_deref()).unwrap_or("");
         builder.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(
-            fonts.families(&font_list(font), None),
+            fonts.families(&self.fonts.list(font), Some(self.fonts.scope)),
         ))));
         let mut layout = builder.build(mark);
         layout.break_all_lines(None);
         layout
-    }
-}
-
-/// The family list for a font the file names: the font itself, then the
-/// one with the same widths that stands in for it where it isn't
-/// installed.
-fn font_list(font: &str) -> String {
-    let name = font.replace(['"', ','], " ");
-    let name = name.trim();
-    if name.is_empty() {
-        return String::new();
-    }
-    let lower = name.to_lowercase();
-    match SAME_WIDTHS.iter().find(|(from, _)| *from == lower) {
-        Some((_, stand_in)) => format!("\"{name}\", \"{stand_in}\""),
-        None => format!("\"{name}\""),
     }
 }
 

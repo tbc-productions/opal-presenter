@@ -14,6 +14,7 @@ use std::path::Path;
 
 mod colour;
 mod drawing;
+mod fonts;
 mod geometry;
 mod table;
 mod text;
@@ -154,6 +155,17 @@ impl<R: Read + Seek> Parts<R> {
             .read_to_string(&mut text)
             .ok()?;
         Some(text)
+    }
+
+    fn bytes(&mut self, name: &str) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.0
+            .by_name(name)
+            .ok()?
+            .take(PART_LIMIT)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(bytes)
     }
 }
 

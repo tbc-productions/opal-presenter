@@ -258,6 +258,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::DuplicateItem(_)
         | Command::RenameItem(_)
         | Command::SetPresentationShow(_)
+        | Command::SetPresentationFont(_)
         | Command::NewTheme(_)
         | Command::SetFavourite(_)
         | Command::ChangeTheme(_)
@@ -1099,6 +1100,33 @@ impl Lane {
                     return Err(invalid("the item isn't a presentation"));
                 };
                 content.choose_show(show.as_deref()).map_err(invalid)?;
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationFont(change) => {
+                let item = parse_id(&change.id, id)?;
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                // The font's file goes in the library first.
+                let file = match change.file.as_deref() {
+                    Some(path) => Some(
+                        library
+                            .add_asset(Path::new(path))
+                            .map_err(|error| api_error(error, id))?,
+                    ),
+                    None => None,
+                };
+                set_presentation_font(&mut read, &change, file).map_err(|problem| {
+                    ApiError::InvalidArguments {
+                        command: id.into(),
+                        problem: problem.into(),
+                    }
+                })?;
                 let outcome = library
                     .save_item(read)
                     .map_err(|error| api_error(error, id))?;
@@ -3309,7 +3337,11 @@ impl Lane {
                 } else if content.shown() == opal_model::presentation::PresentationShow::Drawn
                     && let Some(path) = file(&content.asset)
                 {
-                    ThumbnailPlan::Draw(ThumbnailSource::DrawnSlide { path, slide: index })
+                    ThumbnailPlan::Draw(ThumbnailSource::DrawnSlide {
+                        path,
+                        slide: index,
+                        fonts: crate::ports::DrawFonts::of(root, content),
+                    })
                 } else {
                     // Other kinds show the pictures kept with them.
                     match usize::try_from(index)
@@ -3780,6 +3812,64 @@ fn bible_themes(library: &Library) -> Vec<(opal_model::ItemId, String)> {
             _ => None,
         })
         .collect()
+}
+
+/// Changes what the presentation `item` does about one of its fonts, as
+/// `library.set_presentation_font` asks: `file` is the font file the
+/// command named, once it is in the library.
+fn set_presentation_font(
+    item: &mut Item,
+    change: &opal_api::SetPresentationFont,
+    file: Option<opal_library::StoredAsset>,
+) -> Result<(), &'static str> {
+    let font = change.font.trim();
+    if font.is_empty() {
+        return Err("font is the name of a font the presentation uses");
+    }
+    let opal_model::Body::Presentation { content, .. } = &mut item.body else {
+        return Err("the item isn't a presentation");
+    };
+    let same = |name: &str| name.trim().eq_ignore_ascii_case(font);
+    content.font_replacements.retain(|from, _| !same(from));
+    let dropped: Vec<String> = content
+        .fonts
+        .iter()
+        .filter(|family| same(&family.family))
+        .flat_map(|family| &family.faces)
+        .filter_map(|face| face.asset.hash().map(str::to_owned))
+        .collect();
+    content.fonts.retain(|family| !same(&family.family));
+    let replacement = change.replacement.as_deref().map(str::trim);
+    if let Some(replacement) = replacement.filter(|other| !other.is_empty()) {
+        content
+            .font_replacements
+            .insert(font.to_owned(), replacement.to_owned());
+    }
+    if let Some(stored) = &file {
+        content.fonts.push(opal_model::theme::FontFamily {
+            family: font.to_owned(),
+            faces: vec![opal_model::theme::FontFace {
+                asset: stored.asset.clone(),
+                weight: None,
+                italic: None,
+                embeddable: None,
+                extra: opal_model::Extra::default(),
+            }],
+            ..opal_model::theme::FontFamily::default()
+        });
+    }
+    let kept: Vec<&str> = content
+        .fonts
+        .iter()
+        .flat_map(|family| &family.faces)
+        .filter_map(|face| face.asset.hash())
+        .collect();
+    item.assets
+        .retain(|entry| !dropped.contains(&entry.blake3) || kept.contains(&entry.blake3.as_str()));
+    if let Some(stored) = file {
+        item.add_asset(&stored.asset);
+    }
+    Ok(())
 }
 
 fn new_theme(command: &str, title: &str, starter: Option<&str>) -> Result<Item, ApiError> {
