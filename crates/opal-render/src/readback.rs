@@ -59,8 +59,20 @@ impl RgbaImage {
 
     /// Encodes the image as a PNG file.
     pub fn to_png(&self) -> Result<Vec<u8>, ReadbackError> {
+        self.encoded(png::Compression::Balanced)
+    }
+
+    /// Encodes the image as a PNG file several times sooner than
+    /// [`Self::to_png`], and a little larger: for pictures made in bulk
+    /// and kept on this computer.
+    pub fn to_png_fast(&self) -> Result<Vec<u8>, ReadbackError> {
+        self.encoded(png::Compression::Fast)
+    }
+
+    fn encoded(&self, compression: png::Compression) -> Result<Vec<u8>, ReadbackError> {
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+        encoder.set_compression(compression);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         // The values are non-linear sRGB.

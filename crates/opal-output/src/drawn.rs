@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use opal_api::{ApiError, PresentationFont};
-use opal_core::ports::{BoxFuture, DrawFonts, DrawPort, SlidePictures};
+use opal_core::ports::{BoxFuture, DrawFonts, DrawPort, Progress, SlidePictures};
 use opal_pptx_draw::FontChoices;
 use opal_render::HeadlessRenderer;
 
@@ -133,14 +133,17 @@ impl DrawPort for SlideDrawer {
         path: PathBuf,
         hash: String,
         fonts: DrawFonts,
+        progress: Progress,
     ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
         let cache = self.cache.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || draw(cache.as_deref(), &path, &hash, &fonts))
-                .await
-                .map_err(|error| ApiError::Internal {
-                    problem: format!("the drawing task failed: {error}"),
-                })?
+            tokio::task::spawn_blocking(move || {
+                draw(cache.as_deref(), &path, &hash, &fonts, &progress)
+            })
+            .await
+            .map_err(|error| ApiError::Internal {
+                problem: format!("the drawing task failed: {error}"),
+            })?
         })
     }
 }
@@ -157,6 +160,7 @@ pub(crate) fn draw(
     path: &Path,
     hash: &str,
     fonts: &DrawFonts,
+    progress: &Progress,
 ) -> Result<SlidePictures, ApiError> {
     let not_imported = |reason: &str| ApiError::PresentationNotImported {
         file: path
@@ -181,12 +185,15 @@ pub(crate) fn draw(
             .map(|(link, _)| link.clone())
             .collect(),
     };
-    let Some(root) = cache.filter(|_| safe).map(|cache| {
-        cache
-            .join("presentations")
-            .join(format!("drawn-{ROUND}"))
-            .join(folder(hash, &choices))
-    }) else {
+    let kept = cache
+        .filter(|_| safe)
+        .map(|cache| cache.join("presentations").join(format!("drawn-{ROUND}")));
+    // The same slides, drawn before the item had its linked files.
+    let unlinked = kept
+        .as_ref()
+        .filter(|_| !choices.links.is_empty())
+        .map(|kept| kept.join(folder(hash, &choices, false)));
+    let Some(root) = kept.map(|kept| kept.join(folder(hash, &choices, true))) else {
         return Err(failed("there is nowhere to keep the pictures"));
     };
     if let Some(kept) = read_index(&root) {
@@ -222,30 +229,16 @@ pub(crate) fn draw(
         return Err(not_imported("no_slides"));
     }
     let used = fonts_of(&deck);
-    let width = size(deck.aspect);
-    let mut renderer = HeadlessRenderer::new().map_err(failed)?;
     let made = (|| {
-        let mut pages = Vec::with_capacity(deck.slides.len());
-        for slide in &deck.slides {
-            let png = renderer
-                .render_slide_png(slide, width, HEIGHT)
-                .map_err(failed)?;
-            let name = blake3::hash(&png).to_hex().to_string();
-            let file = picture(&root, &name);
-            if let Some(folder) = file.parent() {
-                std::fs::create_dir_all(folder).map_err(failed)?;
-            }
-            std::fs::write(&file, png).map_err(failed)?;
-            pages.push(name);
+        // Linked files change what plays, not what is drawn.
+        let reused = unlinked
+            .as_deref()
+            .and_then(|from| reuse(from, &root, deck.slides.len()));
+        if let Some(pages) = reused {
+            return index(&root, &deck, &used, pages);
         }
-        // The index is written last, so drawing cut short is done again.
-        let missing: Vec<String> = deck.missing.iter().map(|slide| slide.join("\t")).collect();
-        std::fs::write(root.join("missing.txt"), missing.join("\n")).map_err(failed)?;
-        std::fs::write(root.join("fonts.txt"), fonts_text(&used)).map_err(failed)?;
-        let part = root.join("pages.txt.part");
-        std::fs::write(&part, pages.join("\n")).map_err(failed)?;
-        std::fs::rename(&part, root.join("pages.txt")).map_err(failed)?;
-        Ok(pages)
+        let pages = render(&root, &deck, progress)?;
+        index(&root, &deck, &used, pages)
     })();
     match made {
         Ok(pages) => {
@@ -265,10 +258,82 @@ pub(crate) fn draw(
     }
 }
 
+/// Draws each slide of `deck` and keeps its picture under `root`, saying
+/// how far it has got through `progress` and giving up between slides once
+/// that is stopped. Gives the pictures' names, in order.
+fn render(
+    root: &Path,
+    deck: &opal_pptx_draw::DrawnDeck,
+    progress: &Progress,
+) -> Result<Vec<String>, ApiError> {
+    let width = size(deck.aspect);
+    let mut renderer = HeadlessRenderer::new().map_err(failed)?;
+    let mut pages = Vec::with_capacity(deck.slides.len());
+    let total = u64::try_from(deck.slides.len()).ok();
+    for slide in &deck.slides {
+        if progress.stopped() {
+            return Err(failed("it was stopped"));
+        }
+        let png = renderer
+            .render_slide(slide, width, HEIGHT)
+            .map_err(failed)?
+            .to_png_fast()
+            .map_err(failed)?;
+        let name = blake3::hash(&png).to_hex().to_string();
+        let file = picture(root, &name);
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(failed)?;
+        }
+        std::fs::write(&file, png).map_err(failed)?;
+        pages.push(name);
+        progress.report(u64::try_from(pages.len()).unwrap_or(u64::MAX), total);
+    }
+    Ok(pages)
+}
+
+/// Writes what was drawn of `deck` under `root`: what each slide is
+/// missing, its fonts, and last its `pages`, so drawing cut short is done
+/// again.
+fn index(
+    root: &Path,
+    deck: &opal_pptx_draw::DrawnDeck,
+    used: &[PresentationFont],
+    pages: Vec<String>,
+) -> Result<Vec<String>, ApiError> {
+    std::fs::create_dir_all(root).map_err(failed)?;
+    let missing: Vec<String> = deck.missing.iter().map(|slide| slide.join("\t")).collect();
+    std::fs::write(root.join("missing.txt"), missing.join("\n")).map_err(failed)?;
+    std::fs::write(root.join("fonts.txt"), fonts_text(used)).map_err(failed)?;
+    let part = root.join("pages.txt.part");
+    std::fs::write(&part, pages.join("\n")).map_err(failed)?;
+    std::fs::rename(&part, root.join("pages.txt")).map_err(failed)?;
+    Ok(pages)
+}
+
+/// Puts the pictures kept under `from` under `root` as well, when they
+/// are of as many slides as `count`: the same files under two names where
+/// the disk allows, else copies. Gives the pictures' names, in order.
+fn reuse(from: &Path, root: &Path, count: usize) -> Option<Vec<String>> {
+    let kept = read_index(from).filter(|kept| kept.pages.len() == count)?;
+    for name in &kept.pages {
+        let (old, new) = (picture(from, name), picture(root, name));
+        if new.is_file() {
+            continue;
+        }
+        std::fs::create_dir_all(new.parent()?).ok()?;
+        std::fs::hard_link(&old, &new)
+            .or_else(|_| std::fs::copy(&old, &new).map(|_| ()))
+            .ok()?;
+    }
+    Some(kept.pages)
+}
+
 /// The folder for a file with this hash drawn with these font choices:
-/// the hash alone when its item made none.
-fn folder(hash: &str, choices: &FontChoices) -> String {
-    if choices.replacements.is_empty() && choices.files.is_empty() && choices.links.is_empty() {
+/// the hash alone when its item made none. `linked` counts the linked
+/// files the item keeps among them.
+fn folder(hash: &str, choices: &FontChoices, linked: bool) -> String {
+    let links: &[String] = if linked { &choices.links } else { &[] };
+    if choices.replacements.is_empty() && choices.files.is_empty() && links.is_empty() {
         return hash.to_owned();
     }
     let mut hasher = blake3::Hasher::new();
@@ -284,7 +349,7 @@ fn folder(hash: &str, choices: &FontChoices) -> String {
         hasher.update(blake3::hash(file).as_bytes());
     }
     // A slide says whether its linked video or sound is here.
-    for link in &choices.links {
+    for link in links {
         hasher.update(&[2]);
         hasher.update(link.as_bytes());
     }
@@ -450,23 +515,48 @@ mod tests {
     }
 
     #[test]
+    fn pictures_drawn_before_are_used_again_under_another_folder() {
+        let dir = std::env::temp_dir().join(format!("opal-drawn-reuse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (from, root) = (dir.join("from"), dir.join("to"));
+        let names = ["a".repeat(64), "b".repeat(64)];
+        for name in &names {
+            let file = picture(&from, name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, name).unwrap();
+        }
+        std::fs::write(from.join("pages.txt"), names.join("\n")).unwrap();
+        // Only for as many slides as were drawn.
+        assert_eq!(reuse(&from, &root, 3), None);
+        assert_eq!(reuse(&from, &root, 2), Some(names.to_vec()));
+        for name in &names {
+            assert_eq!(
+                std::fs::read_to_string(picture(&root, name)).unwrap(),
+                *name
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_file_that_is_no_presentation_is_not_imported() {
         let cache = std::env::temp_dir().join(format!("opal-drawn-none-{}", std::process::id()));
         let (file, none) = (Path::new("/nowhere/talk.pptx"), DrawFonts::default());
-        let error = draw(Some(&cache), file, &"c".repeat(64), &none);
+        let going = Progress::default();
+        let error = draw(Some(&cache), file, &"c".repeat(64), &none, &going);
         assert!(matches!(
             error,
             Err(ApiError::PresentationNotImported { reason, .. }) if reason == "unreadable"
         ));
         // A hash that isn't one names no folder.
-        assert!(draw(Some(&cache), file, "../x", &none).is_err());
-        assert!(draw(None, file, &"c".repeat(64), &none).is_err());
+        assert!(draw(Some(&cache), file, "../x", &none, &going).is_err());
+        assert!(draw(None, file, &"c".repeat(64), &none, &going).is_err());
     }
 
     #[test]
     fn font_choices_have_their_own_pictures_and_fonts_are_kept_as_lines() {
         let hash = "c".repeat(64);
-        assert_eq!(folder(&hash, &FontChoices::default()), hash);
+        assert_eq!(folder(&hash, &FontChoices::default(), true), hash);
         let replaced = FontChoices {
             replacements: [("Gotham".to_owned(), "Inter".to_owned())].into(),
             ..FontChoices::default()
@@ -481,7 +571,9 @@ mod tests {
             links: vec!["file:///D:/Music/Song.mp3".to_owned()],
             ..FontChoices::default()
         };
-        assert_ne!(folder(&hash, &linked), hash);
+        assert_ne!(folder(&hash, &linked, true), hash);
+        // Leaving them out names the folder its pictures were first drawn in.
+        assert_eq!(folder(&hash, &linked, false), hash);
         let root = Path::new("/cache/drawn");
         assert_eq!(
             media_file(root, "ppt/media/media1.mp4", None),
@@ -491,13 +583,13 @@ mod tests {
         let name = kept.file_stem().unwrap().to_string_lossy().into_owned();
         assert!(name.starts_with("linked-") && name.len() == 23, "{name}");
         assert_eq!(kept.extension().and_then(|end| end.to_str()), Some("mp3"));
-        let (one, two) = (folder(&hash, &replaced), folder(&hash, &added));
+        let (one, two) = (folder(&hash, &replaced, true), folder(&hash, &added, true));
         assert!(
             one.starts_with(&format!("{hash}-")) && one.len() == 81,
             "{one}"
         );
         assert_ne!(one, two);
-        assert_eq!(folder(&hash, &replaced), one);
+        assert_eq!(folder(&hash, &replaced, true), one);
 
         let font = |name: &str, source: &str, other: Option<&str>| PresentationFont {
             name: name.to_owned(),
