@@ -448,6 +448,8 @@ pub(crate) enum Said {
     Nothing,
     /// That there is none.
     Unfilled,
+    /// That it is the fill of the group it is in.
+    Group,
     /// This one.
     Fill(Fill),
 }
@@ -498,10 +500,7 @@ pub(crate) fn fill(
                     back: colour("bgClr").unwrap_or([255, 255, 255, 255]),
                 });
             }
-            "grpFill" => {
-                unknown.insert("group fill".to_owned());
-                return Said::Unfilled;
-            }
+            "grpFill" => return Said::Group,
             _ => {}
         }
     }
@@ -992,7 +991,7 @@ fn background(
     if let Some(properties) = child(background, "bgPr") {
         return match fill(properties, palette, source.links, unknown) {
             Said::Fill(fill) => Some(fill),
-            Said::Nothing | Said::Unfilled => None,
+            Said::Nothing | Said::Unfilled | Said::Group => None,
         };
     }
     // A reference to one of the theme's backgrounds, in this colour.
@@ -1136,7 +1135,7 @@ fn frame(transform: Node<'_, '_>) -> Option<Frame> {
 /// patterns for the slide's.
 fn tree(source: &Source<'_>, context: &Context<'_>, own: bool, drawing: &mut Drawing) {
     if let Some(tree) = path(source.xml, &["cSld", "spTree"]) {
-        group(tree, source, context, own, Placement::NONE, drawing);
+        group(tree, source, context, own, Placement::NONE, None, drawing);
     }
 }
 
@@ -1146,11 +1145,12 @@ fn group(
     context: &Context<'_>,
     own: bool,
     placement: Placement,
+    filled: Option<&Fill>,
     drawing: &mut Drawing,
 ) {
     for node in tree.children().filter(Node::is_element) {
         let before = drawing.shapes.len();
-        member(node, source, context, own, placement, drawing);
+        member(node, source, context, own, placement, filled, drawing);
         // Animations name the slide's own shapes by their ids.
         let named = node
             .children()
@@ -1177,13 +1177,15 @@ fn group(
     }
 }
 
-/// Reads one member of a group or of the slide into `drawing`.
+/// Reads one member of a group or of the slide into `drawing`. `filled`
+/// is the fill of the group it is in, for a shape that takes it.
 fn member(
     node: Node<'_, '_>,
     source: &Source<'_>,
     context: &Context<'_>,
     own: bool,
     placement: Placement,
+    filled: Option<&Fill>,
     drawing: &mut Drawing,
 ) {
     match node.tag_name().name() {
@@ -1192,7 +1194,14 @@ fn member(
             if placeholder.is_some() && !own {
                 return;
             }
-            if let Some(shape) = shape(node, placeholder, source, context, placement, drawing) {
+            if let Some(shape) = shape(
+                node,
+                placeholder,
+                source,
+                context,
+                (placement, filled),
+                drawing,
+            ) {
                 drawing.shapes.push(shape);
             }
         }
@@ -1206,7 +1215,29 @@ fn member(
                 return;
             };
             let inner = placement.within(transform);
-            group(node, source, context, own, inner, drawing);
+            // The group's own fill, for the shapes in it that take it; a
+            // group can take the fill of the group it is in, in turn.
+            let own_fill = child(node, "grpSpPr").and_then(|properties| {
+                match fill(
+                    properties,
+                    context.palette,
+                    source.links,
+                    &mut drawing.unknown,
+                ) {
+                    Said::Fill(fill) => Some(fill),
+                    Said::Group => filled.cloned(),
+                    Said::Nothing | Said::Unfilled => None,
+                }
+            });
+            group(
+                node,
+                source,
+                context,
+                own,
+                inner,
+                own_fill.as_ref(),
+                drawing,
+            );
         }
         "graphicFrame" => {
             if let Some(table) = node.descendants().find(|node| node.has_tag_name("tbl")) {
@@ -1235,7 +1266,7 @@ fn member(
             // Newer content with an older stand-in: the stand-in is
             // what can be drawn.
             if let Some(fallback) = child(node, "Fallback") {
-                group(fallback, source, context, own, placement, drawing);
+                group(fallback, source, context, own, placement, filled, drawing);
             }
         }
         _ => {}
@@ -1295,7 +1326,7 @@ fn diagram(
         xml: xml.root_element(),
         links,
     };
-    group(tree, &source, context, true, within, drawing);
+    group(tree, &source, context, true, within, None, drawing);
     Some(())
 }
 
@@ -1374,7 +1405,7 @@ fn shape(
     placeholder: Option<Node<'_, '_>>,
     source: &Source<'_>,
     context: &Context<'_>,
-    placement: Placement,
+    (placement, grouped): (Placement, Option<&Fill>),
     drawing: &mut Drawing,
 ) -> Option<Shape> {
     let properties = child(node, "spPr");
@@ -1415,6 +1446,7 @@ fn shape(
     let fill = match said {
         Said::Fill(fill) => Some(fill),
         Said::Unfilled => None,
+        Said::Group => grouped.cloned(),
         Said::Nothing => styled("fillRef").map(Fill::Solid),
     };
     let line = match properties.and_then(|properties| child(properties, "ln")) {
@@ -1802,6 +1834,51 @@ mod tests {
             .frame(held);
         assert_eq!((frame.x.round(), frame.y.round()), (280.0, 140.0));
         assert!((frame.rotation - 190.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_shape_takes_the_fill_of_the_group_it_is_in() {
+        let member = |fill: &str| {
+            format!(
+                r#"<p:sp><p:spPr>{}<a:prstGeom prst="rect"/>{fill}</p:spPr></p:sp>"#,
+                frame(0, 0, 100, 100)
+            )
+        };
+        let group = |fill: &str, inside: &str| {
+            format!(
+                r#"<p:grpSp><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/><a:chOff x="0" y="0"/><a:chExt cx="100" cy="100"/></a:xfrm>{fill}</p:grpSpPr>{inside}</p:grpSp>"#
+            )
+        };
+        let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+        let blue = r#"<a:solidFill><a:srgbClr val="0000FF"/></a:solidFill>"#;
+        // A shape that takes the group's fill, one with its own, one in
+        // a group inside that passes the fill on, and one in a group
+        // with none to give.
+        let shapes = format!(
+            "{}{}",
+            group(
+                red,
+                &format!(
+                    "{}{}{}",
+                    member("<a:grpFill/>"),
+                    member(blue),
+                    group("<a:grpFill/>", &member("<a:grpFill/>"))
+                )
+            ),
+            group("", &member("<a:grpFill/>"))
+        );
+        let deck = deck(presentation(&[(r#"showMasterSp="0""#, &shapes)])).unwrap();
+        let fills: Vec<Option<Fill>> = deck.slides[0]
+            .shapes
+            .iter()
+            .map(|shape| match &shape.kind {
+                ShapeKind::Geometry { fill, .. } => fill.clone(),
+                _ => None,
+            })
+            .collect();
+        let (red, blue) = (Fill::Solid([255, 0, 0, 255]), Fill::Solid([0, 0, 255, 255]));
+        assert_eq!(fills, [Some(red.clone()), Some(blue), Some(red), None]);
+        assert!(deck.slides[0].unknown.is_empty());
     }
 
     #[test]

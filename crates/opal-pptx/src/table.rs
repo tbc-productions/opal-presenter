@@ -378,7 +378,7 @@ fn box_of(
             outlines: geometry::preset("rect", frame.width, frame.height, &[]).unwrap_or_default(),
             fill: match said {
                 Said::Fill(fill) => Some(fill),
-                Said::Unfilled | Said::Nothing => None,
+                Said::Unfilled | Said::Nothing | Said::Group => None,
             },
             line: None,
             text,
