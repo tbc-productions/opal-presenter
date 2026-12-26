@@ -4481,7 +4481,6 @@ fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index:
             "effects" => "presentation-undrawn-effects",
             "3D" => "presentation-undrawn-3d",
             "table style" => "presentation-undrawn-table-style",
-            "turned group" => "presentation-undrawn-turned-group",
             _ => "presentation-undrawn-shape",
         });
         if !things.contains(&name) {

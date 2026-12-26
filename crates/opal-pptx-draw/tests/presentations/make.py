@@ -349,7 +349,25 @@ def shapes():
         "leftArrowCallout", "upArrowCallout", "downArrowCallout", "callout3", "borderCallout3", "accentCallout3",
         "accentBorderCallout3", "wave", "doubleWave", "flowChartPunchedTape", "horizontalScroll", "verticalScroll",
         "irregularSeal1", "irregularSeal2", "cloud", "cloudCallout", "sun", "smileyFace", "noSmoking"], columns=9)
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, [])]
+    def grouped(first, frame, inner=""):
+        """A group of a box, a circle at its left and a triangle at its right, 6,000,000 by 3,000,000 inside."""
+        x, y, cx, cy, extra = frame
+        return (f'<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{first}" name="Group {first}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>'
+                f'<a:xfrm{extra}><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="0" y="0"/><a:chExt cx="6000000" cy="3000000"/></a:xfrm></p:grpSpPr>'
+                + shape(first + 1, "Box", "rect", xfrm(0, 0, 6000000, 3000000), solid("bg2"), ln("tx2", 25400))
+                + shape(first + 2, "Circle", "ellipse", xfrm(400000, 800000, 1400000, 1400000), solid("accent4"), "<a:ln><a:noFill/></a:ln>")
+                + shape(first + 3, "Arrow", "rightArrow", xfrm(2400000, 400000, 3200000, 1000000), solid("accent6"), "<a:ln><a:noFill/></a:ln>", words("Right"))
+                + inner + '</p:grpSp>')
+    nine = slide(
+        title("Turned and flipped groups")
+        + grouped(10, (838200, 1905000, 2743200, 1371600, ""))
+        + grouped(20, (4648200, 1905000, 2743200, 1371600, ' rot="1800000"'))
+        + grouped(30, (8458200, 1905000, 2743200, 1371600, ' flipH="1"'))
+        + grouped(40, (838200, 4267200, 2743200, 1371600, ' flipV="1"'))
+        + grouped(50, (4648200, 4267200, 2743200, 1371600, ' rot="16200000"'))
+        + grouped(60, (8458200, 4267200, 2743200, 1371600, ' rot="2700000"'),
+                  grouped(70, (3600000, 1700000, 2000000, 1000000, ' rot="5400000"'))))
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, [])]
 
 
 def pictures():
