@@ -64,7 +64,7 @@ A slide the file times moves on by itself after that time, and the last slide st
 
 Shown in Opal, a slide with animations comes up as it starts: what an animation brings in is not there yet. Each **Next** plays one click’s worth, as in PowerPoint: it brings in or takes out the shapes or paragraphs that click does, along with anything set to follow them. After the last, **Next** moves to the next slide.
 
-**Previous** undoes them one at a time, then goes back to the slide before with everything on it. Choosing a slide in the list shows it from its start.
+**Previous** undoes them one at a time, each click’s effects playing backwards, then goes back to the slide before with everything on it. Choosing a slide in the list shows it from its start.
 
 A slide the file times starts counting once all of it is showing. While **Auto-advance** is on, or in a loop, each slide shows with everything on it.
 
@@ -87,7 +87,6 @@ A slide with animations has a pointer in the top right corner of its thumbnail, 
 Not yet:
 
 - A motion path that turns its shape to follow it, or runs backwards. The shape moves along it without turning.
-- Movement when going back with **Previous**: each click shows at once.
 - Animations started by clicking a shape. Their shapes show from the start.
 - A stage display showing notes: it shows the slide as it ends up.
 

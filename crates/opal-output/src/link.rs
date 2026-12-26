@@ -65,6 +65,9 @@ struct Live {
     /// what starts with the slide, 1 its first click), and when it
     /// started: a moment still to come while the slide's transition runs.
     playing: Option<(usize, std::time::Instant)>,
+    /// Whether the playing step is being undone: its effects play from
+    /// their end to their start, after going back one click.
+    backwards: bool,
     /// Whether the live slide's own video is playing behind it, so the
     /// slide is drawn with a window for it.
     windowed: bool,
@@ -75,8 +78,9 @@ struct Live {
 
 impl Live {
     /// Takes in a `live_slide_changed` event. One more click of the slide
-    /// already showing plays its effects, and another slide coming up
-    /// plays the ones that start with it, where the outputs `move`.
+    /// already showing plays its effects, one click fewer plays that
+    /// click's backwards, and another slide coming up plays the ones
+    /// that start with it, where the outputs `move`.
     fn slide_changed(
         &mut self,
         index: Option<usize>,
@@ -88,14 +92,19 @@ impl Live {
         self.built = before == index && self.build != build;
         let another =
             index.is_some() && (before != index || self.at.as_ref().map(|(_, text)| text) != text);
+        // Back one click, the click left behind is the one that plays.
+        let back = !another && index.is_some() && build + 1 == self.build;
         let step = if another {
             (build == 0).then_some(0)
+        } else if back {
+            Some(self.build)
         } else {
             (build == self.build + 1).then_some(build)
         };
         self.playing = step
             .filter(|_| moves)
             .map(|step| (step, std::time::Instant::now()));
+        self.backwards = back && self.playing.is_some();
         self.at = index.zip(text.cloned());
         self.build = build;
     }
@@ -113,6 +122,7 @@ impl Live {
             build: state.build,
             built: false,
             playing: None,
+            backwards: false,
             windowed: false,
             morph: None,
         }
@@ -502,7 +512,10 @@ fn before_click(
     safe: SafeArea,
 ) {
     let (own, at) = item.own_slide(index);
-    let playing = live.playing.filter(|(step, _)| *step == live.build);
+    // A step being undone is the one after the clicks that have played.
+    let playing = live
+        .playing
+        .filter(|(step, _)| *step == live.build + usize::from(live.backwards));
     if live.build >= own.builds(at) && playing.is_none() && live.morph.is_none() {
         return;
     }
@@ -536,7 +549,14 @@ fn before_click(
     }
     let moving = playing.and_then(|(step, since)| {
         // Nothing has passed of a step that is yet to start.
-        let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
+        let passed = since.elapsed();
+        // Undone, it runs from its end back to its start.
+        let passed = if live.backwards {
+            build_length(item, index, step)?.saturating_sub(passed)
+        } else {
+            passed
+        };
+        let millis = u32::try_from(passed.as_millis()).unwrap_or(u32::MAX);
         deck.playing(at, step, millis, live.windowed)
     });
     let page = moving.or_else(|| deck.builds.get(at)?.get(live.build).cloned());
@@ -2856,6 +2876,53 @@ mod media_slide_tests {
         // From then on the video plays, with the sound beneath it.
         assert_eq!(media_slide(&deck, 1, 2), Some(1));
         assert_eq!(sound_beneath(&deck, 1, 2), Some(0));
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::Live;
+
+    #[test]
+    fn a_click_plays_forwards_and_going_back_one_plays_it_backwards() {
+        let text = "Words".to_owned();
+        let mut live = Live {
+            blank: None,
+            alert: None,
+            alert_since: None,
+            at: None,
+            build: 0,
+            built: false,
+            playing: None,
+            backwards: false,
+            windowed: false,
+            morph: None,
+        };
+        let playing = |live: &Live| (live.playing.map(|(step, _)| step), live.backwards);
+        // A slide coming up plays what starts with it.
+        live.slide_changed(Some(2), Some(&text), 0, true);
+        assert_eq!(playing(&live), (Some(0), false));
+        // Each click plays its own step.
+        live.slide_changed(Some(2), Some(&text), 1, true);
+        live.slide_changed(Some(2), Some(&text), 2, true);
+        assert_eq!(playing(&live), (Some(2), false));
+        // Back one click, the second click plays backwards.
+        live.slide_changed(Some(2), Some(&text), 1, true);
+        assert_eq!(playing(&live), (Some(2), true));
+        assert!(live.built);
+        // Forwards again, it plays forwards.
+        live.slide_changed(Some(2), Some(&text), 2, true);
+        assert_eq!(playing(&live), (Some(2), false));
+        // Back to the start in one go shows at once.
+        live.slide_changed(Some(2), Some(&text), 0, true);
+        assert_eq!(playing(&live), (None, false));
+        // Where the outputs don't move, nothing plays either way.
+        live.slide_changed(Some(2), Some(&text), 1, false);
+        live.slide_changed(Some(2), Some(&text), 0, false);
+        assert_eq!(playing(&live), (None, false));
+        // Another slide, come to with its clicks played, plays nothing.
+        live.slide_changed(Some(1), Some(&text), 3, true);
+        assert_eq!(playing(&live), (None, false));
     }
 }
 
