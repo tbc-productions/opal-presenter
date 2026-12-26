@@ -41,9 +41,6 @@ use slint::ComponentHandle;
 
 use crate::args::{Args, MonitorChoice};
 
-/// How wide the live picture in the operator window is drawn, in pixels.
-const PREVIEW_WIDTH: u32 = 960;
-
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
@@ -463,7 +460,7 @@ fn on_output_event(
     match event {
         OutputEvent::Opened { size } | OutputEvent::Resized { size } if is_main => {
             // The live picture keeps the output's shape.
-            let texture = opal_output::preview_texture(gpu, PREVIEW_WIDTH, *size);
+            let texture = opal_output::preview_texture(gpu, operator.monitor_width(), *size);
             let frames = opal_output::PreviewFrames::new();
             if link
                 .system()

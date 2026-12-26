@@ -476,6 +476,14 @@ impl Operator {
         });
     }
 
+    /// How wide the Preview and Live pictures are drawn, in pixels: enough
+    /// for their panels on this window's screen, so they aren't stretched
+    /// on one that packs two pixels into a point.
+    #[must_use]
+    pub fn monitor_width(&self) -> u32 {
+        monitor_width(self.window.window().scale_factor())
+    }
+
     /// The Slint window.
     #[must_use]
     pub fn window(&self) -> &OperatorWindow {
@@ -3995,6 +4003,18 @@ pub(super) fn wrapped(text: &str, width: usize) -> String {
 
 /// Notes on one line, for a row with room for no more: each run of
 /// line breaks and spaces becomes one space.
+/// The width of the Preview and Live pictures on a screen of `scale`
+/// pixels a point.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to a picture's width"
+)]
+fn monitor_width(scale: f32) -> u32 {
+    let scale = if scale.is_finite() { scale } else { 1.0 };
+    (960.0 * scale).round().clamp(960.0, 1920.0) as u32
+}
+
 /// Slide `index`'s notes with their formatting, when they have any.
 fn styled_notes(
     notes: &[String],
@@ -4468,6 +4488,15 @@ fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index:
 #[cfg(test)]
 mod tests {
     use super::{monitor_map, notes_markdown, styled_notes};
+
+    #[test]
+    fn monitor_pictures_are_sharp_on_dense_screens() {
+        assert_eq!(super::monitor_width(1.0), 960);
+        assert_eq!(super::monitor_width(1.5), 1440);
+        assert_eq!(super::monitor_width(2.0), 1920);
+        assert_eq!(super::monitor_width(3.0), 1920);
+        assert_eq!(super::monitor_width(f32::NAN), 960);
+    }
 
     #[test]
     fn notes_keep_their_formatting_as_markdown() {

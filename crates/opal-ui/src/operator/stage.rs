@@ -8,10 +8,6 @@ use slint::{ComponentHandle, ModelRc};
 use super::{Operator, spawn};
 use crate::{LiveModel, PreviewModel};
 
-/// The width the preview picture is drawn at, in pixels; its height
-/// follows the main output's shape.
-const PICTURE_WIDTH: u32 = 640;
-
 /// What the Preview panel knows beyond its model.
 #[derive(Default)]
 pub(super) struct PreviewView {
@@ -217,13 +213,15 @@ impl Operator {
         };
         let item = self.core.preview_item().borrow().clone();
         let builder = self.deck_builder.borrow().clone();
+        // Its height follows the main output's shape.
+        let width = self.monitor_width();
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             clippy::cast_precision_loss,
-            reason = "a picture a few hundred pixels high"
+            reason = "a picture at most a couple of thousand pixels high"
         )]
-        let height = (PICTURE_WIDTH as f32 / aspect).round().max(1.0) as u32;
+        let height = (width as f32 / aspect).round().max(1.0) as u32;
         let slide = item
             .zip(state.index)
             .zip(builder)
@@ -233,13 +231,13 @@ impl Operator {
                 .borrow_mut()
                 .theme_editor
                 .previewer
-                .picture(slide, PICTURE_WIDTH, height)
+                .picture(slide, width, height)
         });
         self.show_preview_slide(picture, aspect);
         // A theme whose background is a video: the slide over the video's
         // first frame (read once, on a thread of its own).
         if let Some(slide) = slide {
-            self.preview_over_video(slide, state.index, (PICTURE_WIDTH, height), aspect);
+            self.preview_over_video(slide, state.index, (width, height), aspect);
         }
         self.show_preview_media(state);
         self.show_loop_bar(
