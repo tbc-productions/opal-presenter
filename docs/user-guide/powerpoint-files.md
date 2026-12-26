@@ -99,7 +99,7 @@ A video or sound the file only links to is copied into the library when you add 
 Not yet:
 
 - More than one on a slide: one plays. Opal picks one the slide starts by itself before one that waits to be clicked, and a video before a sound.
-- Pausing, and trimming the end. It plays to its end.
+- Pausing. It plays to its end, or to where it was trimmed.
 - MIDI files, and links to the web.
 - Video in Preview and on stage displays. They show the video’s picture; the sound still plays.
 

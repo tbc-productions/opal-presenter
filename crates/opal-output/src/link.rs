@@ -1349,7 +1349,7 @@ fn slide_playback(
     let playback = Playback {
         looped: media.looped,
         start: Some(media.trim.0).filter(|start| *start > 0.0),
-        end: None,
+        end: crate::drawn::media_end(&file, media.trim.0, media.trim.1),
         volume: media.volume,
         device: device.cloned(),
         paused: false,
