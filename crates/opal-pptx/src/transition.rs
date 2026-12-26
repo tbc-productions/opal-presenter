@@ -110,13 +110,14 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
             });
             let kind = match effect.tag_name().name() {
                 "cut" => TransitionKind::Cut,
-                "fade" if matches!(effect.attribute("thruBlk"), Some("1" | "true")) => {
+                // Reveal fades the slide before away as it drifts off.
+                "fade" | "reveal" if matches!(effect.attribute("thruBlk"), Some("1" | "true")) => {
                     TransitionKind::ThroughBlack
                 }
-                "fade" | "dissolve" => TransitionKind::Fade,
+                "fade" | "dissolve" | "reveal" => TransitionKind::Fade,
                 "push" | "pan" => TransitionKind::Push,
                 "cover" => TransitionKind::Cover,
-                "pull" | "reveal" => TransitionKind::Uncover,
+                "pull" => TransitionKind::Uncover,
                 "wipe" => TransitionKind::Wipe,
                 "split" => TransitionKind::Split,
                 "zoom" | "warp" => TransitionKind::Zoom,

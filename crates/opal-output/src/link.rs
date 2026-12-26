@@ -61,13 +61,25 @@ struct Live {
     /// Whether the last change was a build of the slide already
     /// showing, which comes in at once.
     built: bool,
+    /// The click whose effects are playing on the live slide: how many
+    /// clicks had played before it, and when it started.
+    playing: Option<(usize, std::time::Instant)>,
 }
 
 impl Live {
-    /// Takes in a `live_slide_changed` event.
-    fn slide_changed(&mut self, index: Option<usize>, text: Option<&String>, build: usize) {
+    /// Takes in a `live_slide_changed` event. One more click of the slide
+    /// already showing plays its effects, where the outputs `move`.
+    fn slide_changed(
+        &mut self,
+        index: Option<usize>,
+        text: Option<&String>,
+        build: usize,
+        moves: bool,
+    ) {
         let before = self.at.as_ref().map(|(index, _)| *index);
         self.built = before == index && self.build != build;
+        self.playing = (moves && before == index && build == self.build + 1)
+            .then(|| (self.build, std::time::Instant::now()));
         self.at = index.zip(text.cloned());
         self.build = build;
     }
@@ -84,6 +96,7 @@ impl Live {
             at: state.index.zip(text.cloned()),
             build: state.build,
             built: false,
+            playing: None,
         }
     }
 }
@@ -211,7 +224,7 @@ impl Decks {
     ) -> (Option<Arc<Slide>>, bool) {
         let mut slide = self.slide(output, live.at.as_ref(), item);
         if let (Some((index, _)), Some(current)) = (&live.at, item.borrow().as_ref()) {
-            before_click(&mut slide, current, *index, live.build);
+            before_click(&mut slide, current, *index, live);
         }
         let stage = item
             .borrow()
@@ -416,12 +429,35 @@ fn picture_deck(
         .collect()
 }
 
-/// Swaps a presentation's slide for how it looks when only `build`
-/// clicks of its animations have played. A slide shown as a picture (in
-/// a safe area, or with notes on a stage display) stays whole.
-fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize, build: usize) {
+/// How often a slide is drawn again while a click's effects play on it.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// How long the effects of the click after the first `from` clicks play
+/// on slide `index`. `None` when nothing moves: there are none, or the
+/// slide plays a video, which a moving slide has no window for.
+fn build_length(item: &ItemSlides, index: usize, from: usize) -> Option<Duration> {
     let (own, at) = item.own_slide(index);
-    if build >= own.builds(at) {
+    let deck = crate::drawn::read_deck(&own.pictures.as_ref()?.root)?;
+    if deck
+        .media
+        .get(at)?
+        .as_ref()
+        .is_some_and(|media| media.video)
+    {
+        return None;
+    }
+    let seconds = *deck.lengths.get(at)?.get(from)?;
+    (seconds > 0.0).then(|| Duration::from_secs_f64(seconds.min(60.0)))
+}
+
+/// Swaps a presentation's slide for how it looks when only some of its
+/// animations' clicks have played, part-way through the one playing. A
+/// slide shown as a picture (in a safe area, or with notes on a stage
+/// display) stays whole.
+fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize, live: &Live) {
+    let (own, at) = item.own_slide(index);
+    let playing = live.playing.filter(|(from, _)| from + 1 == live.build);
+    if live.build >= own.builds(at) && playing.is_none() {
         return;
     }
     let Some(deck) = own
@@ -432,11 +468,15 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
         return;
     };
     let whole = deck.slides.get(at).and_then(|whole| whole.drawn.as_ref());
-    let page = deck.builds.get(at).and_then(|pages| pages.get(build));
+    let moving = playing.and_then(|(from, since)| {
+        let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
+        deck.moving(at, from, millis)
+    });
+    let page = moving.or_else(|| deck.builds.get(at)?.get(live.build).cloned());
     if let (Some(whole), Some(page), Some(shown)) = (whole, page, slide.as_ref())
         && shown.drawn.as_ref() == Some(whole)
     {
-        *slide = Some(Arc::new(page.clone()));
+        *slide = Some(Arc::new(page));
     }
 }
 
@@ -1603,10 +1643,28 @@ impl OutputLink {
     fn apply(&self, event: &Event) {
         match event {
             Event::LiveSlideChanged { index, text, build } => {
-                self.lock()
-                    .live
-                    .slide_changed(*index, text.as_ref(), *build);
+                let playing = {
+                    let mut state = self.lock();
+                    state
+                        .live
+                        .slide_changed(*index, text.as_ref(), *build, true);
+                    let length = state
+                        .live
+                        .playing
+                        .zip(*index)
+                        .and_then(|((from, _), index)| {
+                            let item = state.item.as_ref()?.borrow();
+                            build_length(item.as_deref()?, index, from)
+                        });
+                    if length.is_none() {
+                        state.live.playing = None;
+                    }
+                    state.live.playing.map(|(_, since)| since).zip(length)
+                };
                 self.show_everywhere();
+                if let Some((since, length)) = playing {
+                    self.play_build(since, length);
+                }
             }
             // A song's track, or else the item's own video or sound, is
             // controlled; a theme's background carries on.
@@ -1958,6 +2016,36 @@ impl OutputLink {
 
     fn show_everywhere(&self) {
         self.show(false);
+    }
+
+    /// Draws the live slide again and again while the effects of the click
+    /// that started at `since` play, for `length`; then as they leave it.
+    /// Another click, or another slide, ends it at once.
+    fn play_build(&self, since: std::time::Instant, length: Duration) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            self.lock().live.playing = None;
+            return;
+        };
+        let link = self.clone();
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(FRAME).await;
+                let over = since.elapsed() >= length;
+                {
+                    let mut state = link.lock();
+                    if state.live.playing.map(|(_, started)| started) != Some(since) {
+                        return;
+                    }
+                    if over {
+                        state.live.playing = None;
+                    }
+                }
+                link.show_ticked();
+                if over {
+                    return;
+                }
+            }
+        });
     }
 
     /// Shows a clock or countdown moving on: the same slide with a new
@@ -3012,7 +3100,7 @@ impl HeadlessOutputs {
                 Event::LiveSlideChanged { index, text, build } => {
                     inner
                         .lock_live()
-                        .slide_changed(*index, text.as_ref(), *build);
+                        .slide_changed(*index, text.as_ref(), *build, false);
                 }
                 Event::BlankChanged { blank } => inner.lock_live().blank = *blank,
                 Event::AlertChanged { shown, .. } => {

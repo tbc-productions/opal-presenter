@@ -606,7 +606,27 @@ def builds():
         [(0, effect(3, appear, paragraph=2) + effect(5, fade, "withEffect", behaviours=faded))],
         [(0, effect(6, leave))],
     ]
-    return [(slide(shapes, after=timing(clicks)), 1, [])]
+    # One of each effect that moves, all on one click and a second long.
+    def lasting(spid, extra=""):
+        return f'<p:anim><p:cBhvr><p:cTn dur="1000"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr></p:anim>{extra}'
+
+    kinds = [
+        ("Fly", 'presetID="2" presetClass="entr" presetSubtype="8"', ""),
+        ("Wipe", 'presetID="22" presetClass="entr" presetSubtype="1"', ""),
+        ("Zoom", 'presetID="23" presetClass="entr" presetSubtype="16"', ""),
+        ("Float", 'presetID="42" presetClass="entr" presetSubtype="0"', ""),
+        ("Split", 'presetID="16" presetClass="entr" presetSubtype="37"', ""),
+        ("Spin", 'presetID="8" presetClass="emph" presetSubtype="0"', '<p:animRot by="5400000"><p:cBhvr><p:cTn dur="1000"/></p:cBhvr></p:animRot>'),
+    ]
+    moving, played = title("Moving"), ""
+    for n, (word, preset, extra) in enumerate(kinds):
+        spid = 5 + n
+        box = xfrm(W // 12 + (n % 3) * W * 7 // 24, H * 3 // 10 + (n // 3) * H * 3 // 10, W // 4, H // 5)
+        words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(word, ">" + solid("FFFFFF"))}</a:p></p:txBody>'
+        moving += shape(spid, word, "roundRect", box, solid(f"accent{n + 1}"), text=words)
+        played += effect(spid, preset, "clickEffect" if n == 0 else "withEffect", behaviours=lasting(spid, extra))
+    return [(slide(shapes, after=timing(clicks)), 1, []),
+            (slide(moving, after=timing([[(0, played)]])), 1, [])]
 
 
 DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"

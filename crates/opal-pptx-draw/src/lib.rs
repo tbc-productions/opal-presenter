@@ -17,7 +17,7 @@ use opal_pptx::{
     Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
     ShapeKind, TabAlign, TextBody, Turn,
 };
-use opal_pptx::{Capitals, Run, Shadow};
+use opal_pptx::{Capitals, EffectKind, PartState, Run, Shadow, Side};
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontStyle, FontWeight, InlineBox, InlineBoxKind,
     Layout, LineHeight, PositionedLayoutItem, StyleProperty, VerticalAlign,
@@ -116,6 +116,9 @@ pub struct Page {
     /// How many clicks of the slide's animations have played; `None` is
     /// the slide with all of them played.
     clicks: Option<usize>,
+    /// How many thousandths of a second into the next click's effects
+    /// it is drawn; `None` is with none of them started.
+    into: Option<u32>,
 }
 
 /// A video or sound on a slide, played by Opal where its picture is.
@@ -246,6 +249,7 @@ impl Page {
             fonts: Arc::default(),
             hole: None,
             clicks: None,
+            into: None,
         }
     }
 }
@@ -289,7 +293,33 @@ pub struct DrawnDeck {
     pub aspect: f64,
     /// Each font the slides name, with how many slides use it, by name.
     pub used: Vec<(String, usize)>,
+    /// For each slide, how long each click's effects play, in seconds.
+    pub lengths: Vec<Vec<f64>>,
     fonts: Arc<DeckFonts>,
+    /// Each slide's page, for drawing it part-way through a click.
+    pages: Vec<Page>,
+}
+
+impl DrawnDeck {
+    /// Slide `index` as it looks `millis` thousandths of a second into
+    /// the click after its first `clicks` clicks. `None` when the slide
+    /// has no such click.
+    #[must_use]
+    pub fn moving(&self, index: usize, clicks: usize, millis: u32) -> Option<Slide> {
+        let page = self.pages.get(index)?;
+        self.lengths.get(index)?.get(clicks)?;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (page.key, clicks, millis).hash(&mut hasher);
+        Some(Slide {
+            drawn: Some(DrawnSlide::new(Arc::new(Page {
+                key: hasher.finish(),
+                clicks: Some(clicks),
+                into: Some(millis),
+                ..page.clone()
+            }))),
+            ..Slide::default()
+        })
+    }
 }
 
 impl fmt::Debug for DeckFonts {
@@ -415,21 +445,23 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if picture_parts(&drawing).any(|part| !pictures.contains_key(&part)) {
             missing.push("picture".to_owned());
         }
-        let page = |hole: Option<usize>, clicks: Option<usize>, drawing: &Arc<Drawing>| {
+        let plain = |hole: Option<usize>, clicks: Option<usize>, drawing: &Arc<Drawing>| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             (key, path, index, hole, clicks).hash(&mut hasher);
-            Slide {
-                drawn: Some(DrawnSlide::new(Arc::new(Page {
-                    key: hasher.finish(),
-                    size: deck.size,
-                    drawing: Arc::clone(drawing),
-                    pictures: Arc::clone(&pictures),
-                    fonts: Arc::clone(&fonts),
-                    hole,
-                    clicks,
-                }))),
-                ..Slide::default()
+            Page {
+                key: hasher.finish(),
+                size: deck.size,
+                drawing: Arc::clone(drawing),
+                pictures: Arc::clone(&pictures),
+                fonts: Arc::clone(&fonts),
+                hole,
+                clicks,
+                into: None,
             }
+        };
+        let page = |hole, clicks, drawing: &Arc<Drawing>| Slide {
+            drawn: Some(DrawnSlide::new(Arc::new(plain(hole, clicks, drawing)))),
+            ..Slide::default()
         };
         let drawing = Arc::new(drawing);
         let clicks = drawing.timeline.clicks();
@@ -449,6 +481,8 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
                 .collect(),
         );
         out.slides.push(page(None, None, &drawing));
+        out.lengths.push(drawing.timeline.lengths());
+        out.pages.push(plain(None, None, &drawing));
         out.missing.push(missing);
     }
     Some(out)
@@ -577,7 +611,15 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
             _ => 0,
         };
         let timeline = &slide.drawing.timeline;
-        painter.seen = (!timeline.is_empty() && !shape.ids.is_empty())
+        let animated = !timeline.is_empty() && !shape.ids.is_empty();
+        if let (true, Some(clicks), Some(millis)) = (animated, slide.clicks, slide.into) {
+            let seconds = f64::from(millis) / 1000.0;
+            let moving = timeline.moving(clicks, seconds, &shape.ids, paragraphs);
+            let within = onto.transform_rect_bbox(page);
+            painter.moving(shape, frame, onto, scale, &moving, within);
+            continue;
+        }
+        painter.seen = animated
             .then(|| timeline.seen(slide.clicks, &shape.ids, paragraphs))
             .filter(|seen| !seen.all());
         painter.shape(shape, frame, onto, scale);
@@ -935,7 +977,168 @@ struct Painter<'a> {
     seen: Option<opal_pptx::Seen>,
 }
 
+/// How a part of a shape is put on the slide while an effect plays on
+/// it.
+struct Look {
+    /// How solid it is, from 0 to 1.
+    opacity: f64,
+    /// Where it is moved, turned or scaled from its place, in pixels.
+    place: Affine,
+    /// What of it shows.
+    clip: BezPath,
+}
+
+/// How a part in `state` is put on the slide: `bounds` is its shape's
+/// box and `page` the slide, both in pixels.
+fn look(state: &PartState, bounds: Rect, page: Rect) -> Look {
+    use std::f64::consts::PI;
+    // Room for a shadow or glow around the shape.
+    let pad = bounds.width().max(bounds.height()) * 0.25 + 8.0;
+    let around = bounds.inflate(pad, pad);
+    let (wide, high) = (around.width(), around.height());
+    let centre = bounds.center().to_vec2();
+    let about = |change: Affine| Affine::translate(centre) * change * Affine::translate(-centre);
+    let mut look = Look {
+        opacity: 1.0,
+        place: Affine::IDENTITY,
+        clip: page.to_path(0.1),
+    };
+    if let Some((kind, shown)) = state.coming {
+        // Moving things slow into their place, and speed up out of it.
+        let eased = 1.0 - (1.0 - shown).powi(3);
+        let away = 1.0 - eased;
+        match kind {
+            EffectKind::Fade => look.opacity = shown,
+            EffectKind::Fly(side) => {
+                look.place = Affine::translate(match side {
+                    Side::Left => ((page.x0 - around.x1) * away, 0.0),
+                    Side::Right => ((page.x1 - around.x0) * away, 0.0),
+                    Side::Top => (0.0, (page.y0 - around.y1) * away),
+                    Side::Bottom => (0.0, (page.y1 - around.y0) * away),
+                });
+            }
+            EffectKind::Wipe(side) => {
+                let uncovered = match side {
+                    Side::Left => around.with_size((wide * shown, high)),
+                    Side::Top => around.with_size((wide, high * shown)),
+                    Side::Right => {
+                        Rect::new(around.x1 - wide * shown, around.y0, around.x1, around.y1)
+                    }
+                    Side::Bottom => {
+                        Rect::new(around.x0, around.y1 - high * shown, around.x1, around.y1)
+                    }
+                };
+                look.clip = uncovered.to_path(0.1);
+            }
+            EffectKind::Zoom => look.place = about(Affine::scale(eased.max(0.001))),
+            EffectKind::Float { up } => {
+                look.opacity = shown;
+                let drift = page.height() * 0.1 * away;
+                look.place = Affine::translate((0.0, if up { drift } else { -drift }));
+            }
+            EffectKind::Split { upright, out } => {
+                // Each half's share of the way across (or down).
+                let half = shown / 2.0;
+                let strip = |from: f64, to: f64| {
+                    if upright {
+                        Rect::new(
+                            around.x0 + wide * from,
+                            around.y0,
+                            around.x0 + wide * to,
+                            around.y1,
+                        )
+                    } else {
+                        Rect::new(
+                            around.x0,
+                            around.y0 + high * from,
+                            around.x1,
+                            around.y0 + high * to,
+                        )
+                    }
+                };
+                look.clip = if out {
+                    strip(0.5 - half, 0.5 + half).to_path(0.1)
+                } else {
+                    let mut both = strip(0.0, half).to_path(0.1);
+                    both.extend(strip(1.0 - half, 1.0).to_path(0.1));
+                    both
+                };
+            }
+            EffectKind::Appear
+            | EffectKind::Pulse
+            | EffectKind::Grow(..)
+            | EffectKind::Spin(_)
+            | EffectKind::Nothing => {}
+        }
+    }
+    match state.emphasis {
+        Some((EffectKind::Pulse, played)) => {
+            look.place *= about(Affine::scale(1.0 + 0.05 * (PI * played).sin()));
+        }
+        Some((EffectKind::Spin(degrees), played)) => {
+            look.place *= about(Affine::rotate(degrees.to_radians() * played));
+        }
+        _ => {}
+    }
+    look
+}
+
 impl Painter<'_> {
+    /// Draws one shape part-way through a click's effects: its parts that
+    /// look alike together, each lot where its effect has it.
+    fn moving(
+        &mut self,
+        shape: &opal_pptx::Shape,
+        frame: Frame,
+        onto: Affine,
+        scale: f64,
+        moving: &opal_pptx::Moving,
+        page: Rect,
+    ) {
+        let parts: Vec<&PartState> = std::iter::once(&moving.body)
+            .chain(&moving.paragraphs)
+            .collect();
+        let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+        let bounds = (onto * placed(frame, true)).transform_rect_bbox(own);
+        for (first, state) in parts.iter().enumerate() {
+            // Each lot is drawn once, where its first part comes.
+            if !state.seen || parts[..first].contains(state) {
+                continue;
+            }
+            let alike: Vec<bool> = parts.iter().map(|part| part == state).collect();
+            let seen = opal_pptx::Seen {
+                body: alike[0],
+                paragraphs: alike[1..].to_vec(),
+            };
+            if state.still() {
+                self.seen = Some(seen).filter(|seen| !seen.all());
+                self.shape(shape, frame, onto, scale);
+                continue;
+            }
+            let mut part = Scene::new();
+            Painter {
+                scene: &mut part,
+                text: &mut *self.text,
+                pictures: self.pictures,
+                fonts: self.fonts,
+                seen: Some(seen),
+            }
+            .shape(shape, frame, onto, scale);
+            let look = look(state, bounds, page);
+            #[allow(clippy::cast_possible_truncation, reason = "from 0 to 1")]
+            let opacity = look.opacity.clamp(0.0, 1.0) as f32;
+            self.scene.push_layer(
+                Fill::NonZero,
+                Mix::Normal,
+                opacity,
+                Affine::IDENTITY,
+                &look.clip,
+            );
+            self.scene.append(&part, Some(look.place));
+            self.scene.pop_layer();
+        }
+    }
+
     /// Draws one shape: `onto` places the slide on the output, and
     /// `scale` is how many pixels a point is.
     fn shape(&mut self, shape: &opal_pptx::Shape, frame: Frame, onto: Affine, scale: f64) {
