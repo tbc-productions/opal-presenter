@@ -209,7 +209,22 @@ def text():
               + box(12, xfrm(2667000, 3429000, 1371600, 2743200), para("Reads up the shape, at its far side"), 'wrap="square" vert="vert270" anchor="b"', line=edge)
               + box(13, xfrm(4495800, 3429000, 2743200, 1371600), para("Across, as usual"), 'wrap="square" anchor="ctr"', line=edge))
     four = slide(title("Struck, raised, lowered and turned") + box(10, xfrm(838200, 1825625, 10515600, 1371600), marks, 'wrap="square"') + turned)
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, [])]
+    stops = '<a:pPr><a:tabLst><a:tab pos="2743200" algn="l"/><a:tab pos="5486400" algn="ctr"/><a:tab pos="8229600" algn="r"/></a:tabLst></a:pPr>'
+    tabbed = (para("Item\tLeft\tCentre\tRight", stops, ' b="1"') + para("Bread\tSourdough\tTwo loaves\t$14.00", stops)
+              + para("Milk\tFull cream\tSix\t$9.60", stops) + para("One\ttab\tan inch\tapart"))
+    five = slide(title("Tab stops") + box(10, xfrm(838200, 1825625, 10515600, 2743200), tabbed, 'wrap="square"', line=edge)
+                 + shape(11, "Left stop", "line", xfrm(3672840, 1600200, 0, 3200400), "", ln("accent1", 6350))
+                 + shape(12, "Centre stop", "line", xfrm(6416040, 1600200, 0, 3200400), "", ln("accent1", 6350))
+                 + shape(13, "Right stop", "line", xfrm(9159240, 1600200, 0, 3200400), "", ln("accent1", 6350)))
+    yellow = '><a:highlight><a:srgbClr val="FFE066"/></a:highlight>'
+    spaced = (para("A third of an inch below this paragraph", '<a:pPr><a:spcAft><a:spcPts val="2400"/></a:spcAft></a:pPr>')
+              + para("Lines set exactly thirty points apart, in a paragraph long enough to wrap on to a second line so that the height shows between them",
+                     '<a:pPr><a:lnSpc><a:spcPts val="3000"/></a:lnSpc><a:spcAft><a:spcPct val="50000"/></a:spcAft></a:pPr>')
+              + f'<a:p>{run("Shown in capitals, ", ' cap="all"')}{run("in Small Capitals, ", ' cap="small"')}{run("and as typed")}</a:p>'
+              + f'<a:p>{run("Letters spaced out, ", ' spc="600"')}{run("letters drawn tighter, ", ' spc="-150"')}{run("and as usual")}</a:p>'
+              + f'<a:p>{run("Some words ")}{run("highlighted in yellow", yellow)}{run(" in a line of text")}</a:p>')
+    six = slide(title("Spacing, capitals and highlight") + box(10, xfrm(838200, 1825625, 10515600, 3657600), spaced, 'wrap="square"', line=edge))
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, [])]
 
 
 def shapes():
@@ -289,7 +304,31 @@ def shapes():
         swatches += shape(10 + n, f"Pattern {name}", "ellipse" if n % 5 == 4 else "rect",
                           xfrm(838200 + (n % 8) * 1333500, 1905000 + (n // 8) * 1981200, 1143000, 1676400), patt, ln("tx2", 12700))
     four = slide(title("Pattern fills") + swatches)
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, [])]
+    def sheet(heading, presets, columns=10, first=10):
+        cells = ""
+        wide = 10515600 // columns
+        for n, preset in enumerate(presets):
+            line = preset.startswith(("bent", "curved")) or preset.endswith(("Bracket", "Brace"))
+            cells += shape(first + n, preset, preset,
+                           xfrm(838200 + (n % columns) * wide, 1752600 + (n // columns) * 1066800, wide - 228600, 838200),
+                           "<a:noFill/>" if line else solid("accent1" if n % 2 == 0 else "accent6"), ln("tx2", 12700))
+        return slide(title(heading) + cells)
+    five = sheet("Connectors, arrows, corners and rounds", [
+        "bentConnector2", "bentConnector3", "bentConnector4", "bentConnector5", "curvedConnector2", "curvedConnector3",
+        "curvedConnector4", "leftRightArrow", "upDownArrow", "notchedRightArrow", "stripedRightArrow", "quadArrow",
+        "snip1Rect", "snip2SameRect", "snip2DiagRect", "snipRoundRect", "plaque", "foldedCorner", "pie", "chord",
+        "arc", "blockArc", "teardrop", "heart", "moon", "can", "cube", "bevel", "lightningBolt", "heptagon",
+        "decagon", "dodecagon", "star7", "star10", "star12", "star16", "star24", "star32", "leftBracket", "rightBracket"])
+    six = sheet("Braces, callouts, flow charts and signs", [
+        "leftBrace", "rightBrace", "bracketPair", "wedgeRectCallout", "wedgeRoundRectCallout", "wedgeEllipseCallout",
+        "borderCallout1", "callout1", "accentCallout1", "accentBorderCallout1", "borderCallout2", "callout2",
+        "accentCallout2", "accentBorderCallout2", "flowChartInputOutput", "flowChartPreparation", "flowChartManualInput",
+        "flowChartManualOperation", "flowChartOffpageConnector", "flowChartPunchedCard", "flowChartCollate",
+        "flowChartExtract", "flowChartMerge", "flowChartSort", "flowChartPredefinedProcess", "flowChartInternalStorage",
+        "flowChartTerminator", "flowChartDocument", "flowChartDelay", "flowChartOnlineStorage", "flowChartDisplay",
+        "flowChartMagneticDrum", "flowChartMagneticDisk", "flowChartSummingJunction", "flowChartOr", "mathPlus",
+        "mathMinus", "mathEqual", "mathDivide"])
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, [])]
 
 
 def pictures():
