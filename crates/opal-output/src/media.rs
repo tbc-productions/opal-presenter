@@ -36,12 +36,15 @@ pub type PdfTextReader = fn(&std::path::Path) -> Result<String, String>;
 /// PDF pages with what it is given (`opal-present`'s pdfium), and custom
 /// slides with an offscreen renderer. Plug it
 /// into the core with `CoreBuilder::thumbnail_port`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Default)]
 pub struct MediaThumbnails {
     /// Draws PDF pages, when something can.
     pub pdf: Option<PdfPageDrawer>,
     /// Reads PDFs' text, when something can.
     pub pdf_text: Option<PdfTextReader>,
+    /// The cache folder, where the pictures of presentations Opal draws
+    /// are kept (see [`crate::SlideDrawer`]).
+    pub cache: Option<std::path::PathBuf>,
 }
 
 impl ThumbnailPort for MediaThumbnails {
@@ -68,6 +71,23 @@ impl ThumbnailPort for MediaThumbnails {
                     },
                     longest,
                 )
+            }
+            ThumbnailSource::DrawnSlide { path, slide, fonts } => {
+                // The slide's picture, as it shows; drawn now if it
+                // hasn't been.
+                let file = std::fs::read(path).map_err(|error| error.to_string())?;
+                let hash = blake3::hash(&file).to_hex().to_string();
+                drop(file);
+                let pictures = crate::drawn::draw(self.cache.as_deref(), path, &hash, fonts)
+                    .map_err(|error| error.to_string())?;
+                let page = pictures
+                    .pages
+                    .get(*slide as usize)
+                    .ok_or("the presentation has no such slide")?;
+                let bytes =
+                    std::fs::read(pictures.picture(page)).map_err(|error| error.to_string())?;
+                opal_render::thumbnail::picture(&bytes, longest)
+                    .ok_or("not a picture Opal can read")?
             }
             ThumbnailSource::Slide(slide) => slide_picture(slide, longest)?,
         };

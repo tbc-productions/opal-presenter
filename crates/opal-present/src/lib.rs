@@ -369,8 +369,7 @@ impl ShowPort for AppShows {
                 .map(|converted| opal_core::ports::SlidePictures {
                     root: converted.root,
                     pages: converted.pages,
-                    animated: Vec::new(),
-                    notes: Vec::new(),
+                    ..opal_core::ports::SlidePictures::default()
                 })
         })
     }

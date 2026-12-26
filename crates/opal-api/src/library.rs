@@ -435,6 +435,33 @@ pub struct ItemTheme {
     pub missing: Vec<MissingTheme>,
 }
 
+/// The answer to `library.presentation_fonts`: the fonts a presentation
+/// names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PresentationFonts {
+    /// Each font, by name.
+    pub fonts: Vec<PresentationFont>,
+}
+
+/// A font a presentation names, and where it comes from on this
+/// computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PresentationFont {
+    /// Its family name, as the file has it.
+    pub name: String,
+    /// How many of the slides shown use it.
+    pub slides: usize,
+    /// `installed` (this computer or Opal has it), `stand_in` (a font
+    /// with the same letter widths, `other`, is used), `in_file` (the
+    /// presentation carries it), `added` (the item added its file),
+    /// `replaced` (the item uses `other` in its place) or `missing`
+    /// (nothing has it, and Opal's own font shows).
+    pub source: String,
+    /// The font used instead, for `stand_in` and `replaced`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<String>,
+}
+
 /// The answer to `library.theme_usage`: where a theme is used.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ThemeUsage {

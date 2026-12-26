@@ -53,6 +53,7 @@ mod guide;
 mod history;
 mod hooks;
 mod integrations;
+mod presentation_fonts;
 mod whats_new;
 pub use documents::Document;
 pub use hooks::{KeepPointerOff, RemoteControl};
@@ -206,6 +207,7 @@ pub struct Operator {
     /// The open What's new.
     whats_new: RefCell<whats_new::WhatsNewView>,
     arrangement_choice: RefCell<arrangement_choice::ArrangementChoiceView>,
+    presentation_fonts: RefCell<presentation_fonts::PresentationFontsView>,
     /// The settings dialog's draft.
     settings: RefCell<settings::SettingsView>,
     /// The media picker's filters and items.
@@ -403,6 +405,7 @@ impl Operator {
             compare: RefCell::default(),
             whats_new: RefCell::default(),
             arrangement_choice: RefCell::default(),
+            presentation_fonts: RefCell::default(),
             alerts: RefCell::new(alerts::AlertsView::default()),
             import_song: RefCell::new(None),
             language: RefCell::new(language_model::LanguageView::default()),
@@ -725,9 +728,15 @@ impl Operator {
     pub fn dev_import(&self, paths: &str) {
         self.dev_panel("presentations");
         let paths = paths.split(';').map(str::to_owned).collect();
-        let core = self.core.clone();
+        let operator = self.rc();
         spawn(async move {
-            let _ = core.dispatch(opal_api::AddPresentation { paths }).await;
+            let added = operator
+                .core
+                .dispatch(opal_api::AddPresentation { paths })
+                .await;
+            if let Ok(receipt) = added {
+                operator.added_presentations(&receipt.events);
+            }
         });
     }
 
@@ -2045,6 +2054,7 @@ impl Operator {
         self.connect_compare_libraries();
         self.connect_whats_new();
         self.connect_arrangement_choice();
+        self.connect_presentation_fonts();
         self.connect_access();
         self.connect_tidy();
         self.connect_source();
@@ -3114,6 +3124,10 @@ impl Operator {
                         .get(index)
                         .filter(|_| *slide == number)
                         .map_or_else(SharedString::new, |notes| wrapped(notes, 64).into()),
+                    mark: item.map_or(0, |item| slide_mark(item, index)),
+                    mark_tip: item
+                        .map_or_else(String::new, |item| slide_mark_tip(&self.text, item, index))
+                        .into(),
                 }
             })
             .collect()
@@ -3141,6 +3155,7 @@ impl Operator {
                 .as_ref()
                 .map_or_else(SharedString::new, |item| item.title.as_str().into()),
         );
+        model.set_warning(fonts_warning(&self.text, live.item.as_ref()).into());
         model.set_blanked(live.blank.is_some());
         self.show_output_shown(live.blank);
         model.set_alert(live.alert.clone().unwrap_or_default().into());
@@ -4296,6 +4311,67 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
             operator.send_edit_key("a", false);
         });
     });
+}
+
+/// What to say of an item with fonts nothing here has; nothing for any
+/// other.
+fn fonts_warning(text: &opal_i18n::Localiser, item: Option<&opal_api::LiveItem>) -> String {
+    match item.map(|item| item.fonts_missing.as_slice()) {
+        Some(fonts) if !fonts.is_empty() => {
+            text.text_with("live-fonts-missing", &[("fonts", &fonts.join(", "))])
+        }
+        _ => String::new(),
+    }
+}
+
+/// How slide `index` of a presentation Opal draws is marked: 1 when an
+/// app's picture of it shows instead, 2 when it shows without something
+/// Opal doesn't draw, 0 when it is drawn in full.
+fn slide_mark(item: &opal_api::LiveItem, index: usize) -> i32 {
+    if item.stand_ins.contains(&index) {
+        1
+    } else if item
+        .undrawn
+        .get(index)
+        .is_some_and(|things| !things.is_empty())
+    {
+        2
+    } else {
+        0
+    }
+}
+
+/// What to say of a marked slide (see [`slide_mark`]): what it has that
+/// Opal doesn't draw, and whether a picture stands in for it.
+fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index: usize) -> String {
+    let mark = slide_mark(item, index);
+    if mark == 0 {
+        return String::new();
+    }
+    let mut things: Vec<String> = Vec::new();
+    for thing in item.undrawn.get(index).into_iter().flatten() {
+        let name = text.text(match thing.as_str() {
+            "chart" => "presentation-undrawn-chart",
+            "diagram" => "presentation-undrawn-diagram",
+            "object" => "presentation-undrawn-object",
+            "picture" => "presentation-undrawn-picture",
+            "pattern fill" => "presentation-undrawn-pattern",
+            "effects" => "presentation-undrawn-effects",
+            "3D" => "presentation-undrawn-3d",
+            "table style" => "presentation-undrawn-table-style",
+            "turned group" => "presentation-undrawn-turned-group",
+            _ => "presentation-undrawn-shape",
+        });
+        if !things.contains(&name) {
+            things.push(name);
+        }
+    }
+    let key = if mark == 1 {
+        "live-slide-stand-in"
+    } else {
+        "live-slide-undrawn"
+    };
+    text.text_with(key, &[("things", &things.join(", "))])
 }
 
 #[cfg(test)]

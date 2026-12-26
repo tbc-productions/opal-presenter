@@ -201,9 +201,13 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         .thumbnail_port(Arc::new(opal_output::MediaThumbnails {
             pdf: Some(opal_present::pictures::pdf_page),
             pdf_text: Some(opal_present::pictures::pdf_text),
+            cache: opal_dirs::cache_dir(),
         }))
         .print_port(Arc::new(opal_output::OrderPrinter))
         .slides_port(Arc::new(opal_output::SlidesWriter))
+        .draw_port(Arc::new(opal_output::SlideDrawer {
+            cache: opal_dirs::cache_dir(),
+        }))
         .text_fit(Arc::new(opal_output::VerseFit::with_sizes({
             let link = link.clone();
             Arc::new(move || link.open_sizes())
@@ -582,9 +586,13 @@ fn run_headless(args: &Args) -> Result<(), Box<dyn Error>> {
         .thumbnail_port(Arc::new(opal_output::MediaThumbnails {
             pdf: Some(opal_present::pictures::pdf_page),
             pdf_text: Some(opal_present::pictures::pdf_text),
+            cache: opal_dirs::cache_dir(),
         }))
         .print_port(Arc::new(opal_output::OrderPrinter))
         .slides_port(Arc::new(opal_output::SlidesWriter))
+        .draw_port(Arc::new(opal_output::SlideDrawer {
+            cache: opal_dirs::cache_dir(),
+        }))
         .text_fit(Arc::new(opal_output::VerseFit::with_sizes({
             let size = args.headless_size;
             Arc::new(move || vec![(ApiOutputId::main(), size)])

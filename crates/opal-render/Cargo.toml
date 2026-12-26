@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 opal-model.workspace = true
+opal-pptx.workspace = true
 wgpu.workspace = true
 vello.workspace = true
 parley.workspace = true

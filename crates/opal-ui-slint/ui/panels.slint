@@ -70,6 +70,11 @@ export struct SlideRow {
     // The notes again for a tooltip, which doesn't wrap: broken into
     // lines of a readable length.
     notes-tip: string,
+    // A presentation's slide with something Opal doesn't draw: 1 when an
+    // app's picture of the slide shows instead, 2 when the slide shows
+    // without it; and what to say of it.
+    mark: int,
+    mark-tip: string,
     // Whether the words have raised or lowered parts (verse numbers,
     // footnote letters): they show from `styled` (light) or `styled-dark`,
     // in a quieter shade, as a list can't raise them.
@@ -111,6 +116,9 @@ export global LiveModel {
     in property <string> blank-modes-label;
     // Read out after a slide's number when it plays animations on a click.
     in property <string> animated-label;
+    // Something to know about the item on air, such as fonts it is
+    // missing.
+    in property <string> warning;
     // What is live shows as it is, without a theme (a presentation made
     // in another app, a picture, video or web page), so blanking to the
     // theme is off; the button's tooltip says why.
@@ -231,6 +239,8 @@ export global PreviewModel {
     in property <[SlideRow]> slides;
     // The item's title, or empty.
     in property <string> title;
+    // Something to know about the item, such as fonts it is missing.
+    in property <string> warning;
     // The chosen slide's row in `slides`, or -1.
     in property <int> current: -1;
     in property <image> picture;
@@ -1019,7 +1029,8 @@ component SlideItem inherits Rectangle {
         source: slide.thumbnail;
         no-picture: slide.no-picture;
         animated: slide.animated;
-        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "");
+        mark: slide.mark;
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
 
     // In a loop, how long the slide shows, at the row's end.
@@ -1062,6 +1073,10 @@ component SlideItem inherits Rectangle {
 
     // A presentation's speaker notes, beside the slide's picture: quieter
     // than a slide's words, as they are for the operator, not the screen.
+    // Notes too long for the row.
+    property <bool> long-notes: slide.notes != "" && notes.preferred-height > root.notes-cap;
+    property <string> tip: !root.long-notes ? slide.mark-tip : slide.mark-tip == "" ? slide.notes-tip : slide.mark-tip + "\n\n" + slide.notes-tip;
+
     notes := Text {
         visible: slide.notes != "";
         x: root.words-x;
@@ -1080,8 +1095,9 @@ component SlideItem inherits Rectangle {
 
     // The whole of notes too long for the row, while the pointer rests
     // on it.
-    if slide.notes != "" && notes.preferred-height > root.notes-cap: Tooltip {
-        text: @markdown("\{slide.notes-tip}");
+    // And what a marked slide is missing.
+    if root.tip != "": Tooltip {
+        text: @markdown("\{root.tip}");
     }
 
     // A line under each row.
@@ -1131,7 +1147,8 @@ component SlideTile inherits Rectangle {
         source: slide.thumbnail;
         no-picture: slide.no-picture;
         animated: slide.animated;
-        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "");
+        mark: slide.mark;
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
 
     // The current slide, ringed outside its picture.
@@ -1740,6 +1757,8 @@ component TitleRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> status;
     in property <bool> held;
+    // Something to know about the item, such as fonts it is missing.
+    in property <string> warning;
 
     height: 28px;
     spacing: 8px;
@@ -1752,6 +1771,24 @@ component TitleRow inherits HorizontalLayout {
         font-weight: 600;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    if root.warning != "": Rectangle {
+        width: 20px;
+        accessible-role: text;
+        accessible-label: root.warning;
+        Image {
+            width: 16px;
+            height: 16px;
+            source: Icons.error;
+            colorize: FluentTheme.caution;
+        }
+
+        TouchArea { }
+
+        Tooltip {
+            text: @markdown("\{root.warning}");
+        }
     }
 
     if root.status != "": OnAirBadge {
@@ -1823,6 +1860,7 @@ export component LivePanel inherits Rectangle {
 
         TitleRow {
             title: LiveModel.title;
+            warning: LiveModel.warning;
             status: LiveModel.status;
             held: LiveModel.blanked;
         }
@@ -2005,6 +2043,7 @@ export component PreviewPanel inherits Rectangle {
 
         TitleRow {
             title: PreviewModel.title;
+            warning: PreviewModel.warning;
         }
 
         // The slides, then the strip for a video or sound in Preview, which

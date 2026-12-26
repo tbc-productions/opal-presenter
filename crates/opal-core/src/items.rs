@@ -438,6 +438,9 @@ impl ItemSlides {
                 shown_in: None,
                 pictured: None,
                 animated: Vec::new(),
+                undrawn: Vec::new(),
+                stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             texts: resolved.slides.iter().map(slide_text).collect(),
             slides: resolved.slides,
@@ -602,6 +605,9 @@ impl ItemSlides {
                 shown_in: None,
                 pictured: None,
                 animated: Vec::new(),
+                undrawn: Vec::new(),
+                stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             slides,
             texts,
@@ -894,6 +900,9 @@ impl ItemSlides {
                 tracks: Vec::new(),
                 shown_in: None,
                 animated: Vec::new(),
+                undrawn: Vec::new(),
+                stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
                 // Pictures and videos have a thumbnail; sound doesn't.
                 pictured: matches!(
                     &item.body,
@@ -965,6 +974,14 @@ impl ItemSlides {
                 shown_in: None,
                 pictured: Some(item.id.to_string()),
                 animated: pictures.animated.clone(),
+                undrawn: pictures.missing.clone(),
+                stand_ins: pictures.stand_ins.clone(),
+                fonts_missing: pictures
+                    .fonts
+                    .iter()
+                    .filter(|font| font.source == "missing")
+                    .map(|font| font.name.clone())
+                    .collect(),
             },
             texts: slides.iter().map(slide_text).collect(),
             slides,
@@ -1032,6 +1049,9 @@ impl ItemSlides {
                 shown_in: Some(show.app.clone()),
                 pictured: Some(file.item.id.to_string()),
                 animated: show.animated.clone(),
+                undrawn: Vec::new(),
+                stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             texts: slides.iter().map(slide_text).collect(),
             slides,
@@ -1090,6 +1110,9 @@ impl ItemSlides {
                 shown_in: None,
                 pictured: None,
                 animated: Vec::new(),
+                undrawn: Vec::new(),
+                stand_ins: Vec::new(),
+                fonts_missing: Vec::new(),
             },
             texts: vec![slide_text(&slide)],
             slides: vec![slide],

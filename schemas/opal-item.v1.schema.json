@@ -136,6 +136,27 @@
     }
   ],
   "$defs": {
+    "fontFamily": {
+      "type": "object",
+      "required": ["family"],
+      "properties": {
+        "family": { "type": "string", "minLength": 1 },
+        "faces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["asset"],
+            "properties": {
+              "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
+              "weight": { "type": "number", "minimum": 1, "maximum": 1000 },
+              "italic": { "type": "boolean" },
+              "embeddable": { "type": "boolean" }
+            }
+          }
+        },
+        "fallbacks": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "loopContent": {
       "type": "object",
       "properties": {
@@ -180,9 +201,11 @@
         "type": { "type": "string", "description": "pdf, powerpoint, keynote or impress" },
         "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
         "fileName": { "type": "string" },
-        "show": { "type": "string", "description": "images or live" },
+        "show": { "type": "string", "description": "drawn, images or live" },
         "images": { "type": "array", "items": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" } },
-        "imagesFrom": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$", "description": "The BLAKE3 hash of the file the images were made from" }
+        "imagesFrom": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$", "description": "The BLAKE3 hash of the file the images were made from" },
+        "fonts": { "type": "array", "items": { "$ref": "#/$defs/fontFamily" }, "description": "Font files added for fonts the file names" },
+        "fontReplacements": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The font used in place of one the file names, by that one's name" }
       }
     },
     "webContent": {
@@ -864,30 +887,7 @@
           "propertyNames": { "$ref": "#/$defs/uuid" },
           "additionalProperties": { "$ref": "#/$defs/marks" }
         },
-        "fonts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["family"],
-            "properties": {
-              "family": { "type": "string", "minLength": 1 },
-              "faces": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": ["asset"],
-                  "properties": {
-                    "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
-                    "weight": { "type": "number", "minimum": 1, "maximum": 1000 },
-                    "italic": { "type": "boolean" },
-                    "embeddable": { "type": "boolean" }
-                  }
-                }
-              },
-              "fallbacks": { "type": "array", "items": { "type": "string" } }
-            }
-          }
-        },
+        "fonts": { "type": "array", "items": { "$ref": "#/$defs/fontFamily" } },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/layer" } },
         "masters": { "type": "array", "items": { "$ref": "#/$defs/master" } }
       }

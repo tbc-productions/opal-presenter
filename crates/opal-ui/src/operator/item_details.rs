@@ -54,10 +54,34 @@ impl Operator {
         model.set_countdown_heading_label(t("editor-countdown-heading"));
         model.set_countdown_finished_label(t("editor-countdown-finished"));
         model.set_countdown_finished_help(t("editor-countdown-finished-help"));
+        model.set_show_in_label(t("item-details-show-in"));
+        model.set_fonts_text(t("item-details-fonts"));
         model.set_show_in_folder_text(
             text.text_with("library-panel-show-in-folder", &[("system", SYSTEM)])
                 .into(),
         );
+    }
+
+    /// The Fonts button: the presentation's fonts, in their own dialog.
+    fn connect_item_fonts(&self) {
+        let weak = self.this.clone();
+        self.item_details_model().on_fonts(move || {
+            opal_crash::guard(|| {
+                let Some(o) = weak.upgrade() else { return };
+                // The fonts are kept as they are chosen, so the details
+                // close first.
+                let id = o
+                    .editor
+                    .borrow()
+                    .draft
+                    .as_ref()
+                    .map(|draft| draft.item().id.to_string());
+                if let Some(id) = id {
+                    o.item_details_model().invoke_cancelled();
+                    o.show_presentation_fonts(id);
+                }
+            });
+        });
     }
 
     pub(super) fn connect_item_details(&self) {
@@ -68,6 +92,7 @@ impl Operator {
                 f(&operator);
             }
         };
+        self.connect_item_fonts();
         {
             let with = with.clone();
             model.on_title_edited(move |title| {
@@ -128,6 +153,24 @@ impl Operator {
             model.on_countdown_edited(move |field, text| {
                 opal_crash::guard(|| {
                     with(&|o| o.editor_text(&field, &text));
+                });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_show_in_chosen(move |way| {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        let ways = o
+                            .editor
+                            .borrow()
+                            .draft
+                            .as_ref()
+                            .map_or_default(|draft| show_in_ways(&draft.item().body));
+                        if let Some(way) = usize::try_from(way).ok().and_then(|at| ways.get(at)) {
+                            o.edit(Shown::Details, |draft| draft.set_presentation_show(way));
+                        }
+                    });
                 });
             });
         }
@@ -211,6 +254,12 @@ impl Operator {
             let has_file = matches!(&item.body, Body::Media { .. } | Body::Presentation { .. });
             model.set_can_show_in_folder(has_file);
             model.set_has_tags(matches!(&item.body, Body::Presentation { .. }));
+            self.show_presentation_ways(&item.body);
+            model.set_has_fonts(matches!(
+                &item.body,
+                Body::Presentation { content, .. }
+                    if content.shown() == opal_model::presentation::PresentationShow::Drawn
+            ));
             (kind, item.id.to_string(), facts(text, &item.body))
         };
         model.set_facts(facts.into());
@@ -235,6 +284,48 @@ impl Operator {
     }
 
     /// The item's thumbnail, once the core has drawn it.
+    /// Offers the ways `body` can be shown, when it is a presentation with
+    /// more than one, with the one it is shown in chosen.
+    fn show_presentation_ways(&self, body: &Body) {
+        let (text, model) = (&self.text, self.item_details_model());
+        let ways = show_in_ways(body);
+        if let Body::Presentation { content, .. } = body {
+            let app = text.text(&format!(
+                "library-type-{}",
+                content.presentation_type.as_str()
+            ));
+            let shown = content.shown();
+            model.set_show_in(
+                ways.iter()
+                    .position(|way| *way == shown.as_str())
+                    .and_then(|at| i32::try_from(at).ok())
+                    .unwrap_or(-1),
+            );
+            model.set_show_in_help(
+                text.text_with(
+                    if ways.contains(&"drawn") {
+                        "item-details-show-in-help"
+                    } else {
+                        "item-details-show-in-help-app"
+                    },
+                    &[("app", &app)],
+                )
+                .into(),
+            );
+            model.set_show_in_ways(super::strings(
+                ways.iter()
+                    .map(|way| match *way {
+                        "drawn" => text.text("item-details-show-in-opal"),
+                        "live" => app.clone(),
+                        _ => text.text("item-details-show-in-pictures"),
+                    })
+                    .collect(),
+            ));
+        } else {
+            model.set_show_in_ways(super::strings(Vec::new()));
+        }
+    }
+
     fn show_item_details_thumbnail(&self, id: &str) {
         let wanted = id.to_owned();
         let thumb = self.thumb(id, 0, move |o| {
@@ -255,6 +346,24 @@ impl Operator {
     /// Closes the dialog (the draft has gone).
     pub(super) fn hide_item_details(&self) {
         self.item_details_model().set_open(false);
+    }
+}
+
+/// The ways a presentation can be shown, in the order they are offered:
+/// drawn by Opal (the files it reads), in its own app, or as pictures.
+/// None for a PDF, which is only ever its pages, or anything else.
+fn show_in_ways(body: &Body) -> Vec<&'static str> {
+    match body {
+        Body::Presentation { content, .. }
+            if content.presentation_type != opal_model::presentation::PresentationType::Pdf =>
+        {
+            let mut ways = vec!["live", "images"];
+            if content.drawable() {
+                ways.insert(0, "drawn");
+            }
+            ways
+        }
+        _ => Vec::new(),
     }
 }
 

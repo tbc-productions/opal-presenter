@@ -1,0 +1,400 @@
+"""Writes Opal's test presentations: small .pptx files, one per feature.
+
+Run as `python3 make.py .` in this folder after changing it, then look at
+what the reference pictures become (see `tests/presentations.rs`).
+"""
+import struct, sys, zipfile, zlib
+
+NS = ('xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+      'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"')
+REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+W, H = 12192000, 6858000
+
+
+def png(width, height):
+    """A picture with four coloured quarters and a white cross, so crops and turns show."""
+    rows = b""
+    for y in range(height):
+        row = b"\x00"
+        for x in range(width):
+            left, top = x < width // 2, y < height // 2
+            if abs(x - width // 2) < 3 or abs(y - height // 2) < 3:
+                c = (255, 255, 255)
+            elif left and top:
+                c = (214, 69, 65)
+            elif top:
+                c = (38, 166, 91)
+            elif left:
+                c = (65, 131, 215)
+            else:
+                c = (244, 179, 80)
+            row += bytes(c)
+        rows += row
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def rels(items):
+    body = "".join(f'<Relationship Id="{i}" Type="{REL}/{k}" Target="{t}"/>' for i, k, t in items)
+    return HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>'
+
+
+THEME = HEAD + f'''<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Opal test"><a:themeElements>
+<a:clrScheme name="Opal test"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+<a:dk2><a:srgbClr val="1F2A44"/></a:dk2><a:lt2><a:srgbClr val="EEF1F6"/></a:lt2>
+<a:accent1><a:srgbClr val="2F6FDE"/></a:accent1><a:accent2><a:srgbClr val="E0663A"/></a:accent2><a:accent3><a:srgbClr val="3BA676"/></a:accent3>
+<a:accent4><a:srgbClr val="F2B134"/></a:accent4><a:accent5><a:srgbClr val="8A5BD6"/></a:accent5><a:accent6><a:srgbClr val="2BB3C0"/></a:accent6>
+<a:hlink><a:srgbClr val="2F6FDE"/></a:hlink><a:folHlink><a:srgbClr val="8A5BD6"/></a:folHlink></a:clrScheme>
+<a:fontScheme name="Opal test"><a:majorFont><a:latin typeface="Source Serif 4"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>
+<a:minorFont><a:latin typeface="Inter"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>
+<a:fmtScheme name="Opal test"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
+<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
+<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
+<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>
+</a:themeElements></a:theme>'''
+
+
+def ph(kind, idx, name, pid, xfrm="", body=""):
+    kind_attr = f' type="{kind}"' if kind else ""
+    idx_attr = f' idx="{idx}"' if idx is not None else ""
+    return (f'<p:sp><p:nvSpPr><p:cNvPr id="{pid}" name="{name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
+            f'<p:nvPr><p:ph{kind_attr}{idx_attr}/></p:nvPr></p:nvSpPr><p:spPr>{xfrm}</p:spPr>{body}</p:sp>')
+
+
+def xfrm(x, y, cx, cy, rot=0, flip=""):
+    r = f' rot="{rot}"' if rot else ""
+    return f'<a:xfrm{r}{flip}><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+
+
+TREE = ('<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+        '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>')
+
+
+def levels(first_size, marks=True):
+    out = ""
+    for n in range(1, 4):
+        indent = 342900 if n == 1 else 285750
+        left = 342900 + 457200 * (n - 1) if marks else 0
+        mark = f'<a:buFont typeface="Inter"/><a:buChar char="{"•–•"[n - 1]}"/>' if marks else "<a:buNone/>"
+        hang = f' indent="-{indent}"' if marks else ""
+        out += (f'<a:lvl{n}pPr marL="{left}"{hang} algn="l"><a:spcBef><a:spcPts val="{1000 if marks else 0}"/></a:spcBef>{mark}'
+                f'<a:defRPr sz="{first_size - 400 * (n - 1)}"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill>'
+                f'<a:latin typeface="+mn-lt"/></a:defRPr></a:lvl{n}pPr>')
+    return out
+
+
+MASTER = HEAD + f'''<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>{TREE}
+{ph("title", None, "Title", 2, xfrm(838200, 365125, 10515600, 1325563), '<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-AU"/><a:t>Title</a:t></a:r></a:p></p:txBody>')}
+{ph("body", 1, "Body", 3, xfrm(838200, 1825625, 10515600, 4351338), '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-AU"/><a:t>Text</a:t></a:r></a:p></p:txBody>')}
+{ph("sldNum", 4, "Slide number", 4, xfrm(9448800, 6356350, 1905000, 365125), '<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle><a:lvl1pPr algn="r"><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"><a:tint val="60000"/></a:schemeClr></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle><a:p><a:fld id="{{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}}" type="slidenum"><a:rPr lang="en-AU"/><a:t>#</a:t></a:fld><a:endParaRPr lang="en-AU"/></a:p></p:txBody>')}
+<p:sp><p:nvSpPr><p:cNvPr id="5" name="Master bar"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm(0, 6705600, W, 152400)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>
+</p:spTree></p:cSld>
+<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst>
+<p:txStyles><p:titleStyle><a:lvl1pPr algn="l"><a:lnSpc><a:spcPct val="90000"/></a:lnSpc><a:buNone/><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx2"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle>
+<p:bodyStyle>{levels(2800)}</p:bodyStyle>
+<p:otherStyle><a:lvl1pPr marL="0" algn="l"><a:defRPr sz="1800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>'''
+
+EMPTY = '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-AU"/></a:p></p:txBody>'
+
+
+def layout(name, kind, shapes):
+    return HEAD + (f'<p:sldLayout {NS} type="{kind}" preserve="1"><p:cSld name="{name}"><p:spTree>{TREE}{shapes}</p:spTree></p:cSld>'
+                   '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>')
+
+
+LAYOUTS = [
+    layout("Title slide", "title",
+           ph("ctrTitle", None, "Title", 2, xfrm(1524000, 1122363, 9144000, 2387600),
+              '<p:txBody><a:bodyPr anchor="b"/><a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="6000"/></a:lvl1pPr></a:lstStyle><a:p><a:endParaRPr lang="en-AU"/></a:p></p:txBody>')
+           + ph("subTitle", 1, "Subtitle", 3, xfrm(1524000, 3602038, 9144000, 1655762),
+                '<p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr marL="0" indent="0" algn="ctr"><a:buNone/><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:endParaRPr lang="en-AU"/></a:p></p:txBody>')),
+    layout("Title and content", "obj",
+           ph("title", None, "Title", 2, "", EMPTY) + ph(None, 1, "Content", 3, "", EMPTY)
+           + ph("sldNum", 12, "Slide number", 4, "", '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr lang="en-AU"/><a:t>#</a:t></a:fld><a:endParaRPr lang="en-AU"/></a:p></p:txBody>')),
+    layout("Title only", "titleOnly", ph("title", None, "Title", 2, "", EMPTY)),
+]
+
+
+def slide(shapes, background=""):
+    return HEAD + (f'<p:sld {NS}><p:cSld>{background}<p:spTree>{TREE}{shapes}</p:spTree></p:cSld>'
+                   '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>')
+
+
+def run(text, props=""):
+    return f'<a:r><a:rPr lang="en-AU"{props}/><a:t>{text}</a:t></a:r>' if not props.startswith(">") else f'<a:r><a:rPr lang="en-AU"{props}</a:rPr><a:t>{text}</a:t></a:r>'
+
+
+def para(text, ppr="", props=""):
+    return f'<a:p>{ppr}{run(text, props)}</a:p>'
+
+
+def title(text):
+    return ph("title", None, "Title", 2, "", f'<p:txBody><a:bodyPr/><a:lstStyle/>{para(text)}</p:txBody>')
+
+
+def number():
+    return ph("sldNum", 12, "Slide number", 9, "", '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr lang="en-AU"/><a:t>0</a:t></a:fld><a:endParaRPr lang="en-AU"/></a:p></p:txBody>')
+
+
+def solid(colour, extra=""):
+    if len(colour) == 6 and all(c in "0123456789ABCDEF" for c in colour):
+        return f'<a:solidFill><a:srgbClr val="{colour}">{extra}</a:srgbClr></a:solidFill>'
+    return f'<a:solidFill><a:schemeClr val="{colour}">{extra}</a:schemeClr></a:solidFill>'
+
+
+def shape(pid, name, preset, frame, fill="", line="", text="", adjust="", geometry=None, style=""):
+    geom = geometry or f'<a:prstGeom prst="{preset}"><a:avLst>{adjust}</a:avLst></a:prstGeom>'
+    return (f'<p:sp><p:nvSpPr><p:cNvPr id="{pid}" name="{name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+            f'<p:spPr>{frame}{geom}{fill}{line}</p:spPr>{style}{text}</p:sp>')
+
+
+def box(pid, frame, paragraphs, body='wrap="square"', fill="<a:noFill/>", line=""):
+    return (f'<p:sp><p:nvSpPr><p:cNvPr id="{pid}" name="Text {pid}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+            f'<p:spPr>{frame}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{fill}{line}</p:spPr>'
+            f'<p:txBody><a:bodyPr {body}/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>')
+
+
+def pic(pid, rid, frame, crop="", geometry="rect"):
+    return (f'<p:pic><p:nvPicPr><p:cNvPr id="{pid}" name="Picture {pid}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+            f'<p:blipFill><a:blip r:embed="{rid}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+            f'<p:spPr>{frame}<a:prstGeom prst="{geometry}"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+
+
+def ln(colour, width=19050):
+    return f'<a:ln w="{width}">{solid(colour)}</a:ln>'
+
+
+def text():
+    one = slide(
+        ph("ctrTitle", None, "Title", 2, "", f'<p:txBody><a:bodyPr/><a:lstStyle/>{para("Opal draws this itself")}</p:txBody>')
+        + ph("subTitle", 1, "Subtitle", 3, "", f'<p:txBody><a:bodyPr/><a:lstStyle/>{para("Text from the theme, its master and its layout")}{para("A second line, in the theme’s body font")}</p:txBody>'))
+    body = (para("The first level, with a bullet from the master")
+            + f'<a:p><a:pPr lvl="1"/>{run("A second level with ")}{run("bold", " b=\"1\"")}{run(", ")}{run("italic", " i=\"1\"")}{run(" and ")}{run("underlined", " u=\"sng\"")}{run(" words")}</a:p>'
+            + f'<a:p><a:pPr lvl="2"/>{run("A third level in ")}{run("an accent colour", ">" + solid("accent2"))}{run(" and a ")}{run("lighter tint", ">" + solid("accent1", "<a:lumMod val=\"60000\"/><a:lumOff val=\"40000\"/>"))}</a:p>'
+            + para("A long first-level line that has to wrap onto a second line of the box, so the hanging indent shows under the bullet")
+            + f'<a:p><a:pPr marL="457200" indent="-457200"><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/></a:pPr>{run("Numbered, one")}</a:p>'
+            + f'<a:p><a:pPr marL="457200" indent="-457200"><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/></a:pPr>{run("Numbered, two")}</a:p>'
+            + f'<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>{run("No bullet, in a serif", ">" + "<a:latin typeface=\"Source Serif 4\"/>")}</a:p>')
+    two = slide(title("Bullets, levels and runs") + ph(None, 1, "Content", 3, "", f'<p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody>') + number())
+    edge = ln("tx2", 12700)
+    boxes = ""
+    for n, (anchor, align) in enumerate([("t", "l"), ("ctr", "ctr"), ("b", "r")]):
+        boxes += box(10 + n, xfrm(838200 + n * 3581400, 1825625, 3352800, 1600200),
+                     f'<a:p><a:pPr algn="{align}"/>{run(["Top left", "Middle centre", "Bottom right"][n])}</a:p><a:p><a:pPr algn="{align}"/>{run("second line")}</a:p>',
+                     f'wrap="square" anchor="{anchor}"', line=edge)
+    boxes += box(20, xfrm(838200, 3657600, 3352800, 1600200),
+                 para("Shrunk to fit by the app that saved it, with tighter lines, so all of this stays inside its box"),
+                 'wrap="square"><a:normAutofit fontScale="62500" lnSpcReduction="20000"/></a:bodyPr><a:bodyPr', line=edge).replace('/></a:bodyPr><a:bodyPr/>', '/></a:bodyPr>')
+    boxes += box(21, xfrm(4419600, 3657600, 3352800, 1600200),
+                 f'<a:p>{run("Wide insets,")}<a:br><a:rPr lang="en-AU"/></a:br>{run("a line break")}</a:p><a:p><a:endParaRPr lang="en-AU" sz="1000"/></a:p>{para("and an empty line above")}',
+                 'wrap="square" lIns="457200" tIns="228600" rIns="457200" bIns="228600"', fill=solid("bg2"), line=edge)
+    boxes += box(22, xfrm(8001000, 3657600, 3352800, 1600200),
+                 f'<a:p><a:pPr algn="ctr"/>{run("Not wrapped: this runs past both edges of its box", " sz=\"1600\"")}</a:p>',
+                 'wrap="none" anchor="ctr"', line=edge)
+    boxes += box(23, xfrm(838200, 5410200, 10515600, 914400),
+                 f'<a:p><a:pPr algn="just"><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>{run("Justified, with lines one and a half times as far apart as usual, across the whole width of the slide so that it takes two lines to say and both edges line up.", " sz=\"1400\"")}</a:p>')
+    three = slide(title("Boxes, anchors and alignment") + boxes)
+    return [(one, 0, []), (two, 1, []), (three, 2, [])]
+
+
+def shapes():
+    names = ["rect", "roundRect", "ellipse", "triangle", "rtTriangle", "diamond", "parallelogram", "trapezoid",
+             "hexagon", "octagon", "pentagon", "star5", "rightArrow", "leftArrow", "upArrow", "downArrow",
+             "chevron", "homePlate", "plus", "frame", "donut", "round2SameRect", "star4", "star8"]
+    grid = ""
+    for n, name in enumerate(names):
+        col, row = n % 8, n // 8
+        accent = f"accent{n % 6 + 1}"
+        grid += shape(10 + n, name, name, xfrm(838200 + col * 1333500, 1752600 + row * 1447800, 1066800, 1066800 if name not in ("rightArrow", "leftArrow", "chevron", "homePlate", "parallelogram") else 762000),
+                      solid(accent), ln("tx2"))
+    one = slide(title("The preset shapes") + grid)
+    custom = ('<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="200" h="100">'
+              '<a:moveTo><a:pt x="0" y="100"/></a:moveTo><a:cubicBezTo><a:pt x="50" y="-40"/><a:pt x="150" y="-40"/><a:pt x="200" y="100"/></a:cubicBezTo>'
+              '<a:quadBezTo><a:pt x="100" y="40"/><a:pt x="0" y="100"/></a:quadBezTo><a:close/></a:path></a:pathLst></a:custGeom>')
+    arc = ('<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="100" h="100" fill="none">'
+           '<a:moveTo><a:pt x="0" y="50"/></a:moveTo><a:arcTo wR="50" hR="50" stAng="10800000" swAng="16200000"/></a:path></a:pathLst></a:custGeom>')
+    grad = lambda ang: (f'<a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="accent1"/></a:gs><a:gs pos="50000"><a:schemeClr val="accent5"/></a:gs>'
+                        f'<a:gs pos="100000"><a:schemeClr val="accent2"/></a:gs></a:gsLst><a:lin ang="{ang}" scaled="0"/></a:gradFill>')
+    radial = ('<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:schemeClr val="accent3"/></a:gs></a:gsLst>'
+              '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill>')
+    styled = ('<p:style><a:lnRef idx="2"><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef>'
+              '<a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></p:style>')
+    words = lambda t: f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(t)}</a:p></p:txBody>'
+    group = ('<p:grpSp><p:nvGrpSpPr><p:cNvPr id="60" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>'
+             '<a:xfrm><a:off x="8382000" y="4267200"/><a:ext cx="2971800" cy="1485900"/><a:chOff x="0" y="0"/><a:chExt cx="5943600" cy="2971800"/></a:xfrm></p:grpSpPr>'
+             + shape(61, "In a group", "rect", xfrm(0, 0, 5943600, 2971800), solid("bg2"), ln("tx2", 25400))
+             + shape(62, "In a group", "ellipse", xfrm(457200, 457200, 2057400, 2057400), solid("accent4"), "<a:ln><a:noFill/></a:ln>")
+             + shape(63, "In a group", "triangle", xfrm(3200400, 457200, 2286000, 2057400), solid("accent6"), "<a:ln><a:noFill/></a:ln>")
+             + '</p:grpSp>')
+    two = slide(
+        title("Fills, lines, turns and groups")
+        + shape(10, "Left to right", "roundRect", xfrm(838200, 1752600, 2286000, 1066800), grad(0), "<a:ln><a:noFill/></a:ln>", words("Left to right"))
+        + shape(11, "Top to bottom", "roundRect", xfrm(3352800, 1752600, 2286000, 1066800), grad(5400000), "<a:ln><a:noFill/></a:ln>", words("Top to bottom"), '<a:gd name="adj" fmla="val 50000"/>')
+        + shape(12, "From the middle", "ellipse", xfrm(5867400, 1752600, 2286000, 1066800), radial, ln("accent3"), words("From the middle"))
+        + shape(13, "Styled", "rect", xfrm(8382000, 1752600, 2971800, 1066800), text=words("Fill, line and text from its style"), style=styled)
+        + shape(20, "Turned", "rightArrow", xfrm(838200, 3276600, 1905000, 914400, rot=2700000), solid("accent2"), ln("tx2"), words("Turned"))
+        + shape(21, "Flipped", "rtTriangle", xfrm(3352800, 3200400, 1905000, 1066800, flip=' flipH="1"'), solid("accent3"), ln("tx2"), words("Flipped"))
+        + shape(22, "Upside down", "rtTriangle", xfrm(5867400, 3200400, 1905000, 1066800, flip=' flipV="1"'), solid("accent5"), ln("tx2"), words("Upside down"))
+        + shape(23, "Half clear", "ellipse", xfrm(4876800, 3429000, 1447800, 1447800), solid("accent4", '<a:alpha val="50000"/>'), "<a:ln><a:noFill/></a:ln>")
+        + shape(30, "Custom", "", xfrm(838200, 4648200, 2743200, 1371600), solid("accent1"), ln("tx2", 38100), geometry=custom)
+        + shape(31, "Arc", "", xfrm(4038600, 4953000, 1066800, 1066800), "<a:noFill/>", ln("accent2", 57150), geometry=arc)
+        + ('<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="40" name="Connector"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>'
+           + xfrm(5562600, 5029200, 2286000, 914400) + '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>' + ln("accent5", 38100) + '</p:spPr></p:cxnSp>')
+        + ('<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="41" name="Connector"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>'
+           + xfrm(5562600, 5029200, 2286000, 914400, flip=' flipV="1"') + '<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>' + ln("accent3", 38100) + '</p:spPr></p:cxnSp>')
+        + group,
+        background=('<p:bg><p:bgPr><a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="bg1"/></a:gs><a:gs pos="100000"><a:schemeClr val="bg2"><a:lumMod val="90000"/></a:schemeClr></a:gs></a:gsLst>'
+                    '<a:lin ang="5400000" scaled="0"/></a:gradFill><a:effectLst/></p:bgPr></p:bg>'))
+    return [(one, 2, []), (two, 2, [])]
+
+
+def pictures():
+    image = [("rId2", "image", "../media/image1.png")]
+    fill = '<a:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
+    label = lambda pid, x, t: box(pid, xfrm(x, 4343400, 2438400, 457200), f'<a:p><a:pPr algn="ctr"/>{run(t, " sz=\"1400\"")}</a:p>')
+    one = slide(
+        title("Pictures")
+        + pic(10, "rId2", xfrm(838200, 1981200, 2438400, 2133600)) + label(11, 838200, "Stretched to its box")
+        + pic(12, "rId2", xfrm(3505200, 1981200, 2438400, 2133600), '<a:srcRect l="50000" t="50000"/>') + label(13, 3505200, "Cropped to one quarter")
+        + pic(14, "rId2", xfrm(6172200, 1981200, 2438400, 2133600, rot=900000)) + label(15, 6172200, "Turned")
+        + shape(16, "Filled", "ellipse", xfrm(8839200, 1981200, 2438400, 2133600), fill, ln("tx2", 38100)) + label(17, 8839200, "Filling a shape"))
+    two = slide(
+        box(10, xfrm(838200, 2514600, 10515600, 1828800),
+            f'<a:p><a:pPr algn="ctr"/>{run("A picture behind the whole slide", ">" + solid("FFFFFF") + "<a:latin typeface=\"Source Serif 4\"/>").replace("<a:rPr lang=\"en-AU\">", "<a:rPr lang=\"en-AU\" sz=\"4800\" b=\"1\">")}</a:p>',
+            'wrap="square" anchor="ctr"', fill=solid("000000", '<a:alpha val="45000"/>')),
+        background=f'<p:bg><p:bgPr>{fill}<a:effectLst/></p:bgPr></p:bg>')
+    return [(one, 2, image), (two, 2, image)]
+
+
+STYLE_ID = "{5C22544A-7EE6-4342-B048-85BB5E4F5ABC}"
+
+
+def borders(sides):
+    return "<a:tcBdr>" + "".join(f'<a:{side}><a:ln w="12700" cmpd="sng">{solid("bg1")}</a:ln></a:{side}>' for side in sides) + "</a:tcBdr>"
+
+
+def part(name, text, fill, sides=()):
+    return f'<a:{name}><a:tcTxStyle{text}</a:tcTxStyle><a:tcStyle>{borders(sides) if sides else ""}{fill}</a:tcStyle></a:{name}>'
+
+
+# A style like the one a new table gets: a header row in the accent colour
+# with bold white words, rows in two tints, and white lines between.
+TABLE_STYLES = HEAD + (f'<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{STYLE_ID}"><a:tblStyle styleId="{STYLE_ID}" styleName="Medium Style 2 - Accent 1">'
+    + part("wholeTbl", '><a:fontRef idx="minor"/><a:schemeClr val="dk1"/>', '<a:fill>' + solid("accent1", '<a:tint val="20000"/>') + '</a:fill>', ("left", "right", "top", "bottom", "insideH", "insideV"))
+    + part("band1H", ">", '<a:fill>' + solid("accent1", '<a:tint val="40000"/>') + '</a:fill>')
+    + part("firstCol", ' b="on">', "")
+    + part("lastRow", ' b="on">', '<a:fill>' + solid("accent1") + '</a:fill>', ("top",)).replace('w="12700"', 'w="38100"').replace('b="on">', 'b="on"><a:schemeClr val="lt1"/>')
+    + part("firstRow", ' b="on"><a:schemeClr val="lt1"/>', '<a:fill>' + solid("accent1") + '</a:fill>', ("bottom",)).replace('w="12700"', 'w="38100"')
+    + '</a:tblStyle></a:tblStyleLst>')
+
+
+def cell(text, attrs="", inner="", pattrs="", ppr=""):
+    body = para(text, ppr) if text else '<a:p><a:endParaRPr lang="en-AU"/></a:p>'
+    return f'<a:tc{attrs}><a:txBody><a:bodyPr/><a:lstStyle/>{body}</a:txBody><a:tcPr{pattrs}>{inner}</a:tcPr></a:tc>'
+
+
+def table(pid, x, y, widths, rows, flags, style=True):
+    grid = "".join(f'<a:gridCol w="{w}"/>' for w in widths)
+    body = "".join(f'<a:tr h="{h}">{"".join(cells)}</a:tr>' for h, cells in rows)
+    named = f"<a:tableStyleId>{STYLE_ID}</a:tableStyleId>" if style else ""
+    return (f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{pid}" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
+            f'<p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{sum(widths)}" cy="{sum(h for h, _ in rows)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
+            f'<a:tbl><a:tblPr{flags}>{named}</a:tblPr><a:tblGrid>{grid}</a:tblGrid>{body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>')
+
+
+def tables():
+    """Tables: a style's header, bands and totals, and cells with a look of their own."""
+    right = '<a:pPr algn="r"/>'
+    styled = table(10, 838200, 1600200, [3048000, 1524000, 1524000], [
+        (457200, [cell("Service"), cell("Adults", ppr=right), cell("Children", ppr=right)]),
+        (457200, [cell("Morning"), cell("182", ppr=right), cell("41", ppr=right)]),
+        (457200, [cell("Evening"), cell("96", ppr=right), cell("12", ppr=right)]),
+        (457200, [cell("Midweek"), cell("38", ppr=right), cell("", ppr=right)]),
+        (457200, [cell("Total"), cell("316", ppr=right), cell("53", ppr=right)]),
+    ], ' firstRow="1" lastRow="1" firstCol="1" bandRow="1"')
+    edge = lambda side, colour, width=25400: f'<a:{side} w="{width}">{solid(colour)}</a:{side}>'
+    none = lambda side: f'<a:{side}><a:noFill/></a:{side}>'
+    ruled = edge("lnL", "tx2") + edge("lnR", "tx2") + edge("lnT", "tx2") + edge("lnB", "tx2")
+    plain = table(20, 7010400, 1600200, [1447800, 1447800, 1447800], [
+        (609600, [cell("Across two", ' gridSpan="2"', ruled + solid("accent2")), cell("", ' hMerge="1"'),
+                  cell("Down two", ' rowSpan="2"', ruled, ' anchor="ctr"')]),
+        (609600, [cell("Bottom", "", ruled, ' anchor="b"'), cell("Wide margins", "", ruled, ' marL="365760" marT="182880"'),
+                  cell("", ' vMerge="1"')]),
+        (609600, [cell("No lines", "", none("lnL") + none("lnR") + none("lnT") + none("lnB")),
+                  cell("Under only", "", none("lnL") + none("lnR") + none("lnT") + edge("lnB", "accent1", 38100)),
+                  cell("Tinted", "", ruled + solid("accent1", '<a:lumMod val="20000"/><a:lumOff val="80000"/>'))]),
+    ], "", style=False)
+    one = slide(title("Tables") + styled + plain)
+    return [(one, 2, [])]
+
+
+def missing():
+    """Things Opal doesn't draw, so each is named as missing."""
+    chart = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="10" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+             + '<p:xfrm><a:off x="838200" y="1825625"/><a:ext cx="4572000" cy="1371600"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+             + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
+    pattern = '<a:pattFill prst="pct50"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
+    one = slide(title("What Opal leaves out") + chart
+                + shape(20, "Cloud", "cloud", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
+                + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
+                + pic(22, "rId2", xfrm(838200, 3429000, 2286000, 1371600)))
+    nowhere = para("A font nobody has", props=">" + '<a:latin typeface="Opal Nowhere Sans"/>')
+    two = slide(title("Nothing missing here") + box(30, xfrm(838200, 1825625, 6096000, 914400), nowhere))
+    return [(one, 2, [("rId2", "image", "../media/image1.emf")]), (two, 2, [])]
+
+
+class Parts(zipfile.ZipFile):
+    """A zip whose parts all carry one date, so the same input writes the same file."""
+
+    def writestr(self, name, data):
+        info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        super().writestr(info, data)
+
+
+def write(path, slides, media=None):
+    with Parts(path, "w") as z:
+        overrides = "".join(f'<Override PartName="/ppt/slides/slide{n + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' for n in range(len(slides)))
+        overrides += "".join(f'<Override PartName="/ppt/slideLayouts/slideLayout{n + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' for n in range(len(LAYOUTS)))
+        z.writestr("[Content_Types].xml", HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="emf" ContentType="image/x-emf"/>'
+                   '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+                   '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>'
+                   '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>'
+                   '<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>' + overrides + '</Types>')
+        z.writestr("_rels/.rels", rels([("rId1", "officeDocument", "ppt/presentation.xml")]))
+        ids = "".join(f'<p:sldId id="{256 + n}" r:id="rId{n + 2}"/>' for n in range(len(slides)))
+        z.writestr("ppt/presentation.xml", HEAD + f'<p:presentation {NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
+                   f'<p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="{W}" cy="{H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>')
+        z.writestr("ppt/_rels/presentation.xml.rels", rels([("rId1", "slideMaster", "slideMasters/slideMaster1.xml")]
+                   + [(f"rId{n + 2}", "slide", f"slides/slide{n + 1}.xml") for n in range(len(slides))]
+                   + [(f"rId{len(slides) + 2}", "theme", "theme/theme1.xml"), (f"rId{len(slides) + 3}", "tableStyles", "tableStyles.xml")]))
+        z.writestr("ppt/tableStyles.xml", TABLE_STYLES)
+        z.writestr("ppt/theme/theme1.xml", THEME)
+        z.writestr("ppt/slideMasters/slideMaster1.xml", MASTER)
+        z.writestr("ppt/slideMasters/_rels/slideMaster1.xml.rels", rels([(f"rId{n + 1}", "slideLayout", f"../slideLayouts/slideLayout{n + 1}.xml") for n in range(len(LAYOUTS))]
+                   + [(f"rId{len(LAYOUTS) + 1}", "theme", "../theme/theme1.xml")]))
+        for n, xml in enumerate(LAYOUTS):
+            z.writestr(f"ppt/slideLayouts/slideLayout{n + 1}.xml", xml)
+            z.writestr(f"ppt/slideLayouts/_rels/slideLayout{n + 1}.xml.rels", rels([("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")]))
+        for n, (xml, lay, extra) in enumerate(slides):
+            z.writestr(f"ppt/slides/slide{n + 1}.xml", xml)
+            z.writestr(f"ppt/slides/_rels/slide{n + 1}.xml.rels", rels([("rId1", "slideLayout", f"../slideLayouts/slideLayout{lay + 1}.xml")] + extra))
+        for name, data in (media or {}).items():
+            z.writestr(f"ppt/media/{name}", data)
+
+
+out = sys.argv[1]
+write(f"{out}/text.pptx", text())
+write(f"{out}/shapes.pptx", shapes())
+write(f"{out}/pictures.pptx", pictures(), {"image1.png": png(240, 210)})
+write(f"{out}/tables.pptx", tables())
+write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

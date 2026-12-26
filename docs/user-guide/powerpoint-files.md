@@ -1,30 +1,50 @@
 # What works in PowerPoint files
 
-Opal shows a PowerPoint file (`.pptx`, `.ppsx`, `.ppt` or `.pps`) in one of two ways. This page says what each keeps. See [Media and presentations](media-and-presentations.md#presentations) for adding files and choosing how they show.
+Opal shows a PowerPoint file in one of three ways. This page says what each keeps. See [Media and presentations](media-and-presentations.md#presentations) for adding files. To choose, open the presentation’s **Item details** and set **Show in**.
 
-- **As pictures**: Opal shows a picture of each slide, on every screen, with its own transitions.
-- **In PowerPoint**: PowerPoint runs the slide show on the audience screen, and Opal moves through it. On a Mac, Keynote can show the file when PowerPoint isn’t installed.
+- **Opal**: Opal reads the file and draws each slide itself, on every screen, with its own transitions. No other app is needed. This is how `.pptx` and `.ppsx` files show unless you choose otherwise.
+- **PowerPoint**: PowerPoint runs the slide show on the audience screen, and Opal moves through it. On a Mac, Keynote can show the file when PowerPoint isn’t installed.
+- **Pictures**: PowerPoint, Keynote or LibreOffice makes a picture of each slide once, and Opal shows the pictures.
 
-| In the file | As pictures | In PowerPoint |
-|---|---|---|
-| Text, fonts and layout | Yes, as PowerPoint drew them | Yes |
-| Pictures, shapes and tables | Yes | Yes |
-| Graphs and diagrams | Yes | Yes |
-| Shadows, glows and other effects | Yes | Yes |
-| Transitions between slides | Opal’s own, from the service or settings | The file’s own |
-| Animations | No: each slide shows as it ends up | Yes, a click at a time |
-| Videos and sound | No | Yes |
-| Slides that advance by themselves | No | Yes, when the slides’ own timings are turned on |
-| Speaker notes | Yes, beside each slide in Preview, Live and the service, and on stage displays | Yes, the same |
-| Hidden slides | Left out | Left out |
-| Stage displays | Yes | Each slide’s picture, without its animations |
-| Needs an app on this computer | PowerPoint, Keynote or LibreOffice, once, to make the pictures | PowerPoint (or Keynote), every time |
+Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in PowerPoint first, or show them in PowerPoint or as pictures.
+
+| In the file | Opal | PowerPoint | Pictures |
+|---|---|---|---|
+| Text, fonts and layout | Yes. See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
+| Pictures and tables | Yes | Yes | Yes |
+| Shapes | The common ones, with solid, gradient and picture fills | Yes | Yes |
+| Graphs and diagrams | Not yet | Yes | Yes |
+| Shadows, glows and other effects | Not yet | Yes | Yes |
+| Transitions between slides | Opal’s own, from the service or settings | The file’s own | Opal’s own |
+| Animations | Not yet: each slide shows as it ends up | Yes, a click at a time | No: each slide shows as it ends up |
+| Videos and sound | Not yet | Yes | No |
+| Slides that advance by themselves | Not yet | Yes, when the slides’ own timings are turned on | No |
+| Speaker notes | Yes, beside each slide in Preview, Live and the service, and on stage displays | Yes, the same | Yes, the same |
+| Hidden slides | Left out | Left out | Left out |
+| Stage displays | Yes | Each slide’s picture, without its animations | Yes |
+| Needs an app on this computer | No | PowerPoint (or Keynote), every time | PowerPoint, Keynote or LibreOffice, once |
+
+## Slides Opal can’t draw in full
+
+Opal marks a slide that has something it doesn’t draw yet, in Preview, Live and the service. Point at the mark to see what.
+
+- A circled **i** means the slide shows as a picture made by PowerPoint, Keynote or LibreOffice, so nothing is missing from it. Opal makes these pictures when the file is added, if one of those apps is installed.
+- A yellow warning means no app could make a picture, so Opal draws the rest of the slide without that part.
+
+If a presentation relies on something in the **Not yet** rows, show it in **PowerPoint** or as **Pictures** instead.
 
 ## Fonts
 
-The pictures are made on the computer that adds the file, so a font has to be installed there to look right. Once made, the pictures are kept with the presentation and look the same on every computer.
+Shown in Opal, a presentation uses the fonts kept in the file, then the fonts installed on this computer.
 
-Shown in PowerPoint, the fonts have to be on the computer running the service.
+When you add a presentation that uses a font this computer doesn’t have, **Missing fonts** opens. For each font:
+
+- **Locate…** chooses the font’s file. Opal keeps a copy with the presentation, so it shows the same on every computer.
+- **Replace with** chooses another font to use instead, with the closest listed first.
+
+You can close **Missing fonts** without choosing. Opal then uses its closest font, and marks the presentation beside its title in Preview and Live until the fonts are dealt with. To change a choice later, open **Item details** and choose **Fonts…**. **Reset** takes a choice back.
+
+Shown as pictures, the pictures are made on the computer that adds the file, so a font has to be installed there to look right. Once made, they look the same on every computer. Shown in PowerPoint, the fonts have to be on the computer running the service.
 
 ## Speaker notes
 
@@ -36,4 +56,4 @@ On a stage display, a presentation with notes shows the live slide with the next
 
 ## Other presentation files
 
-PDFs always show as pictures, one page a slide. Keynote and Impress files show as pictures or in their own app, as PowerPoint files do; Opal doesn’t read their notes.
+PDFs always show as pictures, one page a slide. Keynote and Impress files show as pictures or in their own app; Opal doesn’t draw them itself or read their notes.

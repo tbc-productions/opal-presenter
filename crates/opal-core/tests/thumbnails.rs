@@ -51,7 +51,8 @@ impl ThumbnailPort for Recording {
         let path = match source {
             ThumbnailSource::Picture(path)
             | ThumbnailSource::Video { path, .. }
-            | ThumbnailSource::PdfPage { path, .. } => Some(path),
+            | ThumbnailSource::PdfPage { path, .. }
+            | ThumbnailSource::DrawnSlide { path, .. } => Some(path),
             ThumbnailSource::Slide(_) => None,
         };
         if path.is_some_and(|path| std::fs::read(path).unwrap_or_default() == b"broken") {

@@ -32,6 +32,7 @@ pub mod cache;
 pub mod caps;
 pub mod compositor;
 pub mod content;
+pub mod drawn;
 pub mod filter;
 pub mod fit;
 pub mod fonts;
@@ -58,6 +59,7 @@ pub use compositor::{
     BackgroundRef, Compositor, Frame, Side, TickerFrame, TransitionShader, shader_for,
 };
 pub use content::{ItemStyles, SlideLook};
+pub use drawn::DrawnSlide;
 pub use filter::{Filter, FilterChain, Filters};
 pub use fit::{FitMode, FitOutcome, FitSpec, SizeGroup, TextFrame, VerticalAlign};
 pub use fonts::{BUNDLED, FontError, FontOrigin, FontReport, FontScope, UsedFont};

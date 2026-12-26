@@ -30,6 +30,10 @@ export component Thumbnail inherits Rectangle {
     // A slide that plays animations on a click: a sparkle in its top
     // right corner.
     in property <bool> animated;
+    // A presentation's slide with something Opal doesn't draw, marked in
+    // its top left corner: 1 when an app's picture of the slide shows
+    // instead, 2 when the slide shows without it.
+    in property <int> mark;
 
     border-radius: FluentTheme.control-radius;
     clip: true;
@@ -85,6 +89,24 @@ export component Thumbnail inherits Rectangle {
             height: self.width;
             source: Icons.sparkle;
             colorize: #ffffff;
+            accessible-role: none;
+        }
+    }
+
+    if root.mark > 0: Rectangle {
+        property <length> size: clamp(root.height * 0.36, 13px, 20px);
+        x: 2px;
+        y: 2px;
+        width: self.size;
+        height: self.size;
+        border-radius: 3px;
+        background: #000000a6;
+        accessible-role: none;
+        Image {
+            width: parent.width - 3px;
+            height: self.width;
+            source: root.mark == 1 ? Icons.info : Icons.error;
+            colorize: root.mark == 1 ? #ffffff : #ffd166;
             accessible-role: none;
         }
     }

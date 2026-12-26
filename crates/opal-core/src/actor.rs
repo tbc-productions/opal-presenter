@@ -230,6 +230,15 @@ impl CoreBuilder {
         self
     }
 
+    /// Plugs in what draws presentations Opal reads itself. By default
+    /// nothing does ([`crate::ports::NoDrawings`]), and they show as
+    /// pictures an app makes.
+    #[must_use]
+    pub fn draw_port(mut self, port: Arc<dyn crate::ports::DrawPort>) -> Self {
+        self.ports.drawings = port;
+        self
+    }
+
     /// Plugs in where items come from. The default reads files
     /// ([`crate::ports::FileItems`]).
     #[must_use]
@@ -1474,6 +1483,11 @@ impl CoreHandle {
                     self.thumbnails.get(plan, &self.runtime).await,
                 ))
             }
+            Query::GetPresentationFonts(opal_api::GetPresentationFonts { id }) => {
+                boxed(|| self.presentation_fonts(id))
+                    .await
+                    .map(QueryResponse::GetPresentationFonts)
+            }
             Query::PreviewServiceOrder(opal_api::PreviewServiceOrder { options, longest }) => {
                 boxed(|| self.preview_order(options, longest))
                     .await
@@ -2338,7 +2352,7 @@ impl CoreHandle {
         let opal_model::Body::Presentation { content, .. } = &file.item.body else {
             return Ok(file);
         };
-        if content.shown() == opal_model::presentation::PresentationShow::Images {
+        if content.shown() != opal_model::presentation::PresentationShow::Live {
             return boxed(|| self.open_show(file)).await;
         }
         let mut pictured = file.clone();
@@ -2347,6 +2361,103 @@ impl CoreHandle {
         }
         file.pictures = boxed(|| self.open_show(pictured)).await?.pictures;
         Ok(file)
+    }
+
+    /// The presentation file at `path` (the item called `title`), drawn by
+    /// Opal: a picture of each slide. A slide with something Opal doesn't
+    /// draw shows the picture an app made of it instead, where `content`
+    /// (in the library at `root`) keeps pictures made from the file as it
+    /// is now. `None` for a file Opal can't read after all, which then
+    /// shows as pictures where an app here can make them.
+    async fn drawn(
+        &self,
+        path: std::path::PathBuf,
+        title: &str,
+        root: &std::path::Path,
+        content: &opal_model::presentation::PresentationContent,
+    ) -> Option<crate::ports::SlidePictures> {
+        let hashed = path.clone();
+        let hash = self
+            .runtime
+            .spawn_blocking(move || opal_library::file_hash(&hashed).ok())
+            .await
+            .ok()
+            .flatten()?;
+        let fonts = crate::ports::DrawFonts::of(root, content);
+        let drawn = self.drawn_from(path, &hash, title, fonts).await?;
+        if content.images_from.as_ref() != Some(&hash) || drawn.missing.is_empty() {
+            return Some(drawn);
+        }
+        let (root, images) = (root.to_owned(), content.images.clone());
+        self.runtime
+            .spawn_blocking(move || with_stand_ins(drawn, &root, &images))
+            .await
+            .ok()
+    }
+
+    /// The fonts the presentation `id` names (`library.presentation_fonts`):
+    /// none for one Opal doesn't draw.
+    async fn presentation_fonts(
+        &self,
+        id: String,
+    ) -> Result<opal_api::PresentationFonts, ApiError> {
+        use crate::ports::ThumbnailSource;
+        use crate::thumbnails::ThumbnailPlan;
+        let (reply, answer) = oneshot::channel();
+        self.library
+            .send(Job::ThumbnailPlan {
+                id,
+                index: 0,
+                library: None,
+                reply,
+            })
+            .map_err(|_| ApiError::CoreStopped)?;
+        let plan = answer.await.map_err(|_| ApiError::CoreStopped)??;
+        let ThumbnailPlan::Draw(ThumbnailSource::DrawnSlide { path, fonts, .. }) = plan else {
+            return Ok(opal_api::PresentationFonts::default());
+        };
+        let hashed = path.clone();
+        let hash = self
+            .runtime
+            .spawn_blocking(move || opal_library::file_hash(&hashed).ok())
+            .await
+            .ok()
+            .flatten();
+        let drawn = match hash {
+            Some(hash) => self.drawn_from(path, &hash, "", fonts).await,
+            None => None,
+        };
+        Ok(opal_api::PresentationFonts {
+            fonts: drawn.map_or_default(|drawn| drawn.fonts),
+        })
+    }
+
+    /// As [`Self::drawn`], for a file whose contents are known to hash to
+    /// `hash`.
+    pub(crate) async fn drawn_from(
+        &self,
+        path: std::path::PathBuf,
+        hash: &opal_model::AssetRef,
+        title: &str,
+        fonts: crate::ports::DrawFonts,
+    ) -> Option<crate::ports::SlidePictures> {
+        let hash = hash.hash()?.to_owned();
+        let drawings = Arc::clone(&self.ports.drawings);
+        let drawn = self
+            .runtime
+            .spawn(async move { drawings.draw(path, hash, fonts).await })
+            .await;
+        match drawn {
+            Ok(Ok(pictures)) => Some(pictures),
+            Ok(Err(error)) => {
+                eprintln!("[opal-core] “{title}” isn't drawn by Opal: {error}");
+                None
+            }
+            Err(error) => {
+                eprintln!("[opal-core] drawing “{title}” failed: {error}");
+                None
+            }
+        }
     }
 
     /// Gets a presentation ready to show, when `file` is one: its pictures,
@@ -2375,7 +2486,15 @@ impl CoreHandle {
             pages,
             animated: animated.clone(),
             notes: notes.clone(),
+            ..crate::ports::SlidePictures::default()
         };
+        if content.shown() == opal_model::presentation::PresentationShow::Drawn
+            && let Some(path) = found.clone()
+            && let Some(pictures) = self.drawn(path, &file.item.title, &root, content).await
+        {
+            file.pictures = Some(slide_pictures(Vec::new()).drawn_as(pictures));
+            return Ok(file);
+        }
         if !live {
             // Pictures kept with the item come from the library, while they
             // were made from the file as it is now; otherwise the file is
@@ -3524,10 +3643,13 @@ impl CoreHandle {
             apply_entry(&mut file, &looks);
             file.transition = looped.transition_of(shown).cloned();
             let mut file = boxed(|| self.with_context(file, Some(themes.clone()))).await?;
-            // A presentation in a loop always shows as pictures: its own app
-            // can't take turns with the others. Only its chosen pages show.
+            // A presentation in a loop never shows in its own app, which
+            // can't take turns with the others: as pictures instead, unless
+            // Opal draws it. Only its chosen pages show.
             if let opal_model::Body::Presentation { content, .. } = &mut file.item.body {
-                content.show = Some(opal_model::presentation::PresentationShow::Images);
+                if content.shown() == opal_model::presentation::PresentationShow::Live {
+                    content.show = Some(opal_model::presentation::PresentationShow::Images);
+                }
                 match boxed(|| self.open_show(file)).await {
                     Ok(pictured) => file = pictured,
                     Err(error) => {
@@ -3536,14 +3658,7 @@ impl CoreHandle {
                     }
                 }
                 if let Some(pictures) = &mut file.pictures {
-                    let chosen = opal_model::loops::chosen_pages(
-                        shown.pages.as_deref(),
-                        pictures.pages.len(),
-                    );
-                    pictures.pages = chosen
-                        .into_iter()
-                        .filter_map(|page| pictures.pages.get(page).cloned())
-                        .collect();
+                    keep_pages(pictures, shown.pages.as_deref());
                     if pictures.pages.is_empty() {
                         continue;
                     }
@@ -5445,4 +5560,51 @@ fn file_name_safe(title: &str) -> String {
     } else {
         name.to_owned()
     }
+}
+
+/// Keeps only the `chosen` pages of `pictures` (all of them without a
+/// choice), with what each is missing.
+fn keep_pages(pictures: &mut crate::ports::SlidePictures, chosen: Option<&str>) {
+    let chosen = opal_model::loops::chosen_pages(chosen, pictures.pages.len());
+    if !pictures.missing.is_empty() {
+        pictures.missing = chosen
+            .iter()
+            .map(|page| pictures.missing.get(*page).cloned().unwrap_or_default())
+            .collect();
+    }
+    pictures.pages = chosen
+        .into_iter()
+        .filter_map(|page| pictures.pages.get(page).cloned())
+        .collect();
+}
+
+/// `drawn` with the pictures an app made (`images`, kept in the library at
+/// `root`) for the slides that have something Opal doesn't draw. The
+/// pictures are copied in beside Opal's own.
+fn with_stand_ins(
+    mut drawn: crate::ports::SlidePictures,
+    root: &std::path::Path,
+    images: &[opal_model::AssetRef],
+) -> crate::ports::SlidePictures {
+    if images.len() != drawn.pages.len() {
+        return drawn;
+    }
+    for (index, image) in images.iter().enumerate() {
+        if drawn.missing.get(index).is_none_or(Vec::is_empty) {
+            continue;
+        }
+        let (Some(name), Some(from)) = (image.hash(), opal_library::asset_path(root, image)) else {
+            continue;
+        };
+        let to = drawn.picture(name);
+        if !to.is_file() {
+            let made = to.parent().map(std::fs::create_dir_all);
+            if !matches!(made, Some(Ok(()))) || std::fs::copy(&from, &to).is_err() {
+                continue;
+            }
+        }
+        name.clone_into(&mut drawn.pages[index]);
+        drawn.stand_ins.push(index);
+    }
+    drawn
 }

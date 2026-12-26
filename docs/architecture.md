@@ -147,7 +147,7 @@ Every user-visible action is a typed `Command` (changes something) or `Query`
 | `opal-ui` | The Slint operator interface: its logic in Rust. |
 | `opal-ui-slint` | The operator interface’s Slint files (`ui/`) and their icons, compiled to Rust and re-exported by `opal-ui`. Kept apart so changing `opal-ui`’s Rust doesn’t recompile the generated code. |
 | `opal-present` | PDF rendering, conversion of presentations to images, and live control of PowerPoint, Keynote and Impress. |
-| `opal-pptx` | Reads PowerPoint (`.pptx`) files without PowerPoint: their slides in show order, which are hidden, which wait for a click, and each slide's speaker notes. It draws nothing and knows nothing of the library. |
+| `opal-pptx` | Reads PowerPoint (`.pptx`) files without PowerPoint: their slides in show order, which are hidden, which wait for a click, each slide's speaker notes, and each slide's shapes, text, pictures and tables ready to draw, with the fonts the file carries. It draws nothing and knows nothing of the library. |
 | `opal-web` | Web page items and the SongSelect sign-in window. |
 | `opal-bible` | Bible files (OSIS, Zefania, OpenSong, USX, USFM, JSON, CSV, SWORD and WordProject), reference parsing, search, and downloads of freely licensed translations from fetch.bible. |
 | `opal-import` | Importers for other programs and formats, one module per format (OpenLyrics, ChordPro, SongSelect, OpenSong, SongShow Plus, EasyWorship and OpenLP). Each turns source files into `opal-model` items plus a report of warnings, skipped items and assets; source fields with no core field go to `opal.import:` metadata. It also writes songs as OpenLyrics. See [the importers](format/importers.md). |
@@ -736,13 +736,39 @@ How a media item goes live today:
 
 ## Presentations
 
-A presentation is shown one of two ways (`show` in the item):
+A presentation is shown one of three ways (`show` in the item):
 
+- **Drawn** (the default for `.pptx` and `.ppsx`): Opal reads the file and
+  draws each slide itself.
 - **As pictures** (the default for PDFs): each slide is a picture Opal
   draws, so transitions, every output and NDI work as usual.
 - **Live control** (the default for the rest): PowerPoint (Windows and
   macOS), Keynote (macOS) or LibreOffice Impress shows it, for animations
   and embedded video.
+
+**Drawn** (`opal-pptx`, `opal-render/src/drawn.rs`,
+`opal-output/src/drawn.rs`):
+
+- `opal-pptx` reads the file into a `Deck`: each slide's shapes, text,
+  pictures and tables with the theme, master and layout already applied,
+  the fonts the file carries, and a list of what it met and doesn't draw.
+  `opal-render` lays the text out with parley and paints each slide with
+  vello.
+- The core asks its `DrawPort` for the slides. `opal-output`'s
+  `SlideDrawer` draws each one to a picture 1080 pixels tall, in the cache
+  folder under the file's hash and the item's font choices, with what each
+  slide is missing and the fonts it uses beside them. From there a drawn
+  presentation travels as pictures do (`ItemSlides.pictures`), so every
+  output, transition and thumbnail works unchanged.
+- A slide with something Opal doesn't draw shows the picture an app made of
+  it when the item keeps one (made when the file is added, where an app is
+  installed), and is marked in the slide lists either way.
+- Fonts come from the file, then the item's own (`fonts`, added with
+  Locate and kept in the library by family and hash), then the computer,
+  with `fontReplacements` naming another family for one that is missing.
+  They are scoped to the presentation, so they never leak into themes.
+  `library.presentation_fonts` says where each font comes from, and
+  `library.set_presentation_font` changes the item's choice.
 
 **Pictures** (`opal-present/src/pictures.rs`):
 

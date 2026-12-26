@@ -22,11 +22,12 @@ use crate::{
     LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
     MediaAction, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment, ObsState,
     OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
-    PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PreviewState,
-    PrintOptions, ReferenceSeparators, Scope, Screenshot, SearchResults, SearchSort, ServiceDay,
-    ServiceState, Settings, SettingsImport, SharedChanges, SharedField, SharedValues, SlideFollow,
-    SongDraft, SongMatches, SoundRole, SpellingLanguages, TagList, ThemeBackground, ThemeLevel,
-    ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
+    PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PresentationFonts,
+    PreviewState, PrintOptions, ReferenceSeparators, Scope, Screenshot, SearchResults, SearchSort,
+    ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges, SharedField, SharedValues,
+    SlideFollow, SongDraft, SongMatches, SoundRole, SpellingLanguages, TagList, ThemeBackground,
+    ThemeLevel, ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets, VerseLayout,
+    VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -3337,6 +3338,53 @@ define_api! {
             },
         }
 
+        /// Chooses how a presentation file is shown: `drawn` (Opal reads
+        /// the file and draws its slides itself; `PowerPoint` `.pptx` and
+        /// `.ppsx` files only), `live` (in its own app, which Opal moves
+        /// through) or `images` (as pictures an app makes of its slides).
+        /// Without one it goes back to the usual way for its kind of
+        /// file.
+        SetPresentationShow {
+            id: "library.set_presentation_show",
+            fluent: "command-library-set-presentation-show",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// `drawn`, `live` or `images`; null for the usual way.
+                #[serde(default)]
+                show: Option<String>,
+            },
+        }
+
+        /// Deals with a font a presentation Opal draws names. With
+        /// `file`, that font file is copied into the library and used
+        /// for the font; with `replacement`, that font is used in its
+        /// place; with neither, the font goes back to being looked for
+        /// on each computer. The choice is kept in the item, so it goes
+        /// wherever the item goes.
+        SetPresentationFont {
+            id: "library.set_presentation_font",
+            fluent: "command-library-set-presentation-font",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// The font's name, as the file has it.
+                font: String,
+                /// The font to use in its place.
+                #[serde(default)]
+                replacement: Option<String>,
+                /// A font file (`.ttf`, `.otf` or `.ttc`) to use for it.
+                #[serde(default)]
+                file: Option<String>,
+            },
+        }
+
         /// Makes a new theme: a copy of one of Opal's starter themes
         /// (`Evening`, `Daylight`, `High Contrast`, `Lower Third` or
         /// `Scripture`, by title or id), or without one a plain theme with
@@ -5266,6 +5314,22 @@ define_api! {
                 path: String,
                 /// `song`, `slides` or `theme`.
                 item_kind: String,
+            },
+        }
+
+        /// Lists the fonts a presentation Opal draws names, each with how
+        /// many slides use it and where it comes from on this computer:
+        /// installed, carried in the file, added or replaced by the item,
+        /// or missing. Empty for a presentation Opal doesn't draw.
+        GetPresentationFonts {
+            id: "library.presentation_fonts",
+            fluent: "command-library-presentation-fonts",
+            scope: Read,
+            shortcuts: [],
+            output: PresentationFonts,
+            args: {
+                /// The presentation's id.
+                id: String,
             },
         }
 

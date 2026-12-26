@@ -525,9 +525,11 @@ Impress file kept beside its item (`library.add_presentation`). Its
 | `type` | string | `pdf`, `powerpoint`, `keynote` or `impress`. Unknown types are kept and warned about. |
 | `asset` | asset reference | The file. It must also be in the item's `assets`. |
 | `fileName` | string | The file's name when it was added. Optional. |
-| `show` | string | `images`: converted to pictures that Opal shows itself, with its transitions, on every output; or `live`: opened in its own application, which Opal moves through (keeping its animations and video). Optional: PDFs default to `images`, the rest to `live`. |
+| `show` | string | `drawn`: Opal reads the file and draws its slides itself, on every output, with no other application (PowerPoint `.pptx` and `.ppsx` files only; for any other file it is taken as `live`); `images`: converted to pictures that Opal shows itself, with its transitions, on every output; or `live`: opened in its own application, which Opal moves through (keeping its animations and video). Optional: PowerPoint `.pptx` and `.ppsx` files default to `drawn`, PDFs to `images`, the rest to `live`. |
 | `images` | asset references | The slides as pictures, once converted, in order; each also in the item's `assets`. Optional. |
 | `imagesFrom` | asset reference | The file the pictures were made from: the BLAKE3 hash of its contents when they were made. Optional. |
+| `fonts` | font families | Font files added for fonts the file names, as [a theme's `fonts`](theme.md#fonts): each family with its faces, each face's file also in the item's `assets`. Used only when Opal draws the file. Optional. |
+| `fontReplacements` | object | The font to use in place of one the file names: that font's name to the other's. Used only when Opal draws the file. Optional. |
 
 **Pictures kept with the item.** A PowerPoint, Keynote or Impress file is
 converted to pictures when it is added (by the app, or LibreOffice), and is
