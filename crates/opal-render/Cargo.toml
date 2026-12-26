@@ -14,6 +14,7 @@ opal-model.workspace = true
 wgpu.workspace = true
 vello.workspace = true
 parley.workspace = true
+skrifa.workspace = true
 png.workspace = true
 zune-jpeg.workspace = true
 opal-i18n.workspace = true

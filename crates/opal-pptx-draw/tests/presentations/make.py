@@ -233,7 +233,22 @@ def text():
                 + f'<a:p>{run("Hollow letters", ' sz="5400" b="1">' + lined("D7263D", 25400) + "<a:noFill/>")}</a:p>'
                 + f'<a:p>{run("A blend takes its first colour, ", ' sz="2800">' + blend)}{run("and a line can be underlined", ' sz="2800" u="sng">' + lined("2E6FDE", 9525) + solid("F2B134"))}</a:p>')
     seven = slide(title("Outlined letters") + box(10, xfrm(838200, 1825625, 10515600, 3657600), outlined, 'wrap="square"', fill=solid("bg2")))
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, [])]
+    def art(pid, frame, warp, words, props, adjust=""):
+        return (f'<p:sp><p:nvSpPr><p:cNvPr id="{pid}" name="WordArt {pid}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+                f'<p:spPr>{frame}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{ln("tx2", 6350)}</p:spPr>'
+                f'<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" fromWordArt="1"><a:prstTxWarp prst="{warp}"><a:avLst>{adjust}</a:avLst></a:prstTxWarp></a:bodyPr>'
+                f'<a:lstStyle/>{"".join(para(line, '<a:pPr algn="ctr"/>', props) for line in words)}</p:txBody></p:sp>')
+    hollow = ' sz="1800" b="1">' + lined("1F2A44", 12700) + "<a:noFill/>"
+    filled = lambda colour: ' sz="1800" b="1">' + solid(colour)
+    bent = (art(10, xfrm(838200, 1752600, 4800600, 1371600), "textFadeUp", ["Narrower towards the top"], hollow)
+            + art(11, xfrm(6400800, 1752600, 4800600, 1371600), "textSlantUp", ["Climbing to the right"], filled("D7263D"))
+            + art(12, xfrm(838200, 3505200, 3200400, 1371600), "textTriangle", ["Two lines that", "come to a point"], filled("2E6FDE"))
+            + art(13, xfrm(4419600, 3505200, 3200400, 1371600), "textChevronInverted", ["Bent in the middle"], filled("1F2A44"), '<a:gd name="adj" fmla="val 60000"/>')
+            + art(14, xfrm(8001000, 3505200, 3200400, 1371600), "textFadeRight", ["Shorter at the end"], hollow)
+            + art(15, xfrm(838200, 5257800, 3200400, 685800), "textPlain", ["Stretched to fit"], filled("F2B134"))
+            + art(16, xfrm(4419600, 5257800, 6781800, 685800), "textWave1", ["A wave is not bent yet"], filled("1F2A44")))
+    eight = slide(title("Bent words") + bent)
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, [])]
 
 
 def shapes():

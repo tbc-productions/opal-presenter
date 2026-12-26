@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use opal_pptx::{
     Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
-    ShapeKind, TabAlign, TextBody, Turn,
+    ShapeKind, TabAlign, TextBody, Turn, Warp,
 };
 use opal_pptx::{Capitals, EffectKind, PartState, Run, Shadow, Side};
 use parley::{
@@ -1123,6 +1123,58 @@ fn draw_line(scene: &mut Scene, line: &opal_pptx::Line, at: Affine, mut path: Be
     }
 }
 
+/// How much of the room to spare on a line goes to its left, for text
+/// set to `align`.
+fn share(align: Align) -> f64 {
+    match align {
+        Align::Left | Align::Justify => 0.0,
+        Align::Centre => 0.5,
+        Align::Right => 1.0,
+    }
+}
+
+/// How many pieces a straight edge as long as bent words are wide is cut
+/// into, so that it follows the bend.
+const BEND_STEPS: f64 = 64.0;
+
+/// `path` with every point moved by `bend`, its curves and its longer
+/// straight edges cut into pieces no longer than `step` so that they
+/// follow it.
+fn bend_path(path: &BezPath, bend: &impl Fn(Point) -> Point, step: f64) -> BezPath {
+    let mut shaped = BezPath::new();
+    let (mut from, mut start) = (Point::ZERO, Point::ZERO);
+    let edge = |shaped: &mut BezPath, from: Point, to: Point| {
+        let pieces = (from.distance(to) / step.max(1e-6))
+            .ceil()
+            .clamp(1.0, BEND_STEPS);
+        let mut piece = 1.0;
+        while piece <= pieces {
+            shaped.line_to(bend(from.lerp(to, piece / pieces)));
+            piece += 1.0;
+        }
+    };
+    vello::kurbo::flatten(path.elements().iter().copied(), 0.02, |step| match step {
+        PathEl::MoveTo(to) => {
+            shaped.move_to(bend(to));
+            (from, start) = (to, to);
+        }
+        PathEl::LineTo(to) => {
+            edge(&mut shaped, from, to);
+            from = to;
+        }
+        PathEl::ClosePath => {
+            if from != start {
+                edge(&mut shaped, from, start);
+            }
+            shaped.close_path();
+            from = start;
+        }
+        // Flattening leaves no curves.
+        PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+    });
+    shaped
+}
+
 /// The most dashes one line is cut into. No slide's line comes near it;
 /// a damaged file's can ask for millions.
 const MOST_DASHES: f64 = 20_000.0;
@@ -1840,6 +1892,11 @@ impl Painter<'_> {
             (width - left - right).max(1.0),
             (height - top - bottom).max(0.0),
         );
+        if let Some(warp) = body.warp {
+            let room = Rect::new(left, top, left + inner.0, top + inner.1);
+            self.warped(body, warp, room, at);
+            return;
+        }
         let mut placed = Vec::with_capacity(body.paragraphs.len());
         let mut y = 0.0;
         for (index, paragraph) in body.paragraphs.iter().enumerate() {
@@ -1864,12 +1921,7 @@ impl Painter<'_> {
             let slack = if body.wrap {
                 0.0
             } else {
-                (room - f64::from(layout.width()))
-                    * match paragraph.align {
-                        Align::Left | Align::Justify => 0.0,
-                        Align::Centre => 0.5,
-                        Align::Right => 1.0,
-                    }
+                (room - f64::from(layout.width())) * share(paragraph.align)
             };
             let bullet = paragraph.bullet.as_ref().map(|bullet| {
                 let mark = match bullet {
@@ -1922,6 +1974,88 @@ impl Painter<'_> {
                     .first()
                     .map_or(Color::BLACK, |look| look.colour);
                 draw_layout(self.scene, bullet, place, &[Ink::plain(colour)]);
+            }
+        }
+    }
+
+    /// Draws a shape's words stretched to fill `room` and bent into
+    /// `warp`'s shape, as word art is: each letter as its outline.
+    fn warped(&mut self, body: &TextBody, warp: Warp, room: Rect, at: Affine) {
+        // Each paragraph on its own lines, unwrapped, one under another.
+        let mut placed = Vec::with_capacity(body.paragraphs.len());
+        let mut height = 0.0;
+        for paragraph in &body.paragraphs {
+            let (layout, colours) = self.tabbed(paragraph, body, None);
+            let top = height;
+            height += f64::from(layout.height());
+            placed.push((layout, colours, top, paragraph.align));
+        }
+        let width = placed
+            .iter()
+            .map(|(layout, ..)| f64::from(layout.width()))
+            .fold(0.0, f64::max);
+        // Every run's letters, where the lines put them.
+        let mut runs = Vec::new();
+        for (index, (layout, colours, top, align)) in placed.iter().enumerate() {
+            let hidden = self
+                .seen
+                .as_ref()
+                .is_some_and(|seen| seen.paragraphs.get(index) == Some(&false));
+            let slack = (width - f64::from(layout.width())) * share(*align);
+            for line in layout.lines() {
+                for item in line.items() {
+                    let PositionedLayoutItem::GlyphRun(run) = item else {
+                        continue;
+                    };
+                    let ink = colours
+                        .get(run.style().brush as usize)
+                        .or(colours.first())
+                        .copied()
+                        .unwrap_or(Ink::plain(Color::BLACK));
+                    if let Some(letters) = opal_render::text::run_path(&run) {
+                        let place = Affine::translate((slack, top - ink.rise));
+                        runs.push((place * letters, ink, hidden));
+                    }
+                }
+            }
+        }
+        // The letters themselves fill the room, not the lines they sit
+        // on: hidden ones too, so that the rest don't move as they come.
+        let Some(inked) = runs
+            .iter()
+            .map(|(letters, ..)| letters.bounding_box())
+            .filter(|bounds| bounds.width() > 0.0 && bounds.height() > 0.0)
+            .reduce(|all, bounds| all.union(bounds))
+        else {
+            return;
+        };
+        if room.width() <= 0.0 || room.height() <= 0.0 {
+            return;
+        }
+        let bend = |point: Point| {
+            let (across, down) = warp.bent(
+                (point.x - inked.x0) / inked.width(),
+                (point.y - inked.y0) / inked.height(),
+            );
+            Point::new(
+                room.x0 + across * room.width(),
+                room.y0 + down * room.height(),
+            )
+        };
+        let whole = at.transform_rect_bbox(room);
+        self.lines = Some(self.lines.map_or(whole, |lines| lines.union(whole)));
+        for (letters, ink, hidden) in &runs {
+            if *hidden {
+                continue;
+            }
+            let shaped = bend_path(letters, &bend, inked.width() / BEND_STEPS);
+            if ink.colour.components[3] > 0.0 {
+                self.scene
+                    .fill(Fill::NonZero, at, ink.colour, None, &shaped);
+            }
+            if let Some((colour, width)) = ink.outline {
+                let edge = Stroke::new(width).with_join(Join::Round);
+                self.scene.stroke(&edge, at, colour, None, &shaped);
             }
         }
     }
