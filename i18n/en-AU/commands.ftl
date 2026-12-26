@@ -649,6 +649,7 @@ command-theme-set-background = Theme background
 command-theme-reset-group = Reset group
     .description = Reset one group of a theme to its default.
 command-library-rename-item = Rename item
+command-library-set-presentation-show = Show presentation in
     .description = Rename an item.
 command-library-new-theme = New theme
     .description = Create a theme, from a starter theme or blank.

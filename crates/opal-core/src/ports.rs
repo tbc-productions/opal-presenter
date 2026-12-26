@@ -225,7 +225,7 @@ pub enum ShowStep {
 /// A presentation converted to pictures: the folder holding them (each at
 /// `assets/<first two hex digits>/<hash>.png`) and each slide's picture by
 /// its BLAKE3 hash, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SlidePictures {
     /// The folder holding the pictures.
     pub root: std::path::PathBuf,
@@ -236,9 +236,24 @@ pub struct SlidePictures {
     /// Each slide's speaker notes, in order; empty when none has any or
     /// they aren't known.
     pub notes: Vec<String>,
+    /// For a presentation Opal draws itself: what each slide has that
+    /// isn't drawn (such as `chart`), in order; empty for a slide drawn in
+    /// full, and altogether when every slide is.
+    pub missing: Vec<Vec<String>>,
 }
 
 impl SlidePictures {
+    /// These facts about the presentation's slides (which play animations,
+    /// and their notes) with the pictures `drawn` of them.
+    #[must_use]
+    pub fn drawn_as(self, drawn: Self) -> Self {
+        Self {
+            animated: self.animated,
+            notes: self.notes,
+            ..drawn
+        }
+    }
+
     /// Where the picture with hash `page` is.
     #[must_use]
     pub fn picture(&self, page: &str) -> std::path::PathBuf {
@@ -408,6 +423,38 @@ pub trait ShowPort: Send + Sync {
     /// The apps for presentations installed on this computer.
     fn installed_apps(&self) -> BoxFuture<'_, Vec<opal_api::PresentationApp>> {
         Box::pin(async { Vec::new() })
+    }
+}
+
+/// Draws presentations Opal reads itself (`PowerPoint` `.pptx` files),
+/// with no other app. `opal-output` implements it with Opal's renderer.
+pub trait DrawPort: Send + Sync {
+    /// Reads the presentation file at `path`, whose contents hash to
+    /// `hash`, and draws a picture of each slide its show shows (once; they
+    /// are kept in the cache by that hash). Returns
+    /// [`ApiError::PresentationNotImported`] for a file that can't be read.
+    fn draw(
+        &self,
+        path: std::path::PathBuf,
+        hash: String,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>>;
+}
+
+/// The draw port used until a real one is plugged in: nothing is drawn.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoDrawings;
+
+impl DrawPort for NoDrawings {
+    fn draw(
+        &self,
+        _path: std::path::PathBuf,
+        _hash: String,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
+        Box::pin(async {
+            Err(ApiError::NoPresentationApp {
+                kind: opal_model::presentation::PresentationType::Powerpoint.to_string(),
+            })
+        })
     }
 }
 
@@ -987,6 +1034,8 @@ pub struct Ports {
     pub media: Arc<dyn MediaProbe>,
     /// What shows presentations in their own apps.
     pub shows: Arc<dyn ShowPort>,
+    /// What draws presentations Opal reads itself.
+    pub drawings: Arc<dyn DrawPort>,
     /// Who may use the MCP server.
     pub access: Arc<dyn AccessPort>,
     /// OBS.
@@ -1014,6 +1063,7 @@ impl Default for Ports {
             items: Arc::new(FileItems),
             media: Arc::new(NoProbe),
             shows: Arc::new(NoShows),
+            drawings: Arc::new(NoDrawings),
             access: Arc::new(NoAccess),
             obs: Arc::new(NoObs),
             print: Arc::new(NoPrint),

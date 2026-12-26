@@ -1,9 +1,10 @@
 //! Presentation files (`kind: presentation`) and web pages (`kind: web`).
 //!
 //! A presentation is a PDF, PowerPoint, Keynote or Impress file in the
-//! library (kept beside the item), with how it is shown: converted to pictures that
-//! Opal shows itself (with its transitions and outputs), or opened in its own
-//! application and moved through from Opal ("live").
+//! library (kept beside the item), with how it is shown: drawn by Opal from
+//! the file itself, converted to pictures that Opal shows (both with its
+//! transitions and outputs), or opened in its own application and moved
+//! through from Opal ("live").
 //!
 //! A web page is an address shown over an output.
 //!
@@ -52,6 +53,9 @@ impl PresentationType {
 named_enum! {
     /// How a presentation is shown.
     pub enum PresentationShow {
+        /// Read and drawn by Opal itself, on every output, with no other
+        /// application. For `PowerPoint` (`.pptx`) files.
+        Drawn = "drawn",
         /// Converted to pictures that Opal shows itself, with its own
         /// transitions, on every output.
         Images = "images",
@@ -74,8 +78,9 @@ pub struct PresentationContent {
     /// The file's name when it was added, such as `sermon.pptx`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
-    /// How it is shown. Without one, PDFs are converted to pictures and
-    /// other files are controlled live.
+    /// How it is shown. Without one, Opal draws `PowerPoint` (`.pptx`)
+    /// files, PDFs are converted to pictures and other files are
+    /// controlled live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<PresentationShow>,
     /// The slides as pictures, once converted, in order. Each must also be
@@ -94,14 +99,49 @@ pub struct PresentationContent {
 }
 
 impl PresentationContent {
-    /// How it is shown: its own choice, else pictures for PDFs and live for
-    /// the rest.
+    /// How it is shown: its own choice, else drawn by Opal for a file it
+    /// can read, pictures for PDFs and live for the rest. A file Opal can't
+    /// read is never drawn, whatever the item says.
     #[must_use]
     pub fn shown(&self) -> PresentationShow {
-        self.show.clone().unwrap_or(match self.presentation_type {
+        let usual = match self.presentation_type {
             PresentationType::Pdf => PresentationShow::Images,
+            _ if self.drawable() => PresentationShow::Drawn,
             _ => PresentationShow::Live,
-        })
+        };
+        match self.show.clone() {
+            Some(PresentationShow::Drawn) if !self.drawable() => PresentationShow::Live,
+            Some(show) => show,
+            None => usual,
+        }
+    }
+
+    /// Chooses how it is shown: `drawn`, `live` or `images`, or `None`
+    /// for the usual way for its kind of file.
+    ///
+    /// # Errors
+    ///
+    /// Says why not, for a way that isn't one or `drawn` for a file Opal
+    /// can't read; nothing changes.
+    pub fn choose_show(&mut self, show: Option<&str>) -> Result<(), &'static str> {
+        self.show = match show {
+            None => None,
+            Some("drawn") if self.drawable() => Some(PresentationShow::Drawn),
+            Some("drawn") => return Err("Opal draws only .pptx and .ppsx files itself"),
+            Some("live") => Some(PresentationShow::Live),
+            Some("images") => Some(PresentationShow::Images),
+            Some(_) => return Err("show is drawn, live or images"),
+        };
+        Ok(())
+    }
+
+    /// Whether Opal can read the file and draw its slides itself: a
+    /// `PowerPoint` file in the newer format (`.pptx` or `.ppsx`), going by
+    /// the name it was added with.
+    #[must_use]
+    pub fn drawable(&self) -> bool {
+        self.presentation_type == PresentationType::Powerpoint
+            && self.file_name.as_deref().is_some_and(is_drawable)
     }
 }
 
@@ -117,6 +157,16 @@ pub struct WebContent {
     /// Fields this version of Opal does not know, kept as they are.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// Whether Opal can read a presentation file called `name` and draw its
+/// slides itself: a `PowerPoint` file in the newer format (`.pptx` or
+/// `.ppsx`).
+#[must_use]
+pub fn is_drawable(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        matches!(extension.to_ascii_lowercase().as_str(), "pptx" | "ppsx")
+    })
 }
 
 /// Whether `url` is a web page address an item may use.
@@ -217,6 +267,48 @@ mod tests {
         };
         assert_eq!(content("pdf").shown(), PresentationShow::Images);
         assert_eq!(content("keynote").shown(), PresentationShow::Live);
+        // Without a name to go by, a PowerPoint file is taken as one Opal
+        // can't read.
+        assert_eq!(content("powerpoint").shown(), PresentationShow::Live);
+    }
+
+    #[test]
+    fn opal_draws_the_powerpoint_files_it_can_read_unless_told_otherwise() {
+        let content = |name: &str, show: Option<&str>| -> PresentationContent {
+            serde_json::from_value(serde_json::json!({
+                "type": "powerpoint", "asset": format!("blake3:{}", "a".repeat(64)),
+                "fileName": name, "show": show
+            }))
+            .unwrap()
+        };
+        assert_eq!(content("Talk.PPTX", None).shown(), PresentationShow::Drawn);
+        assert_eq!(content("talk.ppsx", None).shown(), PresentationShow::Drawn);
+        assert_eq!(
+            content("talk.pptx", Some("live")).shown(),
+            PresentationShow::Live
+        );
+        assert_eq!(
+            content("talk.pptx", Some("images")).shown(),
+            PresentationShow::Images
+        );
+        // The older format isn't read, so it is never drawn.
+        assert_eq!(content("talk.ppt", None).shown(), PresentationShow::Live);
+        assert_eq!(
+            content("talk.ppt", Some("drawn")).shown(),
+            PresentationShow::Live
+        );
+        // Choosing a way: only one there is, and drawn only for a file
+        // Opal reads.
+        let mut new = content("talk.pptx", None);
+        assert_eq!(new.choose_show(Some("live")), Ok(()));
+        assert_eq!(new.shown(), PresentationShow::Live);
+        assert_eq!(new.choose_show(None), Ok(()));
+        assert_eq!(new.shown(), PresentationShow::Drawn);
+        assert!(new.choose_show(Some("sideways")).is_err());
+        let mut old = content("talk.ppt", None);
+        assert!(old.choose_show(Some("drawn")).is_err());
+        assert_eq!(old.choose_show(Some("images")), Ok(()));
+        assert_eq!(old.shown(), PresentationShow::Images);
     }
 
     #[test]

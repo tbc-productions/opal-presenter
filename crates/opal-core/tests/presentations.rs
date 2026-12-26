@@ -169,8 +169,7 @@ impl opal_core::ports::ShowPort for FakeApps {
                     return Ok(SlidePictures {
                         root: self.root.clone(),
                         pages: Vec::new(),
-                        animated: Vec::new(),
-                        notes: Vec::new(),
+                        ..SlidePictures::default()
                     });
                 }
                 Mode::WaitForStop => {
@@ -201,8 +200,7 @@ impl opal_core::ports::ShowPort for FakeApps {
             Ok(SlidePictures {
                 root: self.root.clone(),
                 pages,
-                animated: Vec::new(),
-                notes: Vec::new(),
+                ..SlidePictures::default()
             })
         })
     }
@@ -273,18 +271,30 @@ struct Setup {
 
 impl Setup {
     async fn new(name: &str, installed: bool) -> Self {
+        Self::with(name, installed, None).await
+    }
+
+    /// As [`Setup::new`], with something that draws presentations.
+    async fn with(
+        name: &str,
+        installed: bool,
+        drawer: Option<Arc<dyn opal_core::ports::DrawPort>>,
+    ) -> Self {
         let dir = TempDir::new(name);
         let cache = TempDir::new(&format!("{name}-cache"));
         let converted = TempDir::new(&format!("{name}-converted"));
         let apps = FakeApps::new(&converted.0);
         apps.installed.store(installed, Ordering::Relaxed);
         let apps = Arc::new(apps);
-        let core = CoreBuilder::new()
+        let mut core = CoreBuilder::new()
             .library_cache_dir(&cache.0)
             .library_watching(false, opal_library::watch::DEBOUNCE)
             .show_port(apps.clone())
-            .output_port(Arc::new(FakeOutputs(apps.clone())))
-            .spawn();
+            .output_port(Arc::new(FakeOutputs(apps.clone())));
+        if let Some(drawer) = drawer {
+            core = core.draw_port(drawer);
+        }
+        let core = core.spawn();
         let library = dir.0.join("Library");
         core.dispatch(CreateLibrary {
             path: library.to_string_lossy().into_owned(),
@@ -344,8 +354,17 @@ impl Setup {
 
     /// Shows the item as pictures from now on.
     async fn as_pictures(&self, id: &str) {
+        self.show(id, "images").await;
+    }
+
+    /// Shows the item in its own app from now on.
+    async fn in_its_app(&self, id: &str) {
+        self.show(id, "live").await;
+    }
+
+    async fn show(&self, id: &str, show: &str) {
         let mut item = self.item(id).await.item;
-        item["content"]["show"] = "images".into();
+        item["content"]["show"] = show.into();
         self.core.dispatch(SaveItem { item }).await.unwrap();
     }
 
@@ -859,6 +878,7 @@ async fn presentation_settings_are_kept_and_reach_the_apps() {
 
     // A presentation shown live gets them.
     let sermon = setup.add("sermon.pptx", b"slides").await;
+    setup.in_its_app(&sermon).await;
     let path = setup.library.join(setup.item(&sermon).await.info.path);
     setup
         .core
@@ -899,6 +919,7 @@ async fn a_live_show_has_its_pictures_and_is_covered_while_it_steps_to_a_slide()
     setup.apps.steps.store(true, Ordering::Relaxed);
     // Added with its pictures, and shown live in its own app.
     let sermon = setup.add("sermon.pptx", b"slides").await;
+    setup.in_its_app(&sermon).await;
     let path = setup.library.join(setup.item(&sermon).await.info.path);
     setup
         .core
@@ -1025,6 +1046,7 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
         &[1],
     );
     let talk = setup.add("talk.pptx", &file).await;
+    setup.in_its_app(&talk).await;
 
     // Shown in its own app: Preview has its pictures, and its notes.
     setup.preview(&talk).await.unwrap();
@@ -1066,6 +1088,128 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
         assert_eq!(preview.slides.len(), 2, "{name}");
         assert_eq!(preview.notes, Vec::<String>::new(), "{name}");
     }
+}
+
+/// Something that draws presentations: two slides for any file whose
+/// bytes start `PK`, the second with a chart it leaves out. It notes each
+/// file it is asked to draw.
+struct FakeDrawer {
+    root: PathBuf,
+    asked: Mutex<Vec<String>>,
+}
+
+impl opal_core::ports::DrawPort for FakeDrawer {
+    fn draw(&self, path: PathBuf, hash: String) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
+        Box::pin(async move {
+            self.asked.lock().unwrap().push(hash.clone());
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            if !bytes.starts_with(b"PK") {
+                return Err(ApiError::PresentationNotImported {
+                    file: "it".into(),
+                    reason: "unreadable".into(),
+                });
+            }
+            let mut pages = Vec::new();
+            for page in 1..=2 {
+                let png = format!("drawn {hash} {page}").into_bytes();
+                let name = hash_of(&png).trim_start_matches("blake3:").to_owned();
+                let folder = self.root.join("assets").join(&name[..2]);
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(folder.join(format!("{name}.png")), &png).unwrap();
+                pages.push(name);
+            }
+            Ok(SlidePictures {
+                root: self.root.clone(),
+                pages,
+                missing: vec![Vec::new(), vec!["chart".to_owned()]],
+                ..SlidePictures::default()
+            })
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
+    let drawn = TempDir::new("drawn-pictures");
+    let drawer = Arc::new(FakeDrawer {
+        root: drawn.0.clone(),
+        asked: Mutex::new(Vec::new()),
+    });
+    // No app is installed.
+    let setup = Setup::with("drawn", false, Some(drawer.clone())).await;
+    let file = pptx(&[Some("Welcome everyone"), None], &[]);
+    let receipt = setup.import("talk.pptx", &file).await.unwrap();
+    let talk = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    // No app was asked for pictures, and none are kept with the item: the
+    // file is all that is needed to draw it anywhere.
+    assert_eq!(setup.apps.log.lock().unwrap().as_slice(), [] as [String; 0]);
+    let item = setup.item(&talk).await.item;
+    assert_eq!(item["content"].get("images"), None);
+    assert_eq!(item["content"].get("show"), None);
+    assert_eq!(
+        drawer.asked.lock().unwrap().as_slice(),
+        [hash_of(&file).trim_start_matches("blake3:")]
+    );
+
+    // Preview and Live show Opal's pictures, with the file's notes and
+    // what each slide is missing.
+    setup.preview(&talk).await.unwrap();
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 2);
+    assert_eq!(preview.notes, ["Welcome everyone", ""]);
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let load = opal_api::LoadItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(load.clone()).await.unwrap();
+    let live = setup.core.live_item().borrow().clone().unwrap();
+    assert_eq!(live.info.shown_in, None);
+    let pictures = live.pictures.as_ref().unwrap();
+    assert_eq!(pictures.pages.len(), 2);
+    assert_eq!(pictures.missing, [vec![], vec!["chart".to_owned()]]);
+    assert_eq!(pictures.notes, ["Welcome everyone", ""]);
+    assert_eq!(setup.apps.log.lock().unwrap().as_slice(), [] as [String; 0]);
+
+    // The older format isn't read: it needs an app, as before.
+    let error = setup.import("old.ppt", b"slides").await.unwrap_err();
+    assert!(
+        matches!(error, ApiError::NoPresentationApp { .. }),
+        "{error:?}"
+    );
+
+    // A file Opal can't read after all is converted by an app instead,
+    // and its pictures kept.
+    let other = setup.add("damaged.pptx", b"slides").await;
+    let kept = setup.item(&other).await.item;
+    assert_eq!(kept["content"]["images"].as_array().map(Vec::len), Some(2));
+    setup.preview(&other).await.unwrap();
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 2);
+
+    // How it is shown can be chosen, and put back to the usual way.
+    let choose = |show: Option<&str>| {
+        setup.core.dispatch(opal_api::SetPresentationShow {
+            id: talk.clone(),
+            show: show.map(str::to_owned),
+        })
+    };
+    choose(Some("live")).await.unwrap();
+    assert_eq!(setup.item(&talk).await.item["content"]["show"], "live");
+    assert!(matches!(
+        choose(Some("sideways")).await,
+        Err(ApiError::InvalidArguments { .. })
+    ));
+    choose(None).await.unwrap();
+    assert_eq!(setup.item(&talk).await.item["content"].get("show"), None);
 }
 
 /// The `blake3:` references of the files an item (as JSON) lists.

@@ -3304,8 +3304,7 @@ impl opal_core::ports::ShowPort for FakeShows {
             Ok(opal_core::ports::SlidePictures {
                 root,
                 pages,
-                animated: Vec::new(),
-                notes: Vec::new(),
+                ..opal_core::ports::SlidePictures::default()
             })
         })
     }

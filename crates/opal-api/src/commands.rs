@@ -3337,6 +3337,27 @@ define_api! {
             },
         }
 
+        /// Chooses how a presentation file is shown: `drawn` (Opal reads
+        /// the file and draws its slides itself; `PowerPoint` `.pptx` and
+        /// `.ppsx` files only), `live` (in its own app, which Opal moves
+        /// through) or `images` (as pictures an app makes of its slides).
+        /// Without one it goes back to the usual way for its kind of
+        /// file.
+        SetPresentationShow {
+            id: "library.set_presentation_show",
+            fluent: "command-library-set-presentation-show",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// `drawn`, `live` or `images`; null for the usual way.
+                #[serde(default)]
+                show: Option<String>,
+            },
+        }
+
         /// Makes a new theme: a copy of one of Opal's starter themes
         /// (`Evening`, `Daylight`, `High Contrast`, `Lower Third` or
         /// `Scripture`, by title or id), or without one a plain theme with

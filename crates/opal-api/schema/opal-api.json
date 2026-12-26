@@ -11624,6 +11624,75 @@
       "title_key": "command-library-set-history",
       "undoable": false
     },
+    "library.set_presentation_show": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Chooses how a presentation file is shown: `drawn` (Opal reads\nthe file and draws its slides itself; `PowerPoint` `.pptx` and\n`.ppsx` files only), `live` (in its own app, which Opal moves\nthrough) or `images` (as pictures an app makes of its slides).\nWithout one it goes back to the usual way for its kind of\nfile.\n\nCommand id: `library.set_presentation_show`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "show": {
+            "default": null,
+            "description": "`drawn`, `live` or `images`; null for the usual way.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SetPresentationShow",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-show.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-show",
+      "undoable": true
+    },
     "library.set_tags": {
       "area": "library",
       "args_schema": {
@@ -14933,6 +15002,16 @@
                 "description": "A song's tracks (backing, guide, rehearsal), by name; empty names\nfor tracks without one. `live.play_track` plays one.",
                 "items": {
                   "type": "string"
+                },
+                "type": "array"
+              },
+              "undrawn": {
+                "description": "For a presentation Opal draws itself: what each slide has that\nOpal doesn't draw (such as `chart`), a list for each slide, empty\nfor a slide drawn in full. Empty when every slide is drawn in full.",
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "type": "array"
               },
@@ -20482,6 +20561,16 @@
                 "description": "A song's tracks (backing, guide, rehearsal), by name; empty names\nfor tracks without one. `live.play_track` plays one.",
                 "items": {
                   "type": "string"
+                },
+                "type": "array"
+              },
+              "undrawn": {
+                "description": "For a presentation Opal draws itself: what each slide has that\nOpal doesn't draw (such as `chart`), a list for each slide, empty\nfor a slide drawn in full. Empty when every slide is drawn in full.",
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "type": "array"
               },

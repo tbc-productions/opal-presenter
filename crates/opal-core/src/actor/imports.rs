@@ -243,10 +243,45 @@ impl CoreHandle {
                     problem: error.to_string(),
                 }),
             })?;
+        // Opal draws the files it can read itself, with no app. Only one
+        // it can't read after all is converted like the rest.
+        let drawn = if opal_model::presentation::is_drawable(&name) {
+            self.drawn_from(path.clone(), &from, &name).await
+        } else {
+            None
+        };
+        if import.progress.stopped() {
+            return Err(Stop::Cancelled);
+        }
+        let pictures = match drawn {
+            Some(_) => None,
+            None => self.converted(import, &path, kind).await?,
+        };
+        let (reply, response) = oneshot::channel();
+        self.library
+            .send(Job::AddPresentationFile {
+                path,
+                from,
+                pictures,
+                reply,
+            })
+            .map_err(|_| ApiError::CoreStopped)?;
+        let receipt = response.await.map_err(|_| ApiError::CoreStopped)??;
+        Ok(receipt)
+    }
+
+    /// The pictures an app makes of the file at `path`, to keep with its
+    /// item: none for a PDF, which draws anywhere.
+    async fn converted(
+        &self,
+        import: &Import,
+        path: &std::path::Path,
+        kind: PresentationType,
+    ) -> Result<Option<crate::ports::SlidePictures>, Stop> {
         let options = self.show_options(false).await?;
         let port = Arc::clone(&self.ports.shows);
         let progress = Self::reporting(import);
-        let (target, pdf) = (path.clone(), kind == PresentationType::Pdf);
+        let (target, pdf) = (path.to_owned(), kind == PresentationType::Pdf);
         let converted = self
             .runtime
             .spawn(async move { port.pictures(target, kind, options, progress).await })
@@ -259,20 +294,12 @@ impl CoreHandle {
         }
         let pictures = converted?;
         if pictures.pages.is_empty() {
-            return Err(not_imported("no_slides"));
+            return Err(Stop::Failed(ApiError::PresentationNotImported {
+                file: import.name(),
+                reason: "no_slides".to_owned(),
+            }));
         }
-        // PDFs draw anywhere, so their pages aren't kept with the item.
-        let (reply, response) = oneshot::channel();
-        self.library
-            .send(Job::AddPresentationFile {
-                path,
-                from,
-                pictures: (!pdf).then_some(pictures),
-                reply,
-            })
-            .map_err(|_| ApiError::CoreStopped)?;
-        let receipt = response.await.map_err(|_| ApiError::CoreStopped)??;
-        Ok(receipt)
+        Ok((!pdf).then_some(pictures))
     }
 
     /// Progress that announces how far `import` has got, sharing its stop

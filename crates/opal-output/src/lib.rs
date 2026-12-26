@@ -25,6 +25,7 @@
     reason = "pixel and timing arithmetic converts between u32, f32 and f64 throughout"
 )]
 
+pub mod drawn;
 pub mod fitting;
 pub mod link;
 pub mod media;
@@ -42,6 +43,7 @@ mod preview;
 mod render_thread;
 mod system;
 
+pub use drawn::SlideDrawer;
 pub use fitting::VerseFit;
 pub use link::{HeadlessOutputs, LinkConfig, OutputLink, main_output_deck};
 pub use media::{MediaFiles, MediaThumbnails, PdfPageDrawer, PdfTextReader};

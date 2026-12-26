@@ -257,6 +257,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::TrashUnreadableFiles(_)
         | Command::DuplicateItem(_)
         | Command::RenameItem(_)
+        | Command::SetPresentationShow(_)
         | Command::NewTheme(_)
         | Command::SetFavourite(_)
         | Command::ChangeTheme(_)
@@ -1078,6 +1079,26 @@ impl Lane {
                     .map_err(|error| api_error(error, id))?
                     .item;
                 title.clone_into(&mut read.title);
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationShow(opal_api::SetPresentationShow { id: item, show }) => {
+                let item = parse_id(&item, id)?;
+                let invalid = |problem: &str| ApiError::InvalidArguments {
+                    command: id.into(),
+                    problem: problem.into(),
+                };
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                let opal_model::Body::Presentation { content, .. } = &mut read.body else {
+                    return Err(invalid("the item isn't a presentation"));
+                };
+                content.choose_show(show.as_deref()).map_err(invalid)?;
                 let outcome = library
                     .save_item(read)
                     .map_err(|error| api_error(error, id))?;

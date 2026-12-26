@@ -2414,6 +2414,11 @@ pub struct LiveItem {
     /// play an animation on a click, so they take more than one press.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animated: Vec<usize>,
+    /// For a presentation Opal draws itself: what each slide has that
+    /// Opal doesn't draw (such as `chart`), a list for each slide, empty
+    /// for a slide drawn in full. Empty when every slide is drawn in full.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undrawn: Vec<Vec<String>>,
     /// It shows as it is, without an Opal theme: a presentation made in
     /// another app, a picture, video, sound, web page or live feed. It
     /// can't be given a theme, nor blanked to one

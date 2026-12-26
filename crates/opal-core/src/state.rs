@@ -2199,6 +2199,7 @@ impl State {
             | Command::DeleteItem(_)
             | Command::DuplicateItem(_)
             | Command::RenameItem(_)
+            | Command::SetPresentationShow(_)
             | Command::NewTheme(_)
             | Command::SetFavourite(_)
             | Command::ChangeTheme(_)
@@ -7257,6 +7258,7 @@ mod tests {
             shown_in: None,
             pictured: None,
             animated: Vec::new(),
+            undrawn: Vec::new(),
             sections: vec![
                 section("V1", 0, 2),
                 section("C", 2, 2),

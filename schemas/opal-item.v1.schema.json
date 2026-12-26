@@ -180,7 +180,7 @@
         "type": { "type": "string", "description": "pdf, powerpoint, keynote or impress" },
         "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
         "fileName": { "type": "string" },
-        "show": { "type": "string", "description": "images or live" },
+        "show": { "type": "string", "description": "drawn, images or live" },
         "images": { "type": "array", "items": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" } },
         "imagesFrom": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$", "description": "The BLAKE3 hash of the file the images were made from" }
       }

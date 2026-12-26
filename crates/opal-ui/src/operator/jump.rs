@@ -131,6 +131,7 @@ mod tests {
             shown_in: None,
             pictured: None,
             animated: Vec::new(),
+            undrawn: Vec::new(),
             sections: keys
                 .iter()
                 .enumerate()
