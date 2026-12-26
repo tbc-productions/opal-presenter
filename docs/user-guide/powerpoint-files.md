@@ -15,8 +15,8 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Shapes | All of PowerPoint’s shapes, with solid, gradient, picture and pattern fills, dashed lines and arrowheads | Yes | Yes |
 | Graphs | Column, bar, line, area, pie, doughnut, scatter, bubble, radar and stock graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. A pie with a second pie or bar beside it is drawn as the pie alone. Surface graphs: not yet | Yes | Yes |
 | Diagrams | Yes, as PowerPoint last drew them, when the file keeps that drawing (PowerPoint’s own files do) | Yes | Yes |
-| Shadows, glows, soft edges and reflections | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
-| Bevels, 3D and other effects | Not yet | Yes | Yes |
+| Shadows (behind and inside a shape), glows, soft edges and reflections | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
+| Bevels, 3D, blur and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | A click at a time: **Next** brings in or takes out what each click does, then moves on, and **Previous** undoes them. Most effects play as they do in PowerPoint; the rest come in at once. See [Animations](#animations) | Yes, a click at a time | No: each slide shows as it ends up |
 | Videos and sound | Yes. See [Videos and sound](#videos-and-sound) | Yes | No |
