@@ -350,7 +350,7 @@ def shapes():
         cells = ""
         wide = 10515600 // columns
         for n, preset in enumerate(presets):
-            line = preset.startswith(("bent", "curved")) or preset.endswith(("Bracket", "Brace"))
+            line = preset.startswith(("bent", "curvedConnector")) or preset.endswith(("Bracket", "Brace"))
             cells += shape(first + n, preset, preset,
                            xfrm(838200 + (n % columns) * wide, 1752600 + (n // columns) * 1066800, wide - 228600, 838200),
                            "<a:noFill/>" if line else solid("accent1" if n % 2 == 0 else "accent6"), ln("tx2", 12700))
@@ -407,7 +407,15 @@ def shapes():
         + grouped(50, (4648200, 4267200, 2743200, 1371600, ' rot="16200000"'))
         + grouped(60, (8458200, 4267200, 2743200, 1371600, ' rot="2700000"'),
                   grouped(70, (3600000, 1700000, 2000000, 1000000, ' rot="5400000"'))))
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, [])]
+    ten = sheet("The last shapes", [
+        "leftRightArrowCallout", "upDownArrowCallout", "quadArrowCallout", "circularArrow", "leftCircularArrow", "leftRightCircularArrow",
+        "curvedRightArrow", "curvedLeftArrow", "curvedUpArrow", "curvedDownArrow", "swooshArrow", "bracePair", "curvedConnector5",
+        "ribbon", "ribbon2", "ellipseRibbon", "ellipseRibbon2", "leftRightRibbon", "flowChartMultidocument", "flowChartMagneticTape",
+        "actionButtonBlank", "actionButtonHome", "actionButtonHelp", "actionButtonInformation", "actionButtonForwardNext",
+        "actionButtonBackPrevious", "actionButtonEnd", "actionButtonBeginning", "actionButtonReturn", "actionButtonDocument",
+        "actionButtonSound", "actionButtonMovie", "gear6", "gear9", "funnel", "mathNotEqual", "cornerTabs", "squareTabs", "plaqueTabs",
+        "chartX", "chartStar", "chartPlus"], columns=11)
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, []), (ten, 2, [])]
 
 
 def pictures():
@@ -581,7 +589,7 @@ def missing():
              + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
     pattern = '<a:pattFill prst="tartan"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
     one = slide(title("What Opal leaves out") + chart
-                + shape(20, "Gear", "gear6", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
+                + shape(20, "Gear", "gear60", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
                 + pic(22, "rId2", xfrm(838200, 3429000, 2286000, 1371600)))
     nowhere = para("A font nobody has", props=">" + '<a:latin typeface="Opal Nowhere Sans"/>')
