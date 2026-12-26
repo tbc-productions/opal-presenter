@@ -209,6 +209,9 @@ pub struct OpenedShow {
     /// Each slide's speaker notes, in order; empty when none has any or
     /// they aren't known.
     pub notes: Vec<String>,
+    /// Where each slide's notes are formatted, in order; empty when none
+    /// are.
+    pub notes_marks: Vec<Vec<opal_api::TextMark>>,
 }
 
 /// A move in a presentation shown in its own app.
@@ -236,6 +239,9 @@ pub struct SlidePictures {
     /// Each slide's speaker notes, in order; empty when none has any or
     /// they aren't known.
     pub notes: Vec<String>,
+    /// Where each slide's notes are formatted, in order; empty when none
+    /// are.
+    pub notes_marks: Vec<Vec<opal_api::TextMark>>,
     /// For a presentation Opal draws itself: what each slide has that
     /// isn't drawn (such as `chart`), in order; empty for a slide drawn in
     /// full, and altogether when every slide is.
@@ -290,6 +296,7 @@ impl SlidePictures {
         Self {
             animated: self.animated,
             notes: self.notes,
+            notes_marks: self.notes_marks,
             ..drawn
         }
     }

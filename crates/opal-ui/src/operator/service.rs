@@ -1251,6 +1251,7 @@ impl Operator {
                                 slides: Vec::new(),
                                 raised: Vec::new(),
                                 notes: Vec::new(),
+                                notes_marks: Vec::new(),
                                 sections: Vec::new(),
                             },
                         );

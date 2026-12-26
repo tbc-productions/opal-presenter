@@ -3254,6 +3254,7 @@ impl opal_core::ports::ShowPort for FakeShows {
                 place,
                 animated: Vec::new(),
                 notes: Vec::new(),
+                notes_marks: Vec::new(),
             })
         })
     }

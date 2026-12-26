@@ -153,8 +153,9 @@ pub use types::{
     PresentationImport, PresentationSettings, PreviewState, PrintOptions, Receipt,
     ReferenceSeparators, SafeAreaInsets, ScreenArea, ScreenRole, Screenshot, ServiceDay,
     ServiceInfo, ServiceState, Settings, SettingsImport, SlideFollow, SlideGroup, SlideScope,
-    SoundRole, SpellingLanguage, SpellingLanguages, SpellingSettings, ThemeBackground, ThemeGroup,
-    ThemeLevel, Thumbnail, ThumbnailMissing, Tour, UpdateCheck, VerseBrackets, VerseLayout,
+    SoundRole, SpellingLanguage, SpellingLanguages, SpellingSettings, TextMark, ThemeBackground,
+    ThemeGroup, ThemeLevel, Thumbnail, ThumbnailMissing, Tour, UpdateCheck, VerseBrackets,
+    VerseLayout,
 };
 
 /// The result type used throughout the command bus.

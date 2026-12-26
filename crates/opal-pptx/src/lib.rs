@@ -16,12 +16,14 @@ mod colour;
 mod drawing;
 mod fonts;
 mod geometry;
+mod notes;
 mod table;
 mod text;
 
 pub use colour::Rgba;
 pub use drawing::{Deck, Drawing, Fill, Frame, Line, Shape, ShapeKind};
 pub use geometry::{Outline, Segment};
+pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody};
 
 /// The most read of any one part of the file: a slide's XML is far smaller.
@@ -73,9 +75,12 @@ pub struct Slide {
     /// Whether it has an animation that waits for a click, so it takes
     /// more than one press to get through.
     pub clicks: bool,
-    /// Its speaker notes as plain text, a line for each paragraph; empty
-    /// when it has none.
+    /// Its speaker notes as plain text, a line for each paragraph (a
+    /// bulleted or numbered one after its bullet or number); empty when it
+    /// has none.
     pub notes: String,
+    /// Where the notes are bold, italic, underlined or struck through.
+    pub notes_marks: Vec<NoteMark>,
 }
 
 impl Presentation {
@@ -139,6 +144,18 @@ impl Presentation {
             return Vec::new();
         }
         self.shown().map(|slide| slide.notes.clone()).collect()
+    }
+
+    /// Each shown slide's formatting of its notes, in order; empty when no
+    /// slide's notes have any.
+    #[must_use]
+    pub fn notes_marks(&self) -> Vec<Vec<NoteMark>> {
+        if self.shown().all(|slide| slide.notes_marks.is_empty()) {
+            return Vec::new();
+        }
+        self.shown()
+            .map(|slide| slide.notes_marks.clone())
+            .collect()
     }
 }
 
@@ -258,59 +275,15 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
     let notes = Links::of(parts, name)
         .of_kind("/notesSlide")
         .and_then(|notes| parts.text(&notes))
-        .map_or_else(String::new, |notes| notes_text(&notes));
+        .map_or_else(Default::default, |notes| notes::read(&notes));
+    let (notes, notes_marks) = notes;
     Slide {
         hidden: matches!(xml.root_element().attribute("show"), Some("0" | "false")),
         clicks: xml.descendants().any(|node| {
             node.has_tag_name("cTn") && node.attribute("nodeType") == Some("clickEffect")
         }),
         notes,
-    }
-}
-
-/// The words of a notes page: its body placeholder's paragraphs, a line
-/// each. The page's other boxes (the slide's picture, the page number, the
-/// date, headers and footers) aren't notes.
-fn notes_text(xml: &str) -> String {
-    let Ok(xml) = roxmltree::Document::parse(xml) else {
-        return String::new();
-    };
-    let mut lines: Vec<String> = Vec::new();
-    for shape in xml.descendants().filter(|node| node.has_tag_name("sp")) {
-        let body = shape
-            .descendants()
-            .any(|node| node.has_tag_name("ph") && node.attribute("type") == Some("body"));
-        if !body {
-            continue;
-        }
-        let paragraphs = shape
-            .children()
-            .filter(|node| node.has_tag_name("txBody"))
-            .flat_map(|text| text.children().filter(|node| node.has_tag_name("p")));
-        for paragraph in paragraphs {
-            let mut line = String::new();
-            for part in paragraph.children() {
-                match part.tag_name().name() {
-                    // Runs and fields (a field's shown text is in its `t`).
-                    "r" | "fld" => {
-                        for text in part.children().filter(|node| node.has_tag_name("t")) {
-                            line.push_str(text.text().unwrap_or_default());
-                        }
-                    }
-                    "br" => line.push('\n'),
-                    _ => {}
-                }
-            }
-            // A vertical tab is how some files keep a line break.
-            lines.push(line.replace('\u{b}', "\n").trim_end().to_owned());
-        }
-    }
-    // Blank lines inside the notes are the author's; those around aren't.
-    let first = lines.iter().position(|line| !line.trim().is_empty());
-    let last = lines.iter().rposition(|line| !line.trim().is_empty());
-    match (first, last) {
-        (Some(first), Some(last)) => lines[first..=last].join("\n"),
-        _ => String::new(),
+        notes_marks,
     }
 }
 

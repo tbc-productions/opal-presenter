@@ -3041,6 +3041,7 @@ impl Operator {
         slides: &[String],
         raised: &[Vec<[usize; 2]>],
         notes: &[String],
+        marks: &[Vec<opal_api::TextMark>],
         current: Option<usize>,
         item: Option<&opal_api::LiveItem>,
     ) -> Vec<SlideRow> {
@@ -3120,6 +3121,9 @@ impl Operator {
                         .filter(|_| *slide == number)
                         .map_or_else(SharedString::new, |notes| notes.as_str().into()),
                     noted: !notes.is_empty(),
+                    notes_styled: styled_notes(notes, marks, index).unwrap_or_default(),
+                    notes_formatted: *slide == number
+                        && styled_notes(notes, marks, index).is_some(),
                     notes_tip: notes
                         .get(index)
                         .filter(|_| *slide == number)
@@ -3139,6 +3143,7 @@ impl Operator {
             &live.slides,
             &live.raised,
             &live.notes,
+            &live.notes_marks,
             live.index,
             live.item.as_ref(),
         );
@@ -3990,6 +3995,92 @@ pub(super) fn wrapped(text: &str, width: usize) -> String {
 
 /// Notes on one line, for a row with room for no more: each run of
 /// line breaks and spaces becomes one space.
+/// Slide `index`'s notes with their formatting, when they have any.
+fn styled_notes(
+    notes: &[String],
+    marks: &[Vec<opal_api::TextMark>],
+    index: usize,
+) -> Option<slint::StyledText> {
+    let marks = marks.get(index).filter(|marks| !marks.is_empty())?;
+    slint::StyledText::from_markdown(&notes_markdown(notes.get(index)?, marks)).ok()
+}
+
+/// `notes` as markdown, with `marks` (counted in characters) as bold,
+/// italic, underlined and struck through words. Everything else shows as
+/// written: a line's indent is kept, and "1." or "-" starts no list.
+fn notes_markdown(notes: &str, marks: &[opal_api::TextMark]) -> String {
+    let chars: Vec<char> = notes.chars().collect();
+    let piece = |from: usize, to: usize| -> String {
+        let raw: String = chars[from.min(chars.len())..to.min(chars.len())]
+            .iter()
+            .collect();
+        let mut out = String::new();
+        for (n, line) in raw.split('\n').enumerate() {
+            if n > 0 {
+                out.push('\n');
+            }
+            // Markdown drops spaces that start a line; these stay.
+            let words = line.trim_start_matches(' ');
+            let indent = line.len() - words.len();
+            let starts_line = n > 0 || from == 0 || chars.get(from - 1) == Some(&'\n');
+            if starts_line {
+                out.push_str(&"\u{a0}".repeat(indent));
+                out.push_str(&bible::escape(words));
+            } else {
+                out.push_str(&bible::escape(line));
+            }
+        }
+        out
+    };
+    let mut out = String::new();
+    let mut at = 0;
+    for mark in marks {
+        // The marks go round words, not the spaces beside them.
+        let (mut start, mut end) = (mark.start.max(at), mark.end.min(chars.len()));
+        while start < end && chars[start].is_whitespace() {
+            start += 1;
+        }
+        while end > start && chars[end - 1].is_whitespace() {
+            end -= 1;
+        }
+        if start >= end {
+            continue;
+        }
+        out.push_str(&piece(at, start));
+        // Marks that meet stay apart, so "**a***b*" can't be misread.
+        if start == at && at > 0 && !out.ends_with(char::is_whitespace) {
+            out.push('\u{200b}');
+        }
+        let (mut open, mut close) = (String::new(), String::new());
+        for (on, before, after) in [
+            (mark.underline, "<u>", "</u>"),
+            (mark.strike, "~~", "~~"),
+            (mark.bold, "**", "**"),
+            (mark.italic, "*", "*"),
+        ] {
+            if on {
+                open.push_str(before);
+                close.insert_str(0, after);
+            }
+        }
+        // A mark over several lines closes and opens again on each.
+        let lines: Vec<String> = piece(start, end)
+            .split('\n')
+            .map(|line| {
+                if line.trim().is_empty() {
+                    line.to_owned()
+                } else {
+                    format!("{open}{line}{close}")
+                }
+            })
+            .collect();
+        out.push_str(&lines.join("\n"));
+        at = end;
+    }
+    out.push_str(&piece(at, chars.len()));
+    out
+}
+
 pub(super) fn one_line(notes: &str) -> String {
     notes.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -4376,7 +4467,41 @@ fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index:
 
 #[cfg(test)]
 mod tests {
-    use super::monitor_map;
+    use super::{monitor_map, notes_markdown, styled_notes};
+
+    #[test]
+    fn notes_keep_their_formatting_as_markdown() {
+        let mark = |start, end| opal_api::TextMark {
+            start,
+            end,
+            ..opal_api::TextMark::default()
+        };
+        let notes = "Read slowly now\n  1. One *star*";
+        let marks = [
+            opal_api::TextMark {
+                bold: true,
+                ..mark(5, 9)
+            },
+            opal_api::TextMark {
+                italic: true,
+                ..mark(9, 12)
+            },
+            opal_api::TextMark {
+                underline: true,
+                strike: true,
+                ..mark(21, 24)
+            },
+        ];
+        let markdown = notes_markdown(notes, &marks);
+        assert_eq!(
+            markdown,
+            "Read **slow**\u{200b}*ly* now\n\u{a0}\u{a0}1\\. <u>~~One~~</u> \\*star\\*"
+        );
+        assert!(slint::StyledText::from_markdown(&markdown).is_ok());
+        // Notes without formatting stay plain text.
+        assert!(styled_notes(&[notes.to_owned()], &[Vec::new()], 0).is_none());
+        assert!(styled_notes(&[notes.to_owned()], &[marks.to_vec()], 0).is_some());
+    }
 
     #[test]
     fn notes_wrap_for_a_tooltip_and_join_for_a_row() {

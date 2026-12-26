@@ -2518,6 +2518,12 @@ impl State {
                 .as_ref()
                 .filter(|item| item.texts == self.preview.slides)
                 .map_or_else(Vec::new, |item| item.notes().to_vec()),
+            notes_marks: self
+                .preview
+                .item
+                .as_ref()
+                .filter(|item| item.texts == self.preview.slides)
+                .map_or_else(Vec::new, |item| item.notes_marks().to_vec()),
             index: self.preview.index,
             item: self.preview.item.as_ref().map(|item| item.info.clone()),
             entry: self.preview_entry().map(str::to_owned),
@@ -3651,6 +3657,12 @@ impl State {
                 .as_ref()
                 .filter(|item| item.texts == self.deck.slides)
                 .map_or_else(Vec::new, |item| item.notes().to_vec()),
+            notes_marks: self
+                .deck
+                .item
+                .as_ref()
+                .filter(|item| item.texts == self.deck.slides)
+                .map_or_else(Vec::new, |item| item.notes_marks().to_vec()),
             index: self.deck.index,
             blank: self.blank,
             item: self.deck.item.as_ref().map(|item| item.info.clone()),

@@ -67,6 +67,10 @@ export struct SlideRow {
     // every row keeps the same shape.
     notes: string,
     noted: bool,
+    // The notes with their author's bold, italic, underlined and struck
+    // through words, when they have any (`notes-formatted`).
+    notes-styled: styled-text,
+    notes-formatted: bool,
     // The notes again for a tooltip, which doesn't wrap: broken into
     // lines of a readable length.
     notes-tip: string,
@@ -1077,8 +1081,20 @@ component SlideItem inherits Rectangle {
     property <bool> long-notes: slide.notes != "" && notes.preferred-height > root.notes-cap;
     property <string> tip: !root.long-notes ? slide.mark-tip : slide.mark-tip == "" ? slide.notes-tip : slide.mark-tip + "\n\n" + slide.notes-tip;
 
+    if slide.notes-formatted: StyledText {
+        x: root.words-x;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room);
+        height: root.notes-height;
+        text: slide.notes-styled;
+        default-color: FluentTheme.text-muted;
+        default-font-size: TypeScale.body-compact;
+        max-lines: 3;
+    }
+
+    // Also measures formatted notes, which the styled text above draws.
     notes := Text {
-        visible: slide.notes != "";
+        visible: slide.notes != "" && !slide.notes-formatted;
         x: root.words-x;
         y: (parent.height - self.height) / 2;
         width: max(0px, parent.width - root.words-x - 8px - root.time-room);

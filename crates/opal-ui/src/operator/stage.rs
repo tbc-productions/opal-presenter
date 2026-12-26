@@ -180,6 +180,7 @@ impl Operator {
             &state.slides,
             &state.raised,
             &state.notes,
+            &state.notes_marks,
             state.index,
             state.item.as_ref(),
         );

@@ -734,7 +734,7 @@
         "blend": { "enum": ["normal", "multiply", "screen", "overlay", "darken", "lighten"] },
         "filters": { "type": "array", "items": { "$ref": "#/$defs/filter" } },
         "placeholder": {
-          "enum": ["lyrics", "secondary", "title", "copyright", "slide-number", "custom", "next", "clock", "reference", "footnotes"]
+          "enum": ["lyrics", "secondary", "title", "copyright", "slide-number", "custom", "next", "clock", "reference", "footnotes", "notes"]
         },
         "text": { "type": "string" },
         "format": { "$ref": "#/$defs/textFormat" },

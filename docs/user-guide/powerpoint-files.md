@@ -52,6 +52,8 @@ Shown as pictures, the pictures are made on the computer that adds the file, so 
 
 Opal reads the notes from the file itself, so they show whether or not PowerPoint is installed. They are read from `.pptx` and `.ppsx` files; older `.ppt` and `.pps` files show without notes. To get them, open the file in PowerPoint and save it as `.pptx`.
 
+Notes keep their bold, italic, underlined and struck-through words, and their bullets and numbers, in Preview, Live and on stage displays. Their fonts, sizes and colours are left behind, so they read the same as the rest of Opal. The service’s slides show them on one line, without the formatting.
+
 A slide marked with a sparkle has animations that wait for a click, so it takes more than one press of **Next** when shown in PowerPoint.
 
 On a stage display, a presentation with notes shows the live slide with the next slide under it, and the live slide’s notes beside them. Long notes shrink to fit. A presentation without notes fills the stage display with the slide.

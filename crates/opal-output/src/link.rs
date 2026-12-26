@@ -319,6 +319,7 @@ fn picture_deck(
 ) -> Vec<Arc<Slide>> {
     let stage = item.outputs.get(output).is_some_and(|look| look.stage);
     let notes = if stage { item.notes() } else { &[] };
+    let marks = item.notes_marks();
     let count = item.slides.len().min(pictures.pages.len());
     let assets: Arc<dyn AssetSource> = Arc::new(FolderAssets::new(&pictures.root));
     let safe = item
@@ -373,9 +374,72 @@ fn picture_deck(
             )
             .into_iter()
             .next()
-            .map(Arc::new)
+            .map(|mut built| {
+                // The notes' own bold and italic words, where they have any.
+                if let (Some(notes), Some(marks)) = (notes.get(index), marks.get(index))
+                    && !marks.is_empty()
+                {
+                    built.notes = Some(marked_block(notes, marks));
+                }
+                Arc::new(built)
+            })
         })
         .collect()
+}
+
+/// `text` as lines to draw, with `marks` (counted in characters) as bold,
+/// italic, underlined and struck through words.
+fn marked_block(text: &str, marks: &[api::TextMark]) -> opal_render::TextBlock {
+    use opal_render::{Span, SpanStyle, TextBlock, TextLine};
+    let mut lines = Vec::new();
+    let mut at = 0;
+    for line in text.split('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        let (from, to) = (at, at + chars.len());
+        let mut spans = Vec::new();
+        let mut done = from;
+        let mut push = |start: usize, end: usize, style: SpanStyle| {
+            if end > start {
+                spans.push(Span {
+                    text: chars[start - from..end - from].iter().collect(),
+                    style,
+                });
+            }
+        };
+        for mark in marks {
+            let (start, end) = (mark.start.max(done), mark.end.min(to));
+            if start >= end {
+                continue;
+            }
+            push(done, start, SpanStyle::default());
+            push(
+                start,
+                end,
+                SpanStyle {
+                    bold: mark.bold.then_some(true),
+                    italic: mark.italic.then_some(true),
+                    underline: mark.underline,
+                    strikethrough: mark.strike,
+                    ..SpanStyle::default()
+                },
+            );
+            done = end;
+        }
+        push(done, to, SpanStyle::default());
+        if spans.is_empty() {
+            spans.push(Span::plain(""));
+        }
+        lines.push(TextLine {
+            spans,
+            chords: Vec::new(),
+        });
+        // The line break counts as a character.
+        at = to + 1;
+    }
+    TextBlock {
+        lines,
+        language: None,
+    }
 }
 
 /// One picture, held in memory, as a slide's only file.
@@ -2865,5 +2929,67 @@ impl OutputPort for HeadlessOutputs {
                 cameras: Vec::new(),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod marked_block_tests {
+    use super::{api, marked_block};
+
+    #[test]
+    fn notes_keep_their_marks_line_by_line() {
+        let mark = |start, end| api::TextMark {
+            start,
+            end,
+            ..api::TextMark::default()
+        };
+        // A mark that runs over a line break marks both lines.
+        let block = marked_block(
+            "Read slowly\n• Pause é here\n",
+            &[
+                api::TextMark {
+                    bold: true,
+                    ..mark(5, 13)
+                },
+                api::TextMark {
+                    italic: true,
+                    strike: true,
+                    ..mark(20, 21)
+                },
+            ],
+        );
+        let lines: Vec<Vec<(&str, bool, bool, bool)>> = block
+            .lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| {
+                        (
+                            span.text.as_str(),
+                            span.style.bold == Some(true),
+                            span.style.italic == Some(true),
+                            span.style.strikethrough,
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                vec![
+                    ("Read ", false, false, false),
+                    ("slowly", true, false, false)
+                ],
+                vec![
+                    ("•", true, false, false),
+                    (" Pause ", false, false, false),
+                    ("é", false, true, true),
+                    (" here", false, false, false),
+                ],
+                vec![("", false, false, false)],
+            ]
+        );
     }
 }

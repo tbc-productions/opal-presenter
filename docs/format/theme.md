@@ -183,6 +183,7 @@ A `text` layer's `placeholder` says what fills it:
 | `next` | The next slide's text (stage displays). |
 | `clock` | The time of day, such as "10:42 am" (stage displays). |
 | `reference` | A Bible passage's reference line, from the `bible_reference` [setting](settings.md). Empty for anything else. |
+| `notes` | A presentation slide's speaker notes, with their bold, italic, underlined and struck-through words (stage displays). Empty for anything else. |
 | `footnotes` | A Bible passage slide's footnotes, one a line, each after its raised letter, under a short rule when the theme's footnotes have one. Empty for anything else. |
 
 A passage shown with a theme that has no `reference` area puts the
