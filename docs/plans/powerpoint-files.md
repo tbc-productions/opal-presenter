@@ -1,6 +1,6 @@
 # PowerPoint files without PowerPoint
 
-Status: proposed 2026-12-26. Nothing is built.
+Status: agreed 2026-12-26. Nothing is built.
 
 Opal draws PowerPoint (`.pptx`) presentations itself, the way it draws songs and Bible passages: with wgpu, vello and parley, on every output, with no other app running. PowerPoint doesn't need to be installed.
 
@@ -26,7 +26,7 @@ This is the largest single feature so far, and it will never match PowerPoint sl
 | `images` | Each slide is a picture made by PDF drawing or by an app. | PDFs |
 | `live` | The file's own app shows it and Opal moves through it. | Keynote and Impress files |
 
-- The item's properties offer the choice, so a presentation that needs something Opal doesn't draw can still be shown in PowerPoint.
+- The item's properties offer the choice as **Show in**: **Opal**, **PowerPoint** (or the file's own app) and **Pictures**. So a presentation that needs something Opal doesn't draw can still be shown in PowerPoint.
 - Old PowerPoint files (`.ppt`, `.pps`) are not read. Where PowerPoint, Keynote or LibreOffice is installed, Opal has it save a `.pptx` copy when the file is added, keeps that copy with the item and draws it. With none of them, the file is refused with a message that says to save it as `.pptx`.
 - Keynote and Impress files are unchanged by this plan.
 
@@ -67,7 +67,7 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
   - **Locate**: choose the font file. Opal copies it into the library's `fonts/` folder and the item refers to it by family and hash, so it goes wherever the item goes.
   - **Replace**: choose another font. Opal suggests the closest first.
 - **Replacements are kept in the item** (`fontReplacements`: a font's name to the name of the one used instead), never on one computer. They can be changed later from the item's properties.
-- **Fonts that match by width.** Some open fonts have the same letter widths as common Office fonts, so text doesn't reflow: Carlito for Calibri, Caladea for Cambria, Liberation Sans, Serif and Mono for Arial, Times New Roman and Courier New. Bundling them needs the owner's approval (see Questions).
+- **Fonts that match by width.** Some open fonts have the same letter widths as common Office fonts, so text doesn't reflow: Carlito for Calibri, Caladea for Cambria, Liberation Sans, Serif and Mono for Arial, Times New Roman and Courier New. Opal bundles them and uses them without asking, so those fonts never raise the dialog. Each must pass `cargo deny`'s licence rules and be listed in the About box's licences.
 - **Aptos**, PowerPoint's default font since 2023, comes only with Microsoft 365 and has no open font of matching widths. Presentations made in a recent PowerPoint will often raise the dialog on a computer without Office, and a replacement shifts line breaks a little.
 - **Skipped.** If the dialog is cancelled, the presentation is still added, Opal uses its closest font, and the item carries a warning in the library and the service until the fonts are dealt with.
 - **Exporting** an Opal file or a service warns when a font's licence doesn't allow embedding, as themes already do.
@@ -77,6 +77,7 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 - Notes are plain text kept with each slide in the file, so Opal reads them when the file is added, whichever way the presentation is shown.
 - They show under each slide in the Preview, Live and service slide lists, in the smaller secondary text, up to a few lines, with the rest in a help tip. A slide with no notes shows nothing extra.
 - `preview.state`, `live.state` and the service's slides carry each slide's `notes`, so the web remote, MCP and plugins get them too.
+- A stage display can show the live slide's notes: notes are one of the things a stage display layout can include, off by default.
 - Keynote presentations' notes can be read the same way when Keynote is installed. That is not part of this plan.
 
 ## How it fits the architecture
@@ -98,7 +99,7 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 
 ## Phases
 
-1. **Speaker notes.** Reading the file's slides and notes in `opal-pptx`; notes in the three slide lists and the API. Useful straight away with today's ways of showing.
+1. **Speaker notes.** Reading the file's slides and notes in `opal-pptx`; notes in the three slide lists, on the stage display and in the API. Useful straight away with today's ways of showing.
 2. **Still slides and fonts.** Layout, text, shapes, pictures and tables; `show: drawn` and the choice in properties; fonts in the file, the missing-fonts dialog, Locate and Replace; the fallback picture and the slide marks; the test presentations.
 3. **Media, transitions and timings.** Video and sound, slide transitions, slides that advance by themselves.
 4. **Animations.** The timeline, builds as steps, the entrance, exit and emphasis effects above.
@@ -107,8 +108,10 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 
 Each phase is one branch and one pull request. `drawn` becomes the default for PowerPoint files at the end of phase 2. Mockups (the missing-fonts dialog, notes in the slide lists, the choice in properties, the slide marks) start on their own canvas, and go to `opal-design` once agreed.
 
-## Questions for the owner
+## Decided
 
-1. **Bundled fonts.** May Opal bundle Carlito, Caladea and the Liberation fonts (all under the SIL Open Font Licence), about 10 MB, so the common Office fonts never raise the dialog?
-2. **Notes on the stage display.** Should a stage display be able to show the live slide's notes? It isn't in the phases above.
-3. **What the interface calls the three ways.** A suggestion for the choice in properties: **Show in** with **Opal**, **PowerPoint** (or the file's app) and **Pictures**.
+Agreed with the owner on 2026-12-26:
+
+- Opal bundles Carlito, Caladea and the Liberation fonts.
+- A stage display can show the live slide's notes, as part of this plan.
+- The choice in properties is **Show in**, with **Opal**, **PowerPoint** and **Pictures**.
