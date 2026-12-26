@@ -14985,6 +14985,15 @@
                   "null"
                 ]
               },
+              "stand_ins": {
+                "description": "For a presentation Opal draws itself: the slides (from 0) that\nshow as a picture an app made of them instead, because they have\nsomething Opal doesn't draw. Such a slide is whole, but still.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "theme": {
                 "default": null,
                 "description": "The title of the theme it is shown with, or null for Opal's\nbuilt-in theme.",
@@ -20543,6 +20552,15 @@
                   "string",
                   "null"
                 ]
+              },
+              "stand_ins": {
+                "description": "For a presentation Opal draws itself: the slides (from 0) that\nshow as a picture an app made of them instead, because they have\nsomething Opal doesn't draw. Such a slide is whole, but still.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
               },
               "theme": {
                 "default": null,

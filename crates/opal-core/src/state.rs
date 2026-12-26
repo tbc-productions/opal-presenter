@@ -7259,6 +7259,7 @@ mod tests {
             pictured: None,
             animated: Vec::new(),
             undrawn: Vec::new(),
+            stand_ins: Vec::new(),
             sections: vec![
                 section("V1", 0, 2),
                 section("C", 2, 2),

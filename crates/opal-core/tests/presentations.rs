@@ -1195,6 +1195,34 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
     assert_eq!(preview.slides.len(), 2);
 
+    // Nothing stood in for the slide with a chart, with no app to make
+    // its picture. Added where there is one, that slide shows the app's
+    // picture of it, kept with the item, and the other is still Opal's.
+    assert_eq!(pictures.stand_ins, Vec::<usize>::new());
+    let charts = setup.add("charts.pptx", &pptx(&[None, None], &[])).await;
+    let kept = setup.item(&charts).await.item["content"]["images"].clone();
+    let kept: Vec<String> = serde_json::from_value(kept).unwrap();
+    assert_eq!(kept.len(), 2);
+    let path = setup.library.join(setup.item(&charts).await.info.path);
+    let load = opal_api::LoadItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(load).await.unwrap();
+    let live = setup.core.live_item().borrow().clone().unwrap();
+    assert_eq!(live.info.stand_ins, [1]);
+    assert_eq!(live.info.undrawn, [vec![], vec!["chart".to_owned()]]);
+    let pictures = live.pictures.as_ref().unwrap();
+    assert_eq!(format!("blake3:{}", pictures.pages[1]), kept[1]);
+    assert_ne!(format!("blake3:{}", pictures.pages[0]), kept[0]);
+    assert!(
+        pictures
+            .pages
+            .iter()
+            .all(|page| pictures.picture(page).is_file())
+    );
+
     // How it is shown can be chosen, and put back to the usual way.
     let choose = |show: Option<&str>| {
         setup.core.dispatch(opal_api::SetPresentationShow {

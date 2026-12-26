@@ -2359,12 +2359,17 @@ impl CoreHandle {
     }
 
     /// The presentation file at `path` (the item called `title`), drawn by
-    /// Opal: a picture of each slide. `None` for one Opal can't read after
-    /// all, which then shows as pictures where an app here can make them.
+    /// Opal: a picture of each slide. A slide with something Opal doesn't
+    /// draw shows the picture an app made of it instead, where `content`
+    /// (in the library at `root`) keeps pictures made from the file as it
+    /// is now. `None` for a file Opal can't read after all, which then
+    /// shows as pictures where an app here can make them.
     async fn drawn(
         &self,
         path: std::path::PathBuf,
         title: &str,
+        root: &std::path::Path,
+        content: &opal_model::presentation::PresentationContent,
     ) -> Option<crate::ports::SlidePictures> {
         let hashed = path.clone();
         let hash = self
@@ -2373,7 +2378,15 @@ impl CoreHandle {
             .await
             .ok()
             .flatten()?;
-        self.drawn_from(path, &hash, title).await
+        let drawn = self.drawn_from(path, &hash, title).await?;
+        if content.images_from.as_ref() != Some(&hash) || drawn.missing.is_empty() {
+            return Some(drawn);
+        }
+        let (root, images) = (root.to_owned(), content.images.clone());
+        self.runtime
+            .spawn_blocking(move || with_stand_ins(drawn, &root, &images))
+            .await
+            .ok()
     }
 
     /// As [`Self::drawn`], for a file whose contents are known to hash to
@@ -2433,7 +2446,7 @@ impl CoreHandle {
         };
         if content.shown() == opal_model::presentation::PresentationShow::Drawn
             && let Some(path) = found.clone()
-            && let Some(pictures) = self.drawn(path, &file.item.title).await
+            && let Some(pictures) = self.drawn(path, &file.item.title, &root, content).await
         {
             file.pictures = Some(slide_pictures(Vec::new()).drawn_as(pictures));
             return Ok(file);
@@ -5519,4 +5532,35 @@ fn keep_pages(pictures: &mut crate::ports::SlidePictures, chosen: Option<&str>) 
         .into_iter()
         .filter_map(|page| pictures.pages.get(page).cloned())
         .collect();
+}
+
+/// `drawn` with the pictures an app made (`images`, kept in the library at
+/// `root`) for the slides that have something Opal doesn't draw. The
+/// pictures are copied in beside Opal's own.
+fn with_stand_ins(
+    mut drawn: crate::ports::SlidePictures,
+    root: &std::path::Path,
+    images: &[opal_model::AssetRef],
+) -> crate::ports::SlidePictures {
+    if images.len() != drawn.pages.len() {
+        return drawn;
+    }
+    for (index, image) in images.iter().enumerate() {
+        if drawn.missing.get(index).is_none_or(Vec::is_empty) {
+            continue;
+        }
+        let (Some(name), Some(from)) = (image.hash(), opal_library::asset_path(root, image)) else {
+            continue;
+        };
+        let to = drawn.picture(name);
+        if !to.is_file() {
+            let made = to.parent().map(std::fs::create_dir_all);
+            if !matches!(made, Some(Ok(()))) || std::fs::copy(&from, &to).is_err() {
+                continue;
+            }
+        }
+        name.clone_into(&mut drawn.pages[index]);
+        drawn.stand_ins.push(index);
+    }
+    drawn
 }

@@ -2419,6 +2419,11 @@ pub struct LiveItem {
     /// for a slide drawn in full. Empty when every slide is drawn in full.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undrawn: Vec<Vec<String>>,
+    /// For a presentation Opal draws itself: the slides (from 0) that
+    /// show as a picture an app made of them instead, because they have
+    /// something Opal doesn't draw. Such a slide is whole, but still.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stand_ins: Vec<usize>,
     /// It shows as it is, without an Opal theme: a presentation made in
     /// another app, a picture, video, sound, web page or live feed. It
     /// can't be given a theme, nor blanked to one

@@ -240,6 +240,10 @@ pub struct SlidePictures {
     /// isn't drawn (such as `chart`), in order; empty for a slide drawn in
     /// full, and altogether when every slide is.
     pub missing: Vec<Vec<String>>,
+    /// For a presentation Opal draws itself: the slides (from 0) that show
+    /// as a picture an app made instead, because they have something Opal
+    /// doesn't draw.
+    pub stand_ins: Vec<usize>,
 }
 
 impl SlidePictures {
