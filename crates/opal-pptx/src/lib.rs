@@ -20,6 +20,7 @@ mod geometry;
 mod notes;
 mod table;
 mod text;
+mod timeline;
 mod transition;
 
 pub use chart::{Chart, ChartGroup, ChartKind, LegendSide, Series, Stacking};
@@ -30,6 +31,7 @@ pub use drawing::{
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn};
+pub use timeline::{Build, Effect, EffectClass, EffectKind, Part, Seen, Side, Timeline};
 pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 
 /// The most read of any one part of the file: a slide's XML is far smaller.

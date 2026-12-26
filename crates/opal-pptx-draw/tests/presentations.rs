@@ -121,6 +121,34 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
 }
 
 #[test]
+fn a_slide_with_animations_is_drawn_as_it_looks_before_each_click() {
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    let deck = opal_pptx_draw::deck(&file("builds"), 1, &FontChoices::default()).unwrap();
+    // Four clicks: three bullets (the star with the third), then the note
+    // goes.
+    assert_eq!(deck.builds[0].len(), 4);
+    let mut failures = Vec::new();
+    let last = std::iter::once(&deck.slides[0]);
+    for (at, slide) in deck.builds[0].iter().chain(last).enumerate() {
+        let image = renderer.render_slide(slide, SIZE.0, SIZE.1).unwrap();
+        if let Err(failure) = check(&format!("builds-1-click-{at}"), &image) {
+            failures.push(failure);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // A slide with no animations has nothing to click through.
+    let plain = opal_pptx_draw::deck(&file("tables"), 1, &FontChoices::default()).unwrap();
+    assert!(plain.builds.iter().all(Vec::is_empty));
+}
+
+#[test]
 fn a_video_has_its_place_and_a_slide_with_a_hole_to_play_behind() {
     let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
     let media = deck.media[0].as_ref().expect("the slide has a video");

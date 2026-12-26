@@ -113,6 +113,9 @@ pub struct Page {
     /// The shape left out, with a hole through the slide where it is: a
     /// video's poster while the video plays behind the slide.
     hole: Option<usize>,
+    /// How many clicks of the slide's animations have played; `None` is
+    /// the slide with all of them played.
+    clicks: Option<usize>,
 }
 
 /// A video or sound on a slide, played by Opal where its picture is.
@@ -134,6 +137,9 @@ pub struct SlideMedia {
     /// The slide to show while a video plays behind it: the same, with a
     /// hole where the video is. `None` for a sound.
     pub playing: Option<Slide>,
+    /// The same for each of the slide's builds (see
+    /// [`DrawnDeck::builds`]); empty for a sound.
+    pub playing_builds: Vec<Slide>,
 }
 
 /// The fonts a presentation brings and the ones its item chose.
@@ -239,6 +245,7 @@ impl Page {
             pictures,
             fonts: Arc::default(),
             hole: None,
+            clicks: None,
         }
     }
 }
@@ -273,6 +280,11 @@ pub struct DrawnDeck {
     /// For each slide, the video or sound it plays: its first video, or
     /// else its first sound.
     pub media: Vec<Option<SlideMedia>>,
+    /// For each slide, how it looks before each click of its animations:
+    /// first as it comes up, then after one click, and so on. After the
+    /// last click it is the slide in `slides`. Empty for a slide with
+    /// nothing to click through.
+    pub builds: Vec<Vec<Slide>>,
     /// The slides' width over their height.
     pub aspect: f64,
     /// Each font the slides name, with how many slides use it, by name.
@@ -403,9 +415,9 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if picture_parts(&drawing).any(|part| !pictures.contains_key(&part)) {
             missing.push("picture".to_owned());
         }
-        let page = |hole: Option<usize>, drawing: &Arc<Drawing>| {
+        let page = |hole: Option<usize>, clicks: Option<usize>, drawing: &Arc<Drawing>| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            (key, path, index, hole).hash(&mut hasher);
+            (key, path, index, hole, clicks).hash(&mut hasher);
             Slide {
                 drawn: Some(DrawnSlide::new(Arc::new(Page {
                     key: hasher.finish(),
@@ -414,17 +426,29 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
                     pictures: Arc::clone(&pictures),
                     fonts: Arc::clone(&fonts),
                     hole,
+                    clicks,
                 }))),
                 ..Slide::default()
             }
         };
         let drawing = Arc::new(drawing);
+        let clicks = drawing.timeline.clicks();
         out.media
             .push(slide_media(&drawing, deck.size).map(|(at, mut media)| {
-                media.playing = media.video.then(|| page(Some(at), &drawing));
+                if media.video {
+                    media.playing = Some(page(Some(at), None, &drawing));
+                    media.playing_builds = (0..clicks)
+                        .map(|played| page(Some(at), Some(played), &drawing))
+                        .collect();
+                }
                 media
             }));
-        out.slides.push(page(None, &drawing));
+        out.builds.push(
+            (0..clicks)
+                .map(|played| page(None, Some(played), &drawing))
+                .collect(),
+        );
+        out.slides.push(page(None, None, &drawing));
         out.missing.push(missing);
     }
     Some(out)
@@ -465,6 +489,7 @@ fn slide_media(drawing: &Drawing, size: (f64, f64)) -> Option<(usize, SlideMedia
             looped: media.looped,
             volume: media.volume,
             playing: None,
+            playing_builds: Vec::new(),
         },
     ))
 }
@@ -514,6 +539,7 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
         text,
         pictures: &slide.pictures,
         fonts: &slide.fonts,
+        seen: None,
     };
     let white = SlideFill::Solid([255, 255, 255, 255]);
     painter.fill(
@@ -542,6 +568,18 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
             painter.scene.pop_layer();
             continue;
         }
+        // What an animation has yet to bring in, or has taken out, is
+        // left off.
+        let paragraphs = match &shape.kind {
+            ShapeKind::Geometry {
+                text: Some(text), ..
+            } => text.paragraphs.len(),
+            _ => 0,
+        };
+        let timeline = &slide.drawing.timeline;
+        painter.seen = (!timeline.is_empty() && !shape.ids.is_empty())
+            .then(|| timeline.seen(slide.clicks, &shape.ids, paragraphs))
+            .filter(|seen| !seen.all());
         painter.shape(shape, frame, onto, scale);
     }
     scene.pop_layer();
@@ -893,6 +931,8 @@ struct Painter<'a> {
     text: &'a mut TextLayout,
     pictures: &'a HashMap<String, ImageData>,
     fonts: &'a DeckFonts,
+    /// Which of the shape being drawn is seen, when not all of it is.
+    seen: Option<opal_pptx::Seen>,
 }
 
 impl Painter<'_> {
@@ -900,7 +940,9 @@ impl Painter<'_> {
     /// `scale` is how many pixels a point is.
     fn shape(&mut self, shape: &opal_pptx::Shape, frame: Frame, onto: Affine, scale: f64) {
         let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+        let body = self.seen.as_ref().is_none_or(|seen| seen.body);
         match &shape.kind {
+            ShapeKind::Picture { .. } | ShapeKind::Chart(_) if !body => {}
             ShapeKind::Picture {
                 part,
                 crop,
@@ -934,7 +976,8 @@ impl Painter<'_> {
                 let at = onto * placed(frame, true);
                 let (filled, stroked) = paths(outlines);
                 let line = line.filter(|line| line.width > 0.0);
-                for shadow in [&shape.glow, &shape.shadow].into_iter().flatten() {
+                let effects = [&shape.glow, &shape.shadow];
+                for shadow in effects.into_iter().flatten().filter(|_| body) {
                     // An unfilled shape's line casts the shadow.
                     let (behind, width) = match (fill, line) {
                         (Some(_), _) => (&filled, None),
@@ -946,10 +989,10 @@ impl Painter<'_> {
                         cast_shadow(self.scene, shadow, places, behind, width, scale);
                     }
                 }
-                if let Some(fill) = fill {
+                if let Some(fill) = fill.as_ref().filter(|_| body) {
                     self.fill(fill, at, &filled, own);
                 }
-                if let Some(line) = line {
+                if let Some(line) = line.filter(|_| body) {
                     draw_line(self.scene, &line, at, stroked);
                 }
                 if let Some(text) = text {
@@ -1134,7 +1177,14 @@ impl Painter<'_> {
                 Anchor::Middle => (inner.1 - y) / 2.0,
                 Anchor::Bottom => inner.1 - y,
             };
-        for paragraph in &placed {
+        for (index, paragraph) in placed.iter().enumerate() {
+            let hidden = self
+                .seen
+                .as_ref()
+                .is_some_and(|seen| seen.paragraphs.get(index) == Some(&false));
+            if hidden {
+                continue;
+            }
             let place = at * Affine::translate((left + paragraph.x, down + paragraph.y));
             draw_layout(self.scene, &paragraph.layout, place, &paragraph.colours);
             if let Some((bullet, hang)) = &paragraph.bullet {

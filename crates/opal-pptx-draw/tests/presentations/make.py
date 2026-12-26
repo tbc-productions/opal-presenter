@@ -124,9 +124,9 @@ LAYOUTS = [
 ]
 
 
-def slide(shapes, background=""):
+def slide(shapes, background="", after=""):
     return HEAD + (f'<p:sld {NS}><p:cSld>{background}<p:spTree>{TREE}{shapes}</p:spTree></p:cSld>'
-                   '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>')
+                   f'<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{after}</p:sld>')
 
 
 def run(text, props=""):
@@ -568,6 +568,47 @@ def graphs():
     return slides, parts
 
 
+def effect(spid, preset, kind="clickEffect", paragraph=None, delay=0, behaviours=""):
+    """One animation effect on a shape, or on one of its paragraphs."""
+    part = f'<p:txEl><p:pRg st="{paragraph}" end="{paragraph}"/></p:txEl>' if paragraph is not None else ""
+    return (f'<p:par><p:cTn {preset} fill="hold" nodeType="{kind}"><p:stCondLst><p:cond delay="{delay}"/></p:stCondLst><p:childTnLst>'
+            f'<p:set><p:cBhvr><p:cTn dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="{spid}">{part}</p:spTgt></p:tgtEl>'
+            '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
+            f'{behaviours}</p:childTnLst></p:cTn></p:par>')
+
+
+def timing(clicks):
+    """A slide's timing: each click is a list of (delay, effects) groups."""
+    body = ""
+    for groups in clicks:
+        inner = "".join(f'<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="{delay}"/></p:stCondLst><p:childTnLst>{effects}</p:childTnLst></p:cTn></p:par>'
+                        for delay, effects in groups)
+        body += f'<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>{inner}</p:childTnLst></p:cTn></p:par>'
+    return ('<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
+            f'<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{body}</p:childTnLst></p:cTn>'
+            '</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>')
+
+
+def builds():
+    """A slide whose bullets and shapes come in, and go, a click at a time."""
+    body = para("First, on a click") + para("Second, on the next") + para("Third, with a star")
+    shapes = (title("Builds") + ph(None, 1, "Content", 3, "", f'<p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody>')
+              + shape(5, "Star", "star5", xfrm(W * 2 // 3, H // 3, H // 4, H // 4), solid("accent4"), ln("tx2"))
+              + shape(6, "Note", "roundRect", xfrm(W // 12, H * 3 // 4, W // 3, H // 8), solid("accent2"),
+                      text=f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run("Here until the last click", ">" + solid("FFFFFF"))}</a:p></p:txBody>'))
+    appear = 'presetID="1" presetClass="entr" presetSubtype="0"'
+    fade = 'presetID="10" presetClass="entr" presetSubtype="0"'
+    faded = '<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn dur="500"/><p:tgtEl><p:spTgt spid="5"/></p:tgtEl></p:cBhvr></p:animEffect>'
+    leave = 'presetID="1" presetClass="exit" presetSubtype="0"'
+    clicks = [
+        [(0, effect(3, appear, paragraph=0))],
+        [(0, effect(3, appear, paragraph=1))],
+        [(0, effect(3, appear, paragraph=2) + effect(5, fade, "withEffect", behaviours=faded))],
+        [(0, effect(6, leave))],
+    ]
+    return [(slide(shapes, after=timing(clicks)), 1, [])]
+
+
 DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 DRAWN = "http://schemas.microsoft.com/office/drawing/2008/diagram"
 
@@ -643,5 +684,6 @@ slides, charts = graphs()
 write(f"{out}/graphs.pptx", slides, charts=charts)
 slides, parts = diagrams()
 write(f"{out}/diagrams.pptx", slides, charts=parts)
+write(f"{out}/builds.pptx", builds())
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})
