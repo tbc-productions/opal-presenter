@@ -394,6 +394,29 @@ def pictures():
     return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image)]
 
 
+def morph():
+    """Two slides that share a box, its words and a picture; the second comes in by Morph."""
+    image = [("rId2", "image", "../media/image1.png")]
+    coming = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+              '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">'
+              '<p:transition spd="slow" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" p14:dur="2000">'
+              '<p159:morph option="byObject"/></p:transition></mc:Choice>'
+              '<mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>')
+    words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run("Moves")}</a:p></p:txBody>'
+    one = slide(
+        title("Morph")
+        + shape(10, "Box", "roundRect", xfrm(838200, 1981200, 1828800, 1143000), solid("accent1"), "", words)
+        + pic(11, "rId2", xfrm(8534400, 1981200, 1219200, 1066800))
+        + shape(12, "Gone", "ellipse", xfrm(838200, 4572000, 1524000, 1143000), solid("accent2")))
+    two = slide(
+        title("Morph")
+        + shape(10, "Box", "roundRect", xfrm(6858000, 3657600, 3657600, 2286000, rot=1800000), solid("accent1"), "", words)
+        + pic(11, "rId2", xfrm(838200, 1981200, 3657600, 3200400))
+        + shape(13, "New", "star5", xfrm(8839200, 1447800, 1524000, 1524000), solid("accent4")),
+        after=coming)
+    return [(one, 2, image), (two, 2, image)]
+
+
 def video():
     links = [("rId2", "image", "../media/image1.png"), ("rId3", "media", "../media/media1.mp4")]
     clip = ('<p:pic><p:nvPicPr><p:cNvPr id="10" name="Clip"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rId3"/>'
@@ -787,6 +810,7 @@ write(f"{out}/graphs.pptx", slides, charts=charts)
 slides, parts = diagrams()
 write(f"{out}/diagrams.pptx", slides, charts=parts)
 write(f"{out}/builds.pptx", builds())
+write(f"{out}/morph.pptx", morph(), {"image1.png": png(240, 210)})
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
 write(f"{out}/linked.pptx", linked(), {"image1.png": png(240, 210)})
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

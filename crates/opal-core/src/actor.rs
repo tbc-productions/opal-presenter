@@ -5685,7 +5685,11 @@ fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Tran
     use opal_pptx::{Towards, TransitionKind};
     let kind = match from.kind {
         TransitionKind::Cut => TransitionType::Cut,
-        TransitionKind::Fade | TransitionKind::Other => TransitionType::Fade,
+        // Morph is drawn by the presentation's own drawing; shown any
+        // other way, it fades.
+        TransitionKind::Fade | TransitionKind::Morph | TransitionKind::Other => {
+            TransitionType::Fade
+        }
         TransitionKind::ThroughBlack => TransitionType::ThroughBlack,
         TransitionKind::Push => TransitionType::Slide,
         TransitionKind::Cover => TransitionType::Cover,

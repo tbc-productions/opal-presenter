@@ -63,6 +63,9 @@ pub enum TransitionKind {
     Shred,
     /// The slide before parts in the middle.
     Window,
+    /// What the two slides share moves and changes from one to the
+    /// other, and the rest fades.
+    Morph,
     /// Any other: named in the file by this element.
     Other,
 }
@@ -168,6 +171,7 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
             });
             let kind = match effect.tag_name().name() {
                 "cut" => TransitionKind::Cut,
+                "morph" => TransitionKind::Morph,
                 // Reveal fades the slide before away as it drifts off.
                 "fade" | "reveal" if matches!(effect.attribute("thruBlk"), Some("1" | "true")) => {
                     TransitionKind::ThroughBlack

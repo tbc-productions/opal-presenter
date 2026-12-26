@@ -149,6 +149,34 @@ fn a_slide_with_animations_is_drawn_as_it_looks_before_each_click() {
 }
 
 #[test]
+fn a_slide_comes_in_by_morph_from_the_one_before() {
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    let deck = opal_pptx_draw::deck(&file("morph"), 1, &FontChoices::default()).unwrap();
+    // Only the second slide comes in by Morph, over two seconds.
+    assert_eq!(deck.morphs, [None, Some(2.0)]);
+    assert!(deck.morphing(0, 1, 500).is_none());
+    assert!(deck.morphing(1, 0, 2000).is_none());
+    let mut failures = Vec::new();
+    // A quarter and half of the way: the box and the picture are between
+    // their two places, the ellipse is fading out and the star in.
+    for millis in [500, 1000] {
+        let slide = deck.morphing(1, 0, millis).expect("the slide morphs");
+        let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
+        if let Err(failure) = check(&format!("morph-2-{millis}"), &image) {
+            failures.push(failure);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
     let mut renderer = match HeadlessRenderer::new() {
         Ok(renderer) => renderer,

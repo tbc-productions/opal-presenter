@@ -68,6 +68,9 @@ struct Live {
     /// Whether the live slide's own video is playing behind it, so the
     /// slide is drawn with a window for it.
     windowed: bool,
+    /// For a slide coming in by Morph: the slide it comes from, counted
+    /// in its own presentation, when it started and how long it takes.
+    morph: Option<(usize, std::time::Instant, Duration)>,
 }
 
 impl Live {
@@ -111,6 +114,7 @@ impl Live {
             built: false,
             playing: None,
             windowed: false,
+            morph: None,
         }
     }
 }
@@ -446,6 +450,22 @@ fn picture_deck(
 /// How often a slide is drawn again while a click's effects play on it.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// How long slide `index` of `item` takes to come in by Morph after slide
+/// `before`, with that slide's place in their presentation: `None` when
+/// it comes in another way, the two aren't one presentation's, or the
+/// service gives the item a transition of its own.
+fn morph_length(item: &ItemSlides, index: usize, before: usize) -> Option<(usize, Duration)> {
+    let (own, at) = item.own_slide(index);
+    let (other, from) = item.own_slide(before);
+    if !std::ptr::eq(own, other) || at == from || own.transition.is_some() {
+        return None;
+    }
+    let deck = crate::drawn::read_deck(&own.pictures.as_ref()?.root)?;
+    let seconds = (*deck.morphs.get(at)?)?;
+    deck.morphing(at, from, 0)?;
+    Some((from, Duration::from_secs_f64(seconds.clamp(0.0, 60.0))))
+}
+
 /// How long step `step` of slide `index`'s animations plays: 0 is what
 /// starts with the slide, 1 its first click. `None` when nothing moves.
 fn build_length(item: &ItemSlides, index: usize, step: usize) -> Option<Duration> {
@@ -465,7 +485,7 @@ fn build_length(item: &ItemSlides, index: usize, step: usize) -> Option<Duration
 fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize, live: &Live) {
     let (own, at) = item.own_slide(index);
     let playing = live.playing.filter(|(step, _)| *step == live.build);
-    if live.build >= own.builds(at) && playing.is_none() {
+    if live.build >= own.builds(at) && playing.is_none() && live.morph.is_none() {
         return;
     }
     let Some(deck) = own
@@ -476,6 +496,20 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
         return;
     };
     let whole = deck.slides.get(at).and_then(|whole| whole.drawn.as_ref());
+    // Coming in by Morph, it is part of the way from the slide before.
+    let morphing = live.morph.and_then(|(from, since, _)| {
+        let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
+        deck.morphing(at, from, millis)
+    });
+    if let (Some(whole), Some(page), Some(shown)) = (whole, morphing, slide.as_ref())
+        && shown.drawn.as_ref() == Some(whole)
+    {
+        *slide = Some(Arc::new(page));
+        return;
+    }
+    if live.build >= own.builds(at) && playing.is_none() {
+        return;
+    }
     let moving = playing.and_then(|(step, since)| {
         // Nothing has passed of a step that is yet to start.
         let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
@@ -1755,11 +1789,25 @@ impl OutputLink {
     fn apply(&self, event: &Event) {
         match event {
             Event::LiveSlideChanged { index, text, build } => {
+                let morphing;
                 let playing = {
                     let mut state = self.lock();
+                    let before = state.live.at.as_ref().map(|(index, _)| *index);
                     state
                         .live
                         .slide_changed(*index, text.as_ref(), *build, true);
+                    // Another slide of the presentation may come in by
+                    // Morph from the one that was showing.
+                    let morph = index
+                        .zip(before)
+                        .filter(|_| *build == 0 && state.live.blank.is_none())
+                        .and_then(|(index, before)| {
+                            let item = state.item.as_ref()?.borrow();
+                            morph_length(item.as_deref()?, index, before)
+                        });
+                    let now = std::time::Instant::now();
+                    state.live.morph = morph.map(|(from, length)| (from, now, length));
+                    morphing = morph.map(|(_, length)| (now, length));
                     let length = state
                         .live
                         .playing
@@ -1773,19 +1821,25 @@ impl OutputLink {
                     }
                     // What starts with a slide waits for the slide to
                     // come in.
-                    let wait = state
-                        .item
-                        .as_ref()
-                        .and_then(|item| chosen_transition(item, *index, false, false))
-                        .map_or(Duration::ZERO, |coming| {
-                            coming.duration.min(Duration::from_secs(10))
-                        });
+                    let wait = match morph {
+                        Some((_, length)) => length,
+                        None => state
+                            .item
+                            .as_ref()
+                            .and_then(|item| chosen_transition(item, *index, false, false))
+                            .map_or(Duration::ZERO, |coming| {
+                                coming.duration.min(Duration::from_secs(10))
+                            }),
+                    };
                     if let Some((0, since)) = &mut state.live.playing {
                         *since += wait;
                     }
                     state.live.playing.map(|(_, since)| since).zip(length)
                 };
                 self.show_everywhere();
+                if let Some((since, length)) = morphing {
+                    self.play_morph(since, length);
+                }
                 if let Some((since, length)) = playing {
                     self.play_build(since, length);
                 }
@@ -2164,6 +2218,35 @@ impl OutputLink {
                     }
                     if over {
                         state.live.playing = None;
+                    }
+                }
+                link.show_ticked();
+                if over {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Draws the live slide again and again while it comes in by Morph,
+    /// from `since` for `length`. Another slide ends it at once.
+    fn play_morph(&self, since: std::time::Instant, length: Duration) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            self.lock().live.morph = None;
+            return;
+        };
+        let link = self.clone();
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(FRAME).await;
+                let over = since.elapsed() >= length;
+                {
+                    let mut state = link.lock();
+                    if state.live.morph.map(|(_, started, _)| started) != Some(since) {
+                        return;
+                    }
+                    if over {
+                        state.live.morph = None;
                     }
                 }
                 link.show_ticked();
@@ -2605,7 +2688,9 @@ impl OutputLink {
                 // this computer's default); a slide with the entry's own
                 // transition, else the theme's.
                 let at = state.live.at.as_ref().map(|(index, _)| *index);
-                let cut = built && !entering && !blanking;
+                // A build comes in at once, and so does a slide that
+                // draws its own way in.
+                let cut = (built || state.live.morph.is_some()) && !entering && !blanking;
                 let chosen = chosen_transition(item, at, entering || blanking, cut);
                 if let Some(transition) = chosen.or_else(|| own_transition(shown.slide.as_deref()))
                 {
