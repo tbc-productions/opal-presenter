@@ -55,6 +55,9 @@ export struct SlideRow {
     // A presentation's slide that plays animations on a click, so it takes
     // more than one press: its thumbnail is marked.
     animated: bool,
+    // How many of its clicks are still to play, where that is known: all
+    // of them, or for the live slide the ones left. 0 shows no number.
+    clicks: int,
     // In a loop: how long the slide shows ("8 sec", "Until it ends").
     // Empty for anything else.
     time: string,
@@ -1033,6 +1036,7 @@ component SlideItem inherits Rectangle {
         source: slide.thumbnail;
         no-picture: slide.no-picture;
         animated: slide.animated;
+        clicks: slide.clicks;
         mark: slide.mark;
         label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
@@ -1163,6 +1167,7 @@ component SlideTile inherits Rectangle {
         source: slide.thumbnail;
         no-picture: slide.no-picture;
         animated: slide.animated;
+        clicks: slide.clicks;
         mark: slide.mark;
         label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }

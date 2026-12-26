@@ -68,6 +68,8 @@ A slide the file times starts counting once all of it is showing. While **Auto-a
 
 Thumbnails and Preview show a slide as it ends up, after every click.
 
+A slide with animations has a pointer in the top right corner of its thumbnail, with how many clicks it takes. On the live slide the number counts down as they play.
+
 Not yet:
 
 - The effects’ movement. Whatever the effect (fade, fly in, wipe and so on), its shape comes in or goes out at once.

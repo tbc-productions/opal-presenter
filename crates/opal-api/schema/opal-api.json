@@ -15072,6 +15072,15 @@
                 },
                 "type": "array"
               },
+              "builds": {
+                "description": "For a presentation Opal draws itself: how many clicks each slide's\nanimations take, a count for each slide. Empty when no slide has\nany.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "feed": {
                 "default": null,
                 "description": "For a live feed: the camera or capture device's name, the stream's\naddress, or the NDI source's name (empty when it names none). Null\nfor anything else.",
@@ -15566,6 +15575,12 @@
           },
           "build": {
             "description": "How many clicks of the live slide's builds have played, when it is\na presentation's slide with animations: `live.next_slide` plays the\nnext before it moves on. 0 for a slide as it comes up.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "builds": {
+            "description": "How many clicks the live slide's builds take in all; 0 for a slide\nwith none.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
@@ -20694,6 +20709,15 @@
             "properties": {
               "animated": {
                 "description": "The slides (from 0) of a presentation made in another app that\nplay an animation on a click, so they take more than one press.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "builds": {
+                "description": "For a presentation Opal draws itself: how many clicks each slide's\nanimations take, a count for each slide. Empty when no slide has\nany.",
                 "items": {
                   "format": "uint",
                   "minimum": 0,

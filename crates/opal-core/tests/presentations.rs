@@ -1388,6 +1388,8 @@ async fn next_plays_a_drawn_slides_builds_before_it_moves_on() {
         (live.index, live.build)
     };
     assert_eq!(at().await, (Some(0), 0));
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.builds, 2);
     // Each press plays a build, and says so; then the next slide comes.
     let receipt = setup.core.dispatch(opal_api::NextSlide {}).await.unwrap();
     assert!(receipt.events.iter().any(|event| matches!(

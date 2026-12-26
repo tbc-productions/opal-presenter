@@ -2489,6 +2489,10 @@ impl CoreHandle {
             // Only a presentation Opal draws plays its builds itself.
             let mut pictures = slide_pictures(Vec::new()).drawn_as(pictures);
             pictures.builds.clone_from(&facts.builds);
+            // Its marked slides are the ones Next plays builds on.
+            pictures.animated = (0..facts.builds.len())
+                .filter(|at| facts.builds[*at] > 0)
+                .collect();
             file.pictures = Some(pictures);
             return Ok(file);
         }
