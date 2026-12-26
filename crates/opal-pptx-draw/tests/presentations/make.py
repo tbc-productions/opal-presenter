@@ -343,7 +343,13 @@ def shapes():
                       f'<a:p>{run("Soft shadow on text", ' sz="4000" b="1">' + cast(50800, 38100, 2700000, 45))}</a:p>'
                       + f'<a:p>{run("and a sharp one", ' sz="3200">' + cast(0, 25400, 2700000, 60))}</a:p>'))
     seven = slide(title("Shadows and a glow") + shadowed)
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, [])]
+    eight = sheet("Rarer shapes", [
+        "corner", "diagStripe", "halfFrame", "nonIsoscelesTrapezoid", "flowChartOfflineStorage", "lineInv", "pieWedge",
+        "mathMultiply", "bentUpArrow", "leftUpArrow", "leftRightUpArrow", "bentArrow", "uturnArrow", "rightArrowCallout",
+        "leftArrowCallout", "upArrowCallout", "downArrowCallout", "callout3", "borderCallout3", "accentCallout3",
+        "accentBorderCallout3", "wave", "doubleWave", "flowChartPunchedTape", "horizontalScroll", "verticalScroll",
+        "irregularSeal1", "irregularSeal2", "cloud", "cloudCallout", "sun", "smileyFace", "noSmoking"], columns=9)
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, [])]
 
 
 def pictures():
@@ -517,7 +523,7 @@ def missing():
              + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
     pattern = '<a:pattFill prst="weave"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
     one = slide(title("What Opal leaves out") + chart
-                + shape(20, "Cloud", "cloud", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
+                + shape(20, "Gear", "gear6", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
                 + pic(22, "rId2", xfrm(838200, 3429000, 2286000, 1371600)))
     nowhere = para("A font nobody has", props=">" + '<a:latin typeface="Opal Nowhere Sans"/>')

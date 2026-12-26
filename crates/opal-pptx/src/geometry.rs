@@ -9,6 +9,7 @@ use roxmltree::Node;
 use crate::drawing::number;
 
 mod more;
+mod rare;
 
 /// One step of an outline.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -502,7 +503,7 @@ mod tests {
         );
         let line = preset("line", 30.0, 40.0, &[]).unwrap();
         assert!(!line[0].filled && line[0].stroked);
-        assert_eq!(preset("cloud", 10.0, 10.0, &[]), None);
+        assert_eq!(preset("gear6", 10.0, 10.0, &[]), None);
     }
 
     #[test]
