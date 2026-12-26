@@ -45,7 +45,7 @@ Aim for what most presentations in a church use, done properly, before anything 
 | Diagrams, equations, embedded objects | The ready-drawn version the file carries for each | Editing them |
 | Effects | Shadow behind and inside a shape, glow, soft edges, reflection | Blur, 3D |
 | Transitions | Every flat one, with its directions and durations: cut, fade, push, wipe, split, reveal, cover, uncover, shape, clock, wedge, wheel, blinds, checkerboard, random bars, strips, comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, zoom | Those that turn the slide through space play as the nearest flat one or a fade. Morph moves, turns and resizes the shapes two slides share by name, and fades the rest. |
-| Animations | Builds on click, with and after the previous one; delays, durations and repeats; by paragraph. Entrance and exit: appear, fade, fly, wipe, zoom, float, split. Emphasis: pulse, grow or shrink, spin, colour change. | Other effects play as appear or disappear, so nothing goes missing. Motion paths are later. |
+| Animations | Builds on click, with and after the previous one; delays, durations and repeats; by paragraph, and coming in by letter or by word. Entrance and exit: appear, fade, fly, wipe, zoom, float, split. Emphasis: pulse, grow or shrink, spin, colour change. | Other effects play as appear or disappear, so nothing goes missing. Motion paths are later. |
 | Video and sound | Embedded and linked files through Opal's player: start on click or automatically, trim, loop, volume, poster frame; sound that plays across slides | |
 | Timings | Slides that advance by themselves after a set time | Recorded narration |
 | Not planned | | Links and action buttons, macros, comments, ink, editing the presentation in Opal |

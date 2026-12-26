@@ -119,7 +119,7 @@ pub struct Recolour {
     /// How bright a part has to be to show white, from 0 to 1, where it
     /// is shown in black and white only.
     pub threshold: Option<f64>,
-    /// How much brighter it is, from -1 (black) to 1 (white).
+    /// How much brighter it is, from -1 to 1: at 1 black is mid grey.
     pub bright: f64,
     /// How much more contrast it has, from -1 (flat grey) to 1.
     pub contrast: f64,
@@ -988,6 +988,7 @@ fn slide<'a, R: Read + Seek>(
     }
     tree(&own, &context, true, &mut drawing);
     drawing.timeline = crate::timeline::timeline(child(xml, "timing"), Some(context.palette));
+    drawing.timeline.count(&drawing.shapes);
     drawing.morph = crate::transition::read(xml.document())
         .transition
         .filter(|coming| coming.kind == crate::TransitionKind::Morph)

@@ -878,12 +878,21 @@ def builds():
         words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(word, ">" + solid("FFFFFF" if n < 3 else "1F2A44"))}</a:p></p:txBody>'
         coloured += shape(spid, word, "roundRect", box, solid("accent1") if n < 3 else "<a:noFill/>", ln("tx2", 38100), text=words)
         colouring += lasting_effect(spid, preset, to_colour(spid, what, colour))
+    # Words that come in a letter at a time, an eighth of a second apart.
+    typed = title("Typed") + globals()["box"](5, xfrm(W // 12, H * 3 // 8, W * 5 // 6, H // 3),
+                                 f'<a:p>{run("One letter", ' sz="4000" b="1"')}</a:p><a:p>{run("at a time", ' sz="4000"')}</a:p>')
+    typing = ('<p:par><p:cTn presetID="1" presetClass="entr" presetSubtype="0" fill="hold" nodeType="withEffect">'
+              '<p:stCondLst><p:cond delay="0"/></p:stCondLst><p:iterate type="lt"><p:tmAbs val="125"/></p:iterate><p:childTnLst>'
+              '<p:set><p:cBhvr><p:cTn dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="5"/></p:tgtEl>'
+              '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
+              '</p:childTnLst></p:cTn></p:par>')
     return [(slide(shapes, after=timing(clicks)), 1, []),
             (slide(moving, after=timing([[(0, played)]])), 1, []),
             (slide(lines, after=timing([[(0, by_line)]])), 1, []),
             (slide(looks, after=timing([[(0, uncovering)]])), 1, []),
             (slide(changed, after=timing([[(0, changing)]], opening=True)), 1, []),
-            (slide(coloured, after=timing([[(0, colouring)]], opening=True)), 1, [])]
+            (slide(coloured, after=timing([[(0, colouring)]], opening=True)), 1, []),
+            (slide(typed, after=timing([[(0, typing)]], opening=True)), 1, [])]
 
 
 DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"

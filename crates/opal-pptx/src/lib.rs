@@ -38,8 +38,8 @@ pub use text::{
     WarpKind,
 };
 pub use timeline::{
-    Build, Changed, Effect, EffectClass, EffectKind, Moving, Paint, Part, PartState, Seen, Side,
-    Timeline,
+    Build, Changed, Each, Effect, EffectClass, EffectKind, Moving, Paint, Part, PartState, Seen,
+    Side, Timeline,
 };
 pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 

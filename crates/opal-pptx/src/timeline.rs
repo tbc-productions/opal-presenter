@@ -56,6 +56,20 @@ pub struct Effect {
     pub repeat: f64,
     /// Whether each time through it then plays back to its start.
     pub back: bool,
+    /// For one that brings words in a piece at a time: how.
+    pub each: Option<Each>,
+}
+
+/// How an effect plays on words a piece at a time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Each {
+    /// Whether a piece is a word; a letter otherwise.
+    pub words: bool,
+    /// How many seconds after one piece starts the next does.
+    pub gap: f64,
+    /// How many pieces each paragraph it plays on has, in order. Empty
+    /// until the slide's words are known.
+    pub units: Arc<[usize]>,
 }
 
 /// How much of a shape an effect plays on.
@@ -536,6 +550,7 @@ fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<
             duration: 0.0,
             repeat: 1.0,
             back: false,
+            each: None,
         });
     }
     let (class, moves) = match node.attribute("presetClass")? {
@@ -589,6 +604,29 @@ fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<
         duration,
         repeat: repeats(node),
         back: matches!(node.attribute("autoRev"), Some("1" | "true")),
+        each: each(node, duration),
+    })
+}
+
+/// How `node`'s effect, which plays for `duration` seconds on one piece,
+/// goes through words a piece at a time, if it does.
+fn each(node: Node<'_, '_>, duration: f64) -> Option<Each> {
+    let iterate = child(node, "iterate")?;
+    let words = match iterate.attribute("type") {
+        Some("lt") => false,
+        Some("wd") => true,
+        _ => return None,
+    };
+    let number = |name: &str| child(iterate, name)?.attribute("val")?.parse::<f64>().ok();
+    // A set time in thousandths of a second, or a share of the effect's
+    // own in thousandths of a hundredth.
+    let gap = number("tmAbs")
+        .map(|time| time / 1000.0)
+        .or_else(|| number("tmPct").map(|share| share / 100_000.0 * duration))?;
+    (gap.is_finite() && gap > 0.0).then(|| Each {
+        words,
+        gap: gap.min(MOST_SECONDS),
+        units: Arc::from([]),
     })
 }
 
@@ -666,6 +704,9 @@ pub struct PartState {
     pub pulse: Option<f64>,
     /// How effects so far have left it, when they have changed it.
     pub changed: Option<Changed>,
+    /// For a paragraph coming in a piece at a time: how many of its
+    /// letters are seen so far, or of its words when the flag is set.
+    pub typed: Option<(usize, bool)>,
 }
 
 /// How effects have changed a part of a shape from how the slide has it.
@@ -719,7 +760,10 @@ impl PartState {
     /// nothing having changed it.
     #[must_use]
     pub fn still(&self) -> bool {
-        self.coming.is_none() && self.pulse.is_none() && self.changed.is_none()
+        self.coming.is_none()
+            && self.pulse.is_none()
+            && self.changed.is_none()
+            && self.typed.is_none()
     }
 
     /// Takes in `effect`, `played` of the way through (from 0 to 1).
@@ -804,7 +848,13 @@ impl Effect {
     #[must_use]
     pub fn span(&self) -> f64 {
         let ways = if self.back { 2.0 } else { 1.0 };
-        let span = self.duration * self.repeat * ways;
+        // The last piece of words that come a piece at a time starts
+        // this long after the first.
+        #[allow(clippy::cast_precision_loss, reason = "a count of letters")]
+        let wait = self.each.as_ref().map_or(0.0, |each| {
+            each.gap * each.units.iter().sum::<usize>().saturating_sub(1) as f64
+        });
+        let span = self.duration * self.repeat * ways + wait;
         if span.is_nan() {
             return 0.0;
         }
@@ -840,6 +890,33 @@ impl Effect {
         } else {
             times.fract()
         })
+    }
+
+    /// Whether it brings words in a piece at a time, their number known.
+    fn types(&self) -> bool {
+        self.class == EffectClass::Entrance
+            && self
+                .each
+                .as_ref()
+                .is_some_and(|each| !each.units.is_empty())
+    }
+
+    /// For one that brings words in a piece at a time: how many pieces
+    /// of the paragraph at `place` have started `passed` seconds in,
+    /// while not all of them have.
+    fn typed(&self, place: Option<usize>, passed: f64) -> Option<usize> {
+        let each = self.each.as_ref().filter(|_| self.types())?;
+        let first = match self.part {
+            Part::Paragraphs(first, _) => first,
+            _ => 0,
+        };
+        let index = place?.checked_sub(first)?;
+        let own = *each.units.get(index)?;
+        let before: usize = each.units[..index].iter().sum();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let begun = ((passed.max(0.0) / each.gap).floor() as usize).saturating_add(1);
+        let here = begun.saturating_sub(before);
+        (here < own).then_some(here)
     }
 
     /// Whether it changes what is seen once it has played: it brings its
@@ -998,7 +1075,26 @@ impl Timeline {
                     if now < effect.start {
                         continue;
                     }
+                    if effect.types() {
+                        // Its pieces come one at a time, each at once.
+                        match effect.typed(place, now - effect.start) {
+                            Some(0) => {}
+                            Some(shown) => {
+                                state.seen = true;
+                                state.coming = None;
+                                state.typed = effect.each.as_ref().map(|each| (shown, each.words));
+                            }
+                            None => {
+                                state.typed = None;
+                                state.take(effect, 1.0);
+                            }
+                        }
+                        continue;
+                    }
                     if let Some(played) = effect.played(now - effect.start) {
+                        if effect.shows_or_hides() {
+                            state.typed = None;
+                        }
                         state.take(effect, played);
                     }
                 }
@@ -1008,6 +1104,41 @@ impl Timeline {
         Moving {
             body: part(None),
             paragraphs: (0..paragraphs).map(|place| part(Some(place))).collect(),
+        }
+    }
+
+    /// Tells each effect that brings words in a piece at a time how many
+    /// pieces each paragraph it plays on has, from the slide's `shapes`.
+    pub(crate) fn count(&mut self, shapes: &[crate::Shape]) {
+        let effects = self.builds.iter_mut().flat_map(|build| &mut build.effects);
+        for effect in effects {
+            let Some(each) = effect.each.as_mut() else {
+                continue;
+            };
+            let paragraphs = shapes
+                .iter()
+                .filter(|shape| shape.ids.contains(&effect.shape))
+                .find_map(|shape| match &shape.kind {
+                    crate::ShapeKind::Geometry {
+                        text: Some(text), ..
+                    } => Some(&text.paragraphs),
+                    _ => None,
+                });
+            let Some(paragraphs) = paragraphs else {
+                continue;
+            };
+            let covered = match effect.part {
+                Part::Paragraphs(first, last) => {
+                    paragraphs.get(first..=last.min(paragraphs.len().saturating_sub(1)))
+                }
+                Part::Whole => Some(&paragraphs[..]),
+                Part::Background => None,
+            };
+            each.units = covered
+                .unwrap_or_default()
+                .iter()
+                .map(|paragraph| paragraph.units(each.words))
+                .collect();
         }
     }
 
@@ -1032,6 +1163,7 @@ mod tests {
             duration,
             repeat: 1.0,
             back: false,
+            each: None,
         }
     }
 
@@ -1091,6 +1223,76 @@ mod tests {
         let during = timeline.at(Some(1), 0.5, &[4], 0).body.changed.unwrap();
         assert!(during.scale.0 > 1.0);
         assert_eq!(timeline.at(None, f64::INFINITY, &[4], 0).body.changed, None);
+    }
+
+    #[test]
+    fn words_come_in_a_letter_at_a_time() {
+        // Two paragraphs of three and two letters, a letter every tenth
+        // of a second, each taking a twentieth to come.
+        let typing = Effect {
+            each: Some(Each {
+                words: false,
+                gap: 0.1,
+                units: Arc::from([3, 2]),
+            }),
+            ..effect(EffectClass::Entrance, EffectKind::Fade, 1.0, 0.05)
+        };
+        // The last letter starts four gaps in.
+        assert!((typing.span() - 0.45).abs() < 1e-9);
+        let timeline = Timeline {
+            builds: vec![Build {
+                automatic: true,
+                effects: vec![typing],
+            }],
+        };
+        let at = |seconds: f64| {
+            let moving = timeline.at(Some(0), seconds, &[4], 2);
+            (
+                moving.body.seen,
+                [&moving.paragraphs[0], &moving.paragraphs[1]]
+                    .map(|part| (part.seen, part.typed.map(|(shown, _)| shown))),
+            )
+        };
+        // Nothing before it starts; then the box, and a letter at a time.
+        assert_eq!(at(0.5), (false, [(false, None), (false, None)]));
+        assert_eq!(at(1.0), (true, [(true, Some(1)), (false, None)]));
+        assert_eq!(at(1.15), (true, [(true, Some(2)), (false, None)]));
+        // The first paragraph is all in, and the second not started.
+        assert_eq!(at(1.25), (true, [(true, None), (false, None)]));
+        assert_eq!(at(1.35), (true, [(true, None), (true, Some(1))]));
+        assert_eq!(at(1.45), (true, [(true, None), (true, None)]));
+        assert_eq!(at(f64::INFINITY), (true, [(true, None), (true, None)]));
+        assert!((timeline.settles() - 1.45).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_letter_at_a_time_is_read_with_how_many_letters_there_are() {
+        let shape = |effect: &str, iterate: &str| {
+            format!(
+                r#"<p:par><p:cTn {effect}><p:stCondLst><p:cond delay="0"/></p:stCondLst>{iterate}<p:childTnLst><p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn dur="200"/><p:tgtEl><p:spTgt spid="4"/></p:tgtEl></p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>"#
+            )
+        };
+        let enter = r#"presetID="10" presetClass="entr" nodeType="clickEffect""#;
+        let read = |iterate: &str| {
+            let timeline = read(&click("", &[(0, &shape(enter, iterate))]));
+            timeline.builds[0].effects[0].each.clone()
+        };
+        // A set time between letters.
+        let set = read(r#"<p:iterate type="lt"><p:tmAbs val="75"/></p:iterate>"#).unwrap();
+        assert!(!set.words && (set.gap - 0.075).abs() < 1e-9 && set.units.is_empty());
+        // A share of the effect's own time, between words.
+        let part = read(r#"<p:iterate type="wd"><p:tmPct val="50000"/></p:iterate>"#).unwrap();
+        assert!(part.words && (part.gap - 0.1).abs() < 1e-9);
+        // All at once is no letter at a time.
+        assert_eq!(
+            read(r#"<p:iterate type="el"><p:tmPct val="0"/></p:iterate>"#),
+            None
+        );
+        assert_eq!(
+            read(r#"<p:iterate type="lt"><p:tmPct val="0"/></p:iterate>"#),
+            None
+        );
+        assert_eq!(read(""), None);
     }
 
     #[test]
@@ -1239,6 +1441,7 @@ mod tests {
                     duration: 0.75,
                     repeat: 1.0,
                     back: false,
+                    each: None,
                 },
                 // After the fade, and a quarter of a second more.
                 Effect {
@@ -1250,6 +1453,7 @@ mod tests {
                     duration: 0.5,
                     repeat: 1.0,
                     back: false,
+                    each: None,
                 },
             ]
         );
