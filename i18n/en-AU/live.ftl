@@ -23,7 +23,6 @@ presentation-undrawn-pattern = pattern fill
 presentation-undrawn-effects = shadow or glow
 presentation-undrawn-3d = 3D
 presentation-undrawn-table-style = table style
-presentation-undrawn-turned-group = rotated group
 presentation-undrawn-shape = shape
 # The Theme blank button's tooltip while what's live has no theme.
 live-blank-no-theme = No theme to blank to

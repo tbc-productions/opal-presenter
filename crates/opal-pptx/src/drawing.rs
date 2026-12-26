@@ -945,21 +945,66 @@ fn background(
 pub(crate) struct Placement {
     scale: (f64, f64),
     offset: (f64, f64),
+    /// How the groups it is in turn and flip what they hold: a point
+    /// goes through these four numbers (across from across and down,
+    /// then down from across and down), and `shift` is added.
+    turn: [f64; 4],
+    shift: (f64, f64),
+}
+
+/// A point through the four numbers of a turn.
+fn turned(turn: [f64; 4], point: (f64, f64)) -> (f64, f64) {
+    (
+        turn[0] * point.0 + turn[1] * point.1,
+        turn[2] * point.0 + turn[3] * point.1,
+    )
 }
 
 impl Placement {
     const NONE: Self = Self {
         scale: (1.0, 1.0),
         offset: (0.0, 0.0),
+        turn: [1.0, 0.0, 0.0, 1.0],
+        shift: (0.0, 0.0),
     };
 
     pub(crate) fn frame(self, frame: Frame) -> Frame {
-        Frame {
+        let sized = Frame {
             x: frame.x * self.scale.0 + self.offset.0,
             y: frame.y * self.scale.1 + self.offset.1,
             width: frame.width * self.scale.0,
             height: frame.height * self.scale.1,
             ..frame
+        };
+        if self.turn == Self::NONE.turn && self.shift == Self::NONE.shift {
+            return sized;
+        }
+        // Its middle goes where its groups' turns and flips take it, and
+        // it turns and flips with them.
+        let middle = turned(
+            self.turn,
+            (sized.x + sized.width / 2.0, sized.y + sized.height / 2.0),
+        );
+        let [across, _, down, _] = self.turn;
+        let mirrored = self.turn[0] * self.turn[3] - self.turn[1] * self.turn[2] < 0.0;
+        let (rotation, flip_h) = if mirrored {
+            // A flip turns the other way what is turned inside it.
+            (
+                (-down).atan2(-across).to_degrees() - sized.rotation,
+                !sized.flip_h,
+            )
+        } else {
+            (
+                down.atan2(across).to_degrees() + sized.rotation,
+                sized.flip_h,
+            )
+        };
+        Frame {
+            x: middle.0 + self.shift.0 - sized.width / 2.0,
+            y: middle.1 + self.shift.1 - sized.height / 2.0,
+            rotation: rotation.rem_euclid(360.0),
+            flip_h,
+            ..sized
         }
     }
 
@@ -975,12 +1020,38 @@ impl Placement {
         let child_ext = child(transform, "chExt").map_or(ext, |_| pair("chExt", "cx", "cy", 0.0));
         let ratio = |outer: f64, inner: f64| if inner > 0.0 { outer / inner } else { 1.0 };
         let scale = (ratio(ext.0, child_ext.0), ratio(ext.1, child_ext.1));
+        // The group's own turn and flips, about its middle, come before
+        // those of the groups it is in.
+        let degrees = number(transform, "rot").unwrap_or(0.0) / 60_000.0;
+        let (flip_h, flip_v) = (flag(transform, "flipH"), flag(transform, "flipV"));
+        let (mut turn, mut shift) = (self.turn, self.shift);
+        if degrees != 0.0 || flip_h || flip_v {
+            let middle = (
+                (off.0 + ext.0 / 2.0) * self.scale.0 + self.offset.0,
+                (off.1 + ext.1 / 2.0) * self.scale.1 + self.offset.1,
+            );
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let across = if flip_h { -1.0 } else { 1.0 };
+            let down = if flip_v { -1.0 } else { 1.0 };
+            let own = [cos * across, -sin * down, sin * across, cos * down];
+            let about = turned(own, middle);
+            let moved = turned(self.turn, (middle.0 - about.0, middle.1 - about.1));
+            shift = (moved.0 + self.shift.0, moved.1 + self.shift.1);
+            turn = [
+                self.turn[0] * own[0] + self.turn[1] * own[2],
+                self.turn[0] * own[1] + self.turn[1] * own[3],
+                self.turn[2] * own[0] + self.turn[3] * own[2],
+                self.turn[2] * own[1] + self.turn[3] * own[3],
+            ];
+        }
         Self {
             scale: (self.scale.0 * scale.0, self.scale.1 * scale.1),
             offset: (
                 (off.0 - child_off.0 * scale.0) * self.scale.0 + self.offset.0,
                 (off.1 - child_off.1 * scale.1) * self.scale.1 + self.offset.1,
             ),
+            turn,
+            shift,
         }
     }
 }
@@ -1074,9 +1145,6 @@ fn member(
             let Some(transform) = path(node, &["grpSpPr", "xfrm"]) else {
                 return;
             };
-            if number(transform, "rot").is_some_and(|turn| turn != 0.0) {
-                drawing.unknown.insert("turned group".to_owned());
-            }
             let inner = placement.within(transform);
             group(node, source, context, own, inner, drawing);
         }
@@ -1153,11 +1221,15 @@ fn diagram(
     let (_, text, links) = context.diagrams.iter().find(|(found, ..)| found == id)?;
     let xml = roxmltree::Document::parse(text).ok()?;
     let tree = child(xml.root_element(), "spTree")?;
-    // The shapes are placed from the frame's corner.
-    let corner = placement.frame(frame(child(node, "xfrm")?)?);
+    // The shapes are placed from the frame's corner, and turn with the
+    // groups the frame is in.
+    let corner = frame(child(node, "xfrm")?)?;
     let within = Placement {
-        scale: placement.scale,
-        offset: (corner.x, corner.y),
+        offset: (
+            corner.x * placement.scale.0 + placement.offset.0,
+            corner.y * placement.scale.1 + placement.offset.1,
+        ),
+        ..placement
     };
     let source = Source {
         xml: xml.root_element(),
@@ -1610,6 +1682,50 @@ mod tests {
             })
         );
         assert_eq!(media(pictures[1]), None);
+    }
+
+    #[test]
+    fn a_group_turns_and_flips_what_it_holds() {
+        let group = |attributes: &str| {
+            format!(
+                r#"<a:xfrm xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"{attributes}><a:off x="100" y="100"/><a:ext cx="200" cy="100"/><a:chOff x="0" y="0"/><a:chExt cx="200" cy="100"/></a:xfrm>"#
+            )
+        };
+        // A shape at the group's left end, turned a little itself.
+        let held = Frame {
+            x: 0.0,
+            y: 40.0,
+            width: 20.0,
+            height: 20.0,
+            rotation: 10.0,
+            ..Frame::default()
+        };
+        let placed = |attributes: &str| {
+            let text = group(attributes);
+            let xml = roxmltree::Document::parse(&text).unwrap();
+            let frame = Placement::NONE.within(xml.root_element()).frame(held);
+            (
+                (frame.x.round(), frame.y.round()),
+                frame.rotation.round(),
+                frame.flip_h,
+            )
+        };
+        assert_eq!(placed(""), ((100.0, 140.0), 10.0, false));
+        // A quarter turn clockwise takes the left end to the top.
+        assert_eq!(placed(r#" rot="5400000""#), ((190.0, 50.0), 100.0, false));
+        // Flipped across, it is at the right end, turned the other way.
+        assert_eq!(placed(r#" flipH="1""#), ((280.0, 140.0), 350.0, true));
+        // A group inside a turned group turns with it.
+        let outer = group(r#" rot="10800000""#);
+        let outer = roxmltree::Document::parse(&outer).unwrap();
+        let inner = group("").replace(r#"<a:off x="100" y="100"/>"#, r#"<a:off x="0" y="0"/>"#);
+        let inner = roxmltree::Document::parse(&inner).unwrap();
+        let frame = Placement::NONE
+            .within(outer.root_element())
+            .within(inner.root_element())
+            .frame(held);
+        assert_eq!((frame.x.round(), frame.y.round()), (280.0, 140.0));
+        assert!((frame.rotation - 190.0).abs() < 1e-6);
     }
 
     #[test]
