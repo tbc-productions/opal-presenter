@@ -44,7 +44,7 @@ Aim for what most presentations in a church use, done properly, before anything 
 | Graphs | Bar, column, line, area, pie, doughnut and scatter, with titles, axes, legends and data labels, from the data kept in the file | Other chart types fall back to a picture |
 | Diagrams, equations, embedded objects | The ready-drawn version the file carries for each | Editing them |
 | Effects | Shadow, glow, soft edges, reflection | 3D |
-| Transitions | Cut, fade, push, wipe, split, reveal, cover, uncover, zoom, with their directions and durations | The rest play as a fade. Morph comes last, if at all. |
+| Transitions | Every flat one, with its directions and durations: cut, fade, push, wipe, split, reveal, cover, uncover, shape, clock, wedge, wheel, blinds, checkerboard, random bars, strips, comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, zoom | Those that turn the slide through space play as the nearest flat one or a fade. Morph comes last, if at all. |
 | Animations | Builds on click, with and after the previous one; delays, durations and repeats; by paragraph. Entrance and exit: appear, fade, fly, wipe, zoom, float, split. Emphasis: pulse, grow or shrink, spin, colour change. | Other effects play as appear or disappear, so nothing goes missing. Motion paths are later. |
 | Video and sound | Embedded and linked files through Opal's player: start on click or automatically, trim, loop, volume, poster frame; sound that plays across slides | |
 | Timings | Slides that advance by themselves after a set time | Recorded narration |

@@ -621,6 +621,15 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         Direction::Down => D::Down,
         _ => D::Left,
     };
+    let shape = |shape| K::Shape {
+        shape,
+        closing: t.direction == Direction::In,
+    };
+    let axis = if t.direction == Direction::Vertical {
+        crate::Axis::Vertical
+    } else {
+        crate::Axis::Horizontal
+    };
     let kind = match t.transition_type {
         TransitionType::Cut => K::Cut,
         TransitionType::BlurIn => K::BlurIn,
@@ -637,6 +646,33 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         TransitionType::Uncover => K::Uncover(direction),
         TransitionType::Split if t.direction == Direction::In => K::SplitIn,
         TransitionType::Split => K::SplitOut,
+        TransitionType::Circle => shape(crate::RevealShape::Circle),
+        TransitionType::Diamond => shape(crate::RevealShape::Diamond),
+        TransitionType::Box => shape(crate::RevealShape::Box),
+        TransitionType::Plus => shape(crate::RevealShape::Plus),
+        TransitionType::Clock => K::Clock,
+        TransitionType::Wedge => K::Wedge,
+        TransitionType::Wheel => K::Wheel,
+        TransitionType::Blinds => K::Blinds(axis),
+        TransitionType::Checkerboard => K::Checkerboard(axis),
+        TransitionType::Bars => K::Bars(axis),
+        TransitionType::Strips => K::Strips(match t.direction {
+            Direction::UpLeft => crate::Corner::UpLeft,
+            Direction::UpRight => crate::Corner::UpRight,
+            Direction::DownLeft => crate::Corner::DownLeft,
+            _ => crate::Corner::DownRight,
+        }),
+        TransitionType::Comb => K::Comb(axis),
+        TransitionType::Newsflash => K::Newsflash,
+        TransitionType::Dissolve => K::Dissolve,
+        TransitionType::Flash => K::Flash,
+        TransitionType::Ripple => K::Ripple,
+        TransitionType::Honeycomb => K::Honeycomb,
+        TransitionType::Glitter => K::Glitter(direction),
+        TransitionType::Shred => K::Shred {
+            leaving: t.direction == Direction::Out,
+        },
+        TransitionType::Window => K::Window(axis),
         _ => K::Fade,
     };
     if kind == K::Cut {

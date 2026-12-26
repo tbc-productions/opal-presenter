@@ -292,10 +292,9 @@ part of the file, such as `0:10` to `2:30`.
   countdowns and Bible passages have one: presentations made in another
   app, pictures, videos, sound, web pages and live feeds show as they are.
 - **Slide transition** chooses how its slides change from one to the next:
-  **Use theme**, **Cut**, **Fade**, **Through black**, **Blur**,
-  **Drop**, **Fade & scale**, **Rise**, **Film dissolve**, **Slide**
-  or **Wipe** (left, right, up or down) or **Zoom** (in or out), and how
-  many seconds it takes.
+  **Use theme** or any of [the transitions a theme can
+  have](themes.md#transition), each way it can go, and how many seconds
+  it takes.
 - **Item transition** chooses how the entry comes in when it replaces the
   item before it live, from the same list. **Default** uses the one in
   **Opal Presenter › Settings… › Service › Transitions**. Blanking and

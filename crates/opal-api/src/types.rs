@@ -572,15 +572,19 @@ pub struct LoopItemChoice {
 /// between items.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EntryTransition {
-    /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
-    /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,
-    /// `uncover`, `split` or `zoom`.
+    /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
+    /// `rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,
+    /// `zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,
+    /// `blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
+    /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or
+    /// `window`.
     pub kind: String,
     /// How long it takes, in seconds, or null for the default (half a
     /// second).
     pub seconds: Option<f64>,
-    /// `left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`
-    /// (zoom); null for the default.
+    /// The way it goes, for a kind that goes one: `left`, `right`, `up` or
+    /// `down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,
+    /// `down-left`, `up-right` or `up-left`. Null for the kind's default.
     pub direction: Option<String>,
 }
 

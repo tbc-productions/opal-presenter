@@ -5920,7 +5920,9 @@ pub(crate) fn parse_transition(
     if !transition_type.is_known() {
         return Err(invalid(format!(
             "`{kind}` is not a transition (cut, fade, through-black, blur-in, drop-in, \
-             fade-and-scale, rise, film-dissolve, slide, wipe, cover, uncover, split or zoom)"
+             fade-and-scale, rise, film-dissolve, slide, wipe, cover, uncover, split, zoom, \
+             circle, diamond, box, plus, clock, wedge, wheel, blinds, checkerboard, bars, strips, \
+             comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred or window)"
         )));
     }
     let duration = match seconds {
@@ -5935,8 +5937,8 @@ pub(crate) fn parse_transition(
             let direction = Direction::from(text);
             if !direction.is_known() {
                 return Err(invalid(format!(
-                    "`{text}` is not a direction (left, right, up or down; in or out for a \
-                     zoom)"
+                    "`{text}` is not a direction (left, right, up, down, in, out, horizontal, \
+                     vertical, down-right, down-left, up-right or up-left)"
                 )));
             }
             Some(direction)

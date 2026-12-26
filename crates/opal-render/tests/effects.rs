@@ -532,10 +532,11 @@ fn a_shared_background_stays_still() {
         ..Picture::still(None)
     };
     let plain = renderer.render(&still, None, SIZE.0, SIZE.1).unwrap();
-    // Through black takes the whole screen through black, video and all.
+    // Through black takes the whole screen through black, video and all,
+    // and a flash takes it through white.
     for kind in TransitionKind::ALL
         .into_iter()
-        .filter(|kind| *kind != TransitionKind::ThroughBlack)
+        .filter(|kind| !matches!(kind, TransitionKind::ThroughBlack | TransitionKind::Flash))
     {
         let picture = Picture {
             from: Some(slide("A")),

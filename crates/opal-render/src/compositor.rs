@@ -30,7 +30,7 @@
 use crate::filter::{ColourStep, FilterChain, VIGNETTE_WGSL};
 use crate::renderer::Layer;
 use crate::slide::{AnimatedGradient, GradientEffect, MAX_GRADIENT_STOPS, Rgba};
-use crate::transition::{Direction, Transition, TransitionKind};
+use crate::transition::{Axis, Direction, RevealShape, Transition, TransitionKind};
 use crate::video::{Nv12Textures, VideoFrames};
 
 const PRELUDE: &str = r"
@@ -547,6 +547,189 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 }
 ";
 
+const REVEAL: &str = r"
+fn speck(at: vec2<f32>) -> f32 {
+    return fract(sin(dot(at, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture shows where `along` (0 where it shows first, 1
+    // where last) is behind an edge u.params.z wide. u.params.x chooses
+    // what `along` follows, and u.params.y its variant: a shape closing
+    // (1), or slats, squares and bars ranged down the screen (1).
+    // u.params.zw of a stepped edge or a wave are the way it goes.
+    let mode = i32(u.params.x + 0.5);
+    let other = u.params.y > 0.5;
+    var soft = u.params.z;
+    let aspect = max(u.state.w, 0.1);
+    let wide = vec2<f32>(aspect, 1.0);
+    let q = uv - vec2<f32>(0.5);
+    let run = select(uv.x, uv.y, other);
+    // Round from the top, clockwise, from 0 to 1.
+    let round = fract(atan2(q.x * aspect, -q.y) / 6.2831853 + 1.0);
+    var along = 0.0;
+    if mode == 0 {
+        along = length(q * wide) / length(0.5 * wide);
+    } else if mode == 1 {
+        along = abs(q.x) + abs(q.y);
+    } else if mode == 2 {
+        along = max(abs(q.x), abs(q.y)) * 2.0;
+    } else if mode == 3 {
+        along = min(abs(q.x), abs(q.y)) * 2.0;
+    } else if mode == 4 {
+        along = round;
+    } else if mode == 5 {
+        along = 1.0 - abs(round * 2.0 - 1.0);
+    } else if mode == 6 {
+        along = fract(round * 4.0);
+    } else if mode == 7 {
+        along = fract(run * 6.0);
+    } else if mode == 8 {
+        // Eight squares across the longer way; every other square, in
+        // both ways, opens in the second half.
+        let cells = select(vec2<f32>(8.0, 8.0 / aspect), vec2<f32>(8.0 * aspect, 8.0), aspect < 1.0);
+        let cell = floor(uv * cells);
+        let late = (i32(cell.x) + i32(cell.y)) % 2;
+        let within = fract(select(uv.x * cells.x, uv.y * cells.y, other));
+        along = (within + f32(late)) * 0.5;
+    } else if mode == 9 {
+        // Each bar's turn comes by its number, scattered.
+        along = speck(vec2<f32>(floor(run * 96.0), 7.0));
+    } else if mode == 10 {
+        // Steps towards the corner u.params.zw points to.
+        let step = (floor(uv * 14.0) + vec2<f32>(0.5)) / 14.0 - vec2<f32>(0.5);
+        along = 0.5 + dot(step, u.params.zw) * 0.5;
+        soft = 0.02;
+    } else if mode == 11 {
+        along = speck(floor(uv * wide * 90.0));
+        soft = 0.02;
+    } else if mode == 12 {
+        // Six-sided cells, twelve rows of them.
+        let h = uv * wide * 12.0;
+        let r = vec2<f32>(1.0, 1.7320508);
+        let a = (h / r - floor(h / r)) * r - r * 0.5;
+        let hb = h - r * 0.5;
+        let b = (hb / r - floor(hb / r)) * r - r * 0.5;
+        let cell = select(h - a, h - b, dot(a, a) > dot(b, b));
+        along = speck(floor(cell * 8.0 + vec2<f32>(0.5)));
+        soft = 0.1;
+    } else {
+        // Diamonds, in a wave the way u.params.zw points, each a little
+        // before or after its place in it.
+        let g = uv * wide * 28.0;
+        let cell = floor(vec2<f32>(g.x + g.y, g.x - g.y));
+        along = (0.5 + dot(q, u.params.zw)) * 0.75 + speck(cell) * 0.25;
+        soft = 0.04;
+    }
+    if other && mode < 4 {
+        along = 1.0 - along;
+    }
+    let edge = p * (1.0 + soft);
+    let shown = 1.0 - smoothstep(edge - soft, edge, along);
+    return mix(from_at(uv), to_at(uv), shown);
+}
+";
+
+const COMB: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Ten strips, each the new picture pushing the old one out: every
+    // other strip the other way. u.params.x of 1 has them move down and
+    // up rather than across.
+    let down = u.params.x > 0.5;
+    let strip = floor(select(uv.y, uv.x, down) * 10.0);
+    let way = select(-1.0, 1.0, i32(strip) % 2 == 0);
+    let axis = select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), down);
+    let coming = uv + axis * way * (1.0 - p);
+    let at = select(coming.x, coming.y, down);
+    if at >= 0.0 && at <= 1.0 {
+        return to_at(coming);
+    }
+    return from_at(uv - axis * way * p);
+}
+";
+
+const NEWSFLASH: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture grows from the middle, turning twice round as it
+    // comes, over the old one.
+    let aspect = max(u.state.w, 0.1);
+    let wide = vec2<f32>(aspect, 1.0);
+    let turn = (1.0 - p) * 12.566371;
+    let q = (uv - vec2<f32>(0.5)) * wide / max(p, 0.0001);
+    let spun = vec2<f32>(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
+    let at = spun / wide + vec2<f32>(0.5);
+    let within = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+    return mix(from_at(uv), to_at(at), within);
+}
+";
+
+const FLASH: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Quickly up to white, then the new picture out of it.
+    let white = vec4<f32>(1.0);
+    if p < 0.25 {
+        return mix(from_at(uv), white, p * 4.0);
+    }
+    return mix(white, to_at(uv), (p - 0.25) / 0.75);
+}
+";
+
+const RIPPLE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Rings spread from the middle, bending both pictures a little as
+    // they pass; the new one is left behind the widest.
+    let aspect = max(u.state.w, 0.1);
+    let wide = vec2<f32>(aspect, 1.0);
+    let q = (uv - vec2<f32>(0.5)) * wide;
+    let far = length(q) / length(0.5 * wide);
+    let swell = sin(p * 3.1415927);
+    let wave = sin(far * 30.0 - p * 18.0) * 0.012 * swell;
+    let bent = inside(uv + normalize(q + vec2<f32>(0.00001)) / wide * wave);
+    let front = p * 1.3;
+    let shown = 1.0 - smoothstep(front - 0.3, front, far);
+    return mix(from_at(bent), to_at(bent), shown);
+}
+";
+
+const SHRED: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Thirty strips, each in its own time and every other one the other
+    // way: the new picture's come in from above and below (u.params.x of
+    // 0), or the old one's leave (1).
+    let strip = floor(uv.x * 30.0);
+    let way = select(-1.0, 1.0, i32(strip) % 2 == 0);
+    let wait = fract(sin(strip * 12.9898) * 43758.5453) * 0.5;
+    let own = clamp(p * 1.5 - wait, 0.0, 1.0);
+    if u.params.x > 0.5 {
+        let going = uv.y - way * own;
+        if going >= 0.0 && going <= 1.0 {
+            return from_at(vec2<f32>(uv.x, going));
+        }
+        return to_at(uv);
+    }
+    let coming = uv.y + way * (1.0 - own);
+    if coming >= 0.0 && coming <= 1.0 {
+        return to_at(vec2<f32>(uv.x, coming));
+    }
+    return from_at(uv);
+}
+";
+
+const WINDOW: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture's halves move apart from the middle: across, or
+    // (u.params.x of 1) up and down.
+    let down = u.params.x > 0.5;
+    let at = select(uv.x, uv.y, down);
+    let side = select(-1.0, 1.0, at >= 0.5);
+    let source = at - side * p * 0.5;
+    if (source - 0.5) * side < 0.0 {
+        return to_at(uv);
+    }
+    return from_at(select(vec2<f32>(source, uv.y), vec2<f32>(uv.x, source), down));
+}
+";
+
 const ZOOM_IN: &str = r"
 fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     // The old picture grows towards the viewer as it fades; the new one
@@ -731,6 +914,10 @@ pub const RISE_DISTANCE: f32 = 0.05;
 /// A wipe's soft edge, as a fraction of the screen.
 pub const WIPE_SOFTNESS: f32 = 0.08;
 
+/// The soft edge of slats, squares, bars and a clock's hand, as a
+/// fraction of their run: finer than a wipe's, as they are smaller.
+pub const REVEAL_SOFTNESS: f32 = 0.03;
+
 /// How much a zoom grows the picture growing (0.4: to 140%) and shrinks
 /// the one shrinking (0.2: to 80%).
 pub const ZOOM_GROWTH: f32 = 0.4;
@@ -753,6 +940,17 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
         wgsl,
         params: [0.0; 4],
     };
+    // A reveal's soft edge is in `z`, unless it goes some `way`: then
+    // the shader has its own, and the way is in `zw`.
+    let reveal = |mode: f32, other: bool, softness: f32, way: Option<[f32; 2]>| TransitionShader {
+        name: "reveal",
+        wgsl: REVEAL,
+        params: match way {
+            None => [mode, f32::from(u8::from(other)), softness, 0.0],
+            Some([x, y]) => [mode, f32::from(u8::from(other)), x, y],
+        },
+    };
+    let upright = |a: Axis| f32::from(u8::from(a == Axis::Vertical));
     let with = |name, wgsl, value| TransitionShader {
         name,
         wgsl,
@@ -795,6 +993,35 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
             wgsl: SPLIT,
             params: [1.0, 0.0, WIPE_SOFTNESS, 0.0],
         },
+        TransitionKind::Shape { shape, closing } => reveal(
+            match shape {
+                RevealShape::Circle => 0.0,
+                RevealShape::Diamond => 1.0,
+                RevealShape::Box => 2.0,
+                RevealShape::Plus => 3.0,
+            },
+            closing,
+            WIPE_SOFTNESS,
+            None,
+        ),
+        TransitionKind::Clock => reveal(4.0, false, REVEAL_SOFTNESS, None),
+        TransitionKind::Wedge => reveal(5.0, false, REVEAL_SOFTNESS, None),
+        TransitionKind::Wheel => reveal(6.0, false, REVEAL_SOFTNESS, None),
+        // Horizontal slats and bars are ranged down the screen; squares
+        // that open downwards are the vertical ones.
+        TransitionKind::Blinds(a) => reveal(7.0, a == Axis::Horizontal, WIPE_SOFTNESS, None),
+        TransitionKind::Checkerboard(a) => reveal(8.0, a == Axis::Vertical, WIPE_SOFTNESS, None),
+        TransitionKind::Bars(a) => reveal(9.0, a == Axis::Horizontal, REVEAL_SOFTNESS, None),
+        TransitionKind::Strips(corner) => reveal(10.0, false, 0.0, Some(corner.vector())),
+        TransitionKind::Dissolve => reveal(11.0, false, 0.0, None),
+        TransitionKind::Honeycomb => reveal(12.0, false, 0.0, None),
+        TransitionKind::Glitter(d) => reveal(13.0, false, 0.0, Some(d.vector())),
+        TransitionKind::Comb(a) => with("comb", COMB, upright(a)),
+        TransitionKind::Newsflash => plain("newsflash", NEWSFLASH),
+        TransitionKind::Flash => plain("flash", FLASH),
+        TransitionKind::Ripple => plain("ripple", RIPPLE),
+        TransitionKind::Shred { leaving } => with("shred", SHRED, f32::from(u8::from(leaving))),
+        TransitionKind::Window(a) => with("window", WINDOW, 1.0 - upright(a)),
     }
 }
 

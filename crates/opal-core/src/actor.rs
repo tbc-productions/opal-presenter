@@ -5687,6 +5687,26 @@ fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Tran
         TransitionKind::Wipe => TransitionType::Wipe,
         TransitionKind::Split => TransitionType::Split,
         TransitionKind::Zoom => TransitionType::Zoom,
+        TransitionKind::Circle => TransitionType::Circle,
+        TransitionKind::Diamond => TransitionType::Diamond,
+        TransitionKind::Box => TransitionType::Box,
+        TransitionKind::Plus => TransitionType::Plus,
+        TransitionKind::Clock => TransitionType::Clock,
+        TransitionKind::Wedge => TransitionType::Wedge,
+        TransitionKind::Wheel => TransitionType::Wheel,
+        TransitionKind::Blinds => TransitionType::Blinds,
+        TransitionKind::Checkerboard => TransitionType::Checkerboard,
+        TransitionKind::Bars => TransitionType::Bars,
+        TransitionKind::Strips => TransitionType::Strips,
+        TransitionKind::Comb => TransitionType::Comb,
+        TransitionKind::Newsflash => TransitionType::Newsflash,
+        TransitionKind::Dissolve => TransitionType::Dissolve,
+        TransitionKind::Flash => TransitionType::Flash,
+        TransitionKind::Ripple => TransitionType::Ripple,
+        TransitionKind::Honeycomb => TransitionType::Honeycomb,
+        TransitionKind::Glitter => TransitionType::Glitter,
+        TransitionKind::Shred => TransitionType::Shred,
+        TransitionKind::Window => TransitionType::Window,
     };
     let seconds = if from.seconds.is_finite() {
         (from.seconds.clamp(0.0, 10.0) * 10.0).round() / 10.0
@@ -5702,6 +5722,12 @@ fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Tran
         Towards::Down => Direction::Down,
         Towards::In => Direction::In,
         Towards::Out => Direction::Out,
+        Towards::Horizontal => Direction::Horizontal,
+        Towards::Vertical => Direction::Vertical,
+        Towards::UpLeft => Direction::UpLeft,
+        Towards::UpRight => Direction::UpRight,
+        Towards::DownLeft => Direction::DownLeft,
+        Towards::DownRight => Direction::DownRight,
     });
     transition
 }
@@ -5753,6 +5779,14 @@ mod presentation_tests {
         assert_eq!(
             mapped(TransitionKind::Uncover, None, 60.0),
             (TransitionType::Uncover, None, Some(10.0))
+        );
+        assert_eq!(
+            mapped(TransitionKind::Blinds, Some(Towards::Vertical), 0.5),
+            (TransitionType::Blinds, Some(Direction::Vertical), Some(0.5))
+        );
+        assert_eq!(
+            mapped(TransitionKind::Strips, Some(Towards::UpLeft), 0.5),
+            (TransitionType::Strips, Some(Direction::UpLeft), Some(0.5))
         );
         // One Opal has no like of fades.
         assert_eq!(

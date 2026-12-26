@@ -9031,14 +9031,14 @@
             "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
             "properties": {
               "direction": {
-                "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+                "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
                 "type": "string"
               },
               "seconds": {
@@ -16336,7 +16336,7 @@
           },
           "transition": {
             "default": null,
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`,\n`wipe`, `cover`, `uncover`, `split` or `zoom`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`,\n`cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,\n`box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,\n`checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,\n`shred` or `window`.",
             "type": [
               "string",
               "null"
@@ -16344,7 +16344,7 @@
           },
           "transition_direction": {
             "default": null,
-            "description": "With `transition`: `left`, `right`, `up` or `down`.",
+            "description": "With `transition`: the way it goes, for a kind that goes one:\n`left`, `right`, `up` or `down`; `in` or `out`; `horizontal`\nor `vertical`; or a corner such as `down-right`.",
             "type": [
               "string",
               "null"
@@ -23788,7 +23788,7 @@
           },
           "transition": {
             "default": null,
-            "description": "The transition between this entry's slides, in place of\nits theme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe`, `cover`, `uncover`, `split` or `zoom`;\nempty for the theme's own.",
+            "description": "The transition between this entry's slides, in place of its\ntheme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,\n`circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,\n`wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,\n`newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,\n`glitter`, `shred` or `window`; empty for the theme's own.",
             "type": [
               "string",
               "null"
@@ -23796,7 +23796,7 @@
           },
           "transition_direction": {
             "default": null,
-            "description": "With `transition`: `left`, `right`, `up` or `down`\n(slide).",
+            "description": "With `transition`: the way it goes, for a kind that goes one:\n`left`, `right`, `up` or `down`; `in` or `out`; `horizontal`\nor `vertical`; or a corner such as `down-right`.",
             "type": [
               "string",
               "null"
@@ -24372,14 +24372,14 @@
             "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
             "properties": {
               "direction": {
-                "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+                "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
                 "type": "string"
               },
               "seconds": {
@@ -25227,14 +25227,14 @@
             "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
             "properties": {
               "direction": {
-                "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+                "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
                 "type": "string"
               },
               "seconds": {
@@ -27561,7 +27561,7 @@
           },
           "item_transition": {
             "default": null,
-            "description": "The transition when one item replaces another live,\nunless a service entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`; empty for the new item's\ntheme's own.",
+            "description": "The transition when one item replaces another live, unless a\nservice entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,\n`plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,\n`bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,\n`ripple`, `honeycomb`, `glitter`, `shred` or `window`; empty\nfor the new item's theme's own.",
             "type": [
               "string",
               "null"
@@ -35523,14 +35523,14 @@
         "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
         "properties": {
           "direction": {
-            "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+            "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
             "type": [
               "string",
               "null"
             ]
           },
           "kind": {
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
             "type": "string"
           },
           "seconds": {

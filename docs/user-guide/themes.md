@@ -263,9 +263,9 @@ library (into the folder showing) and chooses it.
 The **Transitions** tab chooses the effect between slides from a gallery:
 the arrows beside it page through the effects, and the last one shows them
 all, with a search box. Set its **Duration** in seconds (to a tenth of a
-second) and, for **Slide** and **Wipe**, its **Direction** (for **Zoom**,
-**In** or **Out**). **Preview** shows it on the slide as the audience
-screen does.
+second) and, for an effect that can go more than one way, its
+**Direction**. **Preview** shows it on the slide as the audience screen
+does.
 
 | Effect | What it looks like |
 |---|---|
@@ -279,7 +279,27 @@ screen does.
 | **Film dissolve** | A fade like film’s: light words stay bright through it, rather than dimming halfway |
 | **Slide** | The old slide moves out as the new one moves in behind it, so the words never overlap |
 | **Wipe** | A soft edge sweeps across the screen, uncovering the new slide |
+| **Cover** | The new slide moves in over the old one, which stays still |
+| **Uncover** | The old slide moves away, uncovering the new one behind it |
+| **Split** | Two soft edges part from the middle (**Out**) or meet there (**In**), uncovering the new slide |
 | **Zoom** | The old slide grows towards you (**In**) or shrinks away (**Out**) as it fades, and the new one settles into place |
+| **Circle**, **Diamond**, **Box**, **Plus** | The shape opens from the middle (**Out**) or closes on it (**In**), uncovering the new slide |
+| **Clock** | An edge sweeps round from the top like a clock’s hand |
+| **Wedge** | Two edges sweep round from the top, one each way, and meet at the bottom |
+| **Wheel** | Four edges sweep round like a wheel’s spokes |
+| **Blinds** | Slats open, **Horizontal** or **Vertical** |
+| **Checkerboard** | Squares open in two lots, one after the other |
+| **Random bars** | Thin bars show a few at a time until all have |
+| **Strips** | A stepped edge crosses from one corner to the one opposite |
+| **Comb** | The new slide comes in as strips from both sides, like two combs meeting |
+| **Newsflash** | The new slide spins in from the middle as it grows |
+| **Dissolve** | The new slide shows through specks, a few at a time |
+| **Flash** | The old slide flashes to white, and the new one comes out of it |
+| **Ripple** | A ripple spreads from the middle, leaving the new slide |
+| **Honeycomb** | The new slide shows through six-sided cells, a few at a time |
+| **Glitter** | Small diamonds turn to the new slide in a wave across the screen |
+| **Shred** | The new slide’s strips come in from above and below (**In**), or the old one’s leave (**Out**) |
+| **Window** | The old slide parts in the middle and its halves move away |
 
 The footer (the copyright line) stays still while the slide changes: when
 the next slide’s footer is different, it fades in over the old one as the

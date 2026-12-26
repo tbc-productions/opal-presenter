@@ -42,8 +42,9 @@ Options:
   --fade MS           cross-fade and blank duration (default 500)
   --transition NAME   how slides change: cut, fade, blur-in, drop-in, rise,
                       film-dissolve, fade-and-scale, split-out, split-in,
-                      slide-left (-right, -up, -down), or cover- or
-                      uncover- with a direction
+                      slide-left (-right, -up, -down), cover- or uncover-
+                      with a direction, or another kind and its way (such as
+                      clock, circle-out or blinds-vertical)
                       (default fade)
   --no-video          no background video (default: a moving test pattern)
   --video PATH        loop this video file instead (needs --features video)

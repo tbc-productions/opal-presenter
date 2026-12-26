@@ -77,7 +77,8 @@ pub use theme::{
     loop_place, screen_number_slide, transition_of,
 };
 pub use transition::{
-    Background, DEFAULT_FADE, Direction, Easing, Picture, ScreenState, Transition, TransitionKind,
+    Axis, Background, Corner, DEFAULT_FADE, Direction, Easing, Picture, RevealShape, ScreenState,
+    Transition, TransitionKind,
 };
 pub use video::{LatestPicture, Nv12Frame, TestPattern, VideoFrames};
 

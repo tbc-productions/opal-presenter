@@ -23,6 +23,46 @@ pub enum TransitionKind {
     Split,
     /// It grows or shrinks into place.
     Zoom,
+    /// A circle opens on it.
+    Circle,
+    /// A diamond opens on it.
+    Diamond,
+    /// A box opens on it or closes round it.
+    Box,
+    /// A plus opens on it.
+    Plus,
+    /// An edge sweeps round like a clock's hand.
+    Clock,
+    /// Two edges sweep round from the top.
+    Wedge,
+    /// Several edges sweep round like a wheel's spokes.
+    Wheel,
+    /// Slats open.
+    Blinds,
+    /// Squares open in two lots.
+    Checkerboard,
+    /// Thin bars show a few at a time.
+    Bars,
+    /// A stepped edge crosses towards a corner.
+    Strips,
+    /// It comes in as strips from both sides.
+    Comb,
+    /// It spins in as it grows.
+    Newsflash,
+    /// It shows through specks.
+    Dissolve,
+    /// The slide before flashes to white first.
+    Flash,
+    /// A ripple spreads, leaving it.
+    Ripple,
+    /// It shows through six-sided cells.
+    Honeycomb,
+    /// Small shapes turn to it in a wave.
+    Glitter,
+    /// Its strips come in, or the slide before's leave.
+    Shred,
+    /// The slide before parts in the middle.
+    Window,
     /// Any other: named in the file by this element.
     Other,
 }
@@ -42,6 +82,18 @@ pub enum Towards {
     In,
     /// Outwards.
     Out,
+    /// Across.
+    Horizontal,
+    /// Up and down.
+    Vertical,
+    /// Towards the top left.
+    UpLeft,
+    /// Towards the top right.
+    UpRight,
+    /// Towards the bottom left.
+    DownLeft,
+    /// Towards the bottom right.
+    DownRight,
 }
 
 /// A slide's transition: how it comes in.
@@ -106,6 +158,12 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
                 "d" => Some(Towards::Down),
                 "in" => Some(Towards::In),
                 "out" => Some(Towards::Out),
+                "horz" => Some(Towards::Horizontal),
+                "vert" => Some(Towards::Vertical),
+                "lu" => Some(Towards::UpLeft),
+                "ru" => Some(Towards::UpRight),
+                "ld" => Some(Towards::DownLeft),
+                "rd" => Some(Towards::DownRight),
                 _ => None,
             });
             let kind = match effect.tag_name().name() {
@@ -114,14 +172,42 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
                 "fade" | "reveal" if matches!(effect.attribute("thruBlk"), Some("1" | "true")) => {
                     TransitionKind::ThroughBlack
                 }
-                "fade" | "dissolve" | "reveal" => TransitionKind::Fade,
-                "push" | "pan" => TransitionKind::Push,
+                "fade" | "reveal" => TransitionKind::Fade,
+                // These turn or fly the slide through space: the nearest
+                // flat move stands in.
+                "push" | "pan" | "ferris" | "conveyor" | "gallery" => TransitionKind::Push,
                 "cover" => TransitionKind::Cover,
                 "pull" => TransitionKind::Uncover,
                 "wipe" => TransitionKind::Wipe,
                 "split" => TransitionKind::Split,
-                "zoom" | "warp" => TransitionKind::Zoom,
+                "warp" | "flythrough" => TransitionKind::Zoom,
+                "circle" => TransitionKind::Circle,
+                "diamond" => TransitionKind::Diamond,
+                // PowerPoint's Box is written as a zoom.
+                "zoom" => TransitionKind::Box,
+                "plus" => TransitionKind::Plus,
+                "wheel" if effect.attribute("spokes") == Some("1") => TransitionKind::Clock,
+                "wheel" => TransitionKind::Wheel,
+                "wedge" => TransitionKind::Wedge,
+                "blinds" => TransitionKind::Blinds,
+                "checker" => TransitionKind::Checkerboard,
+                "randomBar" => TransitionKind::Bars,
+                "strips" => TransitionKind::Strips,
+                "comb" => TransitionKind::Comb,
+                "newsflash" => TransitionKind::Newsflash,
+                "dissolve" => TransitionKind::Dissolve,
+                "flash" => TransitionKind::Flash,
+                "ripple" => TransitionKind::Ripple,
+                "honeycomb" => TransitionKind::Honeycomb,
+                "glitter" => TransitionKind::Glitter,
+                "shred" => TransitionKind::Shred,
+                "window" | "doors" => TransitionKind::Window,
                 _ => TransitionKind::Other,
+            };
+            // Left to itself a stepped edge crosses to the top left.
+            let towards = match kind {
+                TransitionKind::Strips => towards.or(Some(Towards::UpLeft)),
+                _ => towards,
             };
             SlideTransition {
                 kind,
@@ -181,6 +267,50 @@ mod tests {
         assert_eq!(black.advance_after, Some(4.5));
         let cut = timing(r#"<p:transition spd="slow"><p:cut/></p:transition>"#);
         assert_eq!(cut.transition.unwrap().seconds, 0.0);
+    }
+
+    #[test]
+    fn reads_the_shapes_slats_and_strips() {
+        let kind = |inner: &str| {
+            let read = timing(&format!("<p:transition>{inner}</p:transition>"))
+                .transition
+                .unwrap();
+            (read.kind, read.towards)
+        };
+        assert_eq!(kind("<p:circle/>"), (TransitionKind::Circle, None));
+        assert_eq!(
+            kind(r#"<p:zoom dir="in"/>"#),
+            (TransitionKind::Box, Some(Towards::In))
+        );
+        assert_eq!(
+            kind(r#"<p:wheel spokes="1"/>"#),
+            (TransitionKind::Clock, None)
+        );
+        assert_eq!(
+            kind(r#"<p:wheel spokes="8"/>"#),
+            (TransitionKind::Wheel, None)
+        );
+        assert_eq!(
+            kind(r#"<p:blinds dir="vert"/>"#),
+            (TransitionKind::Blinds, Some(Towards::Vertical))
+        );
+        assert_eq!(
+            kind("<p:strips/>"),
+            (TransitionKind::Strips, Some(Towards::UpLeft))
+        );
+        assert_eq!(
+            kind(r#"<p:strips dir="rd"/>"#),
+            (TransitionKind::Strips, Some(Towards::DownRight))
+        );
+        assert_eq!(kind("<p:dissolve/>"), (TransitionKind::Dissolve, None));
+        assert_eq!(
+            kind(r#"<p14:glitter pattern="hexagon" dir="r"/>"#),
+            (TransitionKind::Glitter, Some(Towards::Right))
+        );
+        assert_eq!(
+            kind(r#"<p14:warp dir="out"/>"#),
+            (TransitionKind::Zoom, Some(Towards::Out))
+        );
     }
 
     #[test]
