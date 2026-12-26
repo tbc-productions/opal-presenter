@@ -25,8 +25,108 @@ pub struct TextBody {
     pub line_reduction: f64,
     /// Which way the text is turned in its shape.
     pub turn: Turn,
+    /// The shape the words are bent into to fill their box, if any.
+    pub warp: Option<Warp>,
     /// The paragraphs.
     pub paragraphs: Vec<Paragraph>,
+}
+
+/// A shape words are stretched and bent into, as word art is. A point of
+/// the words is `across` and `down` them, each from 0 to 1; [`Warp::bent`]
+/// says where in their box, measured the same way, it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Warp {
+    /// Which shape.
+    pub kind: WarpKind,
+    /// How far it bends, as a fraction of the box.
+    pub by: f64,
+}
+
+/// The shapes words can be bent into: those with straight edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WarpKind {
+    /// Stretched to fill the box, and no more.
+    Plain,
+    /// Narrower towards the top.
+    FadeUp,
+    /// Narrower towards the bottom.
+    FadeDown,
+    /// Shorter towards the left.
+    FadeLeft,
+    /// Shorter towards the right.
+    FadeRight,
+    /// Climbing to the right.
+    SlantUp,
+    /// Falling to the right.
+    SlantDown,
+    /// Tallest in the middle, its top coming to a point.
+    Triangle,
+    /// Tallest in the middle, its bottom coming to a point.
+    TriangleInverted,
+    /// Bent upwards in the middle.
+    Chevron,
+    /// Bent downwards in the middle.
+    ChevronInverted,
+}
+
+impl Warp {
+    /// The warp a body names, if it is one Opal bends words into.
+    fn read(node: Node<'_, '_>) -> Option<Self> {
+        let (kind, usual) = match node.attribute("prst")? {
+            "textPlain" => (WarpKind::Plain, 0.0),
+            "textFadeUp" => (WarpKind::FadeUp, 33_333.0),
+            "textFadeDown" => (WarpKind::FadeDown, 33_333.0),
+            "textFadeLeft" => (WarpKind::FadeLeft, 33_333.0),
+            "textFadeRight" => (WarpKind::FadeRight, 33_333.0),
+            "textSlantUp" => (WarpKind::SlantUp, 55_556.0),
+            "textSlantDown" => (WarpKind::SlantDown, 44_444.0),
+            "textTriangle" => (WarpKind::Triangle, 50_000.0),
+            "textTriangleInverted" => (WarpKind::TriangleInverted, 50_000.0),
+            "textChevron" => (WarpKind::Chevron, 25_000.0),
+            "textChevronInverted" => (WarpKind::ChevronInverted, 75_000.0),
+            _ => return None,
+        };
+        let by = child(node, "avLst")
+            .into_iter()
+            .flat_map(|list| list.children())
+            .filter(|guide| guide.has_tag_name("gd"))
+            .find_map(|guide| crate::drawing::sound(guide.attribute("fmla")?.strip_prefix("val ")?))
+            .unwrap_or(usual);
+        // A fade stops short of a point, as PowerPoint's does.
+        let most = match kind {
+            WarpKind::FadeUp | WarpKind::FadeDown | WarpKind::FadeLeft | WarpKind::FadeRight => {
+                0.49
+            }
+            _ => 1.0,
+        };
+        Some(Self {
+            kind,
+            by: (by / 100_000.0).clamp(0.0, most),
+        })
+    }
+
+    /// Where in the box the point `across` and `down` the words is drawn.
+    #[must_use]
+    pub fn bent(self, across: f64, down: f64) -> (f64, f64) {
+        let by = self.by;
+        // 0 at each side and 1 in the middle.
+        let peak = 1.0 - (2.0 * across - 1.0).abs();
+        let between = |top: f64, bottom: f64| (across, top + (bottom - top) * down);
+        let narrowed = by + across * (1.0 - 2.0 * by);
+        match self.kind {
+            WarpKind::Plain => (across, down),
+            WarpKind::FadeUp => (narrowed + (across - narrowed) * down, down),
+            WarpKind::FadeDown => (across + (narrowed - across) * down, down),
+            WarpKind::FadeLeft => between(by * (1.0 - across), 1.0 - by * (1.0 - across)),
+            WarpKind::FadeRight => between(by * across, 1.0 - by * across),
+            WarpKind::SlantUp => between(by * (1.0 - across), 1.0 - by * across),
+            WarpKind::SlantDown => between(by * across, 1.0 - by * (1.0 - across)),
+            WarpKind::Triangle => between(by * (1.0 - peak), 1.0),
+            WarpKind::TriangleInverted => between(0.0, by + (1.0 - by) * peak),
+            WarpKind::Chevron => between(by * (1.0 - peak), 1.0 - by * peak),
+            WarpKind::ChevronInverted => between((1.0 - by) * peak, by + (1.0 - by) * peak),
+        }
+    }
 }
 
 /// Which way text is turned in its shape.
@@ -599,6 +699,8 @@ pub(crate) fn body_with(
         line_reduction: path(body, &["bodyPr", "normAutofit"])
             .and_then(|fit| number(fit, "lnSpcReduction"))
             .map_or(0.0, |less| less / 100_000.0),
+        // On the shape's own settings only.
+        warp: path(body, &["bodyPr", "prstTxWarp"]).and_then(Warp::read),
         paragraphs,
     }
 }
@@ -714,5 +816,53 @@ fn paragraph(
                 .unwrap_or(DEFAULT_SIZE),
             runs,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_are_bent_into_the_shape_their_body_names() {
+        let read = |inner: &str| {
+            let xml = format!(r#"<w xmlns:a="a">{inner}</w>"#);
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            Warp::read(doc.root_element().first_element_child().unwrap())
+        };
+        let near = |(x, y): (f64, f64), (to_x, to_y): (f64, f64)| {
+            assert!(
+                (x - to_x).abs() < 1e-9 && (y - to_y).abs() < 1e-9,
+                "{x}, {y}"
+            );
+        };
+        // A fade is narrower at the top by its usual third each side.
+        let fade = read(r#"<a:prstTxWarp prst="textFadeUp"/>"#).unwrap();
+        assert_eq!(fade.kind, WarpKind::FadeUp);
+        near(fade.bent(0.0, 0.0), (33_333.0 / 100_000.0, 0.0));
+        near(fade.bent(1.0, 0.0), (1.0 - 33_333.0 / 100_000.0, 0.0));
+        near(fade.bent(0.0, 1.0), (0.0, 1.0));
+        near(fade.bent(0.5, 0.5), (0.5, 0.5));
+        // An inverted chevron, by what the file says: its middle hangs.
+        let chevron = read(
+            r#"<a:prstTxWarp prst="textChevronInverted"><a:avLst><a:gd name="adj" fmla="val 60000"/></a:avLst></a:prstTxWarp>"#,
+        )
+        .unwrap();
+        near(chevron.bent(0.0, 0.0), (0.0, 0.0));
+        near(chevron.bent(0.5, 0.0), (0.5, 0.4));
+        near(chevron.bent(0.0, 1.0), (0.0, 0.6));
+        near(chevron.bent(0.5, 1.0), (0.5, 1.0));
+        // A slant climbs: its left end is lower than its right.
+        let slant = read(r#"<a:prstTxWarp prst="textSlantUp"/>"#).unwrap();
+        assert!(slant.bent(0.0, 0.0).1 > slant.bent(1.0, 0.0).1);
+        // A fade never comes to a point, whatever the file says.
+        let most = read(
+            r#"<a:prstTxWarp prst="textFadeDown"><a:avLst><a:gd name="adj" fmla="val 99999999"/></a:avLst></a:prstTxWarp>"#,
+        )
+        .unwrap();
+        assert!(most.bent(0.0, 1.0).0 < most.bent(1.0, 1.0).0);
+        // No shape, and a shape that isn't bent yet, leave the words be.
+        assert_eq!(read(r#"<a:prstTxWarp prst="textNoShape"/>"#), None);
+        assert_eq!(read(r#"<a:prstTxWarp prst="textWave1"/>"#), None);
     }
 }

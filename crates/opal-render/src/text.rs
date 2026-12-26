@@ -31,7 +31,7 @@ use parley::{
     FontWeight, Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
     VerticalAlign as ParleyVerticalAlign,
 };
-use vello::kurbo::{Affine, Diagonal2, Join, Point, Rect, Stroke, Vec2};
+use vello::kurbo::{Affine, BezPath, Diagonal2, Join, Point, Rect, Shape as _, Stroke, Vec2};
 use vello::peniko::{Color, Fill};
 
 use crate::caps::{self, Caps, SYNTHETIC_SMALL_CAPS};
@@ -1549,6 +1549,88 @@ fn inked_run(
             Some(line) => scene.stroke(line, transform, colour, None, &rect),
             None => scene.fill(Fill::NonZero, transform, colour, None, &rect),
         }
+    }
+}
+
+/// The outlines of one glyph run's letters, with its underline and
+/// strikethrough, where the layout puts them: for letters drawn as shapes
+/// rather than as text. `None` if the font can't be read.
+#[must_use]
+pub fn run_path(glyph_run: &parley::GlyphRun<'_, SpanIndex>) -> Option<BezPath> {
+    use skrifa::MetadataProvider as _;
+    let run = glyph_run.run();
+    let font = run.font();
+    let face = skrifa::FontRef::from_index(font.data.as_ref(), font.index).ok()?;
+    let coords: Vec<skrifa::instance::NormalizedCoord> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| skrifa::instance::NormalizedCoord::from_bits(c.to_bits()))
+        .collect();
+    let outlines = face.outline_glyphs();
+    let size = skrifa::instance::Size::new(run.font_size());
+    let slant = run
+        .synthesis()
+        .skew()
+        .map_or(0.0, |angle| f64::from(angle.to_radians().tan()));
+    let mut path = BezPath::new();
+    for glyph in positioned_glyphs(glyph_run) {
+        let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.id)) else {
+            continue;
+        };
+        let mut pen = Letter {
+            path: &mut path,
+            x: f64::from(glyph.x),
+            y: f64::from(glyph.y),
+            slant,
+        };
+        let settings = skrifa::outline::DrawSettings::unhinted(size, coords.as_slice());
+        // A glyph that can't be outlined is left out.
+        let _ = outline.draw(settings, &mut pen);
+    }
+    for rect in decorations(glyph_run) {
+        path.extend(rect.path_elements(0.1));
+    }
+    Some(path)
+}
+
+/// Writes one glyph's outline into a path at its place in the layout. A
+/// font's outlines run up the page, and a layout runs down it.
+struct Letter<'a> {
+    path: &'a mut BezPath,
+    x: f64,
+    y: f64,
+    /// How far a point leans across for each unit it is above the
+    /// baseline, for a slanted face made from an upright one.
+    slant: f64,
+}
+
+impl Letter<'_> {
+    fn at(&self, x: f32, y: f32) -> Point {
+        let (x, y) = (f64::from(x), f64::from(y));
+        Point::new(self.x + x - self.slant * y, self.y - y)
+    }
+}
+
+impl skrifa::outline::OutlinePen for Letter<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.path.move_to(self.at(x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.path.line_to(self.at(x, y));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        self.path.quad_to(self.at(cx0, cy0), self.at(x, y));
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.path
+            .curve_to(self.at(cx0, cy0), self.at(cx1, cy1), self.at(x, y));
+    }
+
+    fn close(&mut self) {
+        self.path.close_path();
     }
 }
 
