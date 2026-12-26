@@ -202,7 +202,11 @@ def text():
     boxes += box(23, xfrm(838200, 5410200, 10515600, 914400),
                  f'<a:p><a:pPr algn="just"><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>{run("Justified, with lines one and a half times as far apart as usual, across the whole width of the slide so that it takes two lines to say and both edges line up.", " sz=\"1400\"")}</a:p>')
     three = slide(title("Boxes, anchors and alignment") + boxes)
-    return [(one, 0, []), (two, 1, []), (three, 2, [])]
+    marks = (f'<a:p>{run("Water is H")}{run("2", " baseline=\"-25000\"")}{run("O, and E = mc")}{run("2", " baseline=\"30000\"")}</a:p>'
+             + f'<a:p>{run("Was ")}{run("$20", " strike=\"sngStrike\"")}{run(", now $15, on the 1")}{run("st", " baseline=\"30000\"")}{run(" of May")}</a:p>'
+             + f'<a:p>{run("Struck and underlined", " strike=\"dblStrike\" u=\"sng\"")}{run(" beside plain words")}</a:p>')
+    four = slide(title("Struck, raised and lowered") + box(10, xfrm(838200, 1825625, 10515600, 2743200), marks, 'wrap="square"'))
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, [])]
 
 
 def shapes():

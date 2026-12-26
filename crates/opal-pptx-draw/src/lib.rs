@@ -31,6 +31,9 @@ use opal_render::{DrawnSlide, FontScope, Slide};
 /// The file's units (EMUs) in a point.
 const POINT: f64 = 12_700.0;
 
+/// How large superscript and subscript are drawn, beside their size.
+const RAISED: f64 = 2.0 / 3.0;
+
 /// The fonts that stand in for common ones where those aren't installed:
 /// each has the same letter widths, so lines break in the same places.
 const SAME_WIDTHS: &[(&str, &str)] = &[
@@ -587,8 +590,9 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
 /// One paragraph laid out, and where it goes in its text box, in points.
 struct Placed {
     layout: Layout<u32>,
-    /// The colour of each run, by the index its glyphs carry.
-    colours: Vec<Color>,
+    /// The colour of each run and how far it is raised, by the index its
+    /// glyphs carry.
+    colours: Vec<(Color, f64)>,
     x: f64,
     y: f64,
     /// What starts the paragraph, and how far left of it that sits.
@@ -746,8 +750,11 @@ impl Painter<'_> {
                 // On the first line's baseline, hung to its left.
                 let drop = first_baseline(&paragraph.layout) - first_baseline(bullet);
                 let place = place * Affine::translate((-hang, f64::from(drop)));
-                let colour = paragraph.colours.first().copied().unwrap_or(Color::BLACK);
-                draw_layout(self.scene, bullet, place, &[colour]);
+                let colour = paragraph
+                    .colours
+                    .first()
+                    .map_or(Color::BLACK, |look| look.0);
+                draw_layout(self.scene, bullet, place, &[(colour, 0.0)]);
             }
         }
     }
@@ -755,7 +762,11 @@ impl Painter<'_> {
     /// Lays out one paragraph's runs, in points, before its lines are
     /// broken; with each run's colour.
     #[allow(clippy::cast_possible_truncation)]
-    fn paragraph(&mut self, paragraph: &Paragraph, body: &TextBody) -> (Layout<u32>, Vec<Color>) {
+    fn paragraph(
+        &mut self,
+        paragraph: &Paragraph,
+        body: &TextBody,
+    ) -> (Layout<u32>, Vec<(Color, f64)>) {
         let mut words = String::new();
         let mut ranges = Vec::with_capacity(paragraph.runs.len());
         for run in &paragraph.runs {
@@ -785,12 +796,12 @@ impl Painter<'_> {
         for (run, range) in paragraph.runs.iter().zip(ranges) {
             let range = || range.clone();
             let index = u32::try_from(colours.len()).unwrap_or(0);
-            colours.push(colour(run.colour));
+            // Raised or lowered text is two thirds the size, as in
+            // PowerPoint.
+            let size = run.size * body.scale * if run.rise == 0.0 { 1.0 } else { RAISED };
+            colours.push((colour(run.colour), run.rise * run.size * body.scale));
             builder.push(StyleProperty::Brush(index), range());
-            builder.push(
-                StyleProperty::FontSize((run.size * body.scale) as f32),
-                range(),
-            );
+            builder.push(StyleProperty::FontSize(size as f32), range());
             if let Some(font) = &run.font {
                 builder.push(
                     StyleProperty::FontFamily(FontFamily::List(Cow::Owned(
@@ -808,9 +819,12 @@ impl Painter<'_> {
             if run.underline {
                 builder.push(StyleProperty::Underline(true), range());
             }
+            if run.strike {
+                builder.push(StyleProperty::Strikethrough(true), range());
+            }
         }
         if colours.is_empty() {
-            colours.push(Color::BLACK);
+            colours.push((Color::BLACK, 0.0));
         }
         (builder.build(&words), colours)
     }
@@ -844,17 +858,20 @@ fn first_baseline(layout: &Layout<u32>) -> f32 {
 }
 
 /// Draws a layout's glyphs, each run in the colour its index names.
-fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, colours: &[Color]) {
+/// Draws `layout` at `at`. Each run's brush picks its colour and how far
+/// it is raised above its line from `looks`.
+fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[(Color, f64)]) {
     for line in layout.lines() {
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 continue;
             };
-            let colour = colours
+            let (colour, rise) = looks
                 .get(run.style().brush as usize)
-                .or(colours.first())
+                .or(looks.first())
                 .copied()
-                .unwrap_or(Color::BLACK);
+                .unwrap_or((Color::BLACK, 0.0));
+            let at = at * Affine::translate((0.0, -rise));
             opal_render::text::draw_run(scene, &run, at, colour);
         }
     }

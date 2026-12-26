@@ -94,7 +94,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
         Err(error) => panic!("GPU set-up failed: {error}"),
     };
     let mut failures = Vec::new();
-    for (name, slides) in [("text", 3), ("shapes", 2), ("pictures", 2), ("tables", 1)] {
+    for (name, slides) in [("text", 4), ("shapes", 2), ("pictures", 2), ("tables", 1)] {
         let deck = opal_pptx_draw::deck(&file(name), 1, &FontChoices::default())
             .expect("the test file reads");
         assert_eq!(deck.slides.len(), slides, "{name}");
@@ -249,7 +249,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
     };
     let deck = opal_pptx_draw::deck(&file("text"), 1, &added).unwrap();
     assert!(
-        deck.fonts().contains(&font("Inter", 3, FontSource::Added)),
+        deck.fonts().contains(&font("Inter", 4, FontSource::Added)),
         "{:?}",
         deck.fonts()
     );
