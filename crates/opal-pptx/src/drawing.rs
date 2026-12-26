@@ -41,6 +41,8 @@ pub struct Drawing {
     pub unknown: BTreeSet<String>,
     /// Its animations.
     pub timeline: Timeline,
+    /// How many seconds it takes to come in, when it comes in by Morph.
+    pub morph: Option<f64>,
 }
 
 impl Drawing {
@@ -83,6 +85,9 @@ pub struct Shape {
     /// The ids an animation can name it by: its own, then those of the
     /// groups it is in. Empty for a master's or a layout's shape.
     pub ids: Vec<u32>,
+    /// The name the file gives it; empty for a master's or a layout's
+    /// shape.
+    pub name: String,
     /// How far in from its edge it fades away: 0 for a sharp edge.
     pub soft: f64,
     /// Its reflection beneath it, if it has one.
@@ -910,6 +915,10 @@ fn slide<'a, R: Read + Seek>(
     }
     tree(&own, &context, true, &mut drawing);
     drawing.timeline = crate::timeline::timeline(child(xml, "timing"));
+    drawing.morph = crate::transition::read(xml.document())
+        .transition
+        .filter(|coming| coming.kind == crate::TransitionKind::Morph)
+        .map(|coming| coming.seconds);
     drawing
 }
 
@@ -1012,15 +1021,22 @@ fn group(
         let before = drawing.shapes.len();
         member(node, source, context, own, placement, drawing);
         // Animations name the slide's own shapes by their ids.
-        let id = node
+        let named = node
             .children()
             .find(|names| names.tag_name().name().starts_with("nv"))
-            .and_then(|names| child(names, "cNvPr"))
-            .and_then(|names| names.attribute("id")?.parse::<u32>().ok());
+            .and_then(|names| child(names, "cNvPr"));
+        let id = named.and_then(|names| names.attribute("id")?.parse::<u32>().ok());
         let (Some(id), true) = (id, own) else {
             continue;
         };
+        let name = named
+            .and_then(|names| names.attribute("name"))
+            .unwrap_or("");
         for shape in &mut drawing.shapes[before..] {
+            // A shape in a group keeps its own name.
+            if shape.name.is_empty() {
+                name.clone_into(&mut shape.name);
+            }
             // What a frame holds is known by the frame's id alone.
             if node.has_tag_name("graphicFrame") {
                 shape.ids.clear();
@@ -1165,6 +1181,7 @@ fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Opt
         shadow: None,
         glow: None,
         ids: Vec::new(),
+        name: String::new(),
         soft: 0.0,
         reflection: None,
         kind: ShapeKind::Chart(Box::new(chart)),
@@ -1205,6 +1222,7 @@ fn picture(
         glow,
         frame,
         ids: Vec::new(),
+        name: String::new(),
         soft,
         reflection,
         kind: ShapeKind::Picture {
@@ -1298,6 +1316,7 @@ fn shape(
         shadow,
         glow,
         ids: Vec::new(),
+        name: String::new(),
         soft,
         reflection,
         kind: ShapeKind::Geometry {

@@ -1,0 +1,251 @@
+//! A slide coming in by Morph: each shape it shares with the slide before
+//! moves and changes size from where that slide had it, what is new fades
+//! in, and what is gone fades out.
+
+use std::sync::Arc;
+
+use opal_pptx::{Drawing, Fill as SlideFill, Frame, PartState, Seen, Shape, ShapeKind};
+use vello::kurbo::{Affine, Rect, Shape as _};
+use vello::peniko::{Fill, Mix};
+
+use super::{Page, Painter, in_points, placed};
+
+/// Where a slide is in coming in by Morph.
+#[derive(Clone)]
+pub(crate) struct Morph {
+    /// The slide before it.
+    pub(crate) from: Arc<Drawing>,
+    /// How many thousandths of a second in it is.
+    pub(crate) at: u32,
+    /// How many thousandths of a second it takes.
+    pub(crate) length: u32,
+}
+
+/// For each of the shapes `after`, which of the shapes `before` it comes
+/// from: the first not yet taken with its name and of its kind. A master's
+/// or a layout's shape comes from none.
+pub(crate) fn pairs(before: &[Shape], after: &[Shape]) -> Vec<Option<usize>> {
+    let mut taken = vec![false; before.len()];
+    let alike = |old: &Shape, new: &Shape| match (&old.kind, &new.kind) {
+        (ShapeKind::Picture { part: old, .. }, ShapeKind::Picture { part: new, .. }) => old == new,
+        (ShapeKind::Geometry { .. }, ShapeKind::Geometry { .. })
+        | (ShapeKind::Chart(_), ShapeKind::Chart(_)) => true,
+        _ => false,
+    };
+    after
+        .iter()
+        .map(|new| {
+            if new.name.is_empty() || new.ids.is_empty() {
+                return None;
+            }
+            let found = before.iter().enumerate().position(|(at, old)| {
+                !taken[at] && !old.ids.is_empty() && old.name == new.name && alike(old, new)
+            })?;
+            taken[found] = true;
+            Some(found)
+        })
+        .collect()
+}
+
+/// The box `played` of the way (from 0 to 1) from `was` to `now`.
+fn between(was: Frame, now: Frame, played: f64) -> Frame {
+    let part = |was: f64, now: f64| was + (now - was) * played;
+    Frame {
+        x: part(was.x, now.x),
+        y: part(was.y, now.y),
+        width: part(was.width, now.width),
+        height: part(was.height, now.height),
+        rotation: part(was.rotation, now.rotation),
+        ..now
+    }
+}
+
+/// Which of `shape` is seen as its slide comes up, before any of its
+/// animations has played.
+fn at_first(slide: &Page, shape: &Shape) -> Seen {
+    let paragraphs = match &shape.kind {
+        ShapeKind::Geometry {
+            text: Some(text), ..
+        } => text.paragraphs.len(),
+        _ => 0,
+    };
+    let timeline = &slide.drawing.timeline;
+    if timeline.is_empty() || shape.ids.is_empty() {
+        return Seen {
+            body: true,
+            paragraphs: vec![true; paragraphs],
+        };
+    }
+    let moving = timeline.at(Some(0), 0.0, &shape.ids, paragraphs);
+    // What is only starting to come in is yet to be seen.
+    let there =
+        |part: &PartState| part.seen && part.coming.as_ref().is_none_or(|(_, shown)| *shown > 0.0);
+    Seen {
+        body: there(&moving.body),
+        paragraphs: moving.paragraphs.iter().map(there).collect(),
+    }
+}
+
+/// Draws `slide` part-way in: `onto` places the slide on the output, whose
+/// pixels are `scale` to a point, and `page` is the slide's box.
+pub(crate) fn draw(
+    painter: &mut Painter<'_>,
+    slide: &Page,
+    morph: &Morph,
+    onto: Affine,
+    scale: f64,
+    page: Rect,
+) {
+    let played = (f64::from(morph.at) / f64::from(morph.length.max(1))).clamp(0.0, 1.0);
+    // Slow away, and slow into place.
+    let played = played * played * (3.0 - 2.0 * played);
+    let within = onto.transform_rect_bbox(page);
+    #[allow(clippy::cast_possible_truncation)]
+    let faded = |painter: &mut Painter<'_>, solid: f64, draw: &mut dyn FnMut(&mut Painter<'_>)| {
+        painter.scene.push_layer(
+            Fill::NonZero,
+            Mix::Normal,
+            solid as f32,
+            Affine::IDENTITY,
+            &within,
+        );
+        draw(painter);
+        painter.scene.pop_layer();
+    };
+    let white = SlideFill::Solid([255, 255, 255, 255]);
+    let behind = |drawing: &Drawing| drawing.background.clone().unwrap_or_else(|| white.clone());
+    painter.fill(&behind(&morph.from), onto, &page.to_path(0.1), page);
+    if slide.drawing.background != morph.from.background {
+        faded(painter, played, &mut |painter| {
+            painter.fill(&behind(&slide.drawing), onto, &page.to_path(0.1), page);
+        });
+    }
+    let before = &morph.from.shapes;
+    let pairs = pairs(before, &slide.drawing.shapes);
+    // What the slide before had alone fades out, beneath the rest.
+    for (at, old) in before.iter().enumerate() {
+        if !old.ids.is_empty() && !pairs.contains(&Some(at)) {
+            faded(painter, 1.0 - played, &mut |painter| {
+                painter.shape(old, in_points(old.frame), onto, scale);
+            });
+        }
+    }
+    for (shape, pair) in slide.drawing.shapes.iter().zip(&pairs) {
+        let seen = at_first(slide, shape);
+        if !seen.body && !seen.paragraphs.contains(&true) {
+            continue;
+        }
+        let frame = in_points(shape.frame);
+        let Some(old) = pair.map(|old| in_points(before[old].frame)) else {
+            painter.seen = Some(seen).filter(|seen| !seen.all());
+            if shape.ids.is_empty() {
+                painter.shape(shape, frame, onto, scale);
+            } else {
+                // New with this slide: it fades in.
+                faded(painter, played, &mut |painter| {
+                    painter.shape(shape, frame, onto, scale);
+                });
+            }
+            painter.seen = None;
+            continue;
+        };
+        let now = between(old, frame, played);
+        if frame.width <= 0.0 || frame.height <= 0.0 {
+            continue;
+        }
+        // Its body stretches from the old box to the new; its words keep
+        // their size and go with the middle of it.
+        let home = placed(frame, true).inverse();
+        let stretched = placed(now, true)
+            * Affine::scale_non_uniform(now.width / frame.width, now.height / frame.height)
+            * home;
+        let carried = Frame {
+            x: now.x + (now.width - frame.width) / 2.0,
+            y: now.y + (now.height - frame.height) / 2.0,
+            width: frame.width,
+            height: frame.height,
+            ..now
+        };
+        let nothing = vec![false; seen.paragraphs.len()];
+        painter.seen = Some(Seen {
+            body: seen.body,
+            paragraphs: nothing,
+        });
+        painter.shape(shape, frame, onto * stretched, scale);
+        if seen.paragraphs.contains(&true) {
+            painter.seen = Some(Seen {
+                body: false,
+                paragraphs: seen.paragraphs,
+            });
+            painter.shape(shape, frame, onto * placed(carried, true) * home, scale);
+        }
+        painter.seen = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shape(name: &str, id: u32) -> Shape {
+        Shape {
+            frame: Frame::default(),
+            kind: ShapeKind::Geometry {
+                outlines: Vec::new(),
+                fill: None,
+                line: None,
+                text: None,
+            },
+            shadow: None,
+            glow: None,
+            ids: vec![id],
+            name: name.to_owned(),
+            soft: 0.0,
+            reflection: None,
+        }
+    }
+
+    #[test]
+    fn shapes_are_paired_by_name_each_once() {
+        let before = [shape("Title", 2), shape("Box", 3), shape("Box", 4)];
+        let layout = Shape {
+            ids: Vec::new(),
+            ..shape("Box", 0)
+        };
+        let after = [
+            shape("Box", 7),
+            layout,
+            shape("New", 8),
+            shape("Box", 9),
+            shape("Box", 10),
+        ];
+        // Two boxes come from the two before, in order; a layout's shape,
+        // a new one and a third box come from none.
+        assert_eq!(pairs(&before, &after), [Some(1), None, None, Some(2), None]);
+    }
+
+    #[test]
+    fn a_box_is_part_of_the_way_between_two() {
+        let was = Frame {
+            x: 0.0,
+            y: 10.0,
+            width: 100.0,
+            height: 50.0,
+            ..Frame::default()
+        };
+        let now = Frame {
+            x: 100.0,
+            y: 10.0,
+            width: 200.0,
+            height: 50.0,
+            rotation: 90.0,
+            ..Frame::default()
+        };
+        let half = between(was, now, 0.5);
+        assert_eq!(
+            (half.x, half.y, half.width, half.height),
+            (50.0, 10.0, 150.0, 50.0)
+        );
+        assert!((half.rotation - 45.0).abs() < 1e-9);
+    }
+}

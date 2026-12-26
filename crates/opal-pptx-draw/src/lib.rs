@@ -33,6 +33,7 @@ use vello::peniko::{
 };
 
 mod chart;
+mod morph;
 mod recolour;
 
 use opal_render::text::TextLayout;
@@ -121,6 +122,8 @@ pub struct Page {
     /// How many thousandths of a second into that step it is drawn;
     /// `None` is with the step played out.
     into: Option<u32>,
+    /// Where it is in coming in by Morph, while it is.
+    morph: Option<morph::Morph>,
 }
 
 /// A video or sound on a slide, played by Opal where its picture is.
@@ -265,6 +268,7 @@ impl Page {
             hole: None,
             step: None,
             into: None,
+            morph: None,
         }
     }
 }
@@ -314,6 +318,9 @@ pub struct DrawnDeck {
     /// For each slide, how long the animations that start with it play,
     /// in seconds.
     pub openings: Vec<f64>,
+    /// For each slide, how many seconds it takes to come in, when it
+    /// comes in by Morph.
+    pub morphs: Vec<Option<f64>>,
     fonts: Arc<DeckFonts>,
     /// Each slide's page, for drawing it part-way through a click.
     pages: Vec<Page>,
@@ -334,6 +341,34 @@ impl DrawnDeck {
     #[must_use]
     pub fn opening(&self, index: usize, millis: u32) -> Option<Slide> {
         self.playing(index, 0, millis, false)
+    }
+
+    /// Slide `index` as it looks `millis` thousandths of a second into
+    /// coming in by Morph after slide `from`. `None` when it doesn't come
+    /// in that way, or has by then.
+    #[must_use]
+    pub fn morphing(&self, index: usize, from: usize, millis: u32) -> Option<Slide> {
+        let seconds = (*self.morphs.get(index)?)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let length = (seconds.clamp(0.0, 60.0) * 1000.0) as u32;
+        let (page, before) = (self.pages.get(index)?, self.pages.get(from)?);
+        if millis >= length || index == from {
+            return None;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (page.key, "morph", from, millis).hash(&mut hasher);
+        Some(Slide {
+            drawn: Some(DrawnSlide::new(Arc::new(Page {
+                key: hasher.finish(),
+                morph: Some(morph::Morph {
+                    from: Arc::clone(&before.drawing),
+                    at: millis,
+                    length,
+                }),
+                ..page.clone()
+            }))),
+            ..Slide::default()
+        })
     }
 
     /// Slide `index`, `millis` thousandths of a second into step `step`
@@ -497,6 +532,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
                 hole,
                 step,
                 into: None,
+                morph: None,
             }
         };
         let page = |hole, step, drawing: &Arc<Drawing>| Slide {
@@ -527,6 +563,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         out.slides.push(page(None, None, &drawing));
         out.lengths.push(drawing.timeline.lengths());
         out.openings.push(drawing.timeline.opening());
+        out.morphs.push(drawing.morph);
         out.pages.push(plain(None, None, &drawing));
         out.missing.push(missing);
     }
@@ -665,57 +702,75 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
         seen: None,
         lines: None,
     };
-    let white = SlideFill::Solid([255, 255, 255, 255]);
-    painter.fill(
-        slide.drawing.background.as_ref().unwrap_or(&white),
-        onto,
-        &page.to_path(0.1),
-        page,
-    );
-    for (index, shape) in slide.drawing.shapes.iter().enumerate() {
-        let frame = in_points(shape.frame);
-        let own = Rect::new(0.0, 0.0, frame.width, frame.height);
-        if slide.hole == Some(index) {
-            // Cut through everything drawn so far, so what plays behind
-            // the slide shows here; later shapes still go over it.
-            let at = onto * placed(frame, true);
-            painter.scene.push_layer(
-                Fill::NonZero,
-                BlendMode::new(Mix::Normal, Compose::DestOut),
-                1.0,
-                at,
-                &own,
-            );
-            painter
-                .scene
-                .fill(Fill::NonZero, at, Color::BLACK, None, &own);
-            painter.scene.pop_layer();
-            continue;
+    if let Some(morph) = &slide.morph {
+        morph::draw(&mut painter, slide, morph, onto, scale, page);
+    } else {
+        let white = SlideFill::Solid([255, 255, 255, 255]);
+        painter.fill(
+            slide.drawing.background.as_ref().unwrap_or(&white),
+            onto,
+            &page.to_path(0.1),
+            page,
+        );
+        for (index, shape) in slide.drawing.shapes.iter().enumerate() {
+            one(&mut painter, slide, (index, shape), onto, scale, page);
         }
-        // What an animation has yet to bring in, or has taken out, is
-        // left off.
-        let paragraphs = match &shape.kind {
-            ShapeKind::Geometry {
-                text: Some(text), ..
-            } => text.paragraphs.len(),
-            _ => 0,
-        };
-        let timeline = &slide.drawing.timeline;
-        let animated = !timeline.is_empty() && !shape.ids.is_empty();
-        if animated {
-            // Part-way through a step, or with it played out.
-            let seconds = slide
-                .into
-                .map_or(f64::INFINITY, |millis| f64::from(millis) / 1000.0);
-            let moving = timeline.at(slide.step, seconds, &shape.ids, paragraphs);
-            let within = onto.transform_rect_bbox(page);
-            painter.moving(shape, frame, onto, scale, &moving, within);
-            continue;
-        }
-        painter.shape(shape, frame, onto, scale);
     }
     scene.pop_layer();
     scene
+}
+
+/// Draws one shape of `slide`, the one at `index`, as the slide's step
+/// has it: `onto` places the slide on the output, whose pixels are `scale`
+/// to a point, and `page` is the slide's box.
+fn one(
+    painter: &mut Painter<'_>,
+    slide: &Page,
+    (index, shape): (usize, &opal_pptx::Shape),
+    onto: Affine,
+    scale: f64,
+    page: Rect,
+) {
+    let frame = in_points(shape.frame);
+    let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+    if slide.hole == Some(index) {
+        // Cut through everything drawn so far, so what plays behind
+        // the slide shows here; later shapes still go over it.
+        let at = onto * placed(frame, true);
+        painter.scene.push_layer(
+            Fill::NonZero,
+            BlendMode::new(Mix::Normal, Compose::DestOut),
+            1.0,
+            at,
+            &own,
+        );
+        painter
+            .scene
+            .fill(Fill::NonZero, at, Color::BLACK, None, &own);
+        painter.scene.pop_layer();
+        return;
+    }
+    // What an animation has yet to bring in, or has taken out, is
+    // left off.
+    let paragraphs = match &shape.kind {
+        ShapeKind::Geometry {
+            text: Some(text), ..
+        } => text.paragraphs.len(),
+        _ => 0,
+    };
+    let timeline = &slide.drawing.timeline;
+    let animated = !timeline.is_empty() && !shape.ids.is_empty();
+    if animated {
+        // Part-way through a step, or with it played out.
+        let seconds = slide
+            .into
+            .map_or(f64::INFINITY, |millis| f64::from(millis) / 1000.0);
+        let moving = timeline.at(slide.step, seconds, &shape.ids, paragraphs);
+        let within = onto.transform_rect_bbox(page);
+        painter.moving(shape, frame, onto, scale, &moving, within);
+        return;
+    }
+    painter.shape(shape, frame, onto, scale);
 }
 
 /// A shape's box in points.

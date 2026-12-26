@@ -295,6 +295,7 @@ fn border(side: usize, within: Frame, line: Line, placement: Placement) -> Shape
         shadow: None,
         glow: None,
         ids: Vec::new(),
+        name: String::new(),
         soft: 0.0,
         reflection: None,
         kind: ShapeKind::Geometry {
@@ -370,6 +371,7 @@ fn box_of(
         shadow: None,
         glow: None,
         ids: Vec::new(),
+        name: String::new(),
         soft: 0.0,
         reflection: None,
         kind: ShapeKind::Geometry {
