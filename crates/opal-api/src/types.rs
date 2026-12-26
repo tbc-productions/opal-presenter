@@ -132,10 +132,16 @@ pub struct LiveState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
     /// Each slide's speaker notes (a presentation's, as its author wrote
-    /// them), as plain text with a line for each paragraph: one for each
+    /// them), as plain text with a line for each paragraph, a bulleted or
+    /// numbered one after its bullet or number: one for each
     /// slide, empty for a slide without. Empty when no slide has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, as `notes` has. Empty when no
+    /// slide's notes have any formatting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_marks: Vec<Vec<TextMark>>,
     /// The zero-based index of the live slide, or null when no slides are
     /// loaded.
     pub index: Option<usize>,
@@ -190,10 +196,16 @@ pub struct PreviewState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
     /// Each slide's speaker notes (a presentation's, as its author wrote
-    /// them), as plain text with a line for each paragraph: one for each
+    /// them), as plain text with a line for each paragraph, a bulleted or
+    /// numbered one after its bullet or number: one for each
     /// slide, empty for a slide without. Empty when no slide has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, as `notes` has. Empty when no
+    /// slide's notes have any formatting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_marks: Vec<Vec<TextMark>>,
     /// The zero-based index of the chosen slide, or null when Preview is
     /// empty.
     pub index: Option<usize>,
@@ -563,6 +575,31 @@ pub struct EntryTransition {
     pub direction: Option<String>,
 }
 
+/// A stretch of text with formatting of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent marks of the text, each as its author set it"
+)]
+pub struct TextMark {
+    /// Its first character, counted in characters from 0.
+    pub start: usize,
+    /// The character after its last.
+    pub end: usize,
+    /// Bold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    /// Italic.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    /// Underlined.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// Struck through.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
+}
+
 /// An entry's slides (`service.entry_slides`), as they would show live.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EntrySlides {
@@ -575,10 +612,16 @@ pub struct EntrySlides {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
     /// Each slide's speaker notes (a presentation's, as its author wrote
-    /// them), as plain text with a line for each paragraph: one for each
+    /// them), as plain text with a line for each paragraph, a bulleted or
+    /// numbered one after its bullet or number: one for each
     /// slide, empty for a slide without. Empty when no slide has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, as `notes` has. Empty when no
+    /// slide's notes have any formatting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_marks: Vec<Vec<TextMark>>,
     /// The sections they come from, as `live.state` lists them.
     pub sections: Vec<LiveSection>,
 }

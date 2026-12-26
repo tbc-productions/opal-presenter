@@ -2480,12 +2480,13 @@ impl CoreHandle {
         let found = opal_library::asset_path(&root, &content.asset);
         let port = Arc::clone(&self.ports.shows);
         let kind = content.presentation_type.clone();
-        let (animated, notes) = self.presentation_facts(found.clone()).await;
+        let (animated, notes, notes_marks) = self.presentation_facts(found.clone()).await;
         let slide_pictures = |pages| crate::ports::SlidePictures {
             root: root.clone(),
             pages,
             animated: animated.clone(),
             notes: notes.clone(),
+            notes_marks: notes_marks.clone(),
             ..crate::ports::SlidePictures::default()
         };
         if content.shown() == opal_model::presentation::PresentationShow::Drawn
@@ -2534,9 +2535,8 @@ impl CoreHandle {
                     problem: format!("the conversion task failed: {error}"),
                 })?;
             match converted {
-                Ok(mut pictures) => {
-                    pictures.animated.clone_from(&animated);
-                    pictures.notes.clone_from(&notes);
+                Ok(pictures) => {
+                    let pictures = slide_pictures(Vec::new()).drawn_as(pictures);
                     // PDFs draw anywhere, so their pages aren't kept.
                     if let (true, Some(from)) = (keep, hash) {
                         let _ = self.library.send(Job::KeepPictures {
@@ -2568,6 +2568,7 @@ impl CoreHandle {
             })??;
         opened.animated.clone_from(&animated);
         opened.notes.clone_from(&notes);
+        opened.notes_marks.clone_from(&notes_marks);
         file.show = Some(opened);
         file.pictures = kept.map(slide_pictures);
         Ok(file)
@@ -2575,20 +2576,26 @@ impl CoreHandle {
 
     /// What the presentation file at `path` says of its slides, when it is
     /// a `PowerPoint` file: those that play an animation on a click (from
-    /// 0), and each slide's speaker notes. Both count only the slides its
+    /// 0), each slide's speaker notes, and where those are formatted. All count only the slides its
     /// show shows (hidden ones are left out, as they are from its
-    /// pictures), and both are empty without a file or for any other kind.
+    /// pictures), and all are empty without a file or for any other kind.
     async fn presentation_facts(
         &self,
         path: Option<std::path::PathBuf>,
-    ) -> (Vec<usize>, Vec<String>) {
+    ) -> (Vec<usize>, Vec<String>, Vec<Vec<opal_api::TextMark>>) {
         let Some(path) = path else {
-            return (Vec::new(), Vec::new());
+            return Default::default();
         };
         self.runtime
             .spawn_blocking(move || {
-                opal_pptx::Presentation::open(&path)
-                    .map_or_else(Default::default, |file| (file.animated(), file.notes()))
+                opal_pptx::Presentation::open(&path).map_or_else(Default::default, |file| {
+                    let marks = file
+                        .notes_marks()
+                        .into_iter()
+                        .map(|marks| marks.into_iter().map(text_mark).collect())
+                        .collect();
+                    (file.animated(), file.notes(), marks)
+                })
             })
             .await
             .unwrap_or_default()
@@ -3788,6 +3795,7 @@ impl CoreHandle {
         Ok(opal_api::EntrySlides {
             raised: slides.raised(),
             notes: slides.notes().to_vec(),
+            notes_marks: slides.notes_marks().to_vec(),
             slides: slides.texts,
             sections: slides.info.sections,
         })
@@ -5607,4 +5615,16 @@ fn with_stand_ins(
         drawn.stand_ins.push(index);
     }
     drawn
+}
+
+/// A stretch of a presentation's notes, as the API gives it.
+fn text_mark(mark: opal_pptx::NoteMark) -> opal_api::TextMark {
+    opal_api::TextMark {
+        start: mark.start,
+        end: mark.end,
+        bold: mark.bold,
+        italic: mark.italic,
+        underline: mark.underline,
+        strike: mark.strike,
+    }
 }

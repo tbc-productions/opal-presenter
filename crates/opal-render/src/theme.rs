@@ -1304,6 +1304,13 @@ fn placeholder_content(
             target.footer.as_ref()?.reference.as_deref()?,
         )),
         Placeholder::Footnotes => block(slide.footnotes.clone()?),
+        // The layer's own words stand in where the slide brings none.
+        Placeholder::Notes => block(
+            slide
+                .notes
+                .clone()
+                .or_else(|| text.text.as_deref().map(TextBlock::plain))?,
+        ),
         Placeholder::SlideNumber => {
             let (number, count) = target.number?;
             block(TextBlock::plain(&slide_number(number, count)))

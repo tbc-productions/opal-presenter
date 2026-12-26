@@ -297,6 +297,9 @@ named_enum! {
         /// A Bible passage slide's footnotes, one a line, each after its
         /// raised letter; empty for anything else.
         Footnotes = "footnotes",
+        /// A presentation slide's speaker notes, with their formatting
+        /// (stage displays); empty for anything else.
+        Notes = "notes",
     }
 }
 

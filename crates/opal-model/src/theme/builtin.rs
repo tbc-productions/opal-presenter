@@ -315,6 +315,11 @@ pub(super) fn stage_notes(
             0.024,
         ),
     ];
+    // The slide brings its notes with their formatting; these words
+    // stand in where it doesn't.
+    if let Some(notes) = layers.last_mut() {
+        notes.props.placeholder = Some(Placeholder::Notes);
+    }
     if let Some(next) = next {
         layers.push(picture("next", next, (0.04, 0.22), (0.6, 0.22)));
     }
@@ -445,6 +450,8 @@ mod tests {
         );
         let notes = layer(&theme, "notes").unwrap();
         assert_eq!(notes.props.text.as_deref(), Some("Read slowly.\nPause."));
+        // The slide's own formatted notes show there when it has them.
+        assert_eq!(notes.props.placeholder, Some(Placeholder::Notes));
         assert_eq!(
             notes.props.fitting.as_ref().unwrap().mode,
             Some(FitMode::Shrink)

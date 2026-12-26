@@ -532,6 +532,9 @@ pub struct Slide {
     /// A Bible passage slide's footnotes, for the theme's `footnotes`
     /// placeholder (when it has none, they stay after the main text).
     pub footnotes: Option<TextBlock>,
+    /// A presentation slide's speaker notes, for a stage display's
+    /// `notes` placeholder.
+    pub notes: Option<TextBlock>,
     /// A presentation's slide that Opal draws itself, in place of all the
     /// above (see [`crate::drawn`]).
     pub drawn: Option<crate::drawn::DrawnSlide>,

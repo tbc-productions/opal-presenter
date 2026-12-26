@@ -115,6 +115,7 @@ impl opal_core::ports::ShowPort for FakeApps {
                 place: ShowPlace { slide: 1, count: 2 },
                 animated: Vec::new(),
                 notes: Vec::new(),
+                notes_marks: Vec::new(),
             })
         })
     }
@@ -1012,7 +1013,12 @@ fn pptx(notes: &[Option<&str>], hidden: &[usize]) -> Vec<u8> {
         );
         let mut paragraphs = String::new();
         for line in notes.lines() {
-            let _ = write!(paragraphs, "<a:p><a:r><a:t>{line}</a:t></a:r></a:p>");
+            // A line after "!" is bold.
+            let (look, line) = match line.strip_prefix('!') {
+                Some(line) => (r#"<a:rPr b="1"/>"#, line),
+                None => ("", line),
+            };
+            let _ = write!(paragraphs, "<a:p><a:r>{look}<a:t>{line}</a:t></a:r></a:p>");
         }
         part(
             format!("ppt/notesSlides/notesSlide{n}.xml"),
@@ -1039,7 +1045,7 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
     // two pictures) has the first and the third.
     let file = pptx(
         &[
-            Some("Welcome everyone\nMention the picnic"),
+            Some("Welcome everyone\n!Mention the picnic"),
             Some("Hidden"),
             None,
         ],
@@ -1053,6 +1059,14 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
     let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
     assert_eq!(preview.slides.len(), 2);
     assert_eq!(preview.notes, ["Welcome everyone\nMention the picnic", ""]);
+    // The bold line is marked, counted in characters.
+    let bold = opal_api::TextMark {
+        start: 17,
+        end: 35,
+        bold: true,
+        ..opal_api::TextMark::default()
+    };
+    assert_eq!(preview.notes_marks, [vec![bold], vec![]]);
 
     // Live in its app, the notes still go with its slides.
     let path = setup.library.join(setup.item(&talk).await.info.path);
@@ -1065,6 +1079,7 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
     let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
     assert_eq!(live.item.unwrap().shown_in.as_deref(), Some("PowerPoint"));
     assert_eq!(live.notes, ["Welcome everyone\nMention the picnic", ""]);
+    assert_eq!(live.notes_marks, [vec![bold], vec![]]);
 
     // And shown as pictures.
     setup.as_pictures(&talk).await;
@@ -1072,6 +1087,7 @@ async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
     let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
     assert_eq!(live.item.unwrap().shown_in, None);
     assert_eq!(live.notes, ["Welcome everyone\nMention the picnic", ""]);
+    assert_eq!(live.notes_marks, [vec![bold], vec![]]);
 
     // A presentation without notes has none, and nor does a file whose
     // slides don't match the slides shown (here four, for two pictures).

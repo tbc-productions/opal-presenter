@@ -220,6 +220,9 @@ pub struct ItemSlides {
     /// Each slide's speaker notes (a presentation's), in order; empty
     /// when no slide has any. See [`Self::notes`].
     pub notes: Vec<String>,
+    /// Where each slide's notes are formatted, in order; empty when none
+    /// are. See [`Self::notes_marks`].
+    pub notes_marks: Vec<Vec<opal_api::TextMark>>,
     /// A loop: each of its items' slides, which follow one another
     /// (`slides` and `texts` hold them all, in order).
     pub members: Vec<Arc<ItemSlides>>,
@@ -456,6 +459,7 @@ impl ItemSlides {
             started: std::time::Instant::now(),
             pictures: None,
             notes: Vec::new(),
+            notes_marks: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -479,6 +483,7 @@ impl ItemSlides {
         let mut durations = Vec::new();
         let mut timed = Vec::new();
         let mut notes: Vec<String> = Vec::new();
+        let mut marks: Vec<Vec<opal_api::TextMark>> = Vec::new();
         for (at, member) in file.members.iter().enumerate() {
             let Ok(mut resolved) = Self::resolve(member, None, None) else {
                 continue;
@@ -513,6 +518,12 @@ impl ItemSlides {
             } else if !notes.is_empty() {
                 notes.resize(start + count, String::new());
             }
+            if !resolved.notes_marks().is_empty() {
+                marks.resize(start, Vec::new());
+                marks.extend(resolved.notes_marks().iter().cloned());
+            } else if !marks.is_empty() {
+                marks.resize(start + count, Vec::new());
+            }
             slides.extend(resolved.slides.iter().cloned());
             sections.push(opal_api::LiveSection {
                 id: format!("m{}", members.len() + 1),
@@ -535,6 +546,7 @@ impl ItemSlides {
         }
         let mut set = Self::assembled(file, members, (slides, texts, sections, durations), timed);
         set.notes = notes;
+        set.notes_marks = marks;
         Ok(set)
     }
 
@@ -623,6 +635,7 @@ impl ItemSlides {
             started: std::time::Instant::now(),
             pictures: None,
             notes: Vec::new(),
+            notes_marks: Vec::new(),
             members,
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -688,6 +701,9 @@ impl ItemSlides {
         self.slides.insert(0, cover);
         if !self.notes.is_empty() {
             self.notes.insert(0, String::new());
+        }
+        if !self.notes_marks.is_empty() {
+            self.notes_marks.insert(0, Vec::new());
         }
         if !self.durations.is_empty() {
             self.durations.insert(0, None);
@@ -783,6 +799,18 @@ impl ItemSlides {
     pub fn notes(&self) -> &[String] {
         if self.notes.len() == self.texts.len() {
             &self.notes
+        } else {
+            &[]
+        }
+    }
+
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, or empty when no notes are
+    /// formatted (or they no longer go with the slides one for one).
+    #[must_use]
+    pub fn notes_marks(&self) -> &[Vec<opal_api::TextMark>] {
+        if self.notes_marks.len() == self.texts.len() && !self.notes().is_empty() {
+            &self.notes_marks
         } else {
             &[]
         }
@@ -930,6 +958,7 @@ impl ItemSlides {
             started: std::time::Instant::now(),
             pictures: None,
             notes: Vec::new(),
+            notes_marks: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -997,6 +1026,7 @@ impl ItemSlides {
             started: std::time::Instant::now(),
             pictures: Some(pictures.clone()),
             notes: notes_for(&pictures.notes, count),
+            notes_marks: notes_for(&pictures.notes_marks, count),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1067,6 +1097,7 @@ impl ItemSlides {
             started: std::time::Instant::now(),
             pictures,
             notes: notes_for(&show.notes, count as usize),
+            notes_marks: notes_for(&show.notes_marks, count as usize),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1128,6 +1159,7 @@ impl ItemSlides {
             started: std::time::Instant::now(),
             pictures: None,
             notes: Vec::new(),
+            notes_marks: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1199,7 +1231,7 @@ fn slide_text_with(slide: &ResolvedSlide, fields: &opal_model::text::FieldValues
 /// A presentation's `notes` for its `count` slides: as they are when there
 /// is one for each slide, else none (the file's slides and the slides
 /// shown don't match, so the notes can't be put beside them).
-fn notes_for(notes: &[String], count: usize) -> Vec<String> {
+fn notes_for<T: Clone>(notes: &[T], count: usize) -> Vec<T> {
     if notes.len() == count {
         notes.to_vec()
     } else {

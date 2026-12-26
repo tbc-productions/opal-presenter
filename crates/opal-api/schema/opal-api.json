@@ -15470,6 +15470,44 @@
               "number"
             ],
             "type": "object"
+          },
+          "TextMark": {
+            "description": "A stretch of text with formatting of its own.",
+            "properties": {
+              "bold": {
+                "description": "Bold.",
+                "type": "boolean"
+              },
+              "end": {
+                "description": "The character after its last.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "italic": {
+                "description": "Italic.",
+                "type": "boolean"
+              },
+              "start": {
+                "description": "Its first character, counted in characters from 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strike": {
+                "description": "Struck through.",
+                "type": "boolean"
+              },
+              "underline": {
+                "description": "Underlined.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15576,9 +15614,19 @@
             "type": "boolean"
           },
           "notes": {
-            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph, a bulleted or\nnumbered one after its bullet or number: one for each\nslide, empty for a slide without. Empty when no slide has any.",
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "notes_marks": {
+            "description": "Where each slide's notes are bold, italic, underlined or struck\nthrough: one list for each slide, as `notes` has. Empty when no\nslide's notes have any formatting.",
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TextMark"
+              },
+              "type": "array"
             },
             "type": "array"
           },
@@ -20995,6 +21043,44 @@
               "looped"
             ],
             "type": "object"
+          },
+          "TextMark": {
+            "description": "A stretch of text with formatting of its own.",
+            "properties": {
+              "bold": {
+                "description": "Bold.",
+                "type": "boolean"
+              },
+              "end": {
+                "description": "The character after its last.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "italic": {
+                "description": "Italic.",
+                "type": "boolean"
+              },
+              "start": {
+                "description": "Its first character, counted in characters from 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strike": {
+                "description": "Struck through.",
+                "type": "boolean"
+              },
+              "underline": {
+                "description": "Underlined.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21061,9 +21147,19 @@
             "description": "How far the video or sound in Preview has got, or null when none\nis playing (it stops when it goes live)."
           },
           "notes": {
-            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph, a bulleted or\nnumbered one after its bullet or number: one for each\nslide, empty for a slide without. Empty when no slide has any.",
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "notes_marks": {
+            "description": "Where each slide's notes are bold, italic, underlined or struck\nthrough: one list for each slide, as `notes` has. Empty when no\nslide's notes have any formatting.",
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TextMark"
+              },
+              "type": "array"
             },
             "type": "array"
           },
@@ -21944,15 +22040,63 @@
               "count"
             ],
             "type": "object"
+          },
+          "TextMark": {
+            "description": "A stretch of text with formatting of its own.",
+            "properties": {
+              "bold": {
+                "description": "Bold.",
+                "type": "boolean"
+              },
+              "end": {
+                "description": "The character after its last.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "italic": {
+                "description": "Italic.",
+                "type": "boolean"
+              },
+              "start": {
+                "description": "Its first character, counted in characters from 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strike": {
+                "description": "Struck through.",
+                "type": "boolean"
+              },
+              "underline": {
+                "description": "Underlined.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "An entry's slides (`service.entry_slides`), as they would show live.",
         "properties": {
           "notes": {
-            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph, a bulleted or\nnumbered one after its bullet or number: one for each\nslide, empty for a slide without. Empty when no slide has any.",
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "notes_marks": {
+            "description": "Where each slide's notes are bold, italic, underlined or struck\nthrough: one list for each slide, as `notes` has. Empty when no\nslide's notes have any formatting.",
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TextMark"
+              },
+              "type": "array"
             },
             "type": "array"
           },

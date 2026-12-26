@@ -302,6 +302,7 @@ impl ShowPort for AppShows {
                     place,
                     animated: Vec::new(),
                     notes: Vec::new(),
+                    notes_marks: Vec::new(),
                 })
             },
             || Err(slow(None)),
