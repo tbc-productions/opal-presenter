@@ -6,7 +6,7 @@
 use roxmltree::Node;
 
 use crate::colour::{Palette, Rgba};
-use crate::drawing::{Context, child, number, path};
+use crate::drawing::{Context, Shadow, child, number, path, shadow};
 
 /// A shape's text and how it sits in the shape.
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +155,8 @@ pub struct Run {
     pub letter_spacing: f64,
     /// The colour behind it, when it is highlighted.
     pub highlight: Option<Rgba>,
+    /// The shadow it casts, if any.
+    pub shadow: Option<Shadow>,
 }
 
 /// How text is shown in capitals whatever was typed.
@@ -203,6 +205,22 @@ impl Space {
 /// The text size when nothing sets one.
 const DEFAULT_SIZE: f64 = 18.0;
 
+/// What a place that lists a run's effects says it casts.
+#[derive(Clone, Copy)]
+pub(crate) enum Cast {
+    Nothing,
+    Shadow(Shadow),
+}
+
+impl Cast {
+    fn shadow(self) -> Option<Shadow> {
+        match self {
+            Self::Nothing => None,
+            Self::Shadow(shadow) => Some(shadow),
+        }
+    }
+}
+
 /// A run's look, as far as one place sets it.
 #[derive(Default, Clone)]
 pub(crate) struct Look {
@@ -215,6 +233,8 @@ pub(crate) struct Look {
     pub(crate) capitals: Option<Capitals>,
     pub(crate) letter_spacing: Option<f64>,
     pub(crate) highlight: Option<Rgba>,
+    /// Set when the place lists its effects, even as none.
+    pub(crate) shadow: Option<Cast>,
     pub(crate) colour: Option<Rgba>,
     pub(crate) font: Option<String>,
 }
@@ -245,6 +265,8 @@ impl Look {
             // Hundredths of a point.
             letter_spacing: number(node, "spc").map(|space| space / 100.0),
             highlight: child(node, "highlight").and_then(|fill| palette.colour(fill)),
+            shadow: child(node, "effectLst")
+                .map(|effects| shadow(effects, palette).map_or(Cast::Nothing, Cast::Shadow)),
             colour: child(node, "solidFill").and_then(|fill| palette.colour(fill)),
             font: child(node, "latin")
                 .and_then(|face| face.attribute("typeface"))
@@ -264,6 +286,7 @@ impl Look {
             capitals: self.capitals.or(other.capitals),
             letter_spacing: self.letter_spacing.or(other.letter_spacing),
             highlight: self.highlight.or(other.highlight),
+            shadow: self.shadow.or(other.shadow),
             colour: self.colour.or(other.colour),
             font: self.font.or(other.font),
         }
@@ -597,6 +620,7 @@ fn paragraph(
                     capitals: look.capitals.unwrap_or_default(),
                     letter_spacing: look.letter_spacing.unwrap_or(0.0),
                     highlight: look.highlight,
+                    shadow: look.shadow.and_then(Cast::shadow),
                 })
             })
             .collect();

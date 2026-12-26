@@ -23,7 +23,7 @@ mod transition;
 
 pub use colour::Rgba;
 pub use drawing::{
-    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shape, ShapeKind,
+    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shadow, Shape, ShapeKind,
 };
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;

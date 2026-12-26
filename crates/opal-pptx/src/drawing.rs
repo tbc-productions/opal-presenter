@@ -67,6 +67,69 @@ pub struct Shape {
     pub frame: Frame,
     /// What it is.
     pub kind: ShapeKind,
+    /// The shadow it casts, if any.
+    pub shadow: Option<Shadow>,
+    /// The glow round it, if any: a shadow that falls nowhere.
+    pub glow: Option<Shadow>,
+}
+
+/// A shadow cast behind a shape, a picture or text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadow {
+    /// Its colour.
+    pub colour: Rgba,
+    /// How far its edge is softened.
+    pub blur: f64,
+    /// How far across it falls from what casts it.
+    pub x: f64,
+    /// How far down.
+    pub y: f64,
+    /// Whether the way it falls turns with a shape that is turned.
+    pub turns: bool,
+}
+
+/// The shadow among `effects` (an `effectLst`), if there is one.
+pub(crate) fn shadow(effects: Node<'_, '_>, palette: &Palette) -> Option<Shadow> {
+    let cast = child(effects, "outerShdw")?;
+    let far = number(cast, "dist").unwrap_or(0.0);
+    // Sixty-thousandths of a degree, clockwise from the right.
+    let (sin, cos) = (number(cast, "dir").unwrap_or(0.0) / 60_000.0)
+        .to_radians()
+        .sin_cos();
+    Some(Shadow {
+        colour: palette.colour(cast).unwrap_or([0, 0, 0, 255]),
+        blur: number(cast, "blurRad").unwrap_or(0.0),
+        x: far * cos,
+        y: far * sin,
+        turns: cast.attribute("rotWithShape") != Some("0"),
+    })
+}
+
+/// A shape's shadow and glow, from its properties; the other effects
+/// there are noted as not drawn.
+fn effects(
+    properties: Option<Node<'_, '_>>,
+    palette: &Palette,
+    unknown: &mut BTreeSet<String>,
+) -> (Option<Shadow>, Option<Shadow>) {
+    let Some(effects) = properties.and_then(|properties| child(properties, "effectLst")) else {
+        return (None, None);
+    };
+    if effects
+        .children()
+        .filter(Node::is_element)
+        .any(|effect| !matches!(effect.tag_name().name(), "outerShdw" | "glow"))
+    {
+        unknown.insert("effects".to_owned());
+    }
+    let glow = child(effects, "glow").map(|glow| Shadow {
+        colour: palette.colour(glow).unwrap_or([255, 255, 255, 255]),
+        blur: number(glow, "rad").unwrap_or(0.0),
+        x: 0.0,
+        y: 0.0,
+        turns: true,
+    });
+    (shadow(effects, palette), glow)
 }
 
 /// A shape's box before it is turned: its left, top, width and height,
@@ -114,6 +177,13 @@ pub enum ShapeKind {
         /// The video or sound it stands for, when it is one's poster or
         /// icon.
         media: Option<Media>,
+        /// The outlines it shows inside, in its own box with the top
+        /// left at the origin.
+        outlines: Vec<Outline>,
+        /// The line round it, if it has one.
+        line: Option<Line>,
+        /// How solid it is, from 0 (not seen) to 1.
+        opacity: f64,
     },
 }
 
@@ -785,7 +855,7 @@ fn group(
                 }
             }
             "pic" => {
-                if let Some(shape) = picture(node, source, placement) {
+                if let Some(shape) = picture(node, source, context, placement, drawing) {
                     drawing.shapes.push(shape);
                 }
             }
@@ -827,15 +897,45 @@ fn group(
     }
 }
 
-fn picture(node: Node<'_, '_>, source: &Source<'_>, placement: Placement) -> Option<Shape> {
+fn picture(
+    node: Node<'_, '_>,
+    source: &Source<'_>,
+    context: &Context<'_>,
+    placement: Placement,
+    drawing: &mut Drawing,
+) -> Option<Shape> {
     let frame = frame(path(node, &["spPr", "xfrm"])?)?;
     let fill = child(node, "blipFill")?;
+    let properties = child(node, "spPr");
+    let palette = context.palette;
+    let (shadow, glow) = effects(properties, palette, &mut drawing.unknown);
+    let line = properties
+        .and_then(|properties| child(properties, "ln"))
+        .filter(|outline| child(*outline, "noFill").is_none())
+        .and_then(|outline| {
+            Some(Line {
+                colour: palette.colour(child(outline, "solidFill")?)?,
+                width: number(outline, "w").unwrap_or(HAIRLINE),
+                dash: Dash::read(outline),
+                ends: [None; 2],
+            })
+        });
+    // A hundred-thousandth is not seen at all.
+    let opacity = path(fill, &["blip", "alphaModFix"])
+        .and_then(|solid| number(solid, "amt"))
+        .map_or(1.0, |solid| (solid / 100_000.0).clamp(0.0, 1.0));
+    let frame = placement.frame(frame);
     Some(Shape {
-        frame: placement.frame(frame),
+        shadow,
+        glow,
+        frame,
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
             crop: crop(fill),
             media: media(node, source.links),
+            outlines: outlines(node, properties, frame, &mut drawing.unknown),
+            line,
+            opacity,
         },
     })
 }
@@ -874,10 +974,11 @@ fn shape(
             .flatten()
     };
     let mut said = Said::Nothing;
+    let (shadow, glow) = effects(properties, palette, &mut drawing.unknown);
     if let Some(properties) = properties {
-        for (name, what) in [("effectLst", "effects"), ("scene3d", "3D"), ("sp3d", "3D")] {
+        for name in ["scene3d", "sp3d"] {
             if child(properties, name).is_some_and(|node| node.has_children()) {
-                drawing.unknown.insert(what.to_owned());
+                drawing.unknown.insert("3D".to_owned());
             }
         }
         said = fill(properties, palette, source.links, &mut drawing.unknown);
@@ -914,6 +1015,8 @@ fn shape(
     let frame = placement.frame(frame);
     Some(Shape {
         frame,
+        shadow,
+        glow,
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
             fill,
@@ -1220,23 +1323,24 @@ mod tests {
             &ellipse.kind,
             ShapeKind::Geometry { fill: None, line: Some(Line { colour: [255, 0, 0, 128], width, .. }), .. } if (*width - 12_700.0).abs() < 1e-9
         ));
+        let picture = &slide.shapes[1];
         assert_eq!(
-            slide.shapes[1],
-            Shape {
-                frame: Frame {
-                    x: 1200.0,
-                    y: 2000.0,
-                    width: 200.0,
-                    height: 200.0,
-                    ..Frame::default()
-                },
-                kind: ShapeKind::Picture {
-                    part: "ppt/media/image1.png".into(),
-                    crop: [0.25, 0.0, 0.0, 0.1],
-                    media: None,
-                },
+            picture.frame,
+            Frame {
+                x: 1200.0,
+                y: 2000.0,
+                width: 200.0,
+                height: 200.0,
+                ..Frame::default()
             }
         );
+        assert!(matches!(
+            &picture.kind,
+            ShapeKind::Picture { part, crop, media: None, line: None, opacity, .. }
+                if part == "ppt/media/image1.png"
+                    && crop.iter().zip([0.25, 0.0, 0.0, 0.1]).all(|(cut, usual)| (cut - usual).abs() < 1e-9)
+                    && (*opacity - 1.0).abs() < 1e-9
+        ));
         let number = &slide.shapes[2];
         assert!((number.frame.rotation - 90.0).abs() < 1e-9 && number.frame.flip_h);
         // The second slide the show shows, whatever the file last wrote.

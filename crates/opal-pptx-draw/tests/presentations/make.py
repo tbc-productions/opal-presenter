@@ -129,7 +129,7 @@ def slide(shapes, background=""):
 
 
 def run(text, props=""):
-    return f'<a:r><a:rPr lang="en-AU"{props}/><a:t>{text}</a:t></a:r>' if not props.startswith(">") else f'<a:r><a:rPr lang="en-AU"{props}</a:rPr><a:t>{text}</a:t></a:r>'
+    return f'<a:r><a:rPr lang="en-AU"{props}/><a:t>{text}</a:t></a:r>' if ">" not in props else f'<a:r><a:rPr lang="en-AU"{props}</a:rPr><a:t>{text}</a:t></a:r>'
 
 
 def para(text, ppr="", props=""):
@@ -328,7 +328,20 @@ def shapes():
         "flowChartTerminator", "flowChartDocument", "flowChartDelay", "flowChartOnlineStorage", "flowChartDisplay",
         "flowChartMagneticDrum", "flowChartMagneticDisk", "flowChartSummingJunction", "flowChartOr", "mathPlus",
         "mathMinus", "mathEqual", "mathDivide"])
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, [])]
+    def cast(blur, dist, direction, alpha=40, extra=""):
+        return (f'<a:effectLst><a:outerShdw blurRad="{blur}" dist="{dist}" dir="{direction}" algn="tl"{extra}>'
+                f'<a:srgbClr val="000000"><a:alpha val="{alpha}000"/></a:srgbClr></a:outerShdw></a:effectLst>')
+    shadowed = (shape(10, "Soft", "roundRect", xfrm(838200, 1905000, 2286000, 1371600), solid("accent1"), cast(127000, 76200, 2700000))
+                + shape(11, "Sharp", "ellipse", xfrm(3657600, 1905000, 2286000, 1371600), solid("accent6"), cast(0, 101600, 2700000, 60))
+                + shape(12, "Turned", "star5", xfrm(6477000, 1905000, 1676400, 1371600, 1800000), solid("accent2"), cast(63500, 76200, 5400000, 50))
+                + shape(13, "Line", "line", xfrm(8686800, 1905000, 2590800, 1371600), "", ln("accent5", 57150).replace("</a:ln>", "</a:ln>" + cast(50800, 50800, 2700000, 50)))
+                + shape(14, "Ring", "donut", xfrm(838200, 3733800, 1676400, 1676400), solid("accent3"),
+                        '<a:effectLst><a:glow rad="139700"><a:srgbClr val="F2B134"><a:alpha val="60000"/></a:srgbClr></a:glow></a:effectLst>')
+                + box(15, xfrm(3048000, 3733800, 8229600, 1676400),
+                      f'<a:p>{run("Soft shadow on text", ' sz="4000" b="1">' + cast(50800, 38100, 2700000, 45))}</a:p>'
+                      + f'<a:p>{run("and a sharp one", ' sz="3200">' + cast(0, 25400, 2700000, 60))}</a:p>'))
+    seven = slide(title("Shadows and a glow") + shadowed)
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, [])]
 
 
 def pictures():
@@ -346,7 +359,20 @@ def pictures():
             f'<a:p><a:pPr algn="ctr"/>{run("A picture behind the whole slide", ">" + solid("FFFFFF") + "<a:latin typeface=\"Source Serif 4\"/>").replace("<a:rPr lang=\"en-AU\">", "<a:rPr lang=\"en-AU\" sz=\"4800\" b=\"1\">")}</a:p>',
             'wrap="square" anchor="ctr"', fill=solid("000000", '<a:alpha val="45000"/>')),
         background=f'<p:bg><p:bgPr>{fill}<a:effectLst/></p:bgPr></p:bg>')
-    return [(one, 2, image), (two, 2, image)]
+    def framed(pid, frame, geometry, extra="", blip=""):
+        return (f'<p:pic><p:nvPicPr><p:cNvPr id="{pid}" name="Picture {pid}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+                f'<p:blipFill><a:blip r:embed="rId2">{blip}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+                f'<p:spPr>{frame}<a:prstGeom prst="{geometry}"><a:avLst/></a:prstGeom>{extra}</p:spPr></p:pic>')
+    soft = ('<a:effectLst><a:outerShdw blurRad="127000" dist="63500" dir="2700000" algn="tl">'
+            '<a:srgbClr val="000000"><a:alpha val="45000"/></a:srgbClr></a:outerShdw></a:effectLst>')
+    three = slide(
+        title("Framed pictures")
+        + framed(10, xfrm(838200, 1981200, 2438400, 2133600), "roundRect", ln("FFFFFF", 76200) + soft) + label(11, 838200, "Rounded, edged, shadowed")
+        + framed(12, xfrm(3505200, 1981200, 2438400, 2133600), "ellipse", ln("tx2", 38100)) + label(13, 3505200, "In an ellipse")
+        + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "snip2DiagRect", soft) + label(15, 6172200, "Corners cut")
+        + shape(18, "Behind", "rect", xfrm(8686800, 2362200, 2743200, 762000), solid("accent2"))
+        + framed(16, xfrm(8839200, 1981200, 2438400, 2133600), "rect", "", '<a:alphaModFix amt="50000"/>') + label(17, 8839200, "Half see-through"))
+    return [(one, 2, image), (two, 2, image), (three, 2, image)]
 
 
 def video():

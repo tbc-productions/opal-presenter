@@ -292,6 +292,8 @@ fn border(side: usize, within: Frame, line: Line, placement: Placement) -> Shape
     });
     Shape {
         frame,
+        shadow: None,
+        glow: None,
         kind: ShapeKind::Geometry {
             outlines: geometry::preset("line", frame.width, frame.height, &[]).unwrap_or_default(),
             fill: None,
@@ -362,6 +364,8 @@ fn box_of(
         });
     Shape {
         frame,
+        shadow: None,
+        glow: None,
         kind: ShapeKind::Geometry {
             outlines: geometry::preset("rect", frame.width, frame.height, &[]).unwrap_or_default(),
             fill: match said {
