@@ -94,7 +94,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
         Err(error) => panic!("GPU set-up failed: {error}"),
     };
     let mut failures = Vec::new();
-    for (name, slides) in [("text", 6), ("shapes", 6), ("pictures", 2), ("tables", 1)] {
+    for (name, slides) in [("text", 6), ("shapes", 7), ("pictures", 2), ("tables", 1)] {
         let deck = opal_pptx_draw::deck(&file(name), 1, &FontChoices::default())
             .expect("the test file reads");
         assert_eq!(deck.slides.len(), slides, "{name}");

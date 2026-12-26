@@ -67,6 +67,58 @@ pub struct Shape {
     pub frame: Frame,
     /// What it is.
     pub kind: ShapeKind,
+    /// The shadow it casts, if any.
+    pub shadow: Option<Shadow>,
+}
+
+/// A shadow cast behind a shape, a picture or text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadow {
+    /// Its colour.
+    pub colour: Rgba,
+    /// How far its edge is softened.
+    pub blur: f64,
+    /// How far across it falls from what casts it.
+    pub x: f64,
+    /// How far down.
+    pub y: f64,
+    /// Whether the way it falls turns with a shape that is turned.
+    pub turns: bool,
+}
+
+/// The shadow among `effects` (an `effectLst`), if there is one.
+pub(crate) fn shadow(effects: Node<'_, '_>, palette: &Palette) -> Option<Shadow> {
+    let cast = child(effects, "outerShdw")?;
+    let far = number(cast, "dist").unwrap_or(0.0);
+    // Sixty-thousandths of a degree, clockwise from the right.
+    let (sin, cos) = (number(cast, "dir").unwrap_or(0.0) / 60_000.0)
+        .to_radians()
+        .sin_cos();
+    Some(Shadow {
+        colour: palette.colour(cast).unwrap_or([0, 0, 0, 255]),
+        blur: number(cast, "blurRad").unwrap_or(0.0),
+        x: far * cos,
+        y: far * sin,
+        turns: cast.attribute("rotWithShape") != Some("0"),
+    })
+}
+
+/// A shape's shadow, from its properties; the other effects there are
+/// noted as not drawn.
+fn effects(
+    properties: Node<'_, '_>,
+    palette: &Palette,
+    unknown: &mut BTreeSet<String>,
+) -> Option<Shadow> {
+    let effects = child(properties, "effectLst")?;
+    if effects
+        .children()
+        .filter(Node::is_element)
+        .any(|effect| effect.tag_name().name() != "outerShdw")
+    {
+        unknown.insert("effects".to_owned());
+    }
+    shadow(effects, palette)
 }
 
 /// A shape's box before it is turned: its left, top, width and height,
@@ -785,7 +837,7 @@ fn group(
                 }
             }
             "pic" => {
-                if let Some(shape) = picture(node, source, placement) {
+                if let Some(shape) = picture(node, source, context, placement, drawing) {
                     drawing.shapes.push(shape);
                 }
             }
@@ -827,10 +879,19 @@ fn group(
     }
 }
 
-fn picture(node: Node<'_, '_>, source: &Source<'_>, placement: Placement) -> Option<Shape> {
+fn picture(
+    node: Node<'_, '_>,
+    source: &Source<'_>,
+    context: &Context<'_>,
+    placement: Placement,
+    drawing: &mut Drawing,
+) -> Option<Shape> {
     let frame = frame(path(node, &["spPr", "xfrm"])?)?;
     let fill = child(node, "blipFill")?;
+    let shadow = child(node, "spPr")
+        .and_then(|properties| effects(properties, context.palette, &mut drawing.unknown));
     Some(Shape {
+        shadow,
         frame: placement.frame(frame),
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
@@ -874,12 +935,14 @@ fn shape(
             .flatten()
     };
     let mut said = Said::Nothing;
+    let mut shadow = None;
     if let Some(properties) = properties {
-        for (name, what) in [("effectLst", "effects"), ("scene3d", "3D"), ("sp3d", "3D")] {
+        for name in ["scene3d", "sp3d"] {
             if child(properties, name).is_some_and(|node| node.has_children()) {
-                drawing.unknown.insert(what.to_owned());
+                drawing.unknown.insert("3D".to_owned());
             }
         }
+        shadow = effects(properties, palette, &mut drawing.unknown);
         said = fill(properties, palette, source.links, &mut drawing.unknown);
     }
     let fill = match said {
@@ -914,6 +977,7 @@ fn shape(
     let frame = placement.frame(frame);
     Some(Shape {
         frame,
+        shadow,
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
             fill,
@@ -1223,6 +1287,7 @@ mod tests {
         assert_eq!(
             slide.shapes[1],
             Shape {
+                shadow: None,
                 frame: Frame {
                     x: 1200.0,
                     y: 2000.0,

@@ -13,17 +13,19 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use opal_pptx::Capitals;
 use opal_pptx::{
     Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
     ShapeKind, TabAlign, TextBody, Turn,
 };
+use opal_pptx::{Capitals, Run, Shadow};
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontStyle, FontWeight, InlineBox, InlineBoxKind,
     Layout, LineHeight, PositionedLayoutItem, StyleProperty, VerticalAlign,
 };
 use vello::Scene;
-use vello::kurbo::{Affine, BezPath, Ellipse, PathEl, Point, Rect, Shape as _, Stroke, Vec2};
+use vello::kurbo::{
+    Affine, BezPath, Cap, Ellipse, Join, PathEl, Point, Rect, Shape as _, Stroke, Vec2,
+};
 use vello::peniko::{
     BlendMode, Blob, Brush, Color, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
     ImageData, ImageFormat, ImageQuality, Mix,
@@ -46,14 +48,34 @@ struct Ink {
     rise: f64,
     /// The highlight behind it.
     behind: Option<Color>,
+    /// The shadow it casts: its colour, how far it is softened, and how
+    /// far across and down it falls, in points.
+    shadow: Option<(Color, f64, Vec2)>,
 }
 
 impl Ink {
+    /// How `run` is inked, in text shrunk by `scale`.
+    fn of(run: &Run, scale: f64) -> Self {
+        Self {
+            colour: colour(run.colour),
+            rise: run.rise * run.size * scale,
+            behind: run.highlight.map(colour),
+            shadow: run.shadow.map(|shadow| {
+                (
+                    colour(shadow.colour),
+                    shadow.blur / POINT,
+                    Vec2::new(shadow.x / POINT, shadow.y / POINT),
+                )
+            }),
+        }
+    }
+
     fn plain(colour: Color) -> Self {
         Self {
             colour,
             rise: 0.0,
             behind: None,
+            shadow: None,
         }
     }
 }
@@ -520,6 +542,17 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
         }
         match &shape.kind {
             ShapeKind::Picture { part, crop, .. } => {
+                if let Some(shadow) = &shape.shadow {
+                    let behind = own.to_path(0.1);
+                    cast_shadow(
+                        painter.scene,
+                        shadow,
+                        (onto, placed(frame, true)),
+                        &behind,
+                        None,
+                        scale,
+                    );
+                }
                 painter.picture(part, *crop, onto * placed(frame, true), own, None);
             }
             ShapeKind::Geometry {
@@ -530,10 +563,23 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
             } => {
                 let at = onto * placed(frame, true);
                 let (filled, stroked) = paths(outlines);
+                let line = line.filter(|line| line.width > 0.0);
+                if let Some(shadow) = &shape.shadow {
+                    // An unfilled shape's line casts the shadow.
+                    let (behind, width) = match (fill, line) {
+                        (Some(_), _) => (&filled, None),
+                        (None, Some(line)) => (&stroked, Some(line.width / POINT)),
+                        (None, None) => (&filled, Some(0.0)),
+                    };
+                    if width != Some(0.0) {
+                        let places = (onto, placed(frame, true));
+                        cast_shadow(painter.scene, shadow, places, behind, width, scale);
+                    }
+                }
                 if let Some(fill) = fill {
                     painter.fill(fill, at, &filled, own);
                 }
-                if let Some(line) = line.filter(|line| line.width > 0.0) {
+                if let Some(line) = line {
                     draw_line(painter.scene, &line, at, stroked);
                 }
                 if let Some(text) = text {
@@ -606,6 +652,74 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
         }
     }
     (filled, stroked)
+}
+
+/// Draws the shadow that `path` casts: filled, or a line of `width`
+/// points when it has one. `places` are the slide's place on the output
+/// and the shape's on the slide, and `scale` is how many pixels a point
+/// is.
+fn cast_shadow(
+    scene: &mut Scene,
+    shadow: &Shadow,
+    places: (Affine, Affine),
+    path: &BezPath,
+    width: Option<f64>,
+    scale: f64,
+) {
+    let fall = Affine::translate((shadow.x / POINT, shadow.y / POINT));
+    let at = if shadow.turns {
+        places.0 * places.1 * fall
+    } else {
+        places.0 * fall * places.1
+    };
+    let shade = colour(shadow.colour);
+    let dark = f64::from(shade.components[3]);
+    let reach = shadow.blur / POINT;
+    // The soft edge is the outline again in ever wider lines, widest and
+    // faintest first, so each step out is a little lighter.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let steps = if reach > 0.0 {
+        ((reach * scale / 2.0).ceil() as usize).clamp(3, 16)
+    } else {
+        0
+    };
+    // How dark the shadow is at each step out, the edge first.
+    #[allow(clippy::cast_precision_loss)]
+    let darkness = |step: usize| {
+        let out = (step as f64 - 0.5) / steps as f64;
+        dark * (1.0 - out).powi(2)
+    };
+    let soften = |scene: &mut Scene| {
+        for step in (1..=steps).rev() {
+            let outside = if step == steps {
+                0.0
+            } else {
+                darkness(step + 1)
+            };
+            let alpha = 1.0 - (1.0 - darkness(step)) / (1.0 - outside).max(1e-6);
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+            let (wide, alpha) = (
+                width.unwrap_or(0.0) + 2.0 * reach * step as f64 / steps as f64,
+                alpha.clamp(0.0, 1.0) as f32,
+            );
+            let pen = Stroke::new(wide)
+                .with_join(Join::Round)
+                .with_caps(Cap::Round);
+            scene.stroke(&pen, at, shade.with_alpha(alpha), None, path);
+        }
+    };
+    if let Some(width) = width {
+        soften(scene);
+        scene.stroke(&Stroke::new(width), at, shade, None, path);
+    } else {
+        scene.fill(Fill::NonZero, at, shade, None, path);
+        // Only outside the shape, where the fill has not been.
+        let mut outside = Rect::new(-1e5, -1e5, 1e5, 1e5).to_path(0.1);
+        outside.extend(path.iter());
+        scene.push_clip_layer(Fill::EvenOdd, at, &outside);
+        soften(scene);
+        scene.pop_layer();
+    }
 }
 
 /// The most tabs in one paragraph that are taken to their stops.
@@ -1102,11 +1216,7 @@ impl Painter<'_> {
             // Raised or lowered text is two thirds the size, as in
             // PowerPoint.
             let size = run.size * body.scale * if run.rise == 0.0 { 1.0 } else { RAISED };
-            colours.push(Ink {
-                colour: colour(run.colour),
-                rise: run.rise * run.size * body.scale,
-                behind: run.highlight.map(colour),
-            });
+            colours.push(Ink::of(run, body.scale));
             if run.letter_spacing != 0.0 {
                 builder.push(
                     StyleProperty::LetterSpacing((run.letter_spacing * body.scale) as f32),
@@ -1211,6 +1321,25 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
                 scene.fill(Fill::NonZero, at, behind, None, &behind_it);
             }
             let at = at * Affine::translate((0.0, -ink.rise));
+            if let Some((shade, blur, fall)) = ink.shadow {
+                // A soft shadow is the letters again a few times, each
+                // fainter and a little to one side.
+                let spread = blur * 0.35;
+                if spread > 0.1 {
+                    let faint = shade.multiply_alpha(0.2);
+                    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                        let aside = fall + Vec2::new(x * spread, y * spread);
+                        opal_render::text::draw_run(
+                            scene,
+                            &run,
+                            at * Affine::translate(aside),
+                            faint,
+                        );
+                    }
+                }
+                let middle = shade.multiply_alpha(if spread > 0.1 { 0.6 } else { 1.0 });
+                opal_render::text::draw_run(scene, &run, at * Affine::translate(fall), middle);
+            }
             opal_render::text::draw_run(scene, &run, at, ink.colour);
         }
     }
