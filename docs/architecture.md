@@ -772,6 +772,12 @@ A presentation is shown one of three ways (`show` in the item):
   picture shows instead when the presentation is no longer read, on an
   output with a safe area, on a stage display's notes layout, and for a
   slide an app's picture stands in for.
+- Each slide's transition and the time after which it moves on by itself
+  are read with the notes (`opal-pptx`'s `Timing`), turned into Opal's own
+  transitions, and kept beside the slides (`ItemSlides::slide_transition`,
+  `advance_after`). An output uses the entry's transition, then the
+  slide's own, then the theme's; a slide Opal draws with none cuts. With
+  no `advance` set, the core moves on from a timed slide (`advance_due`).
 - A slide with something Opal doesn't draw shows the picture an app made of
   it when the item keeps one (made when the file is added, where an app is
   installed), and is marked in the slide lists either way.

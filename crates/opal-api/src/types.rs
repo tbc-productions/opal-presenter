@@ -564,8 +564,8 @@ pub struct LoopItemChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EntryTransition {
     /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
-    /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or
-    /// `zoom`.
+    /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,
+    /// `uncover`, `split` or `zoom`.
     pub kind: String,
     /// How long it takes, in seconds, or null for the default (half a
     /// second).

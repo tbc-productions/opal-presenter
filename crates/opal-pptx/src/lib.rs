@@ -19,12 +19,14 @@ mod geometry;
 mod notes;
 mod table;
 mod text;
+mod transition;
 
 pub use colour::Rgba;
 pub use drawing::{Deck, Drawing, Fill, Frame, Line, Shape, ShapeKind};
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody};
+pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 
 /// The most read of any one part of the file: a slide's XML is far smaller.
 const PART_LIMIT: u64 = 32 * 1024 * 1024;
@@ -61,14 +63,14 @@ pub fn parts(path: &Path, names: &[String]) -> Vec<(String, Vec<u8>)> {
 }
 
 /// A presentation's slides, in order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Presentation {
     /// Every slide, hidden ones included.
     pub slides: Vec<Slide>,
 }
 
 /// What Opal knows of one slide.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Slide {
     /// Whether it is hidden: a slide show skips it.
     pub hidden: bool,
@@ -81,6 +83,8 @@ pub struct Slide {
     pub notes: String,
     /// Where the notes are bold, italic, underlined or struck through.
     pub notes_marks: Vec<NoteMark>,
+    /// How it comes in, and when the show moves on from it by itself.
+    pub timing: Timing,
 }
 
 impl Presentation {
@@ -144,6 +148,16 @@ impl Presentation {
             return Vec::new();
         }
         self.shown().map(|slide| slide.notes.clone()).collect()
+    }
+
+    /// Each shown slide's timing, in order; empty when no slide has a
+    /// transition or moves on by itself.
+    #[must_use]
+    pub fn timings(&self) -> Vec<Timing> {
+        if self.shown().all(|slide| slide.timing == Timing::default()) {
+            return Vec::new();
+        }
+        self.shown().map(|slide| slide.timing).collect()
     }
 
     /// Each shown slide's formatting of its notes, in order; empty when no
@@ -284,6 +298,7 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
         }),
         notes,
         notes_marks,
+        timing: transition::read(&xml),
     }
 }
 

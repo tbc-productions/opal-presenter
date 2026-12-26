@@ -398,6 +398,23 @@ fn picture_deck(
         .collect()
 }
 
+/// The transition a slide brings when nothing chose one: its theme's, or
+/// for a presentation's slide (which has no transition of its own here) a
+/// cut, as in a show.
+fn own_transition(slide: Option<&Slide>) -> Option<opal_render::Transition> {
+    let slide = slide?;
+    slide
+        .theme
+        .as_ref()
+        .map(opal_render::SlideTheme::transition)
+        .or_else(|| {
+            slide
+                .drawn
+                .is_some()
+                .then_some(opal_render::Transition::CUT)
+        })
+}
+
 /// `text` as lines to draw, with `marks` (counted in characters) as bold,
 /// italic, underlined and struck through words.
 fn marked_block(text: &str, marks: &[api::TextMark]) -> opal_render::TextBlock {
@@ -2187,17 +2204,14 @@ impl OutputLink {
                                 .unwrap_or(current)
                                 .transition
                                 .as_ref()
+                                // Then the slide's own, from its file.
+                                .or_else(|| at.and_then(|index| current.slide_transition(index)))
                                 .map(opal_render::transition_of)
                         })
                     })
                 };
-                if let Some(transition) = chosen.or_else(|| {
-                    shown
-                        .slide
-                        .as_ref()
-                        .and_then(|slide| slide.theme.as_ref())
-                        .map(opal_render::SlideTheme::transition)
-                }) {
+                if let Some(transition) = chosen.or_else(|| own_transition(shown.slide.as_deref()))
+                {
                     let _ = self.system.set_transition(*window, transition);
                 }
                 if from_black {

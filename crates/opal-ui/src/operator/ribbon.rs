@@ -68,6 +68,9 @@ pub(super) fn transition_drawing(kind: Option<&TransitionType>) -> &'static str 
         Some(TransitionType::FilmDissolve) => "M3 6h18v12H3z M7 6v12 M17 6v12",
         Some(TransitionType::Slide) => "M2 6h12v12H2z M14 6h8 M14 18h8 M18 9l3 3l-3 3",
         Some(TransitionType::Wipe) => "M3 6h18v12H3z M14 6v12 M16 9l3 3l-3 3",
+        Some(TransitionType::Cover) => "M2 6h14v12H2z M9 6h13v12H9z M12 12h7 M16 9l3 3l-3 3",
+        Some(TransitionType::Uncover) => "M2 6h20v12H2z M12 6v12 M14 12h6 M17 9l3 3l-3 3",
+        Some(TransitionType::Split) => "M3 6h18v12H3z M9 6v12 M15 6v12 M8 12H5 M16 12h3",
         Some(TransitionType::Zoom) => {
             "M4 10a6 6 0 1 0 12 0a6 6 0 1 0 -12 0 M14.5 14.5L21 21 M7 10h6 M10 7v6"
         }

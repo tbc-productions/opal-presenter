@@ -722,13 +722,16 @@ fn resolve_transition(transition: Option<&Transition>, source: Level) -> Resolve
             .filter(|d| d.is_finite() && *d >= 0.0)
             .unwrap_or(defaults::TRANSITION_SECONDS)
     };
-    // Each kind goes its own ways: a zoom in or out, a slide or wipe
+    // Each kind goes its own ways: a zoom or split in or out, the others
     // across.
-    let zooms = transition_type == TransitionType::Zoom;
+    let splits = transition_type == TransitionType::Split;
+    let zooms = transition_type == TransitionType::Zoom || splits;
     let direction = transition
         .and_then(|t| t.direction.clone())
         .filter(|d| d.is_known() && (matches!(d, Direction::In | Direction::Out) == zooms))
-        .unwrap_or(if zooms {
+        .unwrap_or(if splits {
+            Direction::Out
+        } else if zooms {
             Direction::In
         } else {
             Direction::Left
@@ -1156,6 +1159,16 @@ mod transition_tests {
     #[test]
     fn zooms_go_in_or_out_and_others_across() {
         assert_eq!(read(r#"{"type": "zoom"}"#).direction, Direction::In);
+        // A split parts from the middle unless it says to close.
+        assert_eq!(read(r#"{"type": "split"}"#).direction, Direction::Out);
+        assert_eq!(
+            read(r#"{"type": "split", "direction": "in"}"#).direction,
+            Direction::In
+        );
+        assert_eq!(
+            read(r#"{"type": "cover", "direction": "up"}"#).direction,
+            Direction::Up
+        );
         assert_eq!(
             read(r#"{"type": "zoom", "direction": "out"}"#).direction,
             Direction::Out

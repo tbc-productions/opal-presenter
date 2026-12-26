@@ -9038,7 +9038,7 @@
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
                 "type": "string"
               },
               "seconds": {
@@ -16315,7 +16315,7 @@
           },
           "transition": {
             "default": null,
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`,\n`wipe` or `zoom`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`,\n`wipe`, `cover`, `uncover`, `split` or `zoom`.",
             "type": [
               "string",
               "null"
@@ -23758,7 +23758,7 @@
           },
           "transition": {
             "default": null,
-            "description": "The transition between this entry's slides, in place of\nits theme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe` or `zoom`; empty for the theme's own.",
+            "description": "The transition between this entry's slides, in place of\nits theme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe`, `cover`, `uncover`, `split` or `zoom`;\nempty for the theme's own.",
             "type": [
               "string",
               "null"
@@ -24349,7 +24349,7 @@
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
                 "type": "string"
               },
               "seconds": {
@@ -25204,7 +25204,7 @@
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
                 "type": "string"
               },
               "seconds": {
@@ -27531,7 +27531,7 @@
           },
           "item_transition": {
             "default": null,
-            "description": "The transition when one item replaces another live,\nunless a service entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe` or `zoom`; empty\nfor the new item's theme's own.",
+            "description": "The transition when one item replaces another live,\nunless a service entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`; empty for the new item's\ntheme's own.",
             "type": [
               "string",
               "null"
@@ -35500,7 +35500,7 @@
             ]
           },
           "kind": {
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split` or `zoom`.",
             "type": "string"
           },
           "seconds": {

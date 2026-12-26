@@ -56,8 +56,9 @@ Render options:
   --vello-cpu        draw with vello's CPU pipeline instead of the GPU's
   --transition NAME  instead of each slide, draw frames of the transition into
                      it from the slide before: cut, fade, blur-in, drop-in,
-                     rise, film-dissolve, slide-left (-right, -up, -down)
-                     or fade-and-scale
+                     rise, film-dissolve, fade-and-scale, split-out,
+                     split-in, slide-left (-right, -up, -down), or cover-
+                     or uncover- with a direction
   --frames N         how many frames of each transition (default 5)
   --test-pattern     put a moving test pattern behind the slides, as a
                      shared video background

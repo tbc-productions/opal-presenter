@@ -460,8 +460,8 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
 /// A transition's shader: its name (also the pipeline's label) and its
 /// `transition(uv, p)` function. `params` reach the shader as
-/// `u.params` (a slide's or wipe's direction in `xy` and a wipe's softness
-/// in `z`; a blur, drop or rise amount in `x`; a scale's start and the old
+/// `u.params` (a slide's, wipe's, cover's or uncover's direction in `xy`
+/// and a wipe's or split's softness in `z`; whether a split closes in `x`; a blur, drop or rise amount in `x`; a scale's start and the old
 /// picture's growth, or a zoom's growth and shrink, in `xy`).
 #[derive(Clone, Copy, Debug)]
 pub struct TransitionShader {
@@ -505,6 +505,42 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     let d = u.params.xy;
     let soft = u.params.z;
     let along = 0.5 + dot(uv - vec2<f32>(0.5), d);
+    let edge = p * (1.0 + soft);
+    let shown = 1.0 - smoothstep(edge - soft, edge, along);
+    return mix(from_at(uv), to_at(uv), shown);
+}
+";
+
+const COVER: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture moves in the way u.params.xy points, over the old
+    // one, which stays where it is.
+    let at = uv + u.params.xy * (1.0 - p);
+    let covered = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+    return mix(from_at(uv), to_at(at), covered);
+}
+";
+
+const UNCOVER: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture moves away the way u.params.xy points; the new one
+    // is already in its place behind it.
+    let at = uv - u.params.xy * p;
+    let covered = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+    return mix(to_at(uv), from_at(at), covered);
+}
+";
+
+const SPLIT: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Two soft edges u.params.z wide, one each side of the middle: they
+    // part from it (u.params.x of 0) or meet there (1), and the new
+    // picture shows where they have been.
+    let soft = u.params.z;
+    var along = abs(uv.x - 0.5) * 2.0;
+    if u.params.x > 0.5 {
+        along = 1.0 - along;
+    }
     let edge = p * (1.0 + soft);
     let shown = 1.0 - smoothstep(edge - soft, edge, along);
     return mix(from_at(uv), to_at(uv), shown);
@@ -747,6 +783,18 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
         },
         TransitionKind::Rise => with("rise", RISE, RISE_DISTANCE),
         TransitionKind::FilmDissolve => plain("film-dissolve", FILM_DISSOLVE),
+        TransitionKind::Cover(d) => directed("cover", COVER, d, 0.0),
+        TransitionKind::Uncover(d) => directed("uncover", UNCOVER, d, 0.0),
+        TransitionKind::SplitOut => TransitionShader {
+            name: "split",
+            wgsl: SPLIT,
+            params: [0.0, 0.0, WIPE_SOFTNESS, 0.0],
+        },
+        TransitionKind::SplitIn => TransitionShader {
+            name: "split",
+            wgsl: SPLIT,
+            params: [1.0, 0.0, WIPE_SOFTNESS, 0.0],
+        },
     }
 }
 
