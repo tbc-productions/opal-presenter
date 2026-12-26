@@ -98,9 +98,14 @@ PowerPoint to the front if it is waiting for you.
 
 - **PDFs** show as pictures, one page per slide, with Opal’s own transitions
   on every screen.
-- **PowerPoint, Keynote and Impress** files open in their own app, and Opal’s
-  next and previous move through them, animations included. The app must be
-  installed on this computer.
+- **PowerPoint** files (`.pptx` and `.ppsx`) are drawn by Opal itself, on
+  every screen, with no other app. See
+  [What works in PowerPoint files](powerpoint-files.md) for what Opal draws
+  and how it handles fonts.
+- **Keynote and Impress** files, and older `.ppt` files, open in their own
+  app, and Opal’s next and previous move through them, animations included.
+  The app must be installed on this computer. A PowerPoint file can be shown
+  this way too: set **Show in** in its **Item details**.
 
 The first time Opal controls PowerPoint or Keynote on a Mac, the Mac asks
 whether to allow it. Choose **OK**. If you chose otherwise, see
