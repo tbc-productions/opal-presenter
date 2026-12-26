@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use opal_api::{ApiError, PresentationFont};
 use opal_core::ports::{BoxFuture, DrawFonts, DrawPort, SlidePictures};
+use opal_pptx_draw::FontChoices;
 use opal_render::HeadlessRenderer;
-use opal_render::drawn::FontChoices;
 
 /// How tall pictures are drawn, in pixels: enough for a 1080p output.
 const HEIGHT: u32 = 1080;
@@ -23,6 +23,38 @@ const MAX_WIDTH: u32 = 7680;
 /// Which round of drawing the kept pictures are from. Raise it when slides
 /// come out differently, so they are drawn again.
 const ROUND: u32 = 1;
+
+/// How many presentations stay read, ready to draw: the ones in Preview
+/// and Live, and a couple just left.
+const DECKS: usize = 4;
+
+/// The presentations read lately, by the folder of their pictures, the
+/// latest last.
+static READ: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<opal_pptx_draw::DrawnDeck>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Keeps `deck` ready to draw, for the pictures under `root`.
+fn remember(root: &Path, deck: opal_pptx_draw::DrawnDeck) {
+    let mut read = READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    read.retain(|(kept, _)| kept != root);
+    read.push((root.to_owned(), std::sync::Arc::new(deck)));
+    let extra = read.len().saturating_sub(DECKS);
+    read.drain(..extra);
+}
+
+/// The presentation whose pictures are under `root`, when it is still
+/// read: its slides draw at any size, where a picture has only its own.
+pub(crate) fn read_deck(root: &Path) -> Option<std::sync::Arc<opal_pptx_draw::DrawnDeck>> {
+    let read = READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    read.iter()
+        .rev()
+        .find(|(kept, _)| kept == root)
+        .map(|(_, deck)| std::sync::Arc::clone(deck))
+}
 
 /// Draws presentations with Opal's renderer, keeping the pictures under
 /// `cache` (nowhere, and so drawing nothing, without one).
@@ -102,13 +134,20 @@ pub(crate) fn draw(
                 })
         };
         if !found {
+            // Read again for the outputs to draw from, if it isn't still.
+            if read_deck(&root).is_none() {
+                let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
+                if let Some(deck) = opal_pptx_draw::deck(path, key, &choices) {
+                    remember(&root, deck);
+                }
+            }
             return Ok(kept);
         }
         let _ = std::fs::remove_dir_all(&root);
     }
     let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
     let deck =
-        opal_render::drawn::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
+        opal_pptx_draw::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
     if deck.slides.is_empty() {
         return Err(not_imported("no_slides"));
     }
@@ -139,10 +178,14 @@ pub(crate) fn draw(
         Ok(pages)
     })();
     match made {
-        Ok(pages) => Ok(SlidePictures {
-            fonts: used,
-            ..pictures(root, pages, deck.missing)
-        }),
+        Ok(pages) => {
+            let missing = deck.missing.clone();
+            remember(&root, deck);
+            Ok(SlidePictures {
+                fonts: used,
+                ..pictures(root, pages, missing)
+            })
+        }
         Err(error) => {
             // Nothing half made is left behind.
             let _ = std::fs::remove_dir_all(&root);
@@ -173,8 +216,8 @@ fn folder(hash: &str, choices: &FontChoices) -> String {
 }
 
 /// The fonts `deck` names, and where each comes from here.
-fn fonts_of(deck: &opal_render::drawn::DrawnDeck) -> Vec<PresentationFont> {
-    use opal_render::drawn::FontSource;
+fn fonts_of(deck: &opal_pptx_draw::DrawnDeck) -> Vec<PresentationFont> {
+    use opal_pptx_draw::FontSource;
     deck.fonts()
         .into_iter()
         .map(|font| {
@@ -379,5 +422,19 @@ mod tests {
         let read: Vec<PresentationFont> = text.lines().filter_map(font_line).collect();
         assert_eq!(read, fonts);
         assert_eq!(font_line("no slides"), None);
+    }
+
+    #[test]
+    fn a_few_presentations_stay_read_for_drawing() {
+        let root = |n: usize| PathBuf::from(format!("/kept-for-drawing/{n}"));
+        for n in 0..=DECKS {
+            remember(&root(n), opal_pptx_draw::DrawnDeck::default());
+        }
+        // The oldest has made way; one read again is kept once.
+        assert!(read_deck(&root(0)).is_none());
+        assert!(read_deck(&root(1)).is_some());
+        remember(&root(1), opal_pptx_draw::DrawnDeck::default());
+        assert!(read_deck(&root(2)).is_some());
+        assert!(read_deck(&root(DECKS)).is_some());
     }
 }

@@ -1,0 +1,23 @@
+[package]
+name = "opal-pptx-draw"
+description = "Draws PowerPoint (.pptx) presentations read by opal-pptx: slides as vello scenes, with the fonts they bring."
+version.workspace = true
+edition.workspace = true
+autotests = false
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+opal-pptx.workspace = true
+opal-render.workspace = true
+vello.workspace = true
+parley.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

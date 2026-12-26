@@ -536,8 +536,8 @@ pub struct Slide {
     /// `notes` placeholder.
     pub notes: Option<TextBlock>,
     /// A presentation's slide that Opal draws itself, in place of all the
-    /// above (see [`crate::drawn`]).
-    pub drawn: Option<crate::drawn::DrawnSlide>,
+    /// above (see [`Drawn`]).
+    pub drawn: Option<DrawnSlide>,
 }
 
 /// Maximum colour stops evaluated by the GPU animated gradient shader.
@@ -690,6 +690,55 @@ impl Slide {
 fn hash_floats<H: Hasher>(state: &mut H, values: &[f32]) {
     for value in values {
         value.to_bits().hash(state);
+    }
+}
+
+/// Something that draws a whole slide itself, such as a slide read from a
+/// presentation file. It lives outside this crate; a [`Slide`] carries it
+/// as a [`DrawnSlide`].
+pub trait Drawn: Send + Sync + std::fmt::Debug {
+    /// What tells this slide from every other: slides with equal keys are
+    /// taken as the same picture.
+    fn key(&self) -> u64;
+
+    /// Draws it for an output of `width` by `height` pixels. `text` has
+    /// the fonts and the layout contexts.
+    fn scene(&self, text: &mut crate::text::TextLayout, width: u32, height: u32) -> vello::Scene;
+}
+
+/// A slide that draws itself (see [`Drawn`]).
+#[derive(Debug, Clone)]
+pub struct DrawnSlide(Arc<dyn Drawn>);
+
+impl DrawnSlide {
+    /// A slide drawn by `drawn`.
+    #[must_use]
+    pub fn new(drawn: Arc<dyn Drawn>) -> Self {
+        Self(drawn)
+    }
+
+    /// Draws it (see [`Drawn::scene`]).
+    pub(crate) fn scene(
+        &self,
+        text: &mut crate::text::TextLayout,
+        width: u32,
+        height: u32,
+    ) -> vello::Scene {
+        self.0.scene(text, width, height)
+    }
+}
+
+impl PartialEq for DrawnSlide {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.key() == other.0.key()
+    }
+}
+
+impl Eq for DrawnSlide {}
+
+impl Hash for DrawnSlide {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.key().hash(state);
     }
 }
 
