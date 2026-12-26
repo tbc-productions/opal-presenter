@@ -197,6 +197,16 @@ pub enum Fill {
         /// Whether the colours run out from the middle instead.
         radial: bool,
     },
+    /// Two colours in a small pattern that repeats.
+    Pattern {
+        /// The pattern's eight rows from the top, each a row of eight
+        /// squares from the left: a set bit is a square of `fore`.
+        rows: [u8; 8],
+        /// The pattern's own colour.
+        fore: Rgba,
+        /// The colour behind it.
+        back: Rgba,
+    },
     /// A picture, stretched to the box.
     Picture {
         /// The part of the file that holds it.
@@ -264,14 +274,89 @@ pub(crate) fn fill(
                     crop: crop(node),
                 });
             }
-            "pattFill" | "grpFill" => {
-                unknown.insert("pattern fill".to_owned());
+            "pattFill" => {
+                let Some(rows) = node.attribute("prst").and_then(pattern) else {
+                    unknown.insert("pattern fill".to_owned());
+                    return Said::Unfilled;
+                };
+                let colour = |name: &str| child(node, name).and_then(|of| palette.colour(of));
+                return Said::Fill(Fill::Pattern {
+                    rows,
+                    fore: colour("fgClr").unwrap_or([0, 0, 0, 255]),
+                    back: colour("bgClr").unwrap_or([255, 255, 255, 255]),
+                });
+            }
+            "grpFill" => {
+                unknown.insert("group fill".to_owned());
                 return Said::Unfilled;
             }
             _ => {}
         }
     }
     Said::Nothing
+}
+
+/// The eight rows of the pattern PowerPoint names `name`, each a row of
+/// eight squares from the left, a set bit in the first colour. `None` for
+/// the patterns Opal doesn't draw.
+fn pattern(name: &str) -> Option<[u8; 8]> {
+    // The patterns that are so much of one colour sprinkled on the other.
+    const SPRINKLED: [(&str, [u8; 8]); 6] = [
+        ("pct5", [0x80, 0, 0, 0, 0x08, 0, 0, 0]),
+        ("pct10", [0x80, 0, 0x08, 0, 0x80, 0, 0x08, 0]),
+        ("pct20", [0x88, 0, 0x22, 0, 0x88, 0, 0x22, 0]),
+        ("pct25", [0x88, 0x22, 0x88, 0x22, 0x88, 0x22, 0x88, 0x22]),
+        ("pct30", [0xAA, 0x44, 0xAA, 0x11, 0xAA, 0x44, 0xAA, 0x11]),
+        ("pct40", [0xAA, 0x55, 0xAA, 0x45, 0xAA, 0x55, 0xAA, 0x54]),
+    ];
+    // The denser ones are the sparser ones with the colours changed over.
+    const DENSE: [(&str, &str); 6] = [
+        ("pct60", "pct40"),
+        ("pct70", "pct30"),
+        ("pct75", "pct25"),
+        ("pct80", "pct20"),
+        ("pct90", "pct10"),
+        ("pct95", "pct5"),
+    ];
+    if let Some((_, rows)) = SPRINKLED.iter().find(|(known, _)| *known == name) {
+        return Some(*rows);
+    }
+    if let Some((_, sparse)) = DENSE.iter().find(|(known, _)| *known == name) {
+        return pattern(sparse).map(|rows| rows.map(|row| !row));
+    }
+    // A line up the slide is the line down it, seen in a mirror.
+    let mirrored = |down: &str| pattern(down).map(|rows| rows.map(u8::reverse_bits));
+    Some(match name {
+        "pct50" => [0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55],
+        "horz" => [0xFF, 0, 0, 0, 0, 0, 0, 0],
+        "ltHorz" => [0xFF, 0, 0, 0, 0xFF, 0, 0, 0],
+        "narHorz" => [0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0],
+        "dkHorz" => [0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0],
+        "vert" => [0x80; 8],
+        "ltVert" => [0x88; 8],
+        "narVert" => [0xAA; 8],
+        "dkVert" => [0xCC; 8],
+        "dnDiag" => [0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01],
+        "ltDnDiag" => [0x88, 0x44, 0x22, 0x11, 0x88, 0x44, 0x22, 0x11],
+        "dkDnDiag" => [0xCC, 0x66, 0x33, 0x99, 0xCC, 0x66, 0x33, 0x99],
+        "wdDnDiag" => [0xC1, 0xE0, 0x70, 0x38, 0x1C, 0x0E, 0x07, 0x83],
+        "upDiag" => return mirrored("dnDiag"),
+        "ltUpDiag" => return mirrored("ltDnDiag"),
+        "dkUpDiag" => return mirrored("dkDnDiag"),
+        "wdUpDiag" => return mirrored("wdDnDiag"),
+        "cross" | "lgGrid" => [0xFF, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80],
+        "smGrid" => [0xFF, 0x88, 0x88, 0x88, 0xFF, 0x88, 0x88, 0x88],
+        "diagCross" => [0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81],
+        "openDmnd" => [0x82, 0x44, 0x28, 0x10, 0x28, 0x44, 0x82, 0x01],
+        "solidDmnd" => [0x10, 0x38, 0x7C, 0xFE, 0x7C, 0x38, 0x10, 0],
+        "smCheck" => [0xCC, 0xCC, 0x33, 0x33, 0xCC, 0xCC, 0x33, 0x33],
+        "lgCheck" => [0xF0, 0xF0, 0xF0, 0xF0, 0x0F, 0x0F, 0x0F, 0x0F],
+        "dotGrid" => [0xAA, 0, 0x80, 0, 0x80, 0, 0x80, 0],
+        "dotDmnd" => [0x80, 0, 0x22, 0, 0x08, 0, 0x22, 0],
+        "dashHorz" => [0xF0, 0, 0, 0, 0x0F, 0, 0, 0],
+        "dashVert" => [0x80, 0x80, 0x80, 0x80, 0x08, 0x08, 0x08, 0x08],
+        _ => return None,
+    })
 }
 
 /// The part holding the picture a `blipFill` names.

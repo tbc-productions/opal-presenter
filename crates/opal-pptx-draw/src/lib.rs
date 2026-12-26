@@ -23,7 +23,10 @@ use parley::{
 };
 use vello::Scene;
 use vello::kurbo::{Affine, BezPath, Ellipse, PathEl, Point, Rect, Shape as _, Stroke, Vec2};
-use vello::peniko::{BlendMode, Brush, Color, Compose, Fill, Gradient, ImageBrush, ImageData, Mix};
+use vello::peniko::{
+    BlendMode, Blob, Brush, Color, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
+    ImageData, ImageFormat, ImageQuality, Mix,
+};
 
 use opal_render::text::TextLayout;
 use opal_render::{DrawnSlide, FontScope, Slide};
@@ -581,6 +584,27 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
     (filled, stroked)
 }
 
+/// How large one square of a pattern fill is, in points.
+const PATTERN_SQUARE: f64 = 0.75;
+
+/// A pattern fill's eight by eight squares as a picture to repeat.
+fn pattern_tile(rows: [u8; 8], fore: opal_pptx::Rgba, back: opal_pptx::Rgba) -> ImageData {
+    let mut pixels = Vec::with_capacity(8 * 8 * 4);
+    for row in rows {
+        for square in 0..8 {
+            let set = row & (0x80 >> square) != 0;
+            pixels.extend(if set { fore } else { back });
+        }
+    }
+    ImageData {
+        data: Blob::new(Arc::new(pixels)),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width: 8,
+        height: 8,
+    }
+}
+
 /// Strokes `path` as `line` says: its width and dashes, and whatever its
 /// two ends carry when it is one open figure.
 fn draw_line(scene: &mut Scene, line: &opal_pptx::Line, at: Affine, mut path: BezPath) {
@@ -761,6 +785,21 @@ impl Painter<'_> {
             }
             SlideFill::Picture { part, crop } => {
                 self.picture(part, *crop, at, bounds, Some(path));
+                return;
+            }
+            SlideFill::Pattern { rows, fore, back } => {
+                // One square of the pattern is a pixel of a screen at 96
+                // to the inch, whatever size the slide is shown.
+                let tile = ImageBrush::new(pattern_tile(*rows, *fore, *back))
+                    .with_extend(Extend::Repeat)
+                    .with_quality(ImageQuality::Medium);
+                self.scene.fill(
+                    Fill::NonZero,
+                    at,
+                    &tile,
+                    Some(Affine::scale(PATTERN_SQUARE)),
+                    path,
+                );
                 return;
             }
         };

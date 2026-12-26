@@ -280,7 +280,16 @@ def shapes():
     lines += shape(42, "Dashed box", "roundRect", xfrm(838200, 5257800, 4572000, 762000), "<a:noFill/>",
                    f'<a:ln w="28575">{solid("accent3")}<a:prstDash val="lgDash"/></a:ln>')
     three = slide(title("Dashes and arrowheads") + lines)
-    return [(one, 2, []), (two, 2, []), (three, 2, [])]
+    names = ["pct5", "pct20", "pct50", "pct75", "ltHorz", "dkVert", "ltDnDiag", "wdUpDiag",
+             "smGrid", "lgGrid", "diagCross", "smCheck", "lgCheck", "solidDmnd", "dotGrid", "dashHorz"]
+    swatches = ""
+    for n, name in enumerate(names):
+        patt = (f'<a:pattFill prst="{name}"><a:fgClr><a:schemeClr val="{"tx2" if n % 2 == 0 else "accent1"}"/></a:fgClr>'
+                f'<a:bgClr><a:schemeClr val="{"bg1" if n % 3 else "bg2"}"/></a:bgClr></a:pattFill>')
+        swatches += shape(10 + n, f"Pattern {name}", "ellipse" if n % 5 == 4 else "rect",
+                          xfrm(838200 + (n % 8) * 1333500, 1905000 + (n // 8) * 1981200, 1143000, 1676400), patt, ln("tx2", 12700))
+    four = slide(title("Pattern fills") + swatches)
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, [])]
 
 
 def pictures():
@@ -382,7 +391,7 @@ def missing():
     chart = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="10" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
              + '<p:xfrm><a:off x="838200" y="1825625"/><a:ext cx="4572000" cy="1371600"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
              + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
-    pattern = '<a:pattFill prst="pct50"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
+    pattern = '<a:pattFill prst="weave"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
     one = slide(title("What Opal leaves out") + chart
                 + shape(20, "Cloud", "cloud", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
