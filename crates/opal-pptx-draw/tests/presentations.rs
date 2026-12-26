@@ -214,11 +214,15 @@ fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
     // The fifth slide's effects start with it, with no click, and leave
     // their shapes moved, grown, turned and dimmed.
     assert_eq!(deck.builds[4].len(), 0);
-    assert_eq!(deck.openings, [0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(deck.openings, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
     assert!(deck.opening(0, 0).is_none());
     for (name, slide) in [
         ("builds-5-changes-500", deck.opening(4, 500).unwrap()),
         ("builds-5-changes", deck.slides[4].clone()),
+        // The sixth slide's change colour: a fill, a line, words, and an
+        // empty shape that fills in.
+        ("builds-6-colours-500", deck.opening(5, 500).unwrap()),
+        ("builds-6-colours", deck.slides[5].clone()),
     ] {
         let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
         if let Err(failure) = check(name, &image) {

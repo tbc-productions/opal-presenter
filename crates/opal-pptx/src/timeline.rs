@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use roxmltree::Node;
 
+use crate::colour::{Palette, Rgba};
 use crate::drawing::child;
 
 /// A slide's animations, in the order they play.
@@ -184,10 +185,24 @@ pub enum EffectKind {
     /// far from its place the shape is, across and down, in slide widths
     /// and heights.
     Path(Arc<[(f64, f64)]>),
+    /// Emphasis: changing to these colours, and staying so.
+    Colour(Paint),
     /// Emphasis with nothing Opal draws: the target stays as it is.
     Nothing,
     /// Starting the video or sound its target stands for.
     Play,
+}
+
+/// The colours an emphasis changes a shape to: each only when it changes
+/// that part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Paint {
+    /// What fills the shape.
+    pub fill: Option<Rgba>,
+    /// Its line.
+    pub line: Option<Rgba>,
+    /// Its words.
+    pub text: Option<Rgba>,
 }
 
 /// A time in the file: thousandths of a second.
@@ -229,7 +244,7 @@ fn side(subtype: u32) -> Side {
 
 /// What the effect in `node` looks like, from the number PowerPoint
 /// gives each of its effects.
-fn kind(node: Node<'_, '_>, class: EffectClass) -> EffectKind {
+fn kind(node: Node<'_, '_>, class: EffectClass, palette: Option<&Palette>) -> EffectKind {
     let preset = |name: &str| {
         node.attribute(name)
             .and_then(|value| value.parse::<u32>().ok())
@@ -254,6 +269,9 @@ fn kind(node: Node<'_, '_>, class: EffectClass) -> EffectKind {
         if let Some(turn) = behaviour("animRot") {
             let by = turn.attribute("by").and_then(|by| by.parse::<f64>().ok());
             return EffectKind::Spin(by.map_or(360.0, |by| by / 60_000.0));
+        }
+        if let Some(paint) = palette.and_then(|palette| painted(node, palette)) {
+            return EffectKind::Colour(paint);
         }
         return match id {
             6 => EffectKind::Grow(1.5, 1.5),
@@ -282,6 +300,32 @@ fn kind(node: Node<'_, '_>, class: EffectClass) -> EffectKind {
         22 => EffectKind::Wipe(side(subtype)),
         _ => EffectKind::Appear,
     }
+}
+
+/// The colours an emphasis changes its target to, when it changes any.
+fn painted(node: Node<'_, '_>, palette: &Palette) -> Option<Paint> {
+    let mut paint = Paint::default();
+    for change in node
+        .descendants()
+        .filter(|found| found.has_tag_name("animClr"))
+    {
+        let Some(to) = child(change, "to").and_then(|to| palette.colour(to)) else {
+            continue;
+        };
+        // What it colours is named by its behaviour.
+        let named = change
+            .descendants()
+            .find(|found| found.has_tag_name("attrName"))
+            .and_then(|name| name.text())
+            .map(str::trim);
+        match named {
+            Some("fillcolor" | "fill.color") => paint.fill = Some(to),
+            Some("stroke.color") => paint.line = Some(to),
+            Some("style.color") => paint.text = Some(to),
+            _ => {}
+        }
+    }
+    (paint != Paint::default()).then_some(paint)
 }
 
 /// How much of itself an emphasis leaves its target, when it sets how
@@ -440,7 +484,7 @@ fn along(points: &[(f64, f64)], played: f64) -> (f64, f64) {
 /// The effect in the time node `node`, starting `offset` seconds into
 /// its build. `None` for what is no effect on a shape: a video's own
 /// controls, a motion path with no path, or a target that isn't a shape.
-fn effect(node: Node<'_, '_>, offset: f64) -> Option<Effect> {
+fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<Effect> {
     if node.attribute("presetClass") == Some("mediacall") {
         // Only what starts it: pausing and stopping are left alone.
         let call = node.descendants().find(|found| {
@@ -488,7 +532,7 @@ fn effect(node: Node<'_, '_>, offset: f64) -> Option<Effect> {
             .find(|found| found.has_tag_name("animMotion"))?;
         EffectKind::Path(path(motion.attribute("path")?)?)
     } else {
-        kind(node, class)
+        kind(node, class, palette)
     };
     // As long as its longest behaviour, which may start late.
     let duration = node
@@ -516,8 +560,10 @@ fn effect(node: Node<'_, '_>, offset: f64) -> Option<Effect> {
 /// The longest an effect waits or plays: a file can ask for any time.
 const MOST_SECONDS: f64 = 600.0;
 
-/// Reads the animations of a slide from its `timing`.
-pub(crate) fn timeline(timing: Option<Node<'_, '_>>) -> Timeline {
+/// Reads the animations of a slide from its `timing`. Its colours are
+/// read with `palette`; with none, an effect that changes a colour is
+/// taken to change nothing.
+pub(crate) fn timeline(timing: Option<Node<'_, '_>>, palette: Option<&Palette>) -> Timeline {
     let Some(main) = timing.and_then(|timing| {
         timing
             .descendants()
@@ -536,7 +582,7 @@ pub(crate) fn timeline(timing: Option<Node<'_, '_>>) -> Timeline {
         let effects: Vec<Effect> = nested(click)
             .flat_map(|group| {
                 let offset = delay(group);
-                nested(group).filter_map(move |node| effect(node, offset))
+                nested(group).filter_map(move |node| effect(node, offset, palette))
             })
             .collect();
         if effects.is_empty() {
@@ -585,6 +631,13 @@ pub struct Changed {
     pub shift: (f64, f64),
     /// How much of itself it is, from 0 (clear) to 1.
     pub solid: f64,
+    /// The colour its fill is changing to, and how far there it is, from
+    /// 0 to 1.
+    pub fill: Option<(Rgba, f64)>,
+    /// The same for its line.
+    pub line: Option<(Rgba, f64)>,
+    /// The same for its words.
+    pub text: Option<(Rgba, f64)>,
 }
 
 impl Default for Changed {
@@ -594,6 +647,9 @@ impl Default for Changed {
             turn: 0.0,
             shift: (0.0, 0.0),
             solid: 1.0,
+            fill: None,
+            line: None,
+            text: None,
         }
     }
 }
@@ -633,6 +689,18 @@ impl PartState {
                 EffectKind::Dim(to) => {
                     let changed = self.changed.get_or_insert_with(Changed::default);
                     changed.solid = 1.0 + (to - 1.0) * eased;
+                }
+                EffectKind::Colour(paint) => {
+                    let changed = self.changed.get_or_insert_with(Changed::default);
+                    for (to, part) in [
+                        (paint.fill, &mut changed.fill),
+                        (paint.line, &mut changed.line),
+                        (paint.text, &mut changed.text),
+                    ] {
+                        if let Some(to) = to {
+                            *part = Some((to, eased));
+                        }
+                    }
                 }
                 // Each path starts from the shape's own place.
                 EffectKind::Path(points) => {
@@ -920,7 +988,7 @@ mod tests {
             r#"<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{clicks}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#
         );
         let xml = roxmltree::Document::parse(&text).unwrap();
-        timeline(Some(xml.root_element()))
+        timeline(Some(xml.root_element()), Some(&Palette::default()))
     }
 
     const WAITS: &str = r#"<p:cond delay="indefinite"/>"#;
@@ -1054,6 +1122,43 @@ mod tests {
     }
 
     #[test]
+    fn an_emphasis_that_changes_colours_leaves_them_changed() {
+        let to = |what: &str, colour: &str| {
+            format!(
+                r#"<p:animClr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cBhvr><p:cTn dur="1000"/><p:attrNameLst><p:attrName>{what}</p:attrName></p:attrNameLst></p:cBhvr><p:to><a:srgbClr val="{colour}"/></p:to></p:animClr>"#
+            )
+        };
+        let emphasis = r#"presetID="1" presetClass="emph" nodeType="clickEffect""#;
+        let both = to("fillcolor", "FF0000") + &to("style.color", "00FF00");
+        let timeline = read(&click(WAITS, &[(0, &node(emphasis, 0, "", &both))]));
+        let paint = Paint {
+            fill: Some([255, 0, 0, 255]),
+            line: None,
+            text: Some([0, 255, 0, 255]),
+        };
+        assert_eq!(
+            timeline.builds[0].effects[0].kind,
+            EffectKind::Colour(paint)
+        );
+        // Half-way through it is half-way there, and it stays changed.
+        let shape = timeline.builds[0].effects[0].shape;
+        let half = timeline.at(Some(1), 0.5, &[shape], 0).body.changed.unwrap();
+        assert_eq!(half.fill, Some(([255, 0, 0, 255], 0.5)));
+        assert_eq!(half.line, None);
+        let after = timeline
+            .at(None, f64::INFINITY, &[shape], 0)
+            .body
+            .changed
+            .unwrap();
+        assert_eq!(after.text, Some(([0, 255, 0, 255], 1.0)));
+        // A colour that is only shifted, with nothing to change to, is
+        // left alone.
+        let shifted = r#"<p:animClr><p:cBhvr><p:cTn dur="1000"/><p:attrNameLst><p:attrName>fillcolor</p:attrName></p:attrNameLst></p:cBhvr><p:by><p:hsl h="0" s="0" l="20000"/></p:by></p:animClr>"#;
+        let timeline = read(&click(WAITS, &[(0, &node(emphasis, 0, "", shifted))]));
+        assert_eq!(timeline.builds[0].effects[0].kind, EffectKind::Nothing);
+    }
+
+    #[test]
     fn effects_are_read_from_what_they_do() {
         let kind = |preset: &str, behaviours: &str| {
             let timeline = read(&click(WAITS, &[(0, &node(preset, 0, "", behaviours))]));
@@ -1166,6 +1271,6 @@ mod tests {
 
     #[test]
     fn a_slide_with_no_timing_has_no_builds() {
-        assert!(timeline(None).is_empty());
+        assert!(timeline(None, None).is_empty());
     }
 }

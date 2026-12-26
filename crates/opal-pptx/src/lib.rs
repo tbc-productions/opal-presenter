@@ -35,7 +35,8 @@ pub use linked::{linked_name, linked_places};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn};
 pub use timeline::{
-    Build, Changed, Effect, EffectClass, EffectKind, Moving, Part, PartState, Seen, Side, Timeline,
+    Build, Changed, Effect, EffectClass, EffectKind, Moving, Paint, Part, PartState, Seen, Side,
+    Timeline,
 };
 pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 
@@ -390,7 +391,7 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
         .and_then(|notes| parts.text(&notes))
         .map_or_else(Default::default, |notes| notes::read(&notes));
     let (notes, notes_marks) = notes;
-    let timeline = timeline::timeline(drawing::child(xml.root_element(), "timing"));
+    let timeline = timeline::timeline(drawing::child(xml.root_element(), "timing"), None);
     let mut timing = transition::read(&xml);
     // A slide that moves on by itself first lets what starts with it
     // play out.

@@ -733,11 +733,30 @@ def builds():
         words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(word, ">" + solid("FFFFFF"))}</a:p></p:txBody>'
         changed += shape(spid, word, "roundRect", box, solid(f"accent{n + 1}"), text=words)
         changing += lasting_effect(spid, preset, behaviour(spid))
+    # Emphasis that changes a colour: the fill, the line and the words.
+    def to_colour(spid, what, colour):
+        return (f'<p:animClr clrSpc="rgb" dir="cw"><p:cBhvr><p:cTn dur="1000" fill="hold"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl>'
+                f'<p:attrNameLst><p:attrName>{what}</p:attrName></p:attrNameLst></p:cBhvr><p:to>{colour}</p:to></p:animClr>')
+
+    paints = [
+        ("Fill", 'presetID="1" presetClass="emph" presetSubtype="2"', "fillcolor", '<a:schemeClr val="accent2"/>'),
+        ("Line", 'presetID="7" presetClass="emph" presetSubtype="2"', "stroke.color", '<a:srgbClr val="D7263D"/>'),
+        ("Words", 'presetID="3" presetClass="emph" presetSubtype="2"', "style.color", '<a:srgbClr val="F2B134"/>'),
+        ("Empty", 'presetID="1" presetClass="emph" presetSubtype="2"', "fillcolor", '<a:schemeClr val="accent6"/>'),
+    ]
+    coloured, colouring = title("Colours"), ""
+    for n, (word, preset, what, colour) in enumerate(paints):
+        spid = 5 + n
+        box = xfrm(W // 12 + n * W * 7 // 32, H * 3 // 8, W // 6, H // 6)
+        words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(word, ">" + solid("FFFFFF" if n < 3 else "1F2A44"))}</a:p></p:txBody>'
+        coloured += shape(spid, word, "roundRect", box, solid("accent1") if n < 3 else "<a:noFill/>", ln("tx2", 38100), text=words)
+        colouring += lasting_effect(spid, preset, to_colour(spid, what, colour))
     return [(slide(shapes, after=timing(clicks)), 1, []),
             (slide(moving, after=timing([[(0, played)]])), 1, []),
             (slide(lines, after=timing([[(0, by_line)]])), 1, []),
             (slide(looks, after=timing([[(0, uncovering)]])), 1, []),
-            (slide(changed, after=timing([[(0, changing)]], opening=True)), 1, [])]
+            (slide(changed, after=timing([[(0, changing)]], opening=True)), 1, []),
+            (slide(coloured, after=timing([[(0, colouring)]], opening=True)), 1, [])]
 
 
 DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"

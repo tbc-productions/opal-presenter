@@ -914,7 +914,7 @@ fn slide<'a, R: Read + Seek>(
         tree(layout, &context, false, &mut drawing);
     }
     tree(&own, &context, true, &mut drawing);
-    drawing.timeline = crate::timeline::timeline(child(xml, "timing"));
+    drawing.timeline = crate::timeline::timeline(child(xml, "timing"), Some(context.palette));
     drawing.morph = crate::transition::read(xml.document())
         .transition
         .filter(|coming| coming.kind == crate::TransitionKind::Morph)
