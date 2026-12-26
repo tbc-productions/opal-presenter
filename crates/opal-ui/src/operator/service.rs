@@ -59,7 +59,7 @@ pub(super) struct ServiceView {
 /// The transitions a picker offers after its first choice (the theme's own,
 /// or the default), in order: each kind, its direction, and its Fluent
 /// message.
-pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 28] = [
+pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 64] = [
     ("cut", None, "transition-cut"),
     ("fade", None, "transition-fade"),
     ("through-black", None, "transition-through-black"),
@@ -88,6 +88,50 @@ pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 28] = [
     ("split", Some("in"), "transition-split-in"),
     ("zoom", Some("in"), "transition-zoom-in"),
     ("zoom", Some("out"), "transition-zoom-out"),
+    ("circle", Some("out"), "transition-circle-out"),
+    ("circle", Some("in"), "transition-circle-in"),
+    ("diamond", Some("out"), "transition-diamond-out"),
+    ("diamond", Some("in"), "transition-diamond-in"),
+    ("box", Some("out"), "transition-box-out"),
+    ("box", Some("in"), "transition-box-in"),
+    ("plus", Some("out"), "transition-plus-out"),
+    ("plus", Some("in"), "transition-plus-in"),
+    ("clock", None, "transition-clock"),
+    ("wedge", None, "transition-wedge"),
+    ("wheel", None, "transition-wheel"),
+    ("blinds", Some("horizontal"), "transition-blinds-horizontal"),
+    ("blinds", Some("vertical"), "transition-blinds-vertical"),
+    (
+        "checkerboard",
+        Some("horizontal"),
+        "transition-checkerboard-horizontal",
+    ),
+    (
+        "checkerboard",
+        Some("vertical"),
+        "transition-checkerboard-vertical",
+    ),
+    ("bars", Some("horizontal"), "transition-bars-horizontal"),
+    ("bars", Some("vertical"), "transition-bars-vertical"),
+    ("strips", Some("down-right"), "transition-strips-down-right"),
+    ("strips", Some("down-left"), "transition-strips-down-left"),
+    ("strips", Some("up-right"), "transition-strips-up-right"),
+    ("strips", Some("up-left"), "transition-strips-up-left"),
+    ("comb", Some("horizontal"), "transition-comb-horizontal"),
+    ("comb", Some("vertical"), "transition-comb-vertical"),
+    ("newsflash", None, "transition-newsflash"),
+    ("dissolve", None, "transition-dissolve"),
+    ("flash", None, "transition-flash"),
+    ("ripple", None, "transition-ripple"),
+    ("honeycomb", None, "transition-honeycomb"),
+    ("glitter", Some("left"), "transition-glitter-left"),
+    ("glitter", Some("right"), "transition-glitter-right"),
+    ("glitter", Some("up"), "transition-glitter-up"),
+    ("glitter", Some("down"), "transition-glitter-down"),
+    ("shred", Some("in"), "transition-shred-in"),
+    ("shred", Some("out"), "transition-shred-out"),
+    ("window", Some("horizontal"), "transition-window-horizontal"),
+    ("window", Some("vertical"), "transition-window-vertical"),
 ];
 
 /// A transition picker's choices: `first` (the theme's own, or the
@@ -109,7 +153,9 @@ pub(super) fn transition_index(transition: Option<&opal_api::EntryTransition>) -
             TRANSITIONS.iter().position(|(kind, direction, _)| {
                 *kind == t.kind
                     && direction.is_none_or(|d| {
-                        let usual = if t.kind == "zoom" { "in" } else { "left" };
+                        // With no way given, a kind goes its usual one.
+                        let kind = opal_model::theme::TransitionType::from(t.kind.as_str());
+                        let usual = kind.ways().first().map_or("left", |way| way.as_str());
                         t.direction.as_deref().unwrap_or(usual) == d
                     })
             })

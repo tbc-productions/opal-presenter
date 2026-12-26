@@ -52,7 +52,7 @@ Shown as pictures, the pictures are made on the computer that adds the file, so 
 
 ## Transitions and timings
 
-Shown in Opal or as pictures, each slide comes in with the transition the file gives it, for as long as the file says. Cut, fade, push, wipe, split, cover, uncover and zoom play as Opal’s own transitions of those kinds, the same ones themes and the service offer. Any other plays as a fade. A slide with no transition comes in at once.
+Shown in Opal or as pictures, each slide comes in with the transition the file gives it, for as long as the file says. PowerPoint’s flat transitions play as Opal’s own transitions of those kinds, the same ones themes and the service offer: cut, fade, push, wipe, split, reveal (as a fade), cover, uncover, shape (circle, diamond, plus and box), clock, wedge, wheel, blinds, checkerboard, random bars, strips, comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window and zoom, each going the way the file says. Opal draws its own version of each, so the detail differs a little from PowerPoint’s: a wheel always has four spokes, glitter always uses diamonds, and shred always uses strips. Transitions that turn the slide through space stand in with the nearest flat one: pan, ferris wheel, conveyor and gallery play as a push, doors as a window, and fly through as a zoom. Any other (such as cube, flip, vortex, curtains or Morph) plays as a fade. A slide with no transition comes in at once.
 
 A transition chosen for the service entry replaces the file’s, for every slide.
 

@@ -134,11 +134,112 @@ pub enum TransitionKind {
     SplitOut,
     /// Two soft edges meet in the middle, uncovering the new picture.
     SplitIn,
+    /// A shape opens from the middle (or, `closing`, closes on it),
+    /// uncovering the new picture.
+    Shape {
+        /// Which shape.
+        shape: RevealShape,
+        /// Whether it closes on the middle rather than opening from it.
+        closing: bool,
+    },
+    /// An edge sweeps round from the top like a clock's hand.
+    Clock,
+    /// Slats open: horizontal ones stacked down the screen, or vertical
+    /// ones ranged across it.
+    Blinds(Axis),
+    /// Squares open in two lots, one after the other, each across
+    /// (horizontal) or downwards.
+    Checkerboard(Axis),
+    /// Thin bars, horizontal or vertical, show a few at a time.
+    Bars(Axis),
+    /// Two edges sweep round from the top, one each way.
+    Wedge,
+    /// Four edges sweep round like a wheel's spokes.
+    Wheel,
+    /// A stepped edge crosses towards a corner.
+    Strips(Corner),
+    /// The new picture comes in as strips from both sides, moving across
+    /// (horizontal) or up and down.
+    Comb(Axis),
+    /// The new picture spins in from the middle as it grows.
+    Newsflash,
+    /// The new picture shows through a few specks at a time.
+    Dissolve,
+    /// The old picture flashes to white, and the new one comes out of
+    /// it.
+    Flash,
+    /// A ripple spreads from the middle, leaving the new picture.
+    Ripple,
+    /// The new picture shows through six-sided cells, a few at a time.
+    Honeycomb,
+    /// Small diamonds turn to the new picture in a wave crossing the way
+    /// it points.
+    Glitter(Direction),
+    /// The new picture's strips come in from above and below; or,
+    /// `leaving`, the old one's go.
+    Shred {
+        /// Whether the old picture's strips leave.
+        leaving: bool,
+    },
+    /// The old picture parts in the middle and its halves move away:
+    /// along a horizontal line, up and down, or along a vertical one,
+    /// sideways.
+    Window(Axis),
+}
+
+/// The shape a [`TransitionKind::Shape`] opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RevealShape {
+    /// A circle.
+    Circle,
+    /// A diamond.
+    Diamond,
+    /// A box the screen's own shape.
+    Box,
+    /// A plus.
+    Plus,
+}
+
+/// Whether slats, squares, bars and strips lie or move across the screen
+/// or up and down it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Axis {
+    /// Across.
+    Horizontal,
+    /// Up and down.
+    Vertical,
+}
+
+/// The corner a [`TransitionKind::Strips`] edge moves towards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Corner {
+    /// The top left.
+    UpLeft,
+    /// The top right.
+    UpRight,
+    /// The bottom left.
+    DownLeft,
+    /// The bottom right.
+    DownRight,
+}
+
+impl Corner {
+    /// The way to the corner as a vector in texture coordinates (y
+    /// down).
+    #[must_use]
+    pub fn vector(self) -> [f32; 2] {
+        match self {
+            Self::UpLeft => [-1.0, -1.0],
+            Self::UpRight => [1.0, -1.0],
+            Self::DownLeft => [-1.0, 1.0],
+            Self::DownRight => [1.0, 1.0],
+        }
+    }
 }
 
 impl TransitionKind {
     /// Every kind, for tests, tools and pickers.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 64] = [
         Self::Cut,
         Self::Fade,
         Self::ThroughBlack,
@@ -167,6 +268,66 @@ impl TransitionKind {
         Self::Uncover(Direction::Down),
         Self::SplitOut,
         Self::SplitIn,
+        Self::Shape {
+            shape: RevealShape::Circle,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Circle,
+            closing: true,
+        },
+        Self::Shape {
+            shape: RevealShape::Diamond,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Diamond,
+            closing: true,
+        },
+        Self::Shape {
+            shape: RevealShape::Box,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Box,
+            closing: true,
+        },
+        Self::Clock,
+        Self::Blinds(Axis::Horizontal),
+        Self::Blinds(Axis::Vertical),
+        Self::Checkerboard(Axis::Horizontal),
+        Self::Checkerboard(Axis::Vertical),
+        Self::Bars(Axis::Horizontal),
+        Self::Bars(Axis::Vertical),
+        Self::Shape {
+            shape: RevealShape::Plus,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Plus,
+            closing: true,
+        },
+        Self::Wedge,
+        Self::Wheel,
+        Self::Strips(Corner::DownRight),
+        Self::Strips(Corner::DownLeft),
+        Self::Strips(Corner::UpRight),
+        Self::Strips(Corner::UpLeft),
+        Self::Comb(Axis::Horizontal),
+        Self::Comb(Axis::Vertical),
+        Self::Newsflash,
+        Self::Dissolve,
+        Self::Flash,
+        Self::Ripple,
+        Self::Honeycomb,
+        Self::Glitter(Direction::Left),
+        Self::Glitter(Direction::Right),
+        Self::Glitter(Direction::Up),
+        Self::Glitter(Direction::Down),
+        Self::Shred { leaving: false },
+        Self::Shred { leaving: true },
+        Self::Window(Axis::Horizontal),
+        Self::Window(Axis::Vertical),
     ];
 
     /// A short name such as `push-left`, for files and command lines.
@@ -177,6 +338,10 @@ impl TransitionKind {
             Direction::Right => "right",
             Direction::Up => "up",
             Direction::Down => "down",
+        };
+        let axis = |a: Axis| match a {
+            Axis::Horizontal => "horizontal",
+            Axis::Vertical => "vertical",
         };
         match self {
             Self::Cut => "cut".into(),
@@ -195,6 +360,41 @@ impl TransitionKind {
             Self::Uncover(d) => format!("uncover-{}", direction(d)),
             Self::SplitOut => "split-out".into(),
             Self::SplitIn => "split-in".into(),
+            Self::Shape { shape, closing } => {
+                let shape = match shape {
+                    RevealShape::Circle => "circle",
+                    RevealShape::Diamond => "diamond",
+                    RevealShape::Box => "box",
+                    RevealShape::Plus => "plus",
+                };
+                format!("{shape}-{}", if closing { "in" } else { "out" })
+            }
+            Self::Clock => "clock".into(),
+            Self::Blinds(a) => format!("blinds-{}", axis(a)),
+            Self::Checkerboard(a) => format!("checkerboard-{}", axis(a)),
+            Self::Bars(a) => format!("bars-{}", axis(a)),
+            Self::Wedge => "wedge".into(),
+            Self::Wheel => "wheel".into(),
+            Self::Strips(corner) => format!(
+                "strips-{}",
+                match corner {
+                    Corner::UpLeft => "up-left",
+                    Corner::UpRight => "up-right",
+                    Corner::DownLeft => "down-left",
+                    Corner::DownRight => "down-right",
+                }
+            ),
+            Self::Comb(a) => format!("comb-{}", axis(a)),
+            Self::Newsflash => "newsflash".into(),
+            Self::Dissolve => "dissolve".into(),
+            Self::Flash => "flash".into(),
+            Self::Ripple => "ripple".into(),
+            Self::Honeycomb => "honeycomb".into(),
+            Self::Glitter(d) => format!("glitter-{}", direction(d)),
+            Self::Shred { leaving } => {
+                format!("shred-{}", if leaving { "out" } else { "in" })
+            }
+            Self::Window(a) => format!("window-{}", axis(a)),
         }
     }
 

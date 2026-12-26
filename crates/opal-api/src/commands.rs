@@ -1707,19 +1707,23 @@ define_api! {
                 /// are.
                 #[serde(default)]
                 theme: Option<String>,
-                /// The transition between this entry's slides, in place of
-                /// its theme's: `cut`, `fade`, `through-black`, `blur-in`,
+                /// The transition between this entry's slides, in place of its
+                /// theme's: `cut`, `fade`, `through-black`, `blur-in`,
                 /// `drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,
-                /// `slide`, `wipe`, `cover`, `uncover`, `split` or `zoom`;
-                /// empty for the theme's own.
+                /// `slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,
+                /// `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,
+                /// `wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,
+                /// `newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,
+                /// `glitter`, `shred` or `window`; empty for the theme's own.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to
                 /// 10).
                 #[serde(default)]
                 transition_seconds: Option<f64>,
-                /// With `transition`: `left`, `right`, `up` or `down`
-                /// (slide).
+                /// With `transition`: the way it goes, for a kind that goes one:
+                /// `left`, `right`, `up` or `down`; `in` or `out`; `horizontal`
+                /// or `vertical`; or a corner such as `down-right`.
                 #[serde(default)]
                 transition_direction: Option<String>,
                 /// The transition into this entry when it replaces the item
@@ -3175,12 +3179,15 @@ define_api! {
                 /// folder.
                 #[serde(default)]
                 service_folder: Option<String>,
-                /// The transition when one item replaces another live,
-                /// unless a service entry chooses its own: `cut`, `fade`,
+                /// The transition when one item replaces another live, unless a
+                /// service entry chooses its own: `cut`, `fade`,
                 /// `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
                 /// `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,
-                /// `uncover`, `split` or `zoom`; empty for the new item's
-                /// theme's own.
+                /// `uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,
+                /// `plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,
+                /// `bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,
+                /// `ripple`, `honeycomb`, `glitter`, `shred` or `window`; empty
+                /// for the new item's theme's own.
                 #[serde(default)]
                 item_transition: Option<String>,
                 /// With `item_transition`: how long it takes, in seconds
@@ -4370,15 +4377,21 @@ define_api! {
                 #[serde(default)]
                 all: bool,
                 /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
-                /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`,
-                /// `wipe`, `cover`, `uncover`, `split` or `zoom`.
+                /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`,
+                /// `cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,
+                /// `box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,
+                /// `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
+                /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,
+                /// `shred` or `window`.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to
                 /// 10).
                 #[serde(default)]
                 transition_seconds: Option<f64>,
-                /// With `transition`: `left`, `right`, `up` or `down`.
+                /// With `transition`: the way it goes, for a kind that goes one:
+                /// `left`, `right`, `up` or `down`; `in` or `out`; `horizontal`
+                /// or `vertical`; or a corner such as `down-right`.
                 #[serde(default)]
                 transition_direction: Option<String>,
                 /// The loop's Default.

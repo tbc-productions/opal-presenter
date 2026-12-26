@@ -74,6 +74,32 @@ pub(super) fn transition_drawing(kind: Option<&TransitionType>) -> &'static str 
         Some(TransitionType::Zoom) => {
             "M4 10a6 6 0 1 0 12 0a6 6 0 1 0 -12 0 M14.5 14.5L21 21 M7 10h6 M10 7v6"
         }
+        Some(TransitionType::Circle) => "M3 6h18v12H3z M12 8.5a3.5 3.5 0 1 0 0.01 0z",
+        Some(TransitionType::Diamond) => "M3 6h18v12H3z M12 8l4 4l-4 4l-4-4z",
+        Some(TransitionType::Box) => "M3 6h18v12H3z M8.5 9.5h7v5h-7z",
+        Some(TransitionType::Plus) => "M3 6h18v12H3z M10 6v4H3 M14 6v4h7 M10 18v-4H3 M14 18v-4h7",
+        Some(TransitionType::Clock) => "M3 6h18v12H3z M12 12V6 M12 12l5 4",
+        Some(TransitionType::Wedge) => "M3 6h18v12H3z M12 12L7 6 M12 12l5-6",
+        Some(TransitionType::Wheel) => "M12 4a8 8 0 1 0 0.01 0z M12 4v16 M4 12h16",
+        Some(TransitionType::Blinds) => "M3 6h18v12H3z M3 9h18 M3 12h18 M3 15h18",
+        Some(TransitionType::Checkerboard) => "M3 6h18v12H3z M9 6v12 M15 6v12 M3 12h18",
+        Some(TransitionType::Bars) => "M3 6h18v12H3z M6 6v12 M8 6v12 M13 6v12 M17 6v12 M18.5 6v12",
+        Some(TransitionType::Strips) => "M3 6h18v12H3z M6 18v-3h4v-3h4V9h4V6",
+        Some(TransitionType::Comb) => "M3 6h18v12H3z M3 9h10 M11 12h10 M3 15h10",
+        Some(TransitionType::Newsflash) => "M3 6h18v12H3z M12 8.5l4 2.5l-2.5 4l-4-2.5z",
+        Some(TransitionType::Dissolve) => {
+            "M3 6h18v12H3z M7 9h1v1H7z M11 10h1v1h-1z M15 8h1v1h-1z M9 13h1v1H9z M13 14h1v1h-1z M17 12h1v1h-1z M6 15h1v1H6z"
+        }
+        Some(TransitionType::Flash) => "M3 6h18v12H3z M13 8l-3 4.5h3.5L11 16",
+        Some(TransitionType::Ripple) => {
+            "M12 10a2 2 0 1 0 0.01 0z M12 7a5 5 0 1 0 0.01 0z M12 4a8 8 0 1 0 0.01 0z"
+        }
+        Some(TransitionType::Honeycomb) => "M3 6h18v12H3z M12 8.5l3 1.7v3.6l-3 1.7l-3-1.7v-3.6z",
+        Some(TransitionType::Glitter) => {
+            "M3 6h18v12H3z M8 9l1.5 1.5L8 12l-1.5-1.5z M14 11l1.5 1.5L14 14l-1.5-1.5z M17 8l1 1l-1 1l-1-1z"
+        }
+        Some(TransitionType::Shred) => "M3 6h18v12H3z M7 6v8 M11 10v8 M15 6v9 M18 9v9",
+        Some(TransitionType::Window) => "M3 6h7v12H3z M14 6h7v12h-7z M9 12H6 M15 12h3",
         Some(_) => "M3 6h18v12H3z",
     }
 }

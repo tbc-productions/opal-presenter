@@ -299,6 +299,63 @@ named_enum! {
         /// Two soft edges part from the middle (`out`, the default) or
         /// meet there (`in`), uncovering the new slide.
         Split = "split",
+        /// A soft-edged circle opens from the middle (`out`, the default)
+        /// or closes on it (`in`), uncovering the new slide.
+        Circle = "circle",
+        /// A soft-edged diamond opens from the middle (`out`, the
+        /// default) or closes on it (`in`).
+        Diamond = "diamond",
+        /// A soft-edged box opens from the middle (`out`, the default) or
+        /// closes on it (`in`).
+        Box = "box",
+        /// An edge sweeps round from the top like a clock's hand.
+        Clock = "clock",
+        /// Slats open: `horizontal` ones stacked down the screen (the
+        /// default), or `vertical` ones ranged across it.
+        Blinds = "blinds",
+        /// Squares open in two lots, one after the other, each across
+        /// (`horizontal`, the default) or downwards (`vertical`).
+        Checkerboard = "checkerboard",
+        /// Thin bars show a few at a time until all have: `horizontal`
+        /// ones (the default) or `vertical`.
+        Bars = "bars",
+        /// A soft-edged plus opens from the middle (`out`, the default)
+        /// or closes on it (`in`).
+        Plus = "plus",
+        /// Two edges sweep round from the top, one each way, and meet at
+        /// the bottom.
+        Wedge = "wedge",
+        /// Four edges sweep round like a wheel's spokes.
+        Wheel = "wheel",
+        /// A stepped edge crosses from one corner to the one opposite:
+        /// towards `down-right` (the default), `down-left`, `up-right`
+        /// or `up-left`.
+        Strips = "strips",
+        /// The new slide comes in as strips from both sides, like two
+        /// combs meeting: moving across (`horizontal`, the default) or up
+        /// and down (`vertical`).
+        Comb = "comb",
+        /// The new slide spins in from the middle as it grows.
+        Newsflash = "newsflash",
+        /// The new slide shows through a few specks at a time.
+        Dissolve = "dissolve",
+        /// The old slide flashes to white, and the new one comes out of
+        /// it.
+        Flash = "flash",
+        /// A ripple spreads from the middle, leaving the new slide.
+        Ripple = "ripple",
+        /// The new slide shows through six-sided cells, a few at a time.
+        Honeycomb = "honeycomb",
+        /// Small diamonds turn to the new slide in a wave that crosses
+        /// the way it points (`left` by default).
+        Glitter = "glitter",
+        /// The new slide's strips come in from above and below (`in`,
+        /// the default), or the old one's leave (`out`).
+        Shred = "shred",
+        /// The old slide parts in the middle and its halves move away:
+        /// along a `horizontal` line (the default), up and down; or
+        /// along a `vertical` one, sideways.
+        Window = "window",
     }
 }
 
@@ -317,6 +374,40 @@ named_enum! {
         In = "in",
         /// Zooming out.
         Out = "out",
+        /// Towards the top left corner.
+        UpLeft = "up-left",
+        /// Towards the top right corner.
+        UpRight = "up-right",
+        /// Towards the bottom left corner.
+        DownLeft = "down-left",
+        /// Towards the bottom right corner.
+        DownRight = "down-right",
+        /// Lying or moving across.
+        Horizontal = "horizontal",
+        /// Standing or moving up and down.
+        Vertical = "vertical",
+    }
+}
+
+impl TransitionType {
+    /// The ways this kind can go, the one it takes when it is given none
+    /// first. Empty for a kind that goes no way.
+    #[must_use]
+    pub fn ways(&self) -> &'static [Direction] {
+        use Direction as D;
+        const ACROSS: [D; 4] = [D::Left, D::Right, D::Up, D::Down];
+        const INWARDS: [D; 2] = [D::In, D::Out];
+        const OUTWARDS: [D; 2] = [D::Out, D::In];
+        const LYING: [D; 2] = [D::Horizontal, D::Vertical];
+        const CORNERS: [D; 4] = [D::DownRight, D::DownLeft, D::UpRight, D::UpLeft];
+        match self {
+            Self::Slide | Self::Wipe | Self::Cover | Self::Uncover | Self::Glitter => &ACROSS,
+            Self::Zoom | Self::Shred => &INWARDS,
+            Self::Split | Self::Circle | Self::Diamond | Self::Box | Self::Plus => &OUTWARDS,
+            Self::Blinds | Self::Checkerboard | Self::Bars | Self::Comb | Self::Window => &LYING,
+            Self::Strips => &CORNERS,
+            _ => &[],
+        }
     }
 }
 

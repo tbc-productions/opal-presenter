@@ -49,7 +49,7 @@ pub const MIN_POINTS: f64 = 4.0;
 pub const MAX_POINTS: f64 = 405.0;
 
 /// The transitions offered, in order.
-pub const TRANSITIONS: [TransitionType; 14] = [
+pub const TRANSITIONS: [TransitionType; 34] = [
     TransitionType::Cut,
     TransitionType::Fade,
     TransitionType::ThroughBlack,
@@ -64,6 +64,26 @@ pub const TRANSITIONS: [TransitionType; 14] = [
     TransitionType::Uncover,
     TransitionType::Split,
     TransitionType::Zoom,
+    TransitionType::Circle,
+    TransitionType::Diamond,
+    TransitionType::Box,
+    TransitionType::Plus,
+    TransitionType::Clock,
+    TransitionType::Wedge,
+    TransitionType::Wheel,
+    TransitionType::Blinds,
+    TransitionType::Checkerboard,
+    TransitionType::Bars,
+    TransitionType::Strips,
+    TransitionType::Comb,
+    TransitionType::Newsflash,
+    TransitionType::Dissolve,
+    TransitionType::Flash,
+    TransitionType::Ripple,
+    TransitionType::Honeycomb,
+    TransitionType::Glitter,
+    TransitionType::Shred,
+    TransitionType::Window,
 ];
 
 /// The directions a slide or wipe can take, as they are written; the theme
@@ -74,6 +94,11 @@ pub const DIRECTIONS: [&str; 4] = ["left", "right", "up", "down"];
 pub const ZOOMS: [&str; 2] = ["in", "out"];
 /// The ways a split goes, as they are written: the default first.
 pub const SPLITS: [&str; 2] = ["out", "in"];
+/// Whether slats, squares, bars and strips lie or move across or up and
+/// down.
+pub const LYING: [&str; 2] = ["horizontal", "vertical"];
+/// The corners a stepped edge can cross to.
+pub const CORNERS: [&str; 4] = ["down-right", "down-left", "up-right", "up-left"];
 
 /// Each weight's name in Fluent (`theme-editor-weight-…`), from 100 to
 /// 900.
@@ -1011,9 +1036,20 @@ pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
         TransitionType::Slide
         | TransitionType::Wipe
         | TransitionType::Cover
-        | TransitionType::Uncover => &DIRECTIONS,
-        TransitionType::Zoom => &ZOOMS,
-        TransitionType::Split => &SPLITS,
+        | TransitionType::Uncover
+        | TransitionType::Glitter => &DIRECTIONS,
+        TransitionType::Zoom | TransitionType::Shred => &ZOOMS,
+        TransitionType::Split
+        | TransitionType::Circle
+        | TransitionType::Diamond
+        | TransitionType::Box
+        | TransitionType::Plus => &SPLITS,
+        TransitionType::Blinds
+        | TransitionType::Checkerboard
+        | TransitionType::Bars
+        | TransitionType::Comb
+        | TransitionType::Window => &LYING,
+        TransitionType::Strips => &CORNERS,
         _ => &[],
     }
 }

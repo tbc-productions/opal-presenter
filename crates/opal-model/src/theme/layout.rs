@@ -722,20 +722,17 @@ fn resolve_transition(transition: Option<&Transition>, source: Level) -> Resolve
             .filter(|d| d.is_finite() && *d >= 0.0)
             .unwrap_or(defaults::TRANSITION_SECONDS)
     };
-    // Each kind goes its own ways: a zoom or split in or out, the others
-    // across.
-    let splits = transition_type == TransitionType::Split;
-    let zooms = transition_type == TransitionType::Zoom || splits;
+    // Each kind goes its own ways (a zoom in or out, a wipe across), and
+    // the first of them when it is given none, or one that isn't its
+    // own. A kind that goes no way keeps one of a wipe's.
+    let ways = match transition_type.ways() {
+        [] => TransitionType::Wipe.ways(),
+        ways => ways,
+    };
     let direction = transition
         .and_then(|t| t.direction.clone())
-        .filter(|d| d.is_known() && (matches!(d, Direction::In | Direction::Out) == zooms))
-        .unwrap_or(if splits {
-            Direction::Out
-        } else if zooms {
-            Direction::In
-        } else {
-            Direction::Left
-        });
+        .filter(|d| ways.contains(d))
+        .unwrap_or_else(|| ways[0].clone());
     ResolvedTransition {
         transition_type,
         duration,
@@ -1186,6 +1183,26 @@ mod transition_tests {
             read(r#"{"type": "wipe", "direction": "down"}"#).direction,
             Direction::Down
         );
+        // Shapes open, slats lie flat and strips cross to the bottom
+        // right unless they say otherwise.
+        assert_eq!(read(r#"{"type": "circle"}"#).direction, Direction::Out);
+        assert_eq!(
+            read(r#"{"type": "blinds"}"#).direction,
+            Direction::Horizontal
+        );
+        assert_eq!(
+            read(r#"{"type": "blinds", "direction": "vertical"}"#).direction,
+            Direction::Vertical
+        );
+        assert_eq!(
+            read(r#"{"type": "strips", "direction": "left"}"#).direction,
+            Direction::DownRight
+        );
+        assert_eq!(
+            read(r#"{"type": "strips", "direction": "up-left"}"#).direction,
+            Direction::UpLeft
+        );
+        assert_eq!(read(r#"{"type": "shred"}"#).direction, Direction::In);
         assert_eq!(
             read(r#"{"type": "through-black"}"#).transition_type,
             TransitionType::ThroughBlack
