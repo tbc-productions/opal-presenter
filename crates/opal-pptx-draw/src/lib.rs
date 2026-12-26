@@ -574,6 +574,7 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
         pictures: &slide.pictures,
         fonts: &slide.fonts,
         seen: None,
+        lines: None,
     };
     let white = SlideFill::Solid([255, 255, 255, 255]);
     painter.fill(
@@ -968,6 +969,24 @@ struct Placed {
     bullet: Option<(Layout<u32>, f64)>,
 }
 
+impl Placed {
+    /// The box round its lines, as far each way as the words go, and its
+    /// bullet: in points, from where it is placed.
+    fn lines(&self) -> Rect {
+        let (mut from, mut to) = (f64::MAX, f64::MIN);
+        for line in self.layout.lines() {
+            let metrics = line.metrics();
+            from = from.min(f64::from(metrics.offset));
+            to = to.max(f64::from(metrics.offset + metrics.advance));
+        }
+        if let Some((_, hang)) = &self.bullet {
+            from = from.min(-hang);
+        }
+        let high = f64::from(self.layout.height());
+        Rect::new(from.min(to), 0.0, to.max(from), high)
+    }
+}
+
 struct Painter<'a> {
     scene: &'a mut Scene,
     text: &'a mut TextLayout,
@@ -975,6 +994,8 @@ struct Painter<'a> {
     fonts: &'a DeckFonts,
     /// Which of the shape being drawn is seen, when not all of it is.
     seen: Option<opal_pptx::Seen>,
+    /// The box round the lines of text drawn so far, in pixels.
+    lines: Option<Rect>,
 }
 
 /// How a part of a shape is put on the slide while an effect plays on
@@ -988,15 +1009,12 @@ struct Look {
     clip: BezPath,
 }
 
-/// How a part in `state` is put on the slide: `bounds` is its shape's
-/// box and `page` the slide, both in pixels.
-fn look(state: &PartState, bounds: Rect, page: Rect) -> Look {
+/// How a part in `state` is put on the slide: `around` is the box its
+/// effect plays across and `page` the slide, both in pixels.
+fn look(state: &PartState, around: Rect, page: Rect) -> Look {
     use std::f64::consts::PI;
-    // Room for a shadow or glow around the shape.
-    let pad = bounds.width().max(bounds.height()) * 0.25 + 8.0;
-    let around = bounds.inflate(pad, pad);
     let (wide, high) = (around.width(), around.height());
-    let centre = bounds.center().to_vec2();
+    let centre = around.center().to_vec2();
     let about = |change: Affine| Affine::translate(centre) * change * Affine::translate(-centre);
     let mut look = Look {
         opacity: 1.0,
@@ -1106,8 +1124,9 @@ impl Painter<'_> {
                 continue;
             }
             let alike: Vec<bool> = parts.iter().map(|part| part == state).collect();
+            let whole = alike[0];
             let seen = opal_pptx::Seen {
-                body: alike[0],
+                body: whole,
                 paragraphs: alike[1..].to_vec(),
             };
             if state.still() {
@@ -1116,15 +1135,26 @@ impl Painter<'_> {
                 continue;
             }
             let mut part = Scene::new();
-            Painter {
+            let mut painter = Painter {
                 scene: &mut part,
                 text: &mut *self.text,
                 pictures: self.pictures,
                 fonts: self.fonts,
                 seen: Some(seen),
-            }
-            .shape(shape, frame, onto, scale);
-            let look = look(state, bounds, page);
+                lines: None,
+            };
+            painter.shape(shape, frame, onto, scale);
+            // Paragraphs by themselves play across their own lines; with
+            // the shape, across its box and the room a shadow or glow
+            // takes around it.
+            let around = match painter.lines {
+                Some(lines) if !whole => lines.inflate(2.0, 2.0),
+                _ => {
+                    let pad = bounds.width().max(bounds.height()) * 0.25 + 8.0;
+                    bounds.inflate(pad, pad)
+                }
+            };
+            let look = look(state, around, page);
             #[allow(clippy::cast_possible_truncation, reason = "from 0 to 1")]
             let opacity = look.opacity.clamp(0.0, 1.0) as f32;
             self.scene.push_layer(
@@ -1389,6 +1419,8 @@ impl Painter<'_> {
                 continue;
             }
             let place = at * Affine::translate((left + paragraph.x, down + paragraph.y));
+            let row = place.transform_rect_bbox(paragraph.lines());
+            self.lines = Some(self.lines.map_or(row, |lines| lines.union(row)));
             draw_layout(self.scene, &paragraph.layout, place, &paragraph.colours);
             if let Some((bullet, hang)) = &paragraph.bullet {
                 // On the first line's baseline, hung to its left.

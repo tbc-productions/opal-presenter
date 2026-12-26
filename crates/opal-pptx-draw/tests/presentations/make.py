@@ -625,8 +625,16 @@ def builds():
         words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(word, ">" + solid("FFFFFF"))}</a:p></p:txBody>'
         moving += shape(spid, word, "roundRect", box, solid(f"accent{n + 1}"), text=words)
         played += effect(spid, preset, "clickEffect" if n == 0 else "withEffect", behaviours=lasting(spid, extra))
+    # A list whose lines each come in their own way, on one click.
+    lines = (title("Lines") + ph(None, 1, "Content", 3, "", '<p:txBody><a:bodyPr/><a:lstStyle/>'
+             + para("This line wipes in from its left") + para("This one splits open from its middle") + para("And this one fades") + '</p:txBody>'))
+    fading = '<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn dur="1000"/><p:tgtEl><p:spTgt spid="3"/></p:tgtEl></p:cBhvr></p:animEffect>'
+    by_line = (effect(3, 'presetID="22" presetClass="entr" presetSubtype="8"', paragraph=0, behaviours=lasting(3))
+               + effect(3, kinds[4][1], "withEffect", paragraph=1, behaviours=lasting(3))
+               + effect(3, fade, "withEffect", paragraph=2, behaviours=fading))
     return [(slide(shapes, after=timing(clicks)), 1, []),
-            (slide(moving, after=timing([[(0, played)]])), 1, [])]
+            (slide(moving, after=timing([[(0, played)]])), 1, []),
+            (slide(lines, after=timing([[(0, by_line)]])), 1, [])]
 
 
 DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"

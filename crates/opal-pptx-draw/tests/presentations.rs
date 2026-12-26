@@ -170,6 +170,13 @@ fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
             failures.push(failure);
         }
     }
+    // The third slide's lines each come in across their own width: one
+    // wiping, one splitting, one fading.
+    let slide = deck.moving(2, 0, 500).expect("the slide has a click");
+    let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
+    if let Err(failure) = check("builds-3-lines-500", &image) {
+        failures.push(failure);
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // Once the effects have played, it is the slide after the click.
     let after = deck.moving(1, 0, 1000).unwrap();
