@@ -1164,7 +1164,7 @@ fn share(align: Align) -> f64 {
 
 /// How many pieces a straight edge as long as bent words are wide is cut
 /// into, so that it follows the bend.
-const BEND_STEPS: f64 = 64.0;
+const BEND_STEPS: f64 = 256.0;
 
 /// `path` with every point moved by `bend`, its curves and its longer
 /// straight edges cut into pieces no longer than `step` so that they
@@ -2039,6 +2039,7 @@ impl Painter<'_> {
         if room.width() <= 0.0 || room.height() <= 0.0 {
             return;
         }
+        let warp = warp.fitted(inked.width(), inked.height(), room.width(), room.height());
         let bend = |point: Point| {
             let (across, down) = warp.bent(
                 (point.x - inked.x0) / inked.width(),

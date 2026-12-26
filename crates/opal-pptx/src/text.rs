@@ -38,11 +38,19 @@ pub struct TextBody {
 pub struct Warp {
     /// Which shape.
     pub kind: WarpKind,
-    /// How far it bends, as a fraction of the box.
+    /// How far it bends, as a fraction of the box; for words round a
+    /// ring, the angle they start at, in degrees clockwise from the
+    /// right.
     pub by: f64,
+    /// For words round a ring, how deep they are, as a fraction of the
+    /// ring's radius.
+    pub deep: f64,
+    /// For words round a ring, how much of their arc they take up, about
+    /// its middle.
+    pub span: f64,
 }
 
-/// The shapes words can be bent into: those with straight edges.
+/// The shapes words can be bent into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WarpKind {
     /// Stretched to fill the box, and no more.
@@ -67,51 +75,213 @@ pub enum WarpKind {
     Chevron,
     /// Bent downwards in the middle.
     ChevronInverted,
+    /// Its corners cut off, as a stop sign's are.
+    Stop,
+    /// Swelling in the middle, above and below.
+    Inflate,
+    /// Pinched in the middle, above and below.
+    Deflate,
+    /// Swelling in the middle, below only.
+    InflateBottom,
+    /// Pinched in the middle, below only.
+    DeflateBottom,
+    /// Swelling in the middle, above only.
+    InflateTop,
+    /// Pinched in the middle, above only.
+    DeflateTop,
+    /// As round the front of a can seen from below.
+    CanUp,
+    /// As round the front of a can seen from above.
+    CanDown,
+    /// One wave, rising first.
+    Wave,
+    /// One wave, falling first.
+    WaveInverted,
+    /// Two waves, rising first.
+    DoubleWave,
+    /// Two waves, falling first.
+    DoubleWaveInverted,
+    /// Climbing to the right in a curve.
+    CurveUp,
+    /// Falling to the right in a curve.
+    CurveDown,
+    /// Along the top of a ring, at the size the words have.
+    ArchUp,
+    /// Along the bottom of a ring, at the size the words have.
+    ArchDown,
+    /// All the way round a ring, at the size the words have.
+    Circle,
+    /// Filling the top of a ring.
+    ArchUpPour,
+    /// Filling the bottom of a ring.
+    ArchDownPour,
+    /// Filling a ring all the way round.
+    CirclePour,
+}
+
+impl WarpKind {
+    /// Whether the words go round a ring.
+    fn ring(self) -> bool {
+        matches!(
+            self,
+            Self::ArchUp
+                | Self::ArchDown
+                | Self::Circle
+                | Self::ArchUpPour
+                | Self::ArchDownPour
+                | Self::CirclePour
+        )
+    }
 }
 
 impl Warp {
     /// The warp a body names, if it is one Opal bends words into.
     fn read(node: Node<'_, '_>) -> Option<Self> {
-        let (kind, usual) = match node.attribute("prst")? {
-            "textPlain" => (WarpKind::Plain, 0.0),
-            "textFadeUp" => (WarpKind::FadeUp, 33_333.0),
-            "textFadeDown" => (WarpKind::FadeDown, 33_333.0),
-            "textFadeLeft" => (WarpKind::FadeLeft, 33_333.0),
-            "textFadeRight" => (WarpKind::FadeRight, 33_333.0),
-            "textSlantUp" => (WarpKind::SlantUp, 55_556.0),
-            "textSlantDown" => (WarpKind::SlantDown, 44_444.0),
-            "textTriangle" => (WarpKind::Triangle, 50_000.0),
-            "textTriangleInverted" => (WarpKind::TriangleInverted, 50_000.0),
-            "textChevron" => (WarpKind::Chevron, 25_000.0),
-            "textChevronInverted" => (WarpKind::ChevronInverted, 75_000.0),
+        use WarpKind as Kind;
+        // Each with its usual first amount and the most that can be.
+        let (kind, usual, most) = match node.attribute("prst")? {
+            "textPlain" => (Kind::Plain, 0.0, 1.0),
+            // A fade stops short of a point, as PowerPoint's does.
+            "textFadeUp" => (Kind::FadeUp, 33_333.0, 0.49),
+            "textFadeDown" => (Kind::FadeDown, 33_333.0, 0.49),
+            "textFadeLeft" => (Kind::FadeLeft, 33_333.0, 0.49),
+            "textFadeRight" => (Kind::FadeRight, 33_333.0, 0.49),
+            "textSlantUp" => (Kind::SlantUp, 55_556.0, 1.0),
+            "textSlantDown" => (Kind::SlantDown, 44_444.0, 1.0),
+            "textTriangle" => (Kind::Triangle, 50_000.0, 1.0),
+            "textTriangleInverted" => (Kind::TriangleInverted, 50_000.0, 1.0),
+            "textChevron" => (Kind::Chevron, 25_000.0, 1.0),
+            "textChevronInverted" => (Kind::ChevronInverted, 75_000.0, 1.0),
+            "textStop" => (Kind::Stop, 25_000.0, 0.45),
+            "textInflate" => (Kind::Inflate, 18_750.0, 0.45),
+            "textDeflate" => (Kind::Deflate, 18_750.0, 0.45),
+            "textInflateBottom" => (Kind::InflateBottom, 60_000.0, 1.0),
+            "textDeflateBottom" => (Kind::DeflateBottom, 50_000.0, 1.0),
+            "textInflateTop" => (Kind::InflateTop, 40_000.0, 1.0),
+            "textDeflateTop" => (Kind::DeflateTop, 50_000.0, 1.0),
+            "textCanUp" => (Kind::CanUp, 85_714.0, 1.0),
+            "textCanDown" => (Kind::CanDown, 14_286.0, 1.0),
+            "textWave1" => (Kind::Wave, 12_500.0, 0.2),
+            "textWave2" => (Kind::WaveInverted, 12_500.0, 0.2),
+            "textDoubleWave1" => (Kind::DoubleWave, 6_250.0, 0.125),
+            "textWave4" => (Kind::DoubleWaveInverted, 6_250.0, 0.125),
+            "textCurveUp" => (Kind::CurveUp, 45_977.0, 0.9),
+            "textCurveDown" => (Kind::CurveDown, 45_977.0, 0.9),
+            "textArchUp" => (Kind::ArchUp, 10_800_000.0, 0.0),
+            "textArchDown" => (Kind::ArchDown, 0.0, 0.0),
+            "textCircle" => (Kind::Circle, 10_800_000.0, 0.0),
+            "textArchUpPour" => (Kind::ArchUpPour, 10_800_000.0, 0.0),
+            "textArchDownPour" => (Kind::ArchDownPour, 0.0, 0.0),
+            "textCirclePour" => (Kind::CirclePour, 10_800_000.0, 0.0),
             _ => return None,
         };
-        let by = child(node, "avLst")
+        // The amounts the file gives in place of the usual ones, in the
+        // order it names them.
+        let mut given = child(node, "avLst")
             .into_iter()
             .flat_map(|list| list.children())
             .filter(|guide| guide.has_tag_name("gd"))
-            .find_map(|guide| crate::drawing::sound(guide.attribute("fmla")?.strip_prefix("val ")?))
-            .unwrap_or(usual);
-        // A fade stops short of a point, as PowerPoint's does.
-        let most = match kind {
-            WarpKind::FadeUp | WarpKind::FadeDown | WarpKind::FadeLeft | WarpKind::FadeRight => {
-                0.49
-            }
-            _ => 1.0,
-        };
+            .filter_map(|guide| {
+                crate::drawing::sound(guide.attribute("fmla")?.strip_prefix("val ")?)
+            });
+        let first = given.next().unwrap_or(usual);
+        if kind.ring() {
+            // The second amount is how far in the words reach: half way,
+            // unless the file says.
+            let inner = given.next().unwrap_or(50_000.0) / 100_000.0;
+            return Some(Self {
+                kind,
+                // Sixty-thousandths of a degree.
+                by: (first / 60_000.0).rem_euclid(360.0),
+                deep: (1.0 - inner).clamp(0.05, 0.95),
+                span: 1.0,
+            });
+        }
         Some(Self {
             kind,
-            by: (by / 100_000.0).clamp(0.0, most),
+            by: (first / 100_000.0).clamp(0.0, most),
+            deep: 0.0,
+            span: 1.0,
         })
+    }
+
+    /// This warp for words `wide` by `tall` in a box `room_wide` by
+    /// `room_tall`: words along a ring keep their own size there, so how
+    /// much of it they take up depends on how large they are.
+    #[must_use]
+    pub fn fitted(mut self, wide: f64, tall: f64, room_wide: f64, room_tall: f64) -> Self {
+        if !matches!(
+            self.kind,
+            WarpKind::ArchUp | WarpKind::ArchDown | WarpKind::Circle
+        ) {
+            return self;
+        }
+        let radius = (room_wide + room_tall) / 4.0;
+        let arc = self.sweep().to_radians() * radius;
+        if !(wide > 0.0 && tall > 0.0 && arc > 0.0) {
+            return self;
+        }
+        // Words too long for the ring are drawn smaller, to fit round it.
+        let shrunk = (arc / wide).min(1.0);
+        self.span = (wide / arc).min(1.0);
+        self.deep = (tall * shrunk / radius).clamp(0.01, 0.9);
+        self
+    }
+
+    /// How far round a ring the words can go, in degrees.
+    fn sweep(self) -> f64 {
+        let swept = match self.kind {
+            WarpKind::Circle | WarpKind::CirclePour => 360.0,
+            // As far past the top as they start before it.
+            WarpKind::ArchUp | WarpKind::ArchUpPour => (540.0 - 2.0 * self.by).rem_euclid(360.0),
+            // As far past the bottom as they end before it.
+            _ => (180.0 - 2.0 * self.by).rem_euclid(360.0),
+        };
+        if swept == 0.0 { 360.0 } else { swept }
+    }
+
+    /// Where in the box the point `across` and `down` the words is drawn,
+    /// for words that go round a ring.
+    fn round(self, across: f64, down: f64) -> (f64, f64) {
+        // Words all the way round start where the ring does; along an
+        // arch they sit about its middle.
+        let along = if self.kind == WarpKind::Circle {
+            across * self.span
+        } else {
+            0.5 + (across - 0.5) * self.span
+        };
+        let sweep = self.sweep();
+        // Words along the bottom read the other way round, their feet
+        // outwards.
+        let (angle, out) = if matches!(self.kind, WarpKind::ArchDown | WarpKind::ArchDownPour) {
+            (
+                180.0 - self.by - sweep * along,
+                1.0 - self.deep * (1.0 - down),
+            )
+        } else {
+            (self.by + sweep * along, 1.0 - self.deep * down)
+        };
+        let (sin, cos) = angle.to_radians().sin_cos();
+        (0.5 + 0.5 * out * cos, 0.5 + 0.5 * out * sin)
     }
 
     /// Where in the box the point `across` and `down` the words is drawn.
     #[must_use]
     pub fn bent(self, across: f64, down: f64) -> (f64, f64) {
+        use std::f64::consts::TAU;
+        if self.kind.ring() {
+            return self.round(across, down);
+        }
         let by = self.by;
-        // 0 at each side and 1 in the middle.
+        // 0 at each side and 1 in the middle: to a point, as a curve, and
+        // as half a circle.
         let peak = 1.0 - (2.0 * across - 1.0).abs();
+        let bulge = 4.0 * across * (1.0 - across);
+        let arc = (1.0 - (2.0 * across - 1.0).powi(2)).max(0.0).sqrt();
+        // 0 at the left and 1 at the right, slowing as it gets there.
+        let eased = 1.0 - (1.0 - across).powi(2);
         let between = |top: f64, bottom: f64| (across, top + (bottom - top) * down);
+        let waved = |rise: f64| between(by - by * rise, 1.0 - by - by * rise);
         let narrowed = by + across * (1.0 - 2.0 * by);
         match self.kind {
             WarpKind::Plain => (across, down),
@@ -125,6 +295,35 @@ impl Warp {
             WarpKind::TriangleInverted => between(0.0, by + (1.0 - by) * peak),
             WarpKind::Chevron => between(by * (1.0 - peak), 1.0 - by * peak),
             WarpKind::ChevronInverted => between((1.0 - by) * peak, by + (1.0 - by) * peak),
+            WarpKind::Stop => {
+                // Cut across the first and last third.
+                let cut = by * (1.0 - (1.5 * peak).min(1.0));
+                between(cut, 1.0 - cut)
+            }
+            WarpKind::Inflate => between(by * (1.0 - bulge), 1.0 - by * (1.0 - bulge)),
+            WarpKind::Deflate => between(by * bulge, 1.0 - by * bulge),
+            WarpKind::InflateBottom => between(0.0, by + (1.0 - by) * bulge),
+            WarpKind::DeflateBottom => between(0.0, 1.0 - (1.0 - by) * bulge),
+            WarpKind::InflateTop => between(by * (1.0 - bulge), 1.0),
+            WarpKind::DeflateTop => between(by * bulge, 1.0),
+            WarpKind::CanUp => between((1.0 - by) * (1.0 - arc), by + (1.0 - by) * arc),
+            WarpKind::CanDown => between(by * arc, 1.0 - by + by * arc),
+            WarpKind::Wave => waved((TAU * across).sin()),
+            WarpKind::WaveInverted => waved(-(TAU * across).sin()),
+            WarpKind::DoubleWave => waved((2.0 * TAU * across).sin()),
+            WarpKind::DoubleWaveInverted => waved(-(2.0 * TAU * across).sin()),
+            WarpKind::CurveUp => between(by * (1.0 - eased), 1.0 - by * eased),
+            WarpKind::CurveDown => {
+                let eased = 1.0 - across.powi(2);
+                between(by * (1.0 - eased), 1.0 - by * eased)
+            }
+            // Those round a ring are placed above.
+            WarpKind::ArchUp
+            | WarpKind::ArchDown
+            | WarpKind::Circle
+            | WarpKind::ArchUpPour
+            | WarpKind::ArchDownPour
+            | WarpKind::CirclePour => self.round(across, down),
         }
     }
 }
@@ -897,7 +1096,54 @@ mod tests {
         assert!(most.bent(0.0, 1.0).0 < most.bent(1.0, 1.0).0);
         // No shape, and a shape that isn't bent yet, leave the words be.
         assert_eq!(read(r#"<a:prstTxWarp prst="textNoShape"/>"#), None);
-        assert_eq!(read(r#"<a:prstTxWarp prst="textWave1"/>"#), None);
+        assert_eq!(read(r#"<a:prstTxWarp prst="textButton"/>"#), None);
+    }
+
+    #[test]
+    fn words_are_bent_into_curves_and_round_rings() {
+        let read = |inner: &str| {
+            let xml = format!(r#"<w xmlns:a="a">{inner}</w>"#);
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            Warp::read(doc.root_element().first_element_child().unwrap()).unwrap()
+        };
+        let near = |(x, y): (f64, f64), (to_x, to_y): (f64, f64)| {
+            assert!(
+                (x - to_x).abs() < 1e-9 && (y - to_y).abs() < 1e-9,
+                "{x}, {y}"
+            );
+        };
+        // Swollen words reach the top and bottom only in the middle.
+        let swollen = read(r#"<a:prstTxWarp prst="textInflate"/>"#);
+        near(swollen.bent(0.5, 0.0), (0.5, 0.0));
+        near(swollen.bent(0.0, 0.0), (0.0, 0.1875));
+        near(swollen.bent(1.0, 1.0), (1.0, 0.8125));
+        // A wave keeps its height all the way along, rising first.
+        let wave = read(r#"<a:prstTxWarp prst="textWave1"/>"#);
+        near(wave.bent(0.25, 0.0), (0.25, 0.0));
+        near(wave.bent(0.75, 1.0), (0.75, 1.0));
+        near(wave.bent(0.0, 1.0), (0.0, 0.875));
+        // Words filling the top of a ring: from the left, over the top,
+        // to the right, reaching half way in.
+        let over = read(r#"<a:prstTxWarp prst="textArchUpPour"/>"#);
+        near(over.bent(0.0, 0.0), (0.0, 0.5));
+        near(over.bent(0.5, 0.0), (0.5, 0.0));
+        near(over.bent(1.0, 0.0), (1.0, 0.5));
+        near(over.bent(0.5, 1.0), (0.5, 0.25));
+        // Along the bottom they still read from the left, feet outwards.
+        let under = read(r#"<a:prstTxWarp prst="textArchDownPour"/>"#);
+        near(under.bent(0.0, 1.0), (0.0, 0.5));
+        near(under.bent(0.5, 1.0), (0.5, 1.0));
+        near(under.bent(0.5, 0.0), (0.5, 0.75));
+        // Words along an arch keep their size: short ones take up only
+        // its middle, and long ones are no deeper than fits.
+        let arch = read(r#"<a:prstTxWarp prst="textArchUp"/>"#);
+        let short = arch.fitted(50.0, 10.0, 200.0, 200.0);
+        assert!(short.span < 0.2 && (short.deep - 0.1).abs() < 1e-9);
+        near(short.bent(0.5, 0.0), (0.5, 0.0));
+        let long = arch.fitted(10_000.0, 100.0, 200.0, 200.0);
+        assert!((long.span - 1.0).abs() < 1e-9 && long.deep < 0.05);
+        // A warp that isn't along a ring is fitted as it is.
+        assert_eq!(swollen.fitted(50.0, 10.0, 200.0, 200.0), swollen);
     }
 
     #[test]
