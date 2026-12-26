@@ -8,10 +8,10 @@ use super::{Outline, Pen, Segment, closed, ellipse, rounded, star};
 
 /// A shape's adjustment by name, as a fraction, or the value given when
 /// the file has none.
-type Adjust<'a> = &'a dyn Fn(&str, f64) -> f64;
+pub(super) type Adjust<'a> = &'a dyn Fn(&str, f64) -> f64;
 
 /// An outline that is filled and has the shape's line.
-fn solid(segments: Vec<Segment>) -> Outline {
+pub(super) fn solid(segments: Vec<Segment>) -> Outline {
     Outline {
         segments,
         filled: true,
@@ -20,7 +20,7 @@ fn solid(segments: Vec<Segment>) -> Outline {
 }
 
 /// An outline that only has the shape's line.
-fn edge(segments: Vec<Segment>) -> Outline {
+pub(super) fn edge(segments: Vec<Segment>) -> Outline {
     Outline {
         segments,
         filled: false,
@@ -29,7 +29,7 @@ fn edge(segments: Vec<Segment>) -> Outline {
 }
 
 /// An outline that is only filled.
-fn body(segments: Vec<Segment>) -> Outline {
+pub(super) fn body(segments: Vec<Segment>) -> Outline {
     Outline {
         segments,
         filled: true,
@@ -47,7 +47,7 @@ fn stroke(from: (f64, f64), to: (f64, f64)) -> Outline {
 
 /// A closed figure through `points`, which are on a grid `across` by
 /// `down` stretched over the shape.
-fn grid(points: &[(f64, f64)], across: f64, down: f64, w: f64, h: f64) -> Vec<Segment> {
+pub(super) fn grid(points: &[(f64, f64)], across: f64, down: f64, w: f64, h: f64) -> Vec<Segment> {
     let points: Vec<(f64, f64)> = points
         .iter()
         .map(|(x, y)| (x * w / across, y * h / down))
@@ -69,7 +69,7 @@ fn on(rx: f64, ry: f64, angle: f64) -> (f64, f64) {
 }
 
 /// A curve by one control point, from where the pen is.
-fn quad(pen: &mut Pen, control: (f64, f64), to: (f64, f64)) {
+pub(super) fn quad(pen: &mut Pen, control: (f64, f64), to: (f64, f64)) {
     let (fx, fy) = pen.at;
     pen.cubic([
         fx + (control.0 - fx) * 2.0 / 3.0,
@@ -118,6 +118,7 @@ pub(super) fn preset(name: &str, w: f64, h: f64, adj: Adjust<'_>) -> Option<Vec<
         .or_else(|| flow_chart(name, w, h))
         .or_else(|| flow_chart_rounded(name, w, h))
         .or_else(|| signs(name, w, h, adj))
+        .or_else(|| super::rare::preset(name, w, h, adj))
 }
 
 /// Lines that join shapes, from the top left corner to the bottom right.
