@@ -373,7 +373,11 @@ the theme's placeholder.
   when casing changes the text's length.
 - **Fonts** (`opal_render::fonts`). System fonts come through fontique.
   Inter, Noto Sans and Source Serif 4 are bundled (OFL-1.1; licences in
-  `crates/opal-render/fonts/`) and tried after a slide's own families. `embed_font` loads a theme's
+  `crates/opal-render/fonts/`) and tried after a slide's own families.
+  Carlito, Caladea and the Liberation fonts are bundled too, and stand in
+  for Calibri, Cambria, Arial, Times New Roman and Courier New in a
+  presentation where those aren't installed: same letter widths, so lines
+  break where they did. `embed_font` loads a theme's
   font into a `FontScope` under a private family name, so two themes with
   different fonts of the same name never clash; a slide's `font_scope`
   picks its theme's fonts. `font_report` lists the font that drew each run

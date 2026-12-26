@@ -1,6 +1,6 @@
 # PowerPoint files without PowerPoint
 
-Status: agreed 2026-12-26. Phase 1 (speaker notes) is built. Phase 2 (still slides and fonts) is built except for graphs, diagrams, effects, pattern fills, the rarer preset shapes, strike, super and subscript, tabs, arrowheads and dashes, vertical text, compressed fonts in the file, the bundled stand-in fonts, the missing-fonts warning in the library and service lists, and the export warning for fonts that can't be embedded.
+Status: agreed 2026-12-26. Phase 1 (speaker notes) is built. Phase 2 (still slides and fonts) is built except for graphs, diagrams, effects, pattern fills, the rarer preset shapes, strike, super and subscript, tabs, arrowheads and dashes, vertical text, compressed fonts in the file, the missing-fonts warning in the library and service lists, and the export warning for fonts that can't be embedded.
 
 Opal draws PowerPoint (`.pptx`) presentations itself, the way it draws songs and Bible passages: with wgpu, vello and parley, on every output, with no other app running. PowerPoint doesn't need to be installed.
 
