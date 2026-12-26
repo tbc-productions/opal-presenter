@@ -1710,7 +1710,8 @@ define_api! {
                 /// The transition between this entry's slides, in place of
                 /// its theme's: `cut`, `fade`, `through-black`, `blur-in`,
                 /// `drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,
-                /// `slide`, `wipe` or `zoom`; empty for the theme's own.
+                /// `slide`, `wipe`, `cover`, `uncover`, `split` or `zoom`;
+                /// empty for the theme's own.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to
@@ -3177,8 +3178,9 @@ define_api! {
                 /// The transition when one item replaces another live,
                 /// unless a service entry chooses its own: `cut`, `fade`,
                 /// `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
-                /// `rise`, `film-dissolve`, `slide`, `wipe` or `zoom`; empty
-                /// for the new item's theme's own.
+                /// `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,
+                /// `uncover`, `split` or `zoom`; empty for the new item's
+                /// theme's own.
                 #[serde(default)]
                 item_transition: Option<String>,
                 /// With `item_transition`: how long it takes, in seconds
@@ -4369,7 +4371,7 @@ define_api! {
                 all: bool,
                 /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
                 /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`,
-                /// `wipe` or `zoom`.
+                /// `wipe`, `cover`, `uncover`, `split` or `zoom`.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to

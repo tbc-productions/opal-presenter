@@ -633,6 +633,10 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         TransitionType::Zoom => K::ZoomIn,
         TransitionType::Rise => K::Rise,
         TransitionType::FilmDissolve => K::FilmDissolve,
+        TransitionType::Cover => K::Cover(direction),
+        TransitionType::Uncover => K::Uncover(direction),
+        TransitionType::Split if t.direction == Direction::In => K::SplitIn,
+        TransitionType::Split => K::SplitOut,
         _ => K::Fade,
     };
     if kind == K::Cut {

@@ -977,6 +977,12 @@ async fn a_live_show_has_its_pictures_and_is_covered_while_it_steps_to_a_slide()
 /// A PowerPoint file with a slide for each of `notes`, in order: `None`
 /// for a slide with no notes page, and `hidden` slides left out of a show.
 fn pptx(notes: &[Option<&str>], hidden: &[usize]) -> Vec<u8> {
+    pptx_timed(notes, hidden, &[])
+}
+
+/// [`pptx`], with each slide's `transition` element from `timings` (none
+/// for a slide past their end).
+fn pptx_timed(notes: &[Option<&str>], hidden: &[usize], timings: &[&str]) -> Vec<u8> {
     use std::fmt::Write as _;
     use std::io::Write as _;
     const NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
@@ -1002,7 +1008,10 @@ fn pptx(notes: &[Option<&str>], hidden: &[usize]) -> Vec<u8> {
         };
         part(
             format!("ppt/slides/slide{n}.xml"),
-            format!("<p:sld {NS}{show}><p:cSld/></p:sld>"),
+            format!(
+                "<p:sld {NS}{show}><p:cSld/>{}</p:sld>",
+                timings.get(at).copied().unwrap_or_default()
+            ),
         );
         let Some(notes) = notes else { continue };
         part(
@@ -1036,6 +1045,46 @@ fn pptx(notes: &[Option<&str>], hidden: &[usize]) -> Vec<u8> {
         format!(r#"<Relationships xmlns="{RELS}">{links}</Relationships>"#),
     );
     zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slide_its_file_times_moves_on_by_itself() {
+    let setup = Setup::new("timed", true).await;
+    // The first slide moves on after a twentieth of a second; the second
+    // (the third in the file, whose second is hidden) waits. The pretend
+    // app makes two pictures.
+    let file = pptx_timed(
+        &[None, None, None],
+        &[1],
+        &[r#"<p:transition advTm="50"><p:push dir="u"/></p:transition>"#],
+    );
+    let talk = setup.add("timed.pptx", &file).await;
+    setup.as_pictures(&talk).await;
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let load = opal_api::LoadItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(load).await.unwrap();
+    let mut index = None;
+    for _ in 0..100 {
+        index = setup
+            .core
+            .ask(opal_api::GetLiveState {})
+            .await
+            .unwrap()
+            .index;
+        if index == Some(1) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(index, Some(1), "the first slide moved on");
+    // The second has no time of its own, so it stays.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.index, Some(1));
 }
 
 #[tokio::test(flavor = "multi_thread")]

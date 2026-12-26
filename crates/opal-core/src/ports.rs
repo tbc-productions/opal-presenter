@@ -228,7 +228,7 @@ pub enum ShowStep {
 /// A presentation converted to pictures: the folder holding them (each at
 /// `assets/<first two hex digits>/<hash>.png`) and each slide's picture by
 /// its BLAKE3 hash, in order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SlidePictures {
     /// The folder holding the pictures.
     pub root: std::path::PathBuf,
@@ -242,6 +242,12 @@ pub struct SlidePictures {
     /// Where each slide's notes are formatted, in order; empty when none
     /// are.
     pub notes_marks: Vec<Vec<opal_api::TextMark>>,
+    /// How each slide comes in, as its file says, in order (`None` for a
+    /// slide with no transition of its own); empty when none has one.
+    pub transitions: Vec<Option<opal_model::theme::Transition>>,
+    /// The seconds after which each slide moves on by itself, as its file
+    /// says, in order (`None` for one that waits); empty when none does.
+    pub advance_after: Vec<Option<f64>>,
     /// For a presentation Opal draws itself: what each slide has that
     /// isn't drawn (such as `chart`), in order; empty for a slide drawn in
     /// full, and altogether when every slide is.
@@ -297,6 +303,8 @@ impl SlidePictures {
             animated: self.animated,
             notes: self.notes,
             notes_marks: self.notes_marks,
+            transitions: self.transitions,
+            advance_after: self.advance_after,
             ..drawn
         }
     }

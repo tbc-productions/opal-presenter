@@ -2480,15 +2480,8 @@ impl CoreHandle {
         let found = opal_library::asset_path(&root, &content.asset);
         let port = Arc::clone(&self.ports.shows);
         let kind = content.presentation_type.clone();
-        let (animated, notes, notes_marks) = self.presentation_facts(found.clone()).await;
-        let slide_pictures = |pages| crate::ports::SlidePictures {
-            root: root.clone(),
-            pages,
-            animated: animated.clone(),
-            notes: notes.clone(),
-            notes_marks: notes_marks.clone(),
-            ..crate::ports::SlidePictures::default()
-        };
+        let facts = self.presentation_facts(found.clone()).await;
+        let slide_pictures = |pages| facts.pictures(&root, pages);
         if content.shown() == opal_model::presentation::PresentationShow::Drawn
             && let Some(path) = found.clone()
             && let Some(pictures) = self.drawn(path, &file.item.title, &root, content).await
@@ -2566,9 +2559,9 @@ impl CoreHandle {
             .map_err(|error| ApiError::Internal {
                 problem: format!("the slide show task failed: {error}"),
             })??;
-        opened.animated.clone_from(&animated);
-        opened.notes.clone_from(&notes);
-        opened.notes_marks.clone_from(&notes_marks);
+        opened.animated.clone_from(&facts.animated);
+        opened.notes.clone_from(&facts.notes);
+        opened.notes_marks.clone_from(&facts.notes_marks);
         file.show = Some(opened);
         file.pictures = kept.map(slide_pictures);
         Ok(file)
@@ -2576,15 +2569,13 @@ impl CoreHandle {
 
     /// What the presentation file at `path` says of its slides, when it is
     /// a `PowerPoint` file: those that play an animation on a click (from
-    /// 0), each slide's speaker notes, and where those are formatted. All count only the slides its
+    /// 0), each slide's speaker notes and where those are formatted, how
+    /// each slide comes in and when it moves on by itself. All count only the slides its
     /// show shows (hidden ones are left out, as they are from its
     /// pictures), and all are empty without a file or for any other kind.
-    async fn presentation_facts(
-        &self,
-        path: Option<std::path::PathBuf>,
-    ) -> (Vec<usize>, Vec<String>, Vec<Vec<opal_api::TextMark>>) {
+    async fn presentation_facts(&self, path: Option<std::path::PathBuf>) -> PresentationFacts {
         let Some(path) = path else {
-            return Default::default();
+            return PresentationFacts::default();
         };
         self.runtime
             .spawn_blocking(move || {
@@ -2594,7 +2585,28 @@ impl CoreHandle {
                         .into_iter()
                         .map(|marks| marks.into_iter().map(text_mark).collect())
                         .collect();
-                    (file.animated(), file.notes(), marks)
+                    let timings = file.timings();
+                    PresentationFacts {
+                        animated: file.animated(),
+                        notes: file.notes(),
+                        notes_marks: marks,
+                        transitions: if timings.iter().any(|timing| timing.transition.is_some()) {
+                            timings
+                                .iter()
+                                .map(|timing| timing.transition.map(slide_transition))
+                                .collect()
+                        } else {
+                            Vec::new()
+                        },
+                        advance_after: if timings
+                            .iter()
+                            .any(|timing| timing.advance_after.is_some())
+                        {
+                            timings.iter().map(|timing| timing.advance_after).collect()
+                        } else {
+                            Vec::new()
+                        },
+                    }
                 })
             })
             .await
@@ -5617,6 +5629,72 @@ fn with_stand_ins(
     drawn
 }
 
+/// What a presentation's file says of the slides its show shows.
+#[derive(Default)]
+struct PresentationFacts {
+    /// The slides that play an animation on a click, from 0.
+    animated: Vec<usize>,
+    /// Each slide's speaker notes; empty when none has any.
+    notes: Vec<String>,
+    /// Where each slide's notes are formatted; empty when none are.
+    notes_marks: Vec<Vec<opal_api::TextMark>>,
+    /// How each slide comes in; empty when none has a transition.
+    transitions: Vec<Option<opal_model::theme::Transition>>,
+    /// When each slide moves on by itself; empty when none does.
+    advance_after: Vec<Option<f64>>,
+}
+
+impl PresentationFacts {
+    /// These facts with the slides' pictures: `pages`, kept under `root`.
+    fn pictures(&self, root: &std::path::Path, pages: Vec<String>) -> crate::ports::SlidePictures {
+        crate::ports::SlidePictures {
+            root: root.to_owned(),
+            pages,
+            animated: self.animated.clone(),
+            notes: self.notes.clone(),
+            notes_marks: self.notes_marks.clone(),
+            transitions: self.transitions.clone(),
+            advance_after: self.advance_after.clone(),
+            ..crate::ports::SlidePictures::default()
+        }
+    }
+}
+
+/// A presentation slide's transition as one of Opal's: the nearest kind,
+/// going the same way, taking as long (ten seconds at most). A kind with
+/// no like in Opal fades.
+fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Transition {
+    use opal_model::theme::{Direction, Transition, TransitionType};
+    use opal_pptx::{Towards, TransitionKind};
+    let kind = match from.kind {
+        TransitionKind::Cut => TransitionType::Cut,
+        TransitionKind::Fade | TransitionKind::Other => TransitionType::Fade,
+        TransitionKind::ThroughBlack => TransitionType::ThroughBlack,
+        TransitionKind::Push => TransitionType::Slide,
+        TransitionKind::Cover => TransitionType::Cover,
+        TransitionKind::Uncover => TransitionType::Uncover,
+        TransitionKind::Wipe => TransitionType::Wipe,
+        TransitionKind::Split => TransitionType::Split,
+        TransitionKind::Zoom => TransitionType::Zoom,
+    };
+    let seconds = if from.seconds.is_finite() {
+        (from.seconds.clamp(0.0, 10.0) * 10.0).round() / 10.0
+    } else {
+        0.5
+    };
+    let mut transition = Transition::new(kind, seconds);
+    // A way that doesn't suit the kind is left out when it is shown.
+    transition.direction = from.towards.map(|towards| match towards {
+        Towards::Left => Direction::Left,
+        Towards::Right => Direction::Right,
+        Towards::Up => Direction::Up,
+        Towards::Down => Direction::Down,
+        Towards::In => Direction::In,
+        Towards::Out => Direction::Out,
+    });
+    transition
+}
+
 /// A stretch of a presentation's notes, as the API gives it.
 fn text_mark(mark: opal_pptx::NoteMark) -> opal_api::TextMark {
     opal_api::TextMark {
@@ -5626,5 +5704,49 @@ fn text_mark(mark: opal_pptx::NoteMark) -> opal_api::TextMark {
         italic: mark.italic,
         underline: mark.underline,
         strike: mark.strike,
+    }
+}
+
+#[cfg(test)]
+mod presentation_tests {
+    use opal_model::theme::{Direction, TransitionType};
+    use opal_pptx::{SlideTransition, Towards, TransitionKind};
+
+    fn mapped(
+        kind: TransitionKind,
+        towards: Option<Towards>,
+        seconds: f64,
+    ) -> (TransitionType, Option<Direction>, Option<f64>) {
+        let transition = super::slide_transition(SlideTransition {
+            kind,
+            towards,
+            seconds,
+        });
+        (
+            transition.transition_type,
+            transition.direction,
+            transition.duration,
+        )
+    }
+
+    #[test]
+    fn a_presentations_transitions_become_opals() {
+        assert_eq!(
+            mapped(TransitionKind::Push, Some(Towards::Up), 0.74),
+            (TransitionType::Slide, Some(Direction::Up), Some(0.7))
+        );
+        assert_eq!(
+            mapped(TransitionKind::Split, Some(Towards::In), 1.0),
+            (TransitionType::Split, Some(Direction::In), Some(1.0))
+        );
+        assert_eq!(
+            mapped(TransitionKind::Uncover, None, 60.0),
+            (TransitionType::Uncover, None, Some(10.0))
+        );
+        // One Opal has no like of fades.
+        assert_eq!(
+            mapped(TransitionKind::Other, None, f64::NAN),
+            (TransitionType::Fade, None, Some(0.5))
+        );
     }
 }

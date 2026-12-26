@@ -3,7 +3,8 @@
 //! no GPU work, so it is easy to test.
 //!
 //! A change runs a [`Transition`] (cut, fade, through black, blur in, drop
-//! in, fade and scale, slide, wipe, zoom, rise or film dissolve) over a
+//! in, fade and scale, slide, wipe, zoom, rise, film dissolve, cover,
+//! uncover or split) over a
 //! duration with an [`Easing`] curve.
 //! Progress is a function of time, never of frames drawn, so it looks the
 //! same at any refresh rate; outputs ask for the picture at the moment the
@@ -125,11 +126,19 @@ pub enum TransitionKind {
     /// A cross-fade in linear light, as film dissolves: bright parts stay
     /// bright through it rather than dimming half-way.
     FilmDissolve,
+    /// The new picture moves in over the old one, which stays still.
+    Cover(Direction),
+    /// The old picture moves away, uncovering the new one behind it.
+    Uncover(Direction),
+    /// Two soft edges part from the middle, uncovering the new picture.
+    SplitOut,
+    /// Two soft edges meet in the middle, uncovering the new picture.
+    SplitIn,
 }
 
 impl TransitionKind {
     /// Every kind, for tests, tools and pickers.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 28] = [
         Self::Cut,
         Self::Fade,
         Self::ThroughBlack,
@@ -148,6 +157,16 @@ impl TransitionKind {
         Self::ZoomOut,
         Self::Rise,
         Self::FilmDissolve,
+        Self::Cover(Direction::Left),
+        Self::Cover(Direction::Right),
+        Self::Cover(Direction::Up),
+        Self::Cover(Direction::Down),
+        Self::Uncover(Direction::Left),
+        Self::Uncover(Direction::Right),
+        Self::Uncover(Direction::Up),
+        Self::Uncover(Direction::Down),
+        Self::SplitOut,
+        Self::SplitIn,
     ];
 
     /// A short name such as `push-left`, for files and command lines.
@@ -172,6 +191,10 @@ impl TransitionKind {
             Self::ZoomOut => "zoom-out".into(),
             Self::Rise => "rise".into(),
             Self::FilmDissolve => "film-dissolve".into(),
+            Self::Cover(d) => format!("cover-{}", direction(d)),
+            Self::Uncover(d) => format!("uncover-{}", direction(d)),
+            Self::SplitOut => "split-out".into(),
+            Self::SplitIn => "split-in".into(),
         }
     }
 

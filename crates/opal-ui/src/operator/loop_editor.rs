@@ -204,8 +204,12 @@ fn play_of(transition: Option<&Transition>) -> (String, String, f64) {
     let kind = t.transition_type.as_str().to_owned();
     let direction = t.direction.as_ref().map_or_else(
         || match t.transition_type {
-            TransitionType::Slide | TransitionType::Wipe => "left".to_owned(),
+            TransitionType::Slide
+            | TransitionType::Wipe
+            | TransitionType::Cover
+            | TransitionType::Uncover => "left".to_owned(),
             TransitionType::Zoom => "in".to_owned(),
+            TransitionType::Split => "out".to_owned(),
             _ => String::new(),
         },
         |d| d.as_str().to_owned(),

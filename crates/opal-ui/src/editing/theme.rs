@@ -49,7 +49,7 @@ pub const MIN_POINTS: f64 = 4.0;
 pub const MAX_POINTS: f64 = 405.0;
 
 /// The transitions offered, in order.
-pub const TRANSITIONS: [TransitionType; 11] = [
+pub const TRANSITIONS: [TransitionType; 14] = [
     TransitionType::Cut,
     TransitionType::Fade,
     TransitionType::ThroughBlack,
@@ -60,6 +60,9 @@ pub const TRANSITIONS: [TransitionType; 11] = [
     TransitionType::FilmDissolve,
     TransitionType::Slide,
     TransitionType::Wipe,
+    TransitionType::Cover,
+    TransitionType::Uncover,
+    TransitionType::Split,
     TransitionType::Zoom,
 ];
 
@@ -69,6 +72,8 @@ pub const DIRECTIONS: [&str; 4] = ["left", "right", "up", "down"];
 
 /// The ways a zoom can go.
 pub const ZOOMS: [&str; 2] = ["in", "out"];
+/// The ways a split goes, as they are written: the default first.
+pub const SPLITS: [&str; 2] = ["out", "in"];
 
 /// Each weight's name in Fluent (`theme-editor-weight-…`), from 100 to
 /// 900.
@@ -1003,8 +1008,12 @@ fn merge_into(target: &mut Value, from: &Value) {
 #[must_use]
 pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
     match kind {
-        TransitionType::Slide | TransitionType::Wipe => &DIRECTIONS,
+        TransitionType::Slide
+        | TransitionType::Wipe
+        | TransitionType::Cover
+        | TransitionType::Uncover => &DIRECTIONS,
         TransitionType::Zoom => &ZOOMS,
+        TransitionType::Split => &SPLITS,
         _ => &[],
     }
 }

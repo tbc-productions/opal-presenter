@@ -4211,8 +4211,14 @@ impl State {
         if let Some(player) = &self.live_loop {
             return player.due();
         }
-        let advance = self.advance?;
         let index = self.deck.index?;
+        let Some(advance) = self.advance else {
+            // A presentation's slide that its file times: on to the next,
+            // and no further than the last.
+            let seconds = self.deck.item.as_ref()?.advance_after(index)?;
+            return (index + 1 < self.deck.slides.len())
+                .then(|| self.shown_at + std::time::Duration::from_secs_f64(seconds));
+        };
         // A video in a loop plays to its end first.
         let seconds = self
             .deck
@@ -4226,6 +4232,15 @@ impl State {
     /// Moves on by itself: the next slide, or the first after the last
     /// when looping. Otherwise it stops on the last slide.
     fn advance_step(&mut self, events: &mut Vec<Event>) {
+        if self.advance.is_none()
+            && let Some(index) = self.deck.index
+        {
+            // A slide its presentation's file times (see `advance_due`).
+            if index + 1 < self.deck.slides.len() {
+                self.set_index(Some(index + 1), events);
+            }
+            return;
+        }
         if let (Some(advance), Some(index)) = (self.advance, self.deck.index) {
             if index + 1 < self.deck.slides.len() {
                 self.set_index(Some(index + 1), events);
@@ -5836,7 +5851,7 @@ pub(crate) fn parse_transition(
     if !transition_type.is_known() {
         return Err(invalid(format!(
             "`{kind}` is not a transition (cut, fade, through-black, blur-in, drop-in, \
-             fade-and-scale, rise, film-dissolve, slide, wipe or zoom)"
+             fade-and-scale, rise, film-dissolve, slide, wipe, cover, uncover, split or zoom)"
         )));
     }
     let duration = match seconds {

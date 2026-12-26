@@ -245,9 +245,10 @@ pub struct Transition {
     /// How long it takes, in seconds. Default 0.5 (0 for a cut).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
-    /// Which way `slide` and `wipe` move (default `left`: the new slide
-    /// comes in from the right), or whether `zoom` goes `in` (the default)
-    /// or `out`.
+    /// Which way `slide`, `wipe`, `cover` and `uncover` move (default
+    /// `left`: the new slide comes in from the right), whether `zoom` goes
+    /// `in` (the default) or `out`, or whether `split` opens `out` (the
+    /// default) or closes `in`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direction: Option<Direction>,
     /// Whether the footer takes part in the transition as the rest of the
@@ -291,6 +292,13 @@ named_enum! {
         Rise = "rise",
         /// A cross-fade in which bright parts stay bright, as on film.
         FilmDissolve = "film-dissolve",
+        /// The new slide moves in over the old one, which stays still.
+        Cover = "cover",
+        /// The old slide moves away, uncovering the new one behind it.
+        Uncover = "uncover",
+        /// Two soft edges part from the middle (`out`, the default) or
+        /// meet there (`in`), uncovering the new slide.
+        Split = "split",
     }
 }
 

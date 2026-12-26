@@ -717,7 +717,7 @@
       "type": "object",
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["cut", "fade", "through-black", "blur-in", "drop-in", "fade-and-scale", "rise", "film-dissolve", "slide", "wipe", "zoom"] },
+        "type": { "enum": ["cut", "fade", "through-black", "blur-in", "drop-in", "fade-and-scale", "rise", "film-dissolve", "slide", "wipe", "zoom", "cover", "uncover", "split"] },
         "duration": { "type": "number", "minimum": 0 },
         "direction": { "enum": ["left", "right", "up", "down", "in", "out"] },
         "animateFooter": { "type": "boolean" }

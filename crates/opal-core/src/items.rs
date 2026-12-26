@@ -223,6 +223,12 @@ pub struct ItemSlides {
     /// Where each slide's notes are formatted, in order; empty when none
     /// are. See [`Self::notes_marks`].
     pub notes_marks: Vec<Vec<opal_api::TextMark>>,
+    /// How each slide comes in, as a presentation's file says; empty when
+    /// none has a transition. See [`Self::slide_transition`].
+    pub slide_transitions: Vec<Option<opal_model::theme::Transition>>,
+    /// When each slide moves on by itself, as a presentation's file says;
+    /// empty when none does. See [`Self::advance_after`].
+    pub advance_after: Vec<Option<f64>>,
     /// A loop: each of its items' slides, which follow one another
     /// (`slides` and `texts` hold them all, in order).
     pub members: Vec<Arc<ItemSlides>>,
@@ -460,6 +466,8 @@ impl ItemSlides {
             pictures: None,
             notes: Vec::new(),
             notes_marks: Vec::new(),
+            slide_transitions: Vec::new(),
+            advance_after: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -636,6 +644,8 @@ impl ItemSlides {
             pictures: None,
             notes: Vec::new(),
             notes_marks: Vec::new(),
+            slide_transitions: Vec::new(),
+            advance_after: Vec::new(),
             members,
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -704,6 +714,12 @@ impl ItemSlides {
         }
         if !self.notes_marks.is_empty() {
             self.notes_marks.insert(0, Vec::new());
+        }
+        if !self.slide_transitions.is_empty() {
+            self.slide_transitions.insert(0, None);
+        }
+        if !self.advance_after.is_empty() {
+            self.advance_after.insert(0, None);
         }
         if !self.durations.is_empty() {
             self.durations.insert(0, None);
@@ -857,6 +873,36 @@ impl ItemSlides {
         }
     }
 
+    /// This item, or in a set the item slide `index` belongs to, with the
+    /// slide's place in it.
+    fn own_slide(&self, index: usize) -> (&Self, usize) {
+        let mut start = 0;
+        for member in &self.members {
+            if (start..start + member.texts.len()).contains(&index) {
+                return (member, index - start);
+            }
+            start += member.texts.len();
+        }
+        (self, index)
+    }
+
+    /// How slide `index` comes in, when its presentation's file says: a
+    /// transition of the slide's own, under the entry's and over the
+    /// theme's.
+    #[must_use]
+    pub fn slide_transition(&self, index: usize) -> Option<&opal_model::theme::Transition> {
+        let (item, index) = self.own_slide(index);
+        item.slide_transitions.get(index)?.as_ref()
+    }
+
+    /// The seconds after which slide `index` moves on by itself, when its
+    /// presentation's file says so.
+    #[must_use]
+    pub fn advance_after(&self, index: usize) -> Option<f64> {
+        let (item, index) = self.own_slide(index);
+        item.advance_after.get(index).copied().flatten()
+    }
+
     /// The loop's item that slide `index` belongs to, if this is a
     /// set.
     #[must_use]
@@ -959,6 +1005,8 @@ impl ItemSlides {
             pictures: None,
             notes: Vec::new(),
             notes_marks: Vec::new(),
+            slide_transitions: Vec::new(),
+            advance_after: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1027,6 +1075,8 @@ impl ItemSlides {
             pictures: Some(pictures.clone()),
             notes: notes_for(&pictures.notes, count),
             notes_marks: notes_for(&pictures.notes_marks, count),
+            slide_transitions: notes_for(&pictures.transitions, count),
+            advance_after: notes_for(&pictures.advance_after, count),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1098,6 +1148,8 @@ impl ItemSlides {
             pictures,
             notes: notes_for(&show.notes, count as usize),
             notes_marks: notes_for(&show.notes_marks, count as usize),
+            slide_transitions: Vec::new(),
+            advance_after: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1160,6 +1212,8 @@ impl ItemSlides {
             pictures: None,
             notes: Vec::new(),
             notes_marks: Vec::new(),
+            slide_transitions: Vec::new(),
+            advance_after: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),

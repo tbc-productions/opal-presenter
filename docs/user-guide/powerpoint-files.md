@@ -2,7 +2,7 @@
 
 Opal shows a PowerPoint file in one of three ways. This page says what each keeps. See [Media and presentations](media-and-presentations.md#presentations) for adding files. To choose, open the presentation’s **Item details** and set **Show in**.
 
-- **Opal**: Opal reads the file and draws each slide itself, on every screen, with its own transitions. No other app is needed. This is how `.pptx` and `.ppsx` files show unless you choose otherwise.
+- **Opal**: Opal reads the file and draws each slide itself, on every screen. No other app is needed. This is how `.pptx` and `.ppsx` files show unless you choose otherwise.
 - **PowerPoint**: PowerPoint runs the slide show on the audience screen, and Opal moves through it. On a Mac, Keynote can show the file when PowerPoint isn’t installed.
 - **Pictures**: PowerPoint, Keynote or LibreOffice makes a picture of each slide once, and Opal shows the pictures.
 
@@ -15,10 +15,10 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Shapes | The common ones, with solid, gradient and picture fills | Yes | Yes |
 | Graphs and diagrams | Not yet | Yes | Yes |
 | Shadows, glows and other effects | Not yet | Yes | Yes |
-| Transitions between slides | Opal’s own, from the service or settings | The file’s own | Opal’s own |
+| Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | Not yet: each slide shows as it ends up | Yes, a click at a time | No: each slide shows as it ends up |
 | Videos and sound | Not yet | Yes | No |
-| Slides that advance by themselves | Not yet | Yes, when the slides’ own timings are turned on | No |
+| Slides that advance by themselves | Yes | Yes, when the slides’ own timings are turned on | Yes |
 | Speaker notes | Yes, beside each slide in Preview, Live and the service, and on stage displays | Yes, the same | Yes, the same |
 | Hidden slides | Left out | Left out | Left out |
 | Stage displays | Yes | Each slide’s picture, without its animations | Yes |
@@ -47,6 +47,14 @@ When you add a presentation that uses a font this computer doesn’t have, **Mis
 You can close **Missing fonts** without choosing. Opal then uses its closest font, and marks the presentation beside its title in Preview and Live until the fonts are dealt with. To change a choice later, open **Item details** and choose **Fonts…**. **Reset** takes a choice back.
 
 Shown as pictures, the pictures are made on the computer that adds the file, so a font has to be installed there to look right. Once made, they look the same on every computer. Shown in PowerPoint, the fonts have to be on the computer running the service.
+
+## Transitions and timings
+
+Shown in Opal or as pictures, each slide comes in with the transition the file gives it, for as long as the file says. Cut, fade, push, wipe, split, cover, uncover and zoom play as Opal’s own transitions of those kinds, the same ones themes and the service offer. Any other plays as a fade. A slide with no transition comes in at once.
+
+A transition chosen for the service entry replaces the file’s, for every slide.
+
+A slide the file times moves on by itself after that time, and the last slide stays. While **Auto-advance** is on in Live, its time is used instead of the file’s.
 
 ## Speaker notes
 
