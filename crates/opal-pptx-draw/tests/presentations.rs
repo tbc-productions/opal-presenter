@@ -100,6 +100,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
         ("pictures", 3),
         ("tables", 1),
         ("graphs", 5),
+        ("diagrams", 1),
     ] {
         let deck = opal_pptx_draw::deck(&file(name), 1, &FontChoices::default())
             .expect("the test file reads");

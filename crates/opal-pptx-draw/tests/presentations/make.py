@@ -42,7 +42,8 @@ def png(width, height):
 
 
 def rels(items):
-    body = "".join(f'<Relationship Id="{i}" Type="{REL}/{k}" Target="{t}"/>' for i, k, t in items)
+    kind = lambda k: k if k.startswith("http") else f"{REL}/{k}"
+    body = "".join(f'<Relationship Id="{i}" Type="{kind(k)}" Target="{t}"/>' for i, k, t in items)
     return HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>'
 
 
@@ -567,6 +568,38 @@ def graphs():
     return slides, parts
 
 
+DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+DRAWN = "http://schemas.microsoft.com/office/drawing/2008/diagram"
+
+
+def diagrams():
+    """A slide with a diagram, kept as its data and as the shapes an app drew it as."""
+    frame = (W // 12, H // 4, W * 5 // 6, H // 2)
+    wide, tall, gap = frame[2] * 2 // 9, frame[3] // 2, frame[2] // 6
+    drawn = ""
+    for n, (word, accent) in enumerate([("Gather", "accent1"), ("Grow", "accent2"), ("Go", "accent3")]):
+        left = n * (wide + gap)
+        words = (f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>'
+                 f'{run(word, " sz=\"2800\" b=\"1\">" + solid("FFFFFF"))}</a:p></p:txBody>')
+        drawn += shape(n * 2, "", "roundRect", xfrm(left, frame[3] // 4, wide, tall), solid(accent), text=words)
+        if n < 2:
+            drawn += shape(n * 2 + 1, "", "rightArrow", xfrm(left + wide + gap // 5, frame[3] * 3 // 8, gap * 3 // 5, tall // 2),
+                           solid("tx2", '<a:lumMod val="60000"/><a:lumOff val="40000"/>'))
+    drawn = drawn.replace("<p:", "<dsp:").replace("</p:", "</dsp:")
+    parts = {
+        "diagrams/data1.xml": HEAD + (f'<dgm:dataModel xmlns:dgm="{DIAGRAM}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:ptLst/>'
+                                      f'<dgm:extLst><a:ext uri="{DRAWN}"><dsp:dataModelExt xmlns:dsp="{DRAWN}" relId="rId3"/></a:ext></dgm:extLst></dgm:dataModel>'),
+        "diagrams/drawing1.xml": HEAD + (f'<dsp:drawing xmlns:dsp="{DRAWN}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                                         f'<dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>{drawn}</dsp:spTree></dsp:drawing>'),
+    }
+    graphic = (f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Diagram"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+               f'<p:xfrm><a:off x="{frame[0]}" y="{frame[1]}"/><a:ext cx="{frame[2]}" cy="{frame[3]}"/></p:xfrm>'
+               f'<a:graphic><a:graphicData uri="{DIAGRAM}"><dgm:relIds xmlns:dgm="{DIAGRAM}" r:dm="rId2" r:lo="rId4" r:qs="rId5" r:cs="rId6"/></a:graphicData></a:graphic></p:graphicFrame>')
+    links = [("rId2", "diagramData", "../diagrams/data1.xml"),
+             ("rId3", "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing", "../diagrams/drawing1.xml")]
+    return [(slide(title("A diagram") + graphic), 1, links)], parts
+
+
 def write(path, slides, media=None, charts=None):
     with Parts(path, "w") as z:
         overrides = "".join(f'<Override PartName="/ppt/slides/slide{n + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' for n in range(len(slides)))
@@ -598,7 +631,7 @@ def write(path, slides, media=None, charts=None):
         for name, data in (media or {}).items():
             z.writestr(f"ppt/media/{name}", data)
         for name, data in (charts or {}).items():
-            z.writestr(f"ppt/charts/{name}", data)
+            z.writestr(f"ppt/{name}" if "/" in name else f"ppt/charts/{name}", data)
 
 
 out = sys.argv[1]
@@ -608,5 +641,7 @@ write(f"{out}/pictures.pptx", pictures(), {"image1.png": png(240, 210)})
 write(f"{out}/tables.pptx", tables())
 slides, charts = graphs()
 write(f"{out}/graphs.pptx", slides, charts=charts)
+slides, parts = diagrams()
+write(f"{out}/diagrams.pptx", slides, charts=parts)
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

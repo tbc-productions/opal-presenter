@@ -602,6 +602,9 @@ pub(crate) struct Context<'a> {
     /// The slide's graphs: each one's part, as text, by the id the
     /// slide knows it by.
     pub(crate) charts: &'a [(String, String)],
+    /// The slide's diagrams: the ready-drawn shapes of each, as text
+    /// with that part's links, by the id the slide knows its data by.
+    pub(crate) diagrams: &'a [(String, String, Links)],
 }
 
 pub(crate) fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
@@ -696,6 +699,7 @@ fn slide<'a, R: Read + Seek>(
         .into_iter()
         .filter_map(|(id, part)| Some((id, parts.text(&part)?)))
         .collect();
+    let diagrams = diagrams(parts, &links);
     let layout = part(parts, links.of_kind("/slideLayout"));
     let master = layout
         .as_ref()
@@ -739,6 +743,7 @@ fn slide<'a, R: Read + Seek>(
         number,
         tables,
         charts: &charts,
+        diagrams: &diagrams,
     };
     let own = Source { xml, links: &links };
     let mut drawing = Drawing::default();
@@ -895,6 +900,9 @@ fn group(
                     drawing.shapes.push(shape);
                     continue;
                 }
+                if diagram(node, context, placement, drawing).is_some() {
+                    continue;
+                }
                 let what = node
                     .descendants()
                     .find(|node| node.has_tag_name("graphicData"))
@@ -916,6 +924,59 @@ fn group(
             _ => {}
         }
     }
+}
+
+/// Each diagram of a slide with the shapes an app drew it as: the id of
+/// its data, and the part of those shapes with its links.
+fn diagrams<R: Read + Seek>(parts: &mut Parts<R>, links: &Links) -> Vec<(String, String, Links)> {
+    let drawn = links.all_of_kind("/diagramDrawing");
+    let data = links.all_of_kind("/diagramData");
+    let alone = data.len() == 1 && drawn.len() == 1;
+    data.into_iter()
+        .filter_map(|(id, part)| {
+            // The data names its drawing by the slide's id for it.
+            let named = parts.text(&part).and_then(|text| {
+                let xml = roxmltree::Document::parse(&text).ok()?;
+                let named = xml
+                    .descendants()
+                    .find(|node| node.has_tag_name("dataModelExt"))?
+                    .attribute("relId")?;
+                links.target(named)
+            });
+            let part = named.or_else(|| alone.then(|| drawn[0].1.clone()))?;
+            let text = parts.text(&part)?;
+            Some((id, text, Links::of(parts, &part)))
+        })
+        .collect()
+}
+
+/// Reads the diagram in a `graphicFrame` as the shapes an app drew it
+/// as. `None` when it holds no diagram, or the file keeps no such shapes.
+fn diagram(
+    node: Node<'_, '_>,
+    context: &Context<'_>,
+    placement: Placement,
+    drawing: &mut Drawing,
+) -> Option<()> {
+    let id = node
+        .descendants()
+        .find(|node| node.has_tag_name("relIds"))?
+        .attribute((RELATIONSHIPS, "dm"))?;
+    let (_, text, links) = context.diagrams.iter().find(|(found, ..)| found == id)?;
+    let xml = roxmltree::Document::parse(text).ok()?;
+    let tree = child(xml.root_element(), "spTree")?;
+    // The shapes are placed from the frame's corner.
+    let corner = placement.frame(frame(child(node, "xfrm")?)?);
+    let within = Placement {
+        scale: placement.scale,
+        offset: (corner.x, corner.y),
+    };
+    let source = Source {
+        xml: xml.root_element(),
+        links,
+    };
+    group(tree, &source, context, true, within, drawing);
+    Some(())
 }
 
 /// The graph in a `graphicFrame`, when it holds one that is drawn.

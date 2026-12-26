@@ -14,7 +14,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Pictures and tables | Yes, with their frames, edges and transparency. Recoloured pictures show in their own colours | Yes | Yes |
 | Shapes | Most of them, with solid, gradient, picture and most pattern fills, dashed lines and arrowheads | Yes | Yes |
 | Graphs | Column, bar, line, area, pie, doughnut and scatter graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. Other kinds: not yet | Yes | Yes |
-| Diagrams | Not yet | Yes | Yes |
+| Diagrams | Yes, as PowerPoint last drew them, when the file keeps that drawing (PowerPoint’s own files do) | Yes | Yes |
 | Shadows and glows | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
 | Reflections, soft edges and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
