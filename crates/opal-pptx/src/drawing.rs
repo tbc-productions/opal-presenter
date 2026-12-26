@@ -166,6 +166,13 @@ pub enum ShapeKind {
         /// The video or sound it stands for, when it is one's poster or
         /// icon.
         media: Option<Media>,
+        /// The outlines it shows inside, in its own box with the top
+        /// left at the origin.
+        outlines: Vec<Outline>,
+        /// The line round it, if it has one.
+        line: Option<Line>,
+        /// How solid it is, from 0 (not seen) to 1.
+        opacity: f64,
     },
 }
 
@@ -888,15 +895,36 @@ fn picture(
 ) -> Option<Shape> {
     let frame = frame(path(node, &["spPr", "xfrm"])?)?;
     let fill = child(node, "blipFill")?;
-    let shadow = child(node, "spPr")
-        .and_then(|properties| effects(properties, context.palette, &mut drawing.unknown));
+    let properties = child(node, "spPr");
+    let palette = context.palette;
+    let shadow =
+        properties.and_then(|properties| effects(properties, palette, &mut drawing.unknown));
+    let line = properties
+        .and_then(|properties| child(properties, "ln"))
+        .filter(|outline| child(*outline, "noFill").is_none())
+        .and_then(|outline| {
+            Some(Line {
+                colour: palette.colour(child(outline, "solidFill")?)?,
+                width: number(outline, "w").unwrap_or(HAIRLINE),
+                dash: Dash::read(outline),
+                ends: [None; 2],
+            })
+        });
+    // A hundred-thousandth is not seen at all.
+    let opacity = path(fill, &["blip", "alphaModFix"])
+        .and_then(|solid| number(solid, "amt"))
+        .map_or(1.0, |solid| (solid / 100_000.0).clamp(0.0, 1.0));
+    let frame = placement.frame(frame);
     Some(Shape {
         shadow,
-        frame: placement.frame(frame),
+        frame,
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
             crop: crop(fill),
             media: media(node, source.links),
+            outlines: outlines(node, properties, frame, &mut drawing.unknown),
+            line,
+            opacity,
         },
     })
 }
@@ -1284,24 +1312,24 @@ mod tests {
             &ellipse.kind,
             ShapeKind::Geometry { fill: None, line: Some(Line { colour: [255, 0, 0, 128], width, .. }), .. } if (*width - 12_700.0).abs() < 1e-9
         ));
+        let picture = &slide.shapes[1];
         assert_eq!(
-            slide.shapes[1],
-            Shape {
-                shadow: None,
-                frame: Frame {
-                    x: 1200.0,
-                    y: 2000.0,
-                    width: 200.0,
-                    height: 200.0,
-                    ..Frame::default()
-                },
-                kind: ShapeKind::Picture {
-                    part: "ppt/media/image1.png".into(),
-                    crop: [0.25, 0.0, 0.0, 0.1],
-                    media: None,
-                },
+            picture.frame,
+            Frame {
+                x: 1200.0,
+                y: 2000.0,
+                width: 200.0,
+                height: 200.0,
+                ..Frame::default()
             }
         );
+        assert!(matches!(
+            &picture.kind,
+            ShapeKind::Picture { part, crop, media: None, line: None, opacity, .. }
+                if part == "ppt/media/image1.png"
+                    && crop.iter().zip([0.25, 0.0, 0.0, 0.1]).all(|(cut, usual)| (cut - usual).abs() < 1e-9)
+                    && (*opacity - 1.0).abs() < 1e-9
+        ));
         let number = &slide.shapes[2];
         assert!((number.frame.rotation - 90.0).abs() < 1e-9 && number.frame.flip_h);
         // The second slide the show shows, whatever the file last wrote.

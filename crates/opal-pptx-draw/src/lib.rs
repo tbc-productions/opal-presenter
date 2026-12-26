@@ -540,55 +540,7 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
             painter.scene.pop_layer();
             continue;
         }
-        match &shape.kind {
-            ShapeKind::Picture { part, crop, .. } => {
-                if let Some(shadow) = &shape.shadow {
-                    let behind = own.to_path(0.1);
-                    cast_shadow(
-                        painter.scene,
-                        shadow,
-                        (onto, placed(frame, true)),
-                        &behind,
-                        None,
-                        scale,
-                    );
-                }
-                painter.picture(part, *crop, onto * placed(frame, true), own, None);
-            }
-            ShapeKind::Geometry {
-                outlines,
-                fill,
-                line,
-                text,
-            } => {
-                let at = onto * placed(frame, true);
-                let (filled, stroked) = paths(outlines);
-                let line = line.filter(|line| line.width > 0.0);
-                if let Some(shadow) = &shape.shadow {
-                    // An unfilled shape's line casts the shadow.
-                    let (behind, width) = match (fill, line) {
-                        (Some(_), _) => (&filled, None),
-                        (None, Some(line)) => (&stroked, Some(line.width / POINT)),
-                        (None, None) => (&filled, Some(0.0)),
-                    };
-                    if width != Some(0.0) {
-                        let places = (onto, placed(frame, true));
-                        cast_shadow(painter.scene, shadow, places, behind, width, scale);
-                    }
-                }
-                if let Some(fill) = fill {
-                    painter.fill(fill, at, &filled, own);
-                }
-                if let Some(line) = line {
-                    draw_line(painter.scene, &line, at, stroked);
-                }
-                if let Some(text) = text {
-                    // Text is never mirrored: a shape turned upside down
-                    // by a flip turns its text with it, and that is all.
-                    painter.text(text, frame, onto * placed(frame, false));
-                }
-            }
-        }
+        painter.shape(shape, frame, onto, scale);
     }
     scene.pop_layer();
     scene
@@ -942,6 +894,70 @@ struct Painter<'a> {
 }
 
 impl Painter<'_> {
+    /// Draws one shape: `onto` places the slide on the output, and
+    /// `scale` is how many pixels a point is.
+    fn shape(&mut self, shape: &opal_pptx::Shape, frame: Frame, onto: Affine, scale: f64) {
+        let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+        match &shape.kind {
+            ShapeKind::Picture {
+                part,
+                crop,
+                outlines,
+                line,
+                opacity,
+                ..
+            } => {
+                let at = onto * placed(frame, true);
+                let (mut within, mut edge) = paths(outlines);
+                if within.is_empty() {
+                    within = own.to_path(0.1);
+                    edge = own.to_path(0.1);
+                }
+                if let Some(shadow) = &shape.shadow {
+                    let places = (onto, placed(frame, true));
+                    cast_shadow(self.scene, shadow, places, &within, None, scale);
+                }
+                self.picture(part, *crop, at, own, Some(&within), *opacity);
+                if let Some(line) = line.filter(|line| line.width > 0.0) {
+                    draw_line(self.scene, &line, at, edge);
+                }
+            }
+            ShapeKind::Geometry {
+                outlines,
+                fill,
+                line,
+                text,
+            } => {
+                let at = onto * placed(frame, true);
+                let (filled, stroked) = paths(outlines);
+                let line = line.filter(|line| line.width > 0.0);
+                if let Some(shadow) = &shape.shadow {
+                    // An unfilled shape's line casts the shadow.
+                    let (behind, width) = match (fill, line) {
+                        (Some(_), _) => (&filled, None),
+                        (None, Some(line)) => (&stroked, Some(line.width / POINT)),
+                        (None, None) => (&filled, Some(0.0)),
+                    };
+                    if width != Some(0.0) {
+                        let places = (onto, placed(frame, true));
+                        cast_shadow(self.scene, shadow, places, behind, width, scale);
+                    }
+                }
+                if let Some(fill) = fill {
+                    self.fill(fill, at, &filled, own);
+                }
+                if let Some(line) = line {
+                    draw_line(self.scene, &line, at, stroked);
+                }
+                if let Some(text) = text {
+                    // Text is never mirrored: a shape turned upside down
+                    // by a flip turns its text with it, and that is all.
+                    self.text(text, frame, onto * placed(frame, false));
+                }
+            }
+        }
+    }
+
     /// Fills `path` (in a box `bounds`, placed by `at`) with `fill`.
     fn fill(&mut self, fill: &SlideFill, at: Affine, path: &BezPath, bounds: Rect) {
         let brush = match fill {
@@ -974,7 +990,7 @@ impl Painter<'_> {
                 Brush::Gradient(gradient.with_stops(stops.as_slice()))
             }
             SlideFill::Picture { part, crop } => {
-                self.picture(part, *crop, at, bounds, Some(path));
+                self.picture(part, *crop, at, bounds, Some(path), 1.0);
                 return;
             }
             SlideFill::Pattern { rows, fore, back } => {
@@ -1005,6 +1021,7 @@ impl Painter<'_> {
         at: Affine,
         bounds: Rect,
         within: Option<&BezPath>,
+        opacity: f64,
     ) {
         let Some(image) = self.pictures.get(part) else {
             return;
@@ -1023,8 +1040,9 @@ impl Painter<'_> {
             Some(path) => self.scene.push_clip_layer(Fill::NonZero, at, path),
             None => self.scene.push_clip_layer(Fill::NonZero, at, &bounds),
         }
-        self.scene
-            .draw_image(&ImageBrush::new(image.clone()), stretch);
+        #[allow(clippy::cast_possible_truncation)]
+        let brush = ImageBrush::new(image.clone()).with_alpha(opacity as f32);
+        self.scene.draw_image(&brush, stretch);
         self.scene.pop_layer();
     }
 

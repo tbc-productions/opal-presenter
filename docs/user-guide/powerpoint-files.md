@@ -11,7 +11,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | In the file | Opal | PowerPoint | Pictures |
 |---|---|---|---|
 | Text, fonts and layout | Yes. See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
-| Pictures and tables | Yes | Yes | Yes |
+| Pictures and tables | Yes, with their frames, edges and transparency. Recoloured pictures show in their own colours | Yes | Yes |
 | Shapes | Most of them, with solid, gradient, picture and most pattern fills, dashed lines and arrowheads | Yes | Yes |
 | Graphs and diagrams | Not yet | Yes | Yes |
 | Shadows | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |

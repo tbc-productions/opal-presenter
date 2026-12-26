@@ -358,7 +358,20 @@ def pictures():
             f'<a:p><a:pPr algn="ctr"/>{run("A picture behind the whole slide", ">" + solid("FFFFFF") + "<a:latin typeface=\"Source Serif 4\"/>").replace("<a:rPr lang=\"en-AU\">", "<a:rPr lang=\"en-AU\" sz=\"4800\" b=\"1\">")}</a:p>',
             'wrap="square" anchor="ctr"', fill=solid("000000", '<a:alpha val="45000"/>')),
         background=f'<p:bg><p:bgPr>{fill}<a:effectLst/></p:bgPr></p:bg>')
-    return [(one, 2, image), (two, 2, image)]
+    def framed(pid, frame, geometry, extra="", blip=""):
+        return (f'<p:pic><p:nvPicPr><p:cNvPr id="{pid}" name="Picture {pid}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+                f'<p:blipFill><a:blip r:embed="rId2">{blip}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+                f'<p:spPr>{frame}<a:prstGeom prst="{geometry}"><a:avLst/></a:prstGeom>{extra}</p:spPr></p:pic>')
+    soft = ('<a:effectLst><a:outerShdw blurRad="127000" dist="63500" dir="2700000" algn="tl">'
+            '<a:srgbClr val="000000"><a:alpha val="45000"/></a:srgbClr></a:outerShdw></a:effectLst>')
+    three = slide(
+        title("Framed pictures")
+        + framed(10, xfrm(838200, 1981200, 2438400, 2133600), "roundRect", ln("FFFFFF", 76200) + soft) + label(11, 838200, "Rounded, edged, shadowed")
+        + framed(12, xfrm(3505200, 1981200, 2438400, 2133600), "ellipse", ln("tx2", 38100)) + label(13, 3505200, "In an ellipse")
+        + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "snip2DiagRect", soft) + label(15, 6172200, "Corners cut")
+        + shape(18, "Behind", "rect", xfrm(8686800, 2362200, 2743200, 762000), solid("accent2"))
+        + framed(16, xfrm(8839200, 1981200, 2438400, 2133600), "rect", "", '<a:alphaModFix amt="50000"/>') + label(17, 8839200, "Half see-through"))
+    return [(one, 2, image), (two, 2, image), (three, 2, image)]
 
 
 def video():
