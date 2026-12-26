@@ -37,6 +37,8 @@ If a presentation relies on something in the **Not yet** rows, show it in **Powe
 
 Shown in Opal, a presentation uses the fonts kept in the file, then the fonts installed on this computer.
 
+Calibri, Cambria, Arial, Times New Roman and Courier New are covered on every computer: where one isn’t installed, Opal uses a font of its own with the same letter widths (Carlito, Caladea and the Liberation fonts), so lines break in the same places. These never open **Missing fonts**.
+
 When you add a presentation that uses a font this computer doesn’t have, **Missing fonts** opens. For each font:
 
 - **Locate…** chooses the font’s file. Opal keeps a copy with the presentation, so it shows the same on every computer.

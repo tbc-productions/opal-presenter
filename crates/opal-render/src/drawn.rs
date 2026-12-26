@@ -769,3 +769,31 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, colours: &[C
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_stand_in_font_ships_with_opal_in_four_faces() {
+        let mut text = TextLayout::new();
+        for (from, family) in SAME_WIDTHS {
+            let faces = crate::fonts::BUNDLED
+                .iter()
+                .filter(|font| font.family == *family)
+                .count();
+            assert_eq!(faces, 4, "{family}, in place of {from}");
+            assert!(text.has_family(family, None), "{family}");
+            assert_eq!(stand_in(&from.to_uppercase()), Some(*family));
+        }
+        // Each bundled file names the family it is listed under.
+        for font in crate::fonts::BUNDLED {
+            let names = crate::fonts::family_names(font.data);
+            assert!(
+                names.iter().any(|name| name == font.family),
+                "{}",
+                font.file
+            );
+        }
+    }
+}

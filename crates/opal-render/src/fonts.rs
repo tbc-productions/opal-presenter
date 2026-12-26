@@ -30,8 +30,12 @@ pub struct BundledFont {
     pub data: &'static [u8],
 }
 
-/// The fonts bundled with Opal, in fallback order. Italics are slanted
-/// from the upright faces, which keeps the bundle small.
+/// The fonts bundled with Opal. The first three are the fallbacks, and
+/// their italics are slanted from the upright faces, which keeps the
+/// bundle small. The rest stand in for fonts presentations often name
+/// (Calibri, Cambria, Arial, Times New Roman, Courier New): each has the
+/// same letter widths as the font it replaces, in all four faces, so
+/// lines break where they did.
 pub const BUNDLED: &[BundledFont] = &[
     BundledFont {
         family: "Inter",
@@ -57,6 +61,106 @@ pub const BUNDLED: &[BundledFont] = &[
         family: "Source Serif 4",
         file: "SourceSerif4-Bold.ttf",
         data: include_bytes!("../fonts/SourceSerif4-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-Regular.ttf",
+        data: include_bytes!("../fonts/Carlito-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-Bold.ttf",
+        data: include_bytes!("../fonts/Carlito-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-Italic.ttf",
+        data: include_bytes!("../fonts/Carlito-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-BoldItalic.ttf",
+        data: include_bytes!("../fonts/Carlito-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-Regular.ttf",
+        data: include_bytes!("../fonts/Caladea-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-Bold.ttf",
+        data: include_bytes!("../fonts/Caladea-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-Italic.ttf",
+        data: include_bytes!("../fonts/Caladea-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-BoldItalic.ttf",
+        data: include_bytes!("../fonts/Caladea-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-Regular.ttf",
+        data: include_bytes!("../fonts/LiberationSans-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-Bold.ttf",
+        data: include_bytes!("../fonts/LiberationSans-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-Italic.ttf",
+        data: include_bytes!("../fonts/LiberationSans-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-BoldItalic.ttf",
+        data: include_bytes!("../fonts/LiberationSans-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-Regular.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-Bold.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-Italic.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-BoldItalic.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-Regular.ttf",
+        data: include_bytes!("../fonts/LiberationMono-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-Bold.ttf",
+        data: include_bytes!("../fonts/LiberationMono-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-Italic.ttf",
+        data: include_bytes!("../fonts/LiberationMono-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-BoldItalic.ttf",
+        data: include_bytes!("../fonts/LiberationMono-BoldItalic.ttf"),
     },
 ];
 

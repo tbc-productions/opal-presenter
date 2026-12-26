@@ -33,12 +33,15 @@ pub struct Bundled {
 /// The fonts, icons and Bibles built into Opal, on every platform.
 const BUILT_IN: &[(&str, &[&str])] = &[
     (
-        "Fonts: Inter, Noto Sans and Source Serif 4",
+        "Fonts: Inter, Noto Sans, Source Serif 4, Carlito, Caladea and Liberation",
         &[
             "crates/opal-render/fonts/NOTICE",
             "crates/opal-render/fonts/Inter-OFL.txt",
             "crates/opal-render/fonts/NotoSans-OFL.txt",
             "crates/opal-render/fonts/SourceSerif4-OFL.txt",
+            "crates/opal-render/fonts/Carlito-OFL.txt",
+            "crates/opal-render/fonts/Caladea-OFL.txt",
+            "crates/opal-render/fonts/Liberation-OFL.txt",
         ],
     ),
     (
