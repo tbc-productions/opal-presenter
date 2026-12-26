@@ -8,6 +8,8 @@ use roxmltree::Node;
 
 use crate::drawing::number;
 
+mod more;
+
 /// One step of an outline.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Segment {
@@ -363,7 +365,7 @@ pub(crate) fn preset(
             segments.extend(ellipse(edge, edge, w - 2.0 * edge, h - 2.0 * edge, false));
             solid(segments)
         }
-        _ => None,
+        _ => more::preset(name, w, h, &adj),
     }
 }
 

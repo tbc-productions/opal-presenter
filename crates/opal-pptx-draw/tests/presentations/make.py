@@ -296,7 +296,31 @@ def shapes():
         swatches += shape(10 + n, f"Pattern {name}", "ellipse" if n % 5 == 4 else "rect",
                           xfrm(838200 + (n % 8) * 1333500, 1905000 + (n // 8) * 1981200, 1143000, 1676400), patt, ln("tx2", 12700))
     four = slide(title("Pattern fills") + swatches)
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, [])]
+    def sheet(heading, presets, columns=10, first=10):
+        cells = ""
+        wide = 10515600 // columns
+        for n, preset in enumerate(presets):
+            line = preset.startswith(("bent", "curved")) or preset.endswith(("Bracket", "Brace"))
+            cells += shape(first + n, preset, preset,
+                           xfrm(838200 + (n % columns) * wide, 1752600 + (n // columns) * 1066800, wide - 228600, 838200),
+                           "<a:noFill/>" if line else solid("accent1" if n % 2 == 0 else "accent6"), ln("tx2", 12700))
+        return slide(title(heading) + cells)
+    five = sheet("Connectors, arrows, corners and rounds", [
+        "bentConnector2", "bentConnector3", "bentConnector4", "bentConnector5", "curvedConnector2", "curvedConnector3",
+        "curvedConnector4", "leftRightArrow", "upDownArrow", "notchedRightArrow", "stripedRightArrow", "quadArrow",
+        "snip1Rect", "snip2SameRect", "snip2DiagRect", "snipRoundRect", "plaque", "foldedCorner", "pie", "chord",
+        "arc", "blockArc", "teardrop", "heart", "moon", "can", "cube", "bevel", "lightningBolt", "heptagon",
+        "decagon", "dodecagon", "star7", "star10", "star12", "star16", "star24", "star32", "leftBracket", "rightBracket"])
+    six = sheet("Braces, callouts, flow charts and signs", [
+        "leftBrace", "rightBrace", "bracketPair", "wedgeRectCallout", "wedgeRoundRectCallout", "wedgeEllipseCallout",
+        "borderCallout1", "callout1", "accentCallout1", "accentBorderCallout1", "borderCallout2", "callout2",
+        "accentCallout2", "accentBorderCallout2", "flowChartInputOutput", "flowChartPreparation", "flowChartManualInput",
+        "flowChartManualOperation", "flowChartOffpageConnector", "flowChartPunchedCard", "flowChartCollate",
+        "flowChartExtract", "flowChartMerge", "flowChartSort", "flowChartPredefinedProcess", "flowChartInternalStorage",
+        "flowChartTerminator", "flowChartDocument", "flowChartDelay", "flowChartOnlineStorage", "flowChartDisplay",
+        "flowChartMagneticDrum", "flowChartMagneticDisk", "flowChartSummingJunction", "flowChartOr", "mathPlus",
+        "mathMinus", "mathEqual", "mathDivide"])
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, [])]
 
 
 def pictures():
