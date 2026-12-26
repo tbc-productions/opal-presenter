@@ -60,9 +60,111 @@ fn between(was: Frame, now: Frame, played: f64) -> Frame {
     }
 }
 
-/// The shape `new` on its way from the colours `old` has: its fill, its
-/// line and its words, each when both have one plain colour and the two
-/// differ. `None` when nothing of the kind changes.
+/// The colour `played` of the way from `was` to `now`.
+fn mixed(was: opal_pptx::Rgba, now: opal_pptx::Rgba, played: f64) -> opal_pptx::Rgba {
+    let mut mixed = now;
+    for (mixed, was) in mixed.iter_mut().zip(was) {
+        let between = f64::from(was) + (f64::from(*mixed) - f64::from(was)) * played;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            *mixed = between.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    mixed
+}
+
+/// The blend of colours `played` of the way from the fill `was` to the
+/// fill `now`, when at least one is a blend and they can be matched: two
+/// blends of as many colours that run the same way, or a blend and one
+/// plain colour.
+fn fill_between(was: &SlideFill, now: &SlideFill, played: f64) -> Option<SlideFill> {
+    let part = |was: f64, now: f64| was + (now - was) * played;
+    match (was, now) {
+        (
+            SlideFill::Gradient {
+                stops: old,
+                angle: old_angle,
+                radial: old_radial,
+            },
+            SlideFill::Gradient {
+                stops,
+                angle,
+                radial,
+            },
+        ) if old.len() == stops.len() && old_radial == radial && was != now => {
+            Some(SlideFill::Gradient {
+                stops: old
+                    .iter()
+                    .zip(stops)
+                    .map(|(old, new)| (part(old.0, new.0), mixed(old.1, new.1, played)))
+                    .collect(),
+                angle: part(*old_angle, *angle),
+                radial: *radial,
+            })
+        }
+        // One plain colour is a blend of that colour all the way along.
+        (
+            SlideFill::Solid(plain),
+            SlideFill::Gradient {
+                stops,
+                angle,
+                radial,
+            },
+        ) => Some(SlideFill::Gradient {
+            stops: stops
+                .iter()
+                .map(|(place, colour)| (*place, mixed(*plain, *colour, played)))
+                .collect(),
+            angle: *angle,
+            radial: *radial,
+        }),
+        (
+            SlideFill::Gradient {
+                stops,
+                angle,
+                radial,
+            },
+            SlideFill::Solid(plain),
+        ) => Some(SlideFill::Gradient {
+            stops: stops
+                .iter()
+                .map(|(place, colour)| (*place, mixed(*colour, *plain, played)))
+                .collect(),
+            angle: *angle,
+            radial: *radial,
+        }),
+        _ => None,
+    }
+}
+
+/// Gives the words of `text` the sizes `played` of the way from those
+/// `old` has, when the two have as many paragraphs and runs.
+fn sizes_between(old: &opal_pptx::TextBody, text: &mut opal_pptx::TextBody, played: f64) {
+    let alike = old.paragraphs.len() == text.paragraphs.len()
+        && old
+            .paragraphs
+            .iter()
+            .zip(&text.paragraphs)
+            .all(|(old, new)| old.runs.len() == new.runs.len());
+    if !alike {
+        return;
+    }
+    let runs = text
+        .paragraphs
+        .iter_mut()
+        .flat_map(|paragraph| &mut paragraph.runs);
+    let before = old.paragraphs.iter().flat_map(|paragraph| &paragraph.runs);
+    for (run, was) in runs.zip(before) {
+        run.size = was.size + (run.size - was.size) * played;
+        run.letter_spacing =
+            was.letter_spacing + (run.letter_spacing - was.letter_spacing) * played;
+    }
+}
+
+/// The shape `new` on its way from how `old` looks: its fill, its line
+/// and its words, each on the way from one plain colour to another, a
+/// blend of colours on the way from another, and its words on the way
+/// from the sizes they had. `None` when nothing of the kind changes.
 fn blended(old: &Shape, new: &Shape, played: f64) -> Option<Shape> {
     let (
         ShapeKind::Geometry {
@@ -124,7 +226,18 @@ fn blended(old: &Shape, new: &Shape, played: f64) -> Option<Shape> {
         }
         changed.text = Some((now, played));
     }
-    tinted(&from, &changed).or_else(|| (from != *new).then_some(from))
+    let mut shape = tinted(&from, &changed).unwrap_or(from);
+    if let ShapeKind::Geometry { fill, text, .. } = &mut shape.kind {
+        if let (Some(was), Some(now)) = (old_fill, new_fill)
+            && let Some(between) = fill_between(was, now, played)
+        {
+            *fill = Some(between);
+        }
+        if let (Some(old), Some(text)) = (old_text, text.as_mut()) {
+            sizes_between(old, text, played);
+        }
+    }
+    (shape != *new).then_some(shape)
 }
 
 /// Which of `shape` is seen as its slide comes up, before any of its
@@ -289,6 +402,97 @@ mod tests {
         assert_eq!(half, filled([100, 0, 50, 255]));
         // Nothing to blend when the two are filled alike.
         assert_eq!(blended(&red, &red, 0.5), None);
+    }
+
+    #[test]
+    fn a_blend_of_colours_is_part_of_the_way_between_two_fills() {
+        let filled = |fill: SlideFill| {
+            let mut shape = shape("Box", 2);
+            if let ShapeKind::Geometry { fill: own, .. } = &mut shape.kind {
+                *own = Some(fill);
+            }
+            shape
+        };
+        let blend = |first, second, angle| SlideFill::Gradient {
+            stops: vec![(0.0, first), (1.0, second)],
+            angle,
+            radial: false,
+        };
+        let (red, blue) = ([200, 0, 0, 255], [0, 0, 100, 255]);
+        let (white, black) = ([255, 255, 255, 255], [0, 0, 0, 255]);
+        // Two blends of as many colours: each colour and the way they
+        // run are part of the way between.
+        let old = filled(blend(red, white, 0.0));
+        let new = filled(blend(blue, black, 90.0));
+        let half = blended(&old, &new, 0.5).expect("the fill changes");
+        assert_eq!(
+            half,
+            filled(blend([100, 0, 50, 255], [128, 128, 128, 255], 45.0))
+        );
+        // From one plain colour, every colour of the blend starts as it.
+        let plain = filled(SlideFill::Solid(red));
+        let start = blended(&plain, &new, 0.0).expect("the fill changes");
+        assert_eq!(start, filled(blend(red, red, 90.0)));
+        // To one plain colour, the blend ends as it.
+        let nearly = blended(&new, &plain, 0.5).expect("the fill changes");
+        assert_eq!(
+            nearly,
+            filled(blend([100, 0, 50, 255], [100, 0, 0, 255], 90.0))
+        );
+        // Blends of different numbers of colours are left to change at
+        // once.
+        let three = filled(SlideFill::Gradient {
+            stops: vec![(0.0, red), (0.5, white), (1.0, blue)],
+            angle: 0.0,
+            radial: false,
+        });
+        assert_eq!(blended(&old, &three, 0.5), None);
+    }
+
+    #[test]
+    fn words_are_part_of_the_way_between_two_sizes() {
+        let worded = |sizes: &[f64]| {
+            let mut shape = shape("Title", 2);
+            if let ShapeKind::Geometry { text, .. } = &mut shape.kind {
+                let run = |size: &f64| opal_pptx::Run {
+                    text: "Word".to_owned(),
+                    font: None,
+                    size: *size,
+                    colour: [0, 0, 0, 255],
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                    rise: 0.0,
+                    capitals: opal_pptx::Capitals::default(),
+                    letter_spacing: 0.0,
+                    highlight: None,
+                    shadow: None,
+                    outline: None,
+                    blend: None,
+                };
+                *text = Some(opal_pptx::TextBody {
+                    anchor: opal_pptx::Anchor::default(),
+                    insets: [0.0; 4],
+                    wrap: true,
+                    scale: 1.0,
+                    line_reduction: 0.0,
+                    turn: opal_pptx::Turn::default(),
+                    warp: None,
+                    paragraphs: vec![opal_pptx::Paragraph {
+                        runs: sizes.iter().map(run).collect(),
+                        ..opal_pptx::Paragraph::default()
+                    }],
+                });
+            }
+            shape
+        };
+        let (small, large) = (worded(&[20.0, 30.0]), worded(&[40.0, 30.0]));
+        let half = blended(&small, &large, 0.5).expect("the size changes");
+        assert_eq!(half, worded(&[30.0, 30.0]));
+        assert_eq!(blended(&small, &large, 1.0), None);
+        // Words in another number of runs change at once.
+        assert_eq!(blended(&worded(&[20.0]), &large, 0.5), None);
     }
 
     #[test]
