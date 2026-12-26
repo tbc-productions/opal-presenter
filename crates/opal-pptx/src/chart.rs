@@ -63,6 +63,17 @@ pub enum ChartKind {
     },
     /// Points at an x and a y each.
     Scatter,
+    /// The same, each a circle as large as its size.
+    Bubble,
+    /// A web: each category a spoke out from the middle, each series a
+    /// line round them.
+    Radar {
+        /// Whether each series' shape is filled.
+        filled: bool,
+    },
+    /// Prices: a line from each category's low to its high, with its
+    /// close marked, and its open when there are four series.
+    Stock,
 }
 
 /// How the series of a group share a category.
@@ -101,6 +112,8 @@ pub struct Series {
     pub values: Vec<Option<f64>>,
     /// Where each value is along the x axis, for points.
     pub xs: Vec<Option<f64>>,
+    /// How large each value's circle is, for bubbles.
+    pub sizes: Vec<Option<f64>>,
     /// Its colour.
     pub colour: Rgba,
     /// The values that have a colour of their own, such as a pie's
@@ -197,7 +210,10 @@ fn own_colour(node: Node<'_, '_>, palette: &Palette, lined: bool) -> Option<Rgba
 }
 
 fn series(node: Node<'_, '_>, place: usize, kind: ChartKind, palette: &Palette) -> Series {
-    let lined = matches!(kind, ChartKind::Line { .. } | ChartKind::Scatter);
+    let lined = matches!(
+        kind,
+        ChartKind::Line { .. } | ChartKind::Scatter | ChartKind::Radar { filled: false }
+    );
     let pie = matches!(kind, ChartKind::Pie { .. });
     let numbers = |name: &str| -> Vec<Option<f64>> {
         points(child(node, name))
@@ -205,7 +221,7 @@ fn series(node: Node<'_, '_>, place: usize, kind: ChartKind, palette: &Palette) 
             .map(|value| value.and_then(|value| crate::drawing::sound(&value)))
             .collect()
     };
-    let scatter = kind == ChartKind::Scatter;
+    let scatter = matches!(kind, ChartKind::Scatter | ChartKind::Bubble);
     let values = numbers(if scatter { "yVal" } else { "val" });
     let categories: Vec<String> = points(child(node, "cat"))
         .into_iter()
@@ -234,13 +250,18 @@ fn series(node: Node<'_, '_>, place: usize, kind: ChartKind, palette: &Palette) 
             .unwrap_or_else(|| format!("Series {}", place + 1)),
         categories,
         xs: if scatter { numbers("xVal") } else { Vec::new() },
+        sizes: if kind == ChartKind::Bubble {
+            numbers("bubbleSize")
+        } else {
+            Vec::new()
+        },
         values,
         colour: own_colour(node, palette, lined).unwrap_or_else(|| palette.accent(place)),
         points: own,
         joined: path(node, &["spPr", "ln", "noFill"]).is_none(),
         markers: match marker {
             Some(symbol) => symbol != "none",
-            None => scatter,
+            None => kind == ChartKind::Scatter,
         },
     }
 }
@@ -272,13 +293,20 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
             "areaChart" | "area3DChart" => ChartKind::Area {
                 stacking: stacking(node),
             },
-            "pieChart" | "pie3DChart" => ChartKind::Pie { hole: 0.0 },
+            // A pie with some slices drawn again beside it is drawn as
+            // the pie alone.
+            "pieChart" | "pie3DChart" | "ofPieChart" => ChartKind::Pie { hole: 0.0 },
             "doughnutChart" => ChartKind::Pie {
                 hole: val(node, "holeSize")
                     .and_then(crate::drawing::sound)
                     .map_or(0.5, |size| (size / 100.0).clamp(0.1, 0.9)),
             },
             "scatterChart" => ChartKind::Scatter,
+            "bubbleChart" => ChartKind::Bubble,
+            "radarChart" => ChartKind::Radar {
+                filled: val(node, "radarStyle") == Some("filled"),
+            },
+            "stockChart" => ChartKind::Stock,
             // The axes, the plot's own look and the like.
             name if !name.ends_with("Chart") => continue,
             _ => return None,
@@ -311,10 +339,10 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
     if groups.is_empty() {
         return None;
     }
-    // A pie is drawn alone.
+    // A pie is drawn alone, and so is a web.
     if let Some(pie) = groups
         .iter()
-        .position(|group| matches!(group.kind, ChartKind::Pie { .. }))
+        .position(|group| matches!(group.kind, ChartKind::Pie { .. } | ChartKind::Radar { .. }))
     {
         groups = vec![groups.swap_remove(pie)];
     }
@@ -384,8 +412,44 @@ mod tests {
 
     #[test]
     fn a_graph_of_a_kind_that_is_not_drawn_is_not_read() {
-        let radar = SPACE.replace("barChart", "radarChart");
-        let xml = roxmltree::Document::parse(&radar).unwrap();
+        let surface = SPACE.replace("barChart", "surfaceChart");
+        let xml = roxmltree::Document::parse(&surface).unwrap();
         assert_eq!(chart(xml.root_element(), &Palette::default()), None);
+    }
+
+    #[test]
+    fn webs_bubbles_and_prices_are_read_as_their_kinds() {
+        let kind = |xml: &str| {
+            let xml = roxmltree::Document::parse(xml).unwrap();
+            let chart = chart(xml.root_element(), &Palette::default()).unwrap();
+            (chart.groups[0].kind, chart.groups[0].series[0].clone())
+        };
+        let web = SPACE.replace("barChart", "radarChart").replace(
+            r#"<c:barDir val="col"/>"#,
+            r#"<c:radarStyle val="filled"/>"#,
+        );
+        assert_eq!(kind(&web).0, ChartKind::Radar { filled: true });
+        assert_eq!(
+            kind(&SPACE.replace("barChart", "stockChart")).0,
+            ChartKind::Stock
+        );
+        // A bubble has an x, a y and a size.
+        let numbers = |name: &str, value: &str| {
+            format!(
+                r#"<c:{name}><c:numRef><c:numCache><c:pt idx="0"><c:v>{value}</c:v></c:pt></c:numCache></c:numRef></c:{name}>"#
+            )
+        };
+        let bubbles = format!(
+            r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:bubbleChart><c:ser>{}{}{}</c:ser></c:bubbleChart></c:plotArea></c:chart></c:chartSpace>"#,
+            numbers("xVal", "3"),
+            numbers("yVal", "40"),
+            numbers("bubbleSize", "9")
+        );
+        let (bubble, series) = kind(&bubbles);
+        assert_eq!(bubble, ChartKind::Bubble);
+        assert_eq!(
+            (&series.xs[..], &series.values[..], &series.sizes[..]),
+            (&[Some(3.0)][..], &[Some(40.0)][..], &[Some(9.0)][..])
+        );
     }
 }

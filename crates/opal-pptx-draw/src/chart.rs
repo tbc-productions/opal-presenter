@@ -10,6 +10,8 @@ use vello::peniko::{Color, Fill};
 
 use super::{Ink, Painter, colour, draw_layout};
 
+mod rarer;
+
 /// The space round a graph's parts, in points.
 const PAD: f64 = 6.0;
 /// The size of a graph's heading, and of its other words and numbers.
@@ -271,10 +273,10 @@ impl Painter<'_> {
         if area.width() < 8.0 || area.height() < 8.0 {
             return;
         }
-        if let ChartKind::Pie { hole } = first.kind {
-            self.pie(first, hole, area, onto, (ink, font));
-        } else {
-            self.plotted(chart, area, onto);
+        match first.kind {
+            ChartKind::Pie { hole } => self.pie(first, hole, area, onto, (ink, font)),
+            ChartKind::Radar { filled } => self.radar(first, filled, area, onto, (ink, font)),
+            _ => self.plotted(chart, area, onto),
         }
     }
 
@@ -430,7 +432,7 @@ impl Painter<'_> {
         let scatter = chart
             .groups
             .iter()
-            .all(|group| group.kind == ChartKind::Scatter);
+            .all(|group| matches!(group.kind, ChartKind::Scatter | ChartKind::Bubble));
         let across = chart
             .groups
             .iter()
@@ -513,19 +515,34 @@ impl Painter<'_> {
         };
         self.axes(&plot, &marks, &names, xs.is_some(), onto, ink);
         for group in &chart.groups {
-            match group.kind {
-                ChartKind::Bar { stacking, .. } => {
-                    self.bars(group, stacking, &plot, onto, (ink, font));
-                }
-                ChartKind::Area { stacking } => {
-                    self.lines(group, stacking, true, &plot, onto, (ink, font));
-                }
-                ChartKind::Line { stacking } => {
-                    self.lines(group, stacking, false, &plot, onto, (ink, font));
-                }
-                ChartKind::Scatter => self.points(group, xs.unwrap_or(scale), &plot, onto),
-                ChartKind::Pie { .. } => {}
+            self.group(group, xs.unwrap_or(scale), &plot, onto, (ink, font));
+        }
+    }
+
+    /// Draws one kind of plot over a graph's axes; `xs` is the scale
+    /// across, for points.
+    fn group(
+        &mut self,
+        group: &ChartGroup,
+        xs: Scale,
+        plot: &Plot,
+        onto: Affine,
+        (ink, font): (Color, Option<&str>),
+    ) {
+        match group.kind {
+            ChartKind::Bar { stacking, .. } => {
+                self.bars(group, stacking, plot, onto, (ink, font));
             }
+            ChartKind::Area { stacking } => {
+                self.lines(group, stacking, true, plot, onto, (ink, font));
+            }
+            ChartKind::Line { stacking } => {
+                self.lines(group, stacking, false, plot, onto, (ink, font));
+            }
+            ChartKind::Scatter => self.points(group, xs, plot, onto),
+            ChartKind::Bubble => self.bubbles(group, xs, plot, onto),
+            ChartKind::Stock => self.stock(group, plot, onto, ink),
+            ChartKind::Pie { .. } | ChartKind::Radar { .. } => {}
         }
     }
 
@@ -823,7 +840,11 @@ fn value_scale(chart: &Chart, slots: usize) -> Scale {
                 stacking
             }
             ChartKind::Line { stacking } => stacking,
-            ChartKind::Scatter | ChartKind::Pie { .. } => Stacking::None,
+            ChartKind::Scatter
+            | ChartKind::Bubble
+            | ChartKind::Stock
+            | ChartKind::Pie { .. }
+            | ChartKind::Radar { .. } => Stacking::None,
         };
         shares &= stacking == Stacking::Percent;
         for (_, to) in stacked(&group.series, slots, stacking)

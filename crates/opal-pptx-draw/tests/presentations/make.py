@@ -631,9 +631,10 @@ def cache(kind, values):
     return f'<c:{ref}><c:f>Sheet1!$A$1</c:f><c:{held}><c:ptCount val="{len(values)}"/>{points}</c:{held}></c:{ref}>'
 
 
-def ser(n, name, cats, values, colour=None, xs=None, extra=""):
+def ser(n, name, cats, values, colour=None, xs=None, extra="", sizes=None):
     look = f'<c:spPr>{solid(colour)}</c:spPr>' if colour else ""
-    data = (f'<c:xVal>{cache("num", xs)}</c:xVal><c:yVal>{cache("num", values)}</c:yVal>' if xs
+    large = f'<c:bubbleSize>{cache("num", sizes)}</c:bubbleSize>' if sizes else ""
+    data = (f'<c:xVal>{cache("num", xs)}</c:xVal><c:yVal>{cache("num", values)}</c:yVal>{large}' if xs
             else f'<c:cat>{cache("str", cats)}</c:cat><c:val>{cache("num", values)}</c:val>')
     return f'<c:ser><c:idx val="{n}"/><c:order val="{n}"/><c:tx>{cache("str", [name])}</c:tx>{look}{extra}{data}</c:ser>'
 
@@ -700,6 +701,23 @@ def graphs():
             + '</c:scatterChart>', "Seats and people", "b", "FFFFFF"),
         "chart9.xml": chart_part('<c:lineChart><c:grouping val="standard"/>' + three('<c:marker><c:symbol val="none"/></c:marker>')
                                  + '</c:lineChart>', "Lines", "r", "FFFFFF"),
+        # A web, filled; and bubbles as large as their sizes.
+        "chart10.xml": chart_part('<c:radarChart><c:radarStyle val="filled"/>'
+                                  + ser(0, "This year", ["Welcome", "Music", "Teaching", "Prayer", "Children"], [8, 6, 9, 5, 7])
+                                  + ser(1, "Last year", ["Welcome", "Music", "Teaching", "Prayer", "Children"], [5, 8, 6, 7, 4])
+                                  + '</c:radarChart>', "How each part went", "b"),
+        "chart11.xml": chart_part('<c:bubbleChart>'
+                                  + ser(0, "Groups", None, [12, 30, 22, 41], xs=[2, 5, 8, 11], sizes=[4, 16, 9, 25])
+                                  + ser(1, "Classes", None, [35, 18, 26], xs=[3, 7, 10], sizes=[9, 4, 12])
+                                  + '</c:bubbleChart>', "People, weeks and leaders", "b"),
+        # Prices with an open, and without; and a web of lines.
+        "chart12.xml": chart_part('<c:stockChart>' + ser(0, "Open", MONTHS, [20, 26, 31, 24]) + ser(1, "High", MONTHS, [29, 34, 33, 30])
+                                  + ser(2, "Low", MONTHS, [17, 22, 21, 19]) + ser(3, "Close", MONTHS, [26, 31, 23, 28])
+                                  + '</c:stockChart>', "Open, high, low and close"),
+        "chart13.xml": chart_part('<c:radarChart><c:radarStyle val="marker"/>'
+                                  + ser(0, "Morning", MONTHS + ["May", "June"], [120, 135, 150, 142, 128, 160], extra='<c:marker><c:symbol val="circle"/></c:marker>')
+                                  + ser(1, "Evening", MONTHS + ["May", "June"], [80, 95, 70, 110, 90, None])
+                                  + '</c:radarChart>', "A web of lines", "r"),
     }
     link = lambda *numbers: [(f"rId{n + 2}", "chart", f"../charts/chart{number}.xml") for n, number in enumerate(numbers)]
     slides = [
@@ -709,6 +727,8 @@ def graphs():
         (slide(graphic(2, "Pie", left, "rId2") + graphic(3, "Ring", right, "rId3")), 0, link(6, 7)),
         (slide(graphic(2, "Points", left, "rId2") + graphic(3, "Lines", right, "rId3"),
                background='<p:bg><p:bgPr>' + solid("1F2A44") + '<a:effectLst/></p:bgPr></p:bg>'), 0, link(8, 9)),
+        (slide(graphic(2, "Web", left, "rId2") + graphic(3, "Bubbles", right, "rId3")), 0, link(10, 11)),
+        (slide(graphic(2, "Prices", left, "rId2") + graphic(3, "Lines web", right, "rId3")), 0, link(12, 13)),
     ]
     return slides, parts
 
