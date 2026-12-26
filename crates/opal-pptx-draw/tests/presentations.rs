@@ -9,14 +9,14 @@
 //! change, run
 //!
 //! ```text
-//! OPAL_UPDATE_GOLDENS=1 cargo test -p opal-render --test integration presentations::
+//! OPAL_UPDATE_GOLDENS=1 cargo test -p opal-pptx-draw --test integration presentations::
 //! ```
 //!
 //! and look at every changed PNG before committing it.
 
 use std::path::{Path, PathBuf};
 
-use opal_render::drawn::FontChoices;
+use opal_pptx_draw::FontChoices;
 use opal_render::{GpuError, HeadlessError, HeadlessRenderer, RgbaImage};
 
 /// How far apart two channels may be before a pixel counts as different.
@@ -95,7 +95,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
     };
     let mut failures = Vec::new();
     for (name, slides) in [("text", 3), ("shapes", 2), ("pictures", 2), ("tables", 1)] {
-        let deck = opal_render::drawn::deck(&file(name), 1, &FontChoices::default())
+        let deck = opal_pptx_draw::deck(&file(name), 1, &FontChoices::default())
             .expect("the test file reads");
         assert_eq!(deck.slides.len(), slides, "{name}");
         assert!(
@@ -115,7 +115,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
 
 #[test]
 fn a_slide_says_what_it_has_that_opal_does_not_draw() {
-    let deck = opal_render::drawn::deck(&file("missing"), 1, &FontChoices::default()).unwrap();
+    let deck = opal_pptx_draw::deck(&file("missing"), 1, &FontChoices::default()).unwrap();
     assert_eq!(
         deck.missing,
         [
@@ -129,15 +129,15 @@ fn a_slide_says_what_it_has_that_opal_does_not_draw() {
 
 #[test]
 fn slides_differ_by_file_and_place_and_a_file_that_is_no_presentation_gives_none() {
-    let first = opal_render::drawn::deck(&file("text"), 1, &FontChoices::default()).unwrap();
-    let again = opal_render::drawn::deck(&file("text"), 1, &FontChoices::default()).unwrap();
-    let changed = opal_render::drawn::deck(&file("text"), 2, &FontChoices::default()).unwrap();
+    let first = opal_pptx_draw::deck(&file("text"), 1, &FontChoices::default()).unwrap();
+    let again = opal_pptx_draw::deck(&file("text"), 1, &FontChoices::default()).unwrap();
+    let changed = opal_pptx_draw::deck(&file("text"), 2, &FontChoices::default()).unwrap();
     assert_eq!(first.slides[0], again.slides[0]);
     assert_ne!(first.slides[0], first.slides[1]);
     assert_ne!(first.slides[0], changed.slides[0]);
     assert!(!first.slides[0].is_empty());
     assert!(
-        opal_render::drawn::deck(
+        opal_pptx_draw::deck(
             &file("make").with_extension("py"),
             1,
             &FontChoices::default()
@@ -145,7 +145,7 @@ fn slides_differ_by_file_and_place_and_a_file_that_is_no_presentation_gives_none
         .is_none()
     );
     assert!(
-        opal_render::drawn::deck(
+        opal_pptx_draw::deck(
             Path::new("/nowhere/at/all.pptx"),
             1,
             &FontChoices::default()
@@ -156,14 +156,14 @@ fn slides_differ_by_file_and_place_and_a_file_that_is_no_presentation_gives_none
 
 #[test]
 fn a_presentation_says_where_each_of_its_fonts_comes_from() {
-    use opal_render::drawn::{DeckFont, FontSource};
+    use opal_pptx_draw::{DeckFont, FontSource};
     let font = |name: &str, slides, source| DeckFont {
         name: name.to_owned(),
         slides,
         source,
     };
     // Opal's own fonts are always there; a font nobody has is missing.
-    let deck = opal_render::drawn::deck(&file("missing"), 1, &FontChoices::default()).unwrap();
+    let deck = opal_pptx_draw::deck(&file("missing"), 1, &FontChoices::default()).unwrap();
     assert_eq!(
         deck.fonts(),
         [
@@ -177,7 +177,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
         replacements: [("opal nowhere sans".to_owned(), "Inter".to_owned())].into(),
         files: Vec::new(),
     };
-    let replaced = opal_render::drawn::deck(&file("missing"), 1, &choices).unwrap();
+    let replaced = opal_pptx_draw::deck(&file("missing"), 1, &choices).unwrap();
     assert_eq!(
         replaced.fonts()[0],
         font(
@@ -193,7 +193,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
         replacements: [("Opal Nowhere Sans".to_owned(), "Inter".to_owned())].into(),
         files: vec![("Inter".to_owned(), inter.clone())],
     };
-    let deck = opal_render::drawn::deck(&file("text"), 1, &added).unwrap();
+    let deck = opal_pptx_draw::deck(&file("text"), 1, &added).unwrap();
     assert!(
         deck.fonts().contains(&font("Inter", 3, FontSource::Added)),
         "{:?}",
@@ -204,7 +204,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
         replacements: std::collections::BTreeMap::new(),
         files: vec![("Opal Nowhere Sans".to_owned(), inter)],
     };
-    let deck = opal_render::drawn::deck(&file("missing"), 1, &other).unwrap();
+    let deck = opal_pptx_draw::deck(&file("missing"), 1, &other).unwrap();
     assert_eq!(
         deck.fonts()[0],
         font("Opal Nowhere Sans", 1, FontSource::Added)

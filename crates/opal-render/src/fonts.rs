@@ -327,7 +327,7 @@ fn public_name(name: &str) -> &str {
 }
 
 /// The fonts known to a [`crate::text::TextLayout`] beyond the system's.
-pub(crate) struct Fonts {
+pub struct Fonts {
     /// Family names (lower case) each scope has, mapped to the private name.
     scopes: HashMap<FontScope, HashMap<String, String>>,
     /// Files already loaded into a scope, by (scope, content hash).
@@ -414,11 +414,7 @@ impl Fonts {
     /// in `scope`: each family the scope embeds is tried as the embedded
     /// font first, then as an installed one; the bundled fallbacks and a
     /// generic sans-serif come last, so something is always found.
-    pub(crate) fn families(
-        &self,
-        list: &str,
-        scope: Option<FontScope>,
-    ) -> Vec<FontFamilyName<'static>> {
+    pub fn families(&self, list: &str, scope: Option<FontScope>) -> Vec<FontFamilyName<'static>> {
         let mut out: Vec<FontFamilyName<'static>> = Vec::new();
         let mut push = |name: FontFamilyName<'static>| {
             if !out.contains(&name) {

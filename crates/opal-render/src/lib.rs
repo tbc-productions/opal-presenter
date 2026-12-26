@@ -32,7 +32,6 @@ pub mod cache;
 pub mod caps;
 pub mod compositor;
 pub mod content;
-pub mod drawn;
 pub mod filter;
 pub mod fit;
 pub mod fonts;
@@ -59,7 +58,6 @@ pub use compositor::{
     BackgroundRef, Compositor, Frame, Side, TickerFrame, TransitionShader, shader_for,
 };
 pub use content::{ItemStyles, SlideLook};
-pub use drawn::DrawnSlide;
 pub use filter::{Filter, FilterChain, Filters};
 pub use fit::{FitMode, FitOutcome, FitSpec, SizeGroup, TextFrame, VerticalAlign};
 pub use fonts::{BUNDLED, FontError, FontOrigin, FontReport, FontScope, UsedFont};
@@ -68,9 +66,9 @@ pub use headless::{HeadlessError, HeadlessRenderer};
 pub use readback::{READBACK_FORMAT, Readback, ReadbackError, RgbaImage};
 pub use renderer::{LAYER_FORMAT, Layer, Pipeline, RenderError, SlideRenderer};
 pub use slide::{
-    AnimatedGradient, Chord, ChordDisplay, ChordStyle, GradientEffect, MAX_GRADIENT_STOPS, Rgba,
-    Script, SecondaryStyle, ShadowStyle, Slide, SlideStyle, Span, SpanStyle, TextAlign, TextBlock,
-    TextLine, TextRole,
+    AnimatedGradient, Chord, ChordDisplay, ChordStyle, Drawn, DrawnSlide, GradientEffect,
+    MAX_GRADIENT_STOPS, Rgba, Script, SecondaryStyle, ShadowStyle, Slide, SlideStyle, Span,
+    SpanStyle, TextAlign, TextBlock, TextLine, TextRole,
 };
 pub use theme::{
     AssetSource, BackgroundFeed, BackgroundVideo, DeckSource, ExportText, FolderAssets, NoAssets,

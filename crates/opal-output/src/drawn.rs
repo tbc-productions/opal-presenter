@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use opal_api::{ApiError, PresentationFont};
 use opal_core::ports::{BoxFuture, DrawFonts, DrawPort, SlidePictures};
+use opal_pptx_draw::FontChoices;
 use opal_render::HeadlessRenderer;
-use opal_render::drawn::FontChoices;
 
 /// How tall pictures are drawn, in pixels: enough for a 1080p output.
 const HEIGHT: u32 = 1080;
@@ -108,7 +108,7 @@ pub(crate) fn draw(
     }
     let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
     let deck =
-        opal_render::drawn::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
+        opal_pptx_draw::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
     if deck.slides.is_empty() {
         return Err(not_imported("no_slides"));
     }
@@ -173,8 +173,8 @@ fn folder(hash: &str, choices: &FontChoices) -> String {
 }
 
 /// The fonts `deck` names, and where each comes from here.
-fn fonts_of(deck: &opal_render::drawn::DrawnDeck) -> Vec<PresentationFont> {
-    use opal_render::drawn::FontSource;
+fn fonts_of(deck: &opal_pptx_draw::DrawnDeck) -> Vec<PresentationFont> {
+    use opal_pptx_draw::FontSource;
     deck.fonts()
         .into_iter()
         .map(|font| {

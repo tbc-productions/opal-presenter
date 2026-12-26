@@ -54,7 +54,7 @@ const FIT_SLACK: f32 = 0.01;
 /// The brush parley carries for each span: its index in the block's span
 /// list. [`NO_SPAN`] is text with the placeholder's formatting (line breaks
 /// and chords).
-type SpanIndex = u32;
+pub type SpanIndex = u32;
 
 /// Text drawn with the placeholder's formatting.
 const NO_SPAN: SpanIndex = SpanIndex::MAX;
@@ -462,11 +462,7 @@ impl TextLayout {
 
     /// Loads a presentation's own font `files` into `scope`, the first
     /// time it is asked. A file that isn't a font is passed over.
-    pub(crate) fn embed_once<'a>(
-        &mut self,
-        scope: FontScope,
-        files: impl Iterator<Item = &'a Vec<u8>>,
-    ) {
+    pub fn embed_once<'a>(&mut self, scope: FontScope, files: impl Iterator<Item = &'a Vec<u8>>) {
         if self.decks.insert(scope) {
             for file in files {
                 let _ = self.embed_font(scope, file.clone());
@@ -476,7 +472,7 @@ impl TextLayout {
 
     /// True if some font provides `family`: one loaded into `scope`,
     /// bundled, registered or installed.
-    pub(crate) fn has_family(&mut self, family: &str, scope: Option<FontScope>) -> bool {
+    pub fn has_family(&mut self, family: &str, scope: Option<FontScope>) -> bool {
         self.fonts.has_family(&mut self.font_cx, family, scope)
     }
 
@@ -590,14 +586,14 @@ impl TextLayout {
 
     /// The font and layout contexts and the fonts, for laying out text
     /// that isn't a slide's own blocks.
-    pub(crate) fn parts(&mut self) -> (&mut FontContext, &mut LayoutContext<SpanIndex>, &Fonts) {
+    pub fn parts(&mut self) -> (&mut FontContext, &mut LayoutContext<SpanIndex>, &Fonts) {
         (&mut self.font_cx, &mut self.layout_cx, &self.fonts)
     }
 
     /// Builds the vello scene for `slide` at the given output size.
     pub fn scene(&mut self, slide: &Slide, width: u32, height: u32) -> vello::Scene {
         if let Some(drawn) = &slide.drawn {
-            return crate::drawn::scene(self, drawn, width, height);
+            return drawn.scene(self, width, height);
         }
         if let Some(theme) = &slide.theme {
             let mut state = std::mem::take(&mut self.theme);
@@ -1488,7 +1484,7 @@ fn shadow_copies(spec: &ShadowStyle) -> Vec<(f32, f32, f32)> {
 
 /// Draws one glyph run filled with `colour`, with its underline and
 /// strikethrough.
-pub(crate) fn draw_run(
+pub fn draw_run(
     scene: &mut vello::Scene,
     glyph_run: &parley::GlyphRun<'_, SpanIndex>,
     transform: Affine,

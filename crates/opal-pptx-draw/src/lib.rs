@@ -25,8 +25,8 @@ use vello::Scene;
 use vello::kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
 use vello::peniko::{Brush, Color, Fill, Gradient, ImageBrush, ImageData};
 
-use crate::slide::Slide;
-use crate::text::TextLayout;
+use opal_render::text::TextLayout;
+use opal_render::{DrawnSlide, FontScope, Slide};
 
 /// The file's units (EMUs) in a point.
 const POINT: f64 = 12_700.0;
@@ -44,7 +44,7 @@ const SAME_WIDTHS: &[(&str, &str)] = &[
 
 /// One slide of a presentation that Opal draws itself.
 #[derive(Clone)]
-pub struct DrawnSlide {
+pub struct Page {
     /// What tells this slide from every other: its file and its place in
     /// it.
     key: u64,
@@ -62,7 +62,7 @@ pub struct DrawnSlide {
 #[derive(Default)]
 pub struct DeckFonts {
     /// What tells this presentation's fonts from every other's.
-    scope: crate::FontScope,
+    scope: FontScope,
     /// The font files saved in the presentation.
     carried: Vec<Vec<u8>>,
     /// The font files its item added.
@@ -142,7 +142,7 @@ pub struct DeckFont {
     pub source: FontSource,
 }
 
-impl DrawnSlide {
+impl Page {
     /// The slide `drawing` of a presentation whose slides are `size` (in
     /// the file's units), with the pictures it uses by their part names.
     /// `key` must differ for slides that look different: equal keys are
@@ -164,26 +164,22 @@ impl DrawnSlide {
     }
 }
 
-impl fmt::Debug for DrawnSlide {
+impl fmt::Debug for Page {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DrawnSlide")
+        f.debug_struct("Page")
             .field("key", &self.key)
             .field("shapes", &self.drawing.shapes.len())
             .finish_non_exhaustive()
     }
 }
 
-impl PartialEq for DrawnSlide {
-    fn eq(&self, other: &Self) -> bool {
-        self.key == other.key
+impl opal_render::Drawn for Page {
+    fn key(&self) -> u64 {
+        self.key
     }
-}
 
-impl Eq for DrawnSlide {}
-
-impl Hash for DrawnSlide {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.key.hash(state);
+    fn scene(&self, text: &mut TextLayout, width: u32, height: u32) -> Scene {
+        scene(text, self, width, height)
     }
 }
 
@@ -276,7 +272,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
     let mut added_for = std::collections::HashSet::new();
     for (name, file) in &choices.files {
         // A file whose font has another name serves under its own.
-        let families = crate::fonts::family_names(file);
+        let families = opal_render::fonts::family_names(file);
         let Some(first) = families.first() else {
             continue;
         };
@@ -289,7 +285,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         added_for.insert(lower);
     }
     let fonts = Arc::new(DeckFonts {
-        scope: crate::FontScope(key),
+        scope: FontScope(key),
         carried: std::mem::take(&mut deck.fonts),
         added: choices.files.iter().map(|(_, file)| file.clone()).collect(),
         added_for,
@@ -306,7 +302,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
     wanted.dedup();
     let pictures: HashMap<String, ImageData> = opal_pptx::parts(path, &wanted)
         .into_iter()
-        .filter_map(|(part, bytes)| Some((part, crate::theme::decode_image(&bytes)?)))
+        .filter_map(|(part, bytes)| Some((part, opal_render::theme::decode_image(&bytes)?)))
         .collect();
     let pictures = Arc::new(pictures);
     let mut out = DrawnDeck {
@@ -328,13 +324,13 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (key, path, index).hash(&mut hasher);
         out.slides.push(Slide {
-            drawn: Some(DrawnSlide {
+            drawn: Some(DrawnSlide::new(Arc::new(Page {
                 key: hasher.finish(),
                 size: deck.size,
                 drawing: Arc::new(drawing),
                 pictures: Arc::clone(&pictures),
                 fonts: Arc::clone(&fonts),
-            }),
+            }))),
             ..Slide::default()
         });
         out.missing.push(missing);
@@ -364,7 +360,7 @@ fn colour(rgba: opal_pptx::Rgba) -> Color {
 }
 
 /// Draws `slide` for an output of `width` by `height` pixels.
-pub(crate) fn scene(text: &mut TextLayout, slide: &DrawnSlide, width: u32, height: u32) -> Scene {
+fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene {
     let mut scene = Scene::new();
     let (slide_width, slide_height) = (slide.size.0 / POINT, slide.size.1 / POINT);
     if slide_width <= 0.0 || slide_height <= 0.0 {
@@ -765,7 +761,7 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, colours: &[C
                 .or(colours.first())
                 .copied()
                 .unwrap_or(Color::BLACK);
-            crate::text::draw_run(scene, &run, at, colour);
+            opal_render::text::draw_run(scene, &run, at, colour);
         }
     }
 }
@@ -778,7 +774,7 @@ mod tests {
     fn every_stand_in_font_ships_with_opal_in_four_faces() {
         let mut text = TextLayout::new();
         for (from, family) in SAME_WIDTHS {
-            let faces = crate::fonts::BUNDLED
+            let faces = opal_render::fonts::BUNDLED
                 .iter()
                 .filter(|font| font.family == *family)
                 .count();
@@ -787,8 +783,8 @@ mod tests {
             assert_eq!(stand_in(&from.to_uppercase()), Some(*family));
         }
         // Each bundled file names the family it is listed under.
-        for font in crate::fonts::BUNDLED {
-            let names = crate::fonts::family_names(font.data);
+        for font in opal_render::fonts::BUNDLED {
+            let names = opal_render::fonts::family_names(font.data);
             assert!(
                 names.iter().any(|name| name == font.family),
                 "{}",

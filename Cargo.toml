@@ -230,6 +230,7 @@ opal-render = { path = "crates/opal-render" }
 opal-media = { path = "crates/opal-media" }
 opal-present = { path = "crates/opal-present" }
 opal-pptx = { path = "crates/opal-pptx" }
+opal-pptx-draw = { path = "crates/opal-pptx-draw" }
 opal-web = { path = "crates/opal-web" }
 # Memory in use, for the soak test (opal-cli). MIT or Apache-2.0.
 memory-stats = "=1.2.0"

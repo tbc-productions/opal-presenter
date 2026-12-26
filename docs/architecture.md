@@ -148,6 +148,7 @@ Every user-visible action is a typed `Command` (changes something) or `Query`
 | `opal-ui-slint` | The operator interface’s Slint files (`ui/`) and their icons, compiled to Rust and re-exported by `opal-ui`. Kept apart so changing `opal-ui`’s Rust doesn’t recompile the generated code. |
 | `opal-present` | PDF rendering, conversion of presentations to images, and live control of PowerPoint, Keynote and Impress. |
 | `opal-pptx` | Reads PowerPoint (`.pptx`) files without PowerPoint: their slides in show order, which are hidden, which wait for a click, each slide's speaker notes, and each slide's shapes, text, pictures and tables ready to draw, with the fonts the file carries. It draws nothing and knows nothing of the library. |
+| `opal-pptx-draw` | Draws the slides `opal-pptx` reads: each one as a vello scene at any size, laid out with the renderer's fonts and text. `opal-render` knows it only as a slide that draws itself (`Drawn`). |
 | `opal-web` | Web page items and the SongSelect sign-in window. |
 | `opal-bible` | Bible files (OSIS, Zefania, OpenSong, USX, USFM, JSON, CSV, SWORD and WordProject), reference parsing, search, and downloads of freely licensed translations from fetch.bible. |
 | `opal-import` | Importers for other programs and formats, one module per format (OpenLyrics, ChordPro, SongSelect, OpenSong, SongShow Plus, EasyWorship and OpenLP). Each turns source files into `opal-model` items plus a report of warnings, skipped items and assets; source fields with no core field go to `opal.import:` metadata. It also writes songs as OpenLyrics. See [the importers](format/importers.md). |
@@ -750,14 +751,14 @@ A presentation is shown one of three ways (`show` in the item):
   macOS), Keynote (macOS) or LibreOffice Impress shows it, for animations
   and embedded video.
 
-**Drawn** (`opal-pptx`, `opal-render/src/drawn.rs`,
+**Drawn** (`opal-pptx`, `opal-pptx-draw`,
 `opal-output/src/drawn.rs`):
 
 - `opal-pptx` reads the file into a `Deck`: each slide's shapes, text,
   pictures and tables with the theme, master and layout already applied,
   the fonts the file carries, and a list of what it met and doesn't draw.
-  `opal-render` lays the text out with parley and paints each slide with
-  vello.
+  `opal-pptx-draw` lays the text out with parley and paints each slide with
+  vello, as a `Drawn` slide that `opal-render` shows like any other.
 - The core asks its `DrawPort` for the slides. `opal-output`'s
   `SlideDrawer` draws each one to a picture 1080 pixels tall, in the cache
   folder under the file's hash and the item's font choices, with what each
