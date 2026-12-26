@@ -1350,6 +1350,80 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
 }
 
 /// The `blake3:` references of the files an item (as JSON) lists.
+#[tokio::test]
+async fn next_plays_a_drawn_slides_builds_before_it_moves_on() {
+    // Two clicks on the first slide: each brings a shape in.
+    const CLICK: &str = r#"<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:par><p:cTn presetID="1" presetClass="entr" nodeType="clickEffect"><p:childTnLst><p:set><p:cBhvr><p:cTn dur="1"/><p:tgtEl><p:spTgt spid="SHAPE"/></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"#;
+    let timing = format!(
+        r#"<p:timing><p:tnLst><p:par><p:cTn nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>{}{}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#,
+        CLICK.replace("SHAPE", "2"),
+        CLICK.replace("SHAPE", "3"),
+    );
+    let drawn = TempDir::new("drawn-builds");
+    let drawer = Arc::new(FakeDrawer {
+        root: drawn.0.clone(),
+        asked: Mutex::new(Vec::new()),
+        fonts: Mutex::default(),
+    });
+    let setup = Setup::with("builds", false, Some(drawer)).await;
+    let file = pptx_timed(&[None, None], &[], &[&timing]);
+    let receipt = setup.import("builds.pptx", &file).await.unwrap();
+    let talk = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let load = opal_api::LoadItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(load).await.unwrap();
+    let at = || async {
+        let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+        (live.index, live.build)
+    };
+    assert_eq!(at().await, (Some(0), 0));
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.builds, 2);
+    // Each press plays a build, and says so; then the next slide comes.
+    let receipt = setup.core.dispatch(opal_api::NextSlide {}).await.unwrap();
+    assert!(receipt.events.iter().any(|event| matches!(
+        event,
+        Event::LiveSlideChanged {
+            index: Some(0),
+            build: 1,
+            ..
+        }
+    )));
+    setup.core.dispatch(opal_api::NextSlide {}).await.unwrap();
+    assert_eq!(at().await, (Some(0), 2));
+    setup.core.dispatch(opal_api::NextSlide {}).await.unwrap();
+    assert_eq!(at().await, (Some(1), 0));
+    // Back shows the slide before as it was left, and undoes its builds
+    // one by one.
+    setup
+        .core
+        .dispatch(opal_api::PreviousSlide {})
+        .await
+        .unwrap();
+    assert_eq!(at().await, (Some(0), 2));
+    setup
+        .core
+        .dispatch(opal_api::PreviousSlide {})
+        .await
+        .unwrap();
+    assert_eq!(at().await, (Some(0), 1));
+    // Going to a slide shows it from its start, the live one too.
+    let again = opal_api::GoToSlide { index: 0 };
+    setup.core.dispatch(again).await.unwrap();
+    assert_eq!(at().await, (Some(0), 0));
+}
+
 fn asset_refs(item: &serde_json::Value) -> Vec<String> {
     item["assets"]
         .as_array()

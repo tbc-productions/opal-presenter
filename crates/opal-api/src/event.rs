@@ -21,6 +21,10 @@ pub enum Event {
         index: Option<usize>,
         /// The live slide's text, or null when none is live.
         text: Option<String>,
+        /// How many clicks of the slide's builds have played: 0 for a
+        /// slide as it comes up, and for one with no builds.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        build: usize,
     },
     /// The output was blanked or unblanked.
     BlankChanged {
@@ -689,6 +693,12 @@ pub struct EventRecord {
     /// What changed.
     #[serde(flatten)]
     pub event: Event,
+}
+
+/// Whether a count is nothing, and so left out when written.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 #[cfg(test)]

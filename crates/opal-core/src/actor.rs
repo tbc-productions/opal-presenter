@@ -2486,7 +2486,14 @@ impl CoreHandle {
             && let Some(path) = found.clone()
             && let Some(pictures) = self.drawn(path, &file.item.title, &root, content).await
         {
-            file.pictures = Some(slide_pictures(Vec::new()).drawn_as(pictures));
+            // Only a presentation Opal draws plays its builds itself.
+            let mut pictures = slide_pictures(Vec::new()).drawn_as(pictures);
+            pictures.builds.clone_from(&facts.builds);
+            // Its marked slides are the ones Next plays builds on.
+            pictures.animated = (0..facts.builds.len())
+                .filter(|at| facts.builds[*at] > 0)
+                .collect();
+            file.pictures = Some(pictures);
             return Ok(file);
         }
         if !live {
@@ -2587,6 +2594,7 @@ impl CoreHandle {
                         .collect();
                     let timings = file.timings();
                     PresentationFacts {
+                        builds: file.builds(),
                         animated: file.animated(),
                         notes: file.notes(),
                         notes_marks: marks,
@@ -5634,6 +5642,9 @@ fn with_stand_ins(
 struct PresentationFacts {
     /// The slides that play an animation on a click, from 0.
     animated: Vec<usize>,
+    /// How many clicks each slide's animations take; empty when none
+    /// takes any.
+    builds: Vec<usize>,
     /// Each slide's speaker notes; empty when none has any.
     notes: Vec<String>,
     /// Where each slide's notes are formatted; empty when none are.

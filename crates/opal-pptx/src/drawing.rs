@@ -14,6 +14,7 @@ use roxmltree::Node;
 use crate::colour::{Palette, Rgba};
 use crate::geometry::{self, Outline};
 use crate::text::{self, Chain, TextBody};
+use crate::timeline::Timeline;
 use crate::{Links, Parts, RELATIONSHIPS};
 
 /// Every slide a show shows, ready to draw.
@@ -38,6 +39,8 @@ pub struct Drawing {
     pub shapes: Vec<Shape>,
     /// What the slide has that isn't drawn, such as "chart", each once.
     pub unknown: BTreeSet<String>,
+    /// Its animations.
+    pub timeline: Timeline,
 }
 
 impl Drawing {
@@ -77,6 +80,9 @@ pub struct Shape {
     pub shadow: Option<Shadow>,
     /// The glow round it, if any: a shadow that falls nowhere.
     pub glow: Option<Shadow>,
+    /// The ids an animation can name it by: its own, then those of the
+    /// groups it is in. Empty for a master's or a layout's shape.
+    pub ids: Vec<u32>,
 }
 
 /// A shadow cast behind a shape, a picture or text.
@@ -767,6 +773,7 @@ fn slide<'a, R: Read + Seek>(
         tree(layout, &context, false, &mut drawing);
     }
     tree(&own, &context, true, &mut drawing);
+    drawing.timeline = crate::timeline::timeline(child(xml, "timing"));
     drawing
 }
 
@@ -866,63 +873,92 @@ fn group(
     drawing: &mut Drawing,
 ) {
     for node in tree.children().filter(Node::is_element) {
-        match node.tag_name().name() {
-            "sp" | "cxnSp" => {
-                let placeholder = path(node, &["nvSpPr", "nvPr", "ph"]);
-                if placeholder.is_some() && !own {
-                    continue;
-                }
-                if let Some(shape) = shape(node, placeholder, source, context, placement, drawing) {
-                    drawing.shapes.push(shape);
-                }
+        let before = drawing.shapes.len();
+        member(node, source, context, own, placement, drawing);
+        // Animations name the slide's own shapes by their ids.
+        let id = node
+            .children()
+            .find(|names| names.tag_name().name().starts_with("nv"))
+            .and_then(|names| child(names, "cNvPr"))
+            .and_then(|names| names.attribute("id")?.parse::<u32>().ok());
+        let (Some(id), true) = (id, own) else {
+            continue;
+        };
+        for shape in &mut drawing.shapes[before..] {
+            // What a frame holds is known by the frame's id alone.
+            if node.has_tag_name("graphicFrame") {
+                shape.ids.clear();
             }
-            "pic" => {
-                if let Some(shape) = picture(node, source, context, placement, drawing) {
-                    drawing.shapes.push(shape);
-                }
-            }
-            "grpSp" => {
-                let Some(transform) = path(node, &["grpSpPr", "xfrm"]) else {
-                    continue;
-                };
-                if number(transform, "rot").is_some_and(|turn| turn != 0.0) {
-                    drawing.unknown.insert("turned group".to_owned());
-                }
-                let inner = placement.within(transform);
-                group(node, source, context, own, inner, drawing);
-            }
-            "graphicFrame" => {
-                if let Some(table) = node.descendants().find(|node| node.has_tag_name("tbl")) {
-                    crate::table::table(node, table, source, context, placement, drawing);
-                    continue;
-                }
-                if let Some(shape) = graph(node, context, placement) {
-                    drawing.shapes.push(shape);
-                    continue;
-                }
-                if diagram(node, context, placement, drawing).is_some() {
-                    continue;
-                }
-                let what = node
-                    .descendants()
-                    .find(|node| node.has_tag_name("graphicData"))
-                    .and_then(|data| data.attribute("uri"))
-                    .map_or("object", |uri| match uri.rsplit('/').next() {
-                        Some("chart") => "chart",
-                        Some("diagram") => "diagram",
-                        _ => "object",
-                    });
-                drawing.unknown.insert(what.to_owned());
-            }
-            "AlternateContent" => {
-                // Newer content with an older stand-in: the stand-in is
-                // what can be drawn.
-                if let Some(fallback) = child(node, "Fallback") {
-                    group(fallback, source, context, own, placement, drawing);
-                }
-            }
-            _ => {}
+            shape.ids.push(id);
         }
+    }
+}
+
+/// Reads one member of a group or of the slide into `drawing`.
+fn member(
+    node: Node<'_, '_>,
+    source: &Source<'_>,
+    context: &Context<'_>,
+    own: bool,
+    placement: Placement,
+    drawing: &mut Drawing,
+) {
+    match node.tag_name().name() {
+        "sp" | "cxnSp" => {
+            let placeholder = path(node, &["nvSpPr", "nvPr", "ph"]);
+            if placeholder.is_some() && !own {
+                return;
+            }
+            if let Some(shape) = shape(node, placeholder, source, context, placement, drawing) {
+                drawing.shapes.push(shape);
+            }
+        }
+        "pic" => {
+            if let Some(shape) = picture(node, source, context, placement, drawing) {
+                drawing.shapes.push(shape);
+            }
+        }
+        "grpSp" => {
+            let Some(transform) = path(node, &["grpSpPr", "xfrm"]) else {
+                return;
+            };
+            if number(transform, "rot").is_some_and(|turn| turn != 0.0) {
+                drawing.unknown.insert("turned group".to_owned());
+            }
+            let inner = placement.within(transform);
+            group(node, source, context, own, inner, drawing);
+        }
+        "graphicFrame" => {
+            if let Some(table) = node.descendants().find(|node| node.has_tag_name("tbl")) {
+                crate::table::table(node, table, source, context, placement, drawing);
+                return;
+            }
+            if let Some(shape) = graph(node, context, placement) {
+                drawing.shapes.push(shape);
+                return;
+            }
+            if diagram(node, context, placement, drawing).is_some() {
+                return;
+            }
+            let what = node
+                .descendants()
+                .find(|node| node.has_tag_name("graphicData"))
+                .and_then(|data| data.attribute("uri"))
+                .map_or("object", |uri| match uri.rsplit('/').next() {
+                    Some("chart") => "chart",
+                    Some("diagram") => "diagram",
+                    _ => "object",
+                });
+            drawing.unknown.insert(what.to_owned());
+        }
+        "AlternateContent" => {
+            // Newer content with an older stand-in: the stand-in is
+            // what can be drawn.
+            if let Some(fallback) = child(node, "Fallback") {
+                group(fallback, source, context, own, placement, drawing);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -992,6 +1028,7 @@ fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Opt
         frame: placement.frame(frame(child(node, "xfrm")?)?),
         shadow: None,
         glow: None,
+        ids: Vec::new(),
         kind: ShapeKind::Chart(Box::new(chart)),
     })
 }
@@ -1028,6 +1065,7 @@ fn picture(
         shadow,
         glow,
         frame,
+        ids: Vec::new(),
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
             crop: crop(fill),
@@ -1116,6 +1154,7 @@ fn shape(
         frame,
         shadow,
         glow,
+        ids: Vec::new(),
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
             fill,

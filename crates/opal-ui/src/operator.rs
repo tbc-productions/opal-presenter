@@ -3117,6 +3117,9 @@ impl Operator {
                     thumbnail: slint::Image::default(),
                     no_picture: false,
                     animated: item.is_some_and(|item| item.animated.contains(&index)),
+                    clicks: item
+                        .and_then(|item| item.builds.get(index))
+                        .map_or(0, |clicks| i32::try_from(*clicks).unwrap_or(i32::MAX)),
                     time: times.get(index).map_or_else(SharedString::new, |time| {
                         service_loops::slide_time(&self.text, time).into()
                     }),
@@ -3155,6 +3158,11 @@ impl Operator {
             live.index,
             live.item.as_ref(),
         );
+        // The live slide counts down the clicks it has left.
+        if let Some(row) = live.index.and_then(|index| rows.get_mut(index)) {
+            let left = live.builds.saturating_sub(live.build);
+            row.clicks = i32::try_from(left).unwrap_or(i32::MAX);
+        }
         self.picture_rows(
             thumbs::SlideList::Live,
             &mut rows,
@@ -3202,10 +3210,12 @@ impl Operator {
                 view.blank_mode = mode;
             }
         }
-        model.set_can_previous(live.index.is_some_and(|index| index > 0));
+        // A slide's builds are stepped through like slides.
+        model.set_can_previous(live.index.is_some_and(|index| index > 0) || live.build > 0);
         model.set_can_next(
             live.index
-                .is_some_and(|index| index + 1 < live.slides.len()),
+                .is_some_and(|index| index + 1 < live.slides.len())
+                || live.build < live.builds,
         );
         // What shows as it is has no theme to name (but a show in its own
         // app is named).

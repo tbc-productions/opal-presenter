@@ -56,9 +56,22 @@ struct Live {
     alert_since: Option<std::time::Instant>,
     /// The live slide's index and text.
     at: Option<(usize, String)>,
+    /// How many clicks of the live slide's builds have played.
+    build: usize,
+    /// Whether the last change was a build of the slide already
+    /// showing, which comes in at once.
+    built: bool,
 }
 
 impl Live {
+    /// Takes in a `live_slide_changed` event.
+    fn slide_changed(&mut self, index: Option<usize>, text: Option<&String>, build: usize) {
+        let before = self.at.as_ref().map(|(index, _)| *index);
+        self.built = before == index && self.build != build;
+        self.at = index.zip(text.cloned());
+        self.build = build;
+    }
+
     fn from_state(state: &LiveState) -> Self {
         let text = state.index.and_then(|index| state.slides.get(index));
         Self {
@@ -69,6 +82,8 @@ impl Live {
                 .as_ref()
                 .map(|_| std::time::Instant::now()),
             at: state.index.zip(text.cloned()),
+            build: state.build,
+            built: false,
         }
     }
 }
@@ -194,7 +209,10 @@ impl Decks {
         item: &LiveItem,
         logo: Option<&LogoWatch>,
     ) -> (Option<Arc<Slide>>, bool) {
-        let slide = self.slide(output, live.at.as_ref(), item);
+        let mut slide = self.slide(output, live.at.as_ref(), item);
+        if let (Some((index, _)), Some(current)) = (&live.at, item.borrow().as_ref()) {
+            before_click(&mut slide, current, *index, live.build);
+        }
         let stage = item
             .borrow()
             .as_ref()
@@ -396,6 +414,61 @@ fn picture_deck(
             })
         })
         .collect()
+}
+
+/// Swaps a presentation's slide for how it looks when only `build`
+/// clicks of its animations have played. A slide shown as a picture (in
+/// a safe area, or with notes on a stage display) stays whole.
+fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize, build: usize) {
+    let (own, at) = item.own_slide(index);
+    if build >= own.builds(at) {
+        return;
+    }
+    let Some(deck) = own
+        .pictures
+        .as_ref()
+        .and_then(|pictures| crate::drawn::read_deck(&pictures.root))
+    else {
+        return;
+    };
+    let whole = deck.slides.get(at).and_then(|whole| whole.drawn.as_ref());
+    let page = deck.builds.get(at).and_then(|pages| pages.get(build));
+    if let (Some(whole), Some(page), Some(shown)) = (whole, page, slide.as_ref())
+        && shown.drawn.as_ref() == Some(whole)
+    {
+        *slide = Some(Arc::new(page.clone()));
+    }
+}
+
+/// The transition chosen for showing slide `at` of the live item:
+/// `between` items, the one between items (the entry's own, else this
+/// computer's default); otherwise the entry's own for its slides, else
+/// the slide's own from its file. A build of the slide already showing
+/// (`cut`) comes in at once.
+fn chosen_transition(
+    item: &LiveItem,
+    at: Option<usize>,
+    between: bool,
+    cut: bool,
+) -> Option<opal_render::Transition> {
+    if cut {
+        return Some(opal_render::Transition::CUT);
+    }
+    let current = item.borrow();
+    let current = current.as_ref()?;
+    let entering = current
+        .item_transition
+        .as_ref()
+        .filter(|_| between)
+        .map(opal_render::transition_of);
+    entering.or_else(|| {
+        at.and_then(|index| current.member_at(index))
+            .unwrap_or(current)
+            .transition
+            .as_ref()
+            .or_else(|| at.and_then(|index| current.slide_transition(index)))
+            .map(opal_render::transition_of)
+    })
 }
 
 /// The transition a slide brings when nothing chose one: its theme's, or
@@ -955,19 +1028,17 @@ struct Playing {
     /// The player; dropping it stops playing.
     player: VideoSource,
     /// For a video on a presentation's slide: the slide as it is drawn,
-    /// and the one shown in its place while the video plays behind it.
-    behind: Option<(opal_render::DrawnSlide, Arc<Slide>)>,
+    /// and the one shown in its place while the video plays behind it;
+    /// then the same for the slide before each click of its builds.
+    behind: Vec<(opal_render::DrawnSlide, Arc<Slide>)>,
 }
 
 impl Playing {
     /// Swaps a slide whose video is playing for the one that lets the
     /// video show through.
     fn show_through(&self, slide: &mut Option<Arc<Slide>>) {
-        if let Some((still, playing)) = &self.behind
-            && slide
-                .as_ref()
-                .is_some_and(|slide| slide.drawn.as_ref() == Some(still))
-        {
+        let drawn = slide.as_ref().and_then(|slide| slide.drawn.as_ref());
+        if let Some((_, playing)) = self.behind.iter().find(|(still, _)| Some(still) == drawn) {
             *slide = Some(Arc::clone(playing));
         }
     }
@@ -999,12 +1070,16 @@ fn slide_media(
 fn slide_video(
     source: &Source,
     frames: Option<&VideoFrames>,
-) -> Option<(opal_render::DrawnSlide, Arc<Slide>)> {
+) -> Vec<(opal_render::DrawnSlide, Arc<Slide>)> {
     let (Source::Slide(item, index), Some(frames)) = (source, frames) else {
-        return None;
+        return Vec::new();
     };
-    let (deck, at, _) = slide_media(item, *index)?;
-    let media = deck.media.get(at)?.as_ref()?;
+    let Some((deck, at, _)) = slide_media(item, *index) else {
+        return Vec::new();
+    };
+    let Some(media) = deck.media.get(at).and_then(Option::as_ref) else {
+        return Vec::new();
+    };
     frames.set_placement(opal_model::media::VideoPlacement {
         within: Some(opal_model::media::PageBox {
             x: media.place[0],
@@ -1015,10 +1090,18 @@ fn slide_video(
         }),
         ..opal_model::media::VideoPlacement::default()
     });
-    Some((
-        deck.slides.get(at)?.drawn.clone()?,
-        Arc::new(media.playing.clone()?),
-    ))
+    let whole = deck.slides.get(at).zip(media.playing.as_ref());
+    let builds = deck
+        .builds
+        .get(at)
+        .into_iter()
+        .flatten()
+        .zip(&media.playing_builds);
+    whole
+        .into_iter()
+        .chain(builds)
+        .filter_map(|(still, playing)| Some((still.drawn.clone()?, Arc::new(playing.clone()))))
+        .collect()
 }
 
 /// What the live slide of a presentation plays: its video or sound, from
@@ -1519,8 +1602,10 @@ impl OutputLink {
     #[allow(clippy::too_many_lines, reason = "one arm for each kind of event")]
     fn apply(&self, event: &Event) {
         match event {
-            Event::LiveSlideChanged { index, text } => {
-                self.lock().live.at = index.zip(text.clone());
+            Event::LiveSlideChanged { index, text, build } => {
+                self.lock()
+                    .live
+                    .slide_changed(*index, text.as_ref(), *build);
                 self.show_everywhere();
             }
             // A song's track, or else the item's own video or sound, is
@@ -2223,6 +2308,8 @@ impl OutputLink {
         if !ticked {
             self.sync_playback(&mut state);
         }
+        // Only the showing a build asked for is a build's.
+        let built = !ticked && std::mem::take(&mut state.live.built);
         // Another item has gone live since the last showing: it comes in
         // with the transition between items.
         let started = state
@@ -2296,26 +2383,9 @@ impl OutputLink {
                 // the transition between items (the entry's own, else
                 // this computer's default); a slide with the entry's own
                 // transition, else the theme's.
-                let chosen = {
-                    let current = item.borrow();
-                    let between = current
-                        .as_ref()
-                        .filter(|_| entering || blanking)
-                        .and_then(|current| current.item_transition.as_ref())
-                        .map(opal_render::transition_of);
-                    between.or_else(|| {
-                        current.as_ref().and_then(|current| {
-                            let at = state.live.at.as_ref().map(|(index, _)| *index);
-                            at.and_then(|index| current.member_at(index))
-                                .unwrap_or(current)
-                                .transition
-                                .as_ref()
-                                // Then the slide's own, from its file.
-                                .or_else(|| at.and_then(|index| current.slide_transition(index)))
-                                .map(opal_render::transition_of)
-                        })
-                    })
-                };
+                let at = state.live.at.as_ref().map(|(index, _)| *index);
+                let cut = built && !entering && !blanking;
+                let chosen = chosen_transition(item, at, entering || blanking, cut);
                 if let Some(transition) = chosen.or_else(|| own_transition(shown.slide.as_deref()))
                 {
                     let _ = self.system.set_transition(*window, transition);
@@ -2939,8 +3009,10 @@ impl HeadlessOutputs {
             &core,
             |live, _| *inner.lock_live() = Live::from_state(live),
             |event| match event {
-                Event::LiveSlideChanged { index, text } => {
-                    inner.lock_live().at = index.zip(text.clone());
+                Event::LiveSlideChanged { index, text, build } => {
+                    inner
+                        .lock_live()
+                        .slide_changed(*index, text.as_ref(), *build);
                 }
                 Event::BlankChanged { blank } => inner.lock_live().blank = *blank,
                 Event::AlertChanged { shown, .. } => {

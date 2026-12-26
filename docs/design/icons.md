@@ -214,6 +214,7 @@ These are also used directly, mostly in the slide editor:
 | Paragraph flyout, in the editor’s Insert tab | `text_paragraph_24_regular` |
 | Automatic numbering, ticked in the Section menu | `checkmark_24_regular` |
 | Rescan library, in Settings › Libraries | `arrow_clockwise_24_regular` |
+| A slide that plays animations on a click, on its thumbnail | `cursor_click_24_regular` |
 | User guide window’s Back and Forward | `arrow_left_24_regular`, `arrow_right_24_regular` |
 | Preview sound output, in the status bar | `desktop_speaker_24_regular` |
 | History, at the foot of the editor’s pages and in the library’s menu | `history_24_regular` |

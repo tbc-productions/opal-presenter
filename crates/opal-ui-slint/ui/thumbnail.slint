@@ -27,9 +27,11 @@ export component Thumbnail inherits Rectangle {
     in property <image> icon;
     // What it shows, for screen readers.
     in property <string> label;
-    // A slide that plays animations on a click: a sparkle in its top
-    // right corner.
+    // A slide that plays animations on a click: a pointer in its top
+    // right corner, with how many clicks are still to play when that is
+    // known (`clicks` above 0).
     in property <bool> animated;
+    in property <int> clicks;
     // A presentation's slide with something Opal doesn't draw, marked in
     // its top left corner: 1 when an app's picture of the slide shows
     // instead, 2 when the slide shows without it.
@@ -79,16 +81,29 @@ export component Thumbnail inherits Rectangle {
         property <length> size: clamp(root.height * 0.36, 13px, 20px);
         x: parent.width - self.width - 2px;
         y: 2px;
-        width: self.size;
+        width: count.visible ? self.size + count.width + 3px : self.size;
         height: self.size;
         border-radius: 3px;
         background: #000000a6;
         accessible-role: none;
         Image {
-            width: parent.width - 3px;
+            x: 1.5px;
+            width: parent.size - 3px;
             height: self.width;
-            source: Icons.sparkle;
+            source: Icons.click;
             colorize: #ffffff;
+            accessible-role: none;
+        }
+
+        count := Text {
+            visible: root.clicks > 0;
+            x: parent.size - 1px;
+            height: parent.height;
+            text: root.clicks;
+            color: #ffffff;
+            font-size: parent.size * 0.62;
+            font-weight: 600;
+            vertical-alignment: center;
             accessible-role: none;
         }
     }

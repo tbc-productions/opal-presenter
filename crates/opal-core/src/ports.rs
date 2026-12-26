@@ -248,6 +248,9 @@ pub struct SlidePictures {
     /// The seconds after which each slide moves on by itself, as its file
     /// says, in order (`None` for one that waits); empty when none does.
     pub advance_after: Vec<Option<f64>>,
+    /// For a presentation Opal draws itself: how many clicks each slide's
+    /// animations take, in order; empty when none takes any.
+    pub builds: Vec<usize>,
     /// For a presentation Opal draws itself: what each slide has that
     /// isn't drawn (such as `chart`), in order; empty for a slide drawn in
     /// full, and altogether when every slide is.

@@ -145,6 +145,15 @@ pub struct LiveState {
     /// The zero-based index of the live slide, or null when no slides are
     /// loaded.
     pub index: Option<usize>,
+    /// How many clicks of the live slide's builds have played, when it is
+    /// a presentation's slide with animations: `live.next_slide` plays the
+    /// next before it moves on. 0 for a slide as it comes up.
+    #[serde(default, skip_serializing_if = "crate::event::is_zero")]
+    pub build: usize,
+    /// How many clicks the live slide's builds take in all; 0 for a slide
+    /// with none.
+    #[serde(default, skip_serializing_if = "crate::event::is_zero")]
+    pub builds: usize,
     /// How the output is blanked, or null when the slide is showing.
     pub blank: Option<BlankMode>,
     /// The item the slides came from (`live.load_item`), or null for text
@@ -2457,6 +2466,11 @@ pub struct LiveItem {
     /// play an animation on a click, so they take more than one press.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animated: Vec<usize>,
+    /// For a presentation Opal draws itself: how many clicks each slide's
+    /// animations take, a count for each slide. Empty when no slide has
+    /// any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builds: Vec<usize>,
     /// For a presentation Opal draws itself: what each slide has that
     /// Opal doesn't draw (such as `chart`), a list for each slide, empty
     /// for a slide drawn in full. Empty when every slide is drawn in full.
