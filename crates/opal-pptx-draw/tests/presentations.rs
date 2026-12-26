@@ -149,6 +149,43 @@ fn a_slide_with_animations_is_drawn_as_it_looks_before_each_click() {
 }
 
 #[test]
+fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    let deck = opal_pptx_draw::deck(&file("builds"), 1, &FontChoices::default()).unwrap();
+    // The second slide's one click plays for a second: flying, wiping,
+    // zooming, floating, splitting and spinning.
+    assert_eq!(deck.lengths[1], [1.0]);
+    let mut failures = Vec::new();
+    for millis in [0, 500] {
+        let slide = deck.moving(1, 0, millis).expect("the slide has a click");
+        let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
+        if let Err(failure) = check(&format!("builds-2-moving-{millis}"), &image) {
+            failures.push(failure);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Once the effects have played, it is the slide after the click.
+    let after = deck.moving(1, 0, 1000).unwrap();
+    let played = renderer.render_slide(&after, SIZE.0, SIZE.1).unwrap();
+    let whole = renderer
+        .render_slide(&deck.slides[1], SIZE.0, SIZE.1)
+        .unwrap();
+    assert!(
+        played.pixels == whole.pixels,
+        "the played slide is the whole one"
+    );
+    // No click, no moving.
+    assert!(deck.moving(1, 1, 0).is_none());
+}
+
+#[test]
 fn a_video_has_its_place_and_a_slide_with_a_hole_to_play_behind() {
     let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
     let media = deck.media[0].as_ref().expect("the slide has a video");

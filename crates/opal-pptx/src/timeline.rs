@@ -311,6 +311,36 @@ pub struct Seen {
     pub paragraphs: Vec<bool>,
 }
 
+/// How one part of a shape looks part-way through a click's effects.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PartState {
+    /// Whether it is seen at all.
+    pub seen: bool,
+    /// The effect bringing it in or taking it out, and how far in it is:
+    /// from 0, out of sight, to 1, in its place.
+    pub coming: Option<(EffectKind, f64)>,
+    /// The emphasis playing on it, and how far through it is, from 0
+    /// to 1.
+    pub emphasis: Option<(EffectKind, f64)>,
+}
+
+impl PartState {
+    /// Whether it is seen as it is drawn, with nothing playing on it.
+    #[must_use]
+    pub fn still(&self) -> bool {
+        self.coming.is_none() && self.emphasis.is_none()
+    }
+}
+
+/// How a shape looks part-way through a click's effects.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moving {
+    /// The shape itself.
+    pub body: PartState,
+    /// Each of its paragraphs.
+    pub paragraphs: Vec<PartState>,
+}
+
 impl Seen {
     /// Whether nothing of the shape is left out.
     #[must_use]
@@ -342,16 +372,25 @@ impl Timeline {
     /// those each click starts. A click that neither brings anything in
     /// nor takes anything out is no step of its own: its effects go with
     /// the step before, as do builds that start by themselves.
+    /// Each effect's start counts from when its step starts: a build
+    /// folded into a step plays once the builds before it have.
     #[must_use]
     pub fn steps(&self) -> Vec<Vec<Effect>> {
         let mut steps: Vec<Vec<Effect>> = vec![Vec::new()];
+        // When the build being added starts, after its step does.
+        let mut after = 0.0;
         for build in &self.builds {
             if !build.automatic && build.effects.iter().any(Effect::shows_or_hides) {
                 steps.push(Vec::new());
+                after = 0.0;
             }
             if let Some(step) = steps.last_mut() {
-                step.extend(&build.effects);
+                step.extend(build.effects.iter().map(|effect| Effect {
+                    start: effect.start + after,
+                    ..*effect
+                }));
             }
+            after += build.length();
         }
         steps
     }
@@ -391,6 +430,70 @@ impl Timeline {
         }
     }
 
+    /// How long each click's effects play, in seconds: one for each
+    /// click.
+    #[must_use]
+    pub fn lengths(&self) -> Vec<f64> {
+        self.steps()
+            .iter()
+            .skip(1)
+            .map(|step| {
+                step.iter()
+                    .map(|effect| effect.start + effect.duration)
+                    .fold(0.0, f64::max)
+            })
+            .collect()
+    }
+
+    /// How each part of the shape known by `ids`, with this many
+    /// `paragraphs`, looks `seconds` into the click after the first
+    /// `clicks` clicks.
+    #[must_use]
+    pub fn moving(&self, clicks: usize, seconds: f64, ids: &[u32], paragraphs: usize) -> Moving {
+        let steps = self.steps();
+        let before = self.seen(Some(clicks), ids, paragraphs);
+        let playing = steps.get(clicks + 1).map_or(&[][..], Vec::as_slice);
+        let part = |place: Option<usize>, seen: bool| {
+            let mut state = PartState {
+                seen,
+                ..PartState::default()
+            };
+            for effect in playing {
+                if !ids.contains(&effect.shape) || !effect.covers(place) || seconds < effect.start {
+                    continue;
+                }
+                let played = if effect.duration > 0.0 {
+                    ((seconds - effect.start) / effect.duration).min(1.0)
+                } else {
+                    1.0
+                };
+                match effect.class {
+                    EffectClass::Entrance => {
+                        state.seen = true;
+                        state.coming = (played < 1.0).then_some((effect.kind, played));
+                    }
+                    EffectClass::Exit => {
+                        state.seen = played < 1.0;
+                        state.coming = state.seen.then_some((effect.kind, 1.0 - played));
+                    }
+                    EffectClass::Emphasis => {
+                        state.emphasis = (played < 1.0).then_some((effect.kind, played));
+                    }
+                }
+            }
+            state
+        };
+        Moving {
+            body: part(None, before.body),
+            paragraphs: before
+                .paragraphs
+                .iter()
+                .enumerate()
+                .map(|(place, seen)| part(Some(place), *seen))
+                .collect(),
+        }
+    }
+
     /// Whether the slide has no animations.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -401,6 +504,52 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn effect(class: EffectClass, kind: EffectKind, start: f64, duration: f64) -> Effect {
+        Effect {
+            shape: 4,
+            part: Part::Whole,
+            class,
+            kind,
+            start,
+            duration,
+        }
+    }
+
+    #[test]
+    fn a_shape_is_part_way_in_while_its_effect_plays() {
+        let timeline = Timeline {
+            builds: vec![
+                Build {
+                    automatic: false,
+                    effects: vec![effect(EffectClass::Entrance, EffectKind::Fade, 0.5, 1.0)],
+                },
+                // A click that only draws the eye plays after the build
+                // before it, in the same step.
+                Build {
+                    automatic: false,
+                    effects: vec![effect(EffectClass::Emphasis, EffectKind::Pulse, 0.0, 1.0)],
+                },
+                Build {
+                    automatic: false,
+                    effects: vec![effect(EffectClass::Exit, EffectKind::Fade, 0.0, 2.0)],
+                },
+            ],
+        };
+        assert_eq!(timeline.lengths(), [2.5, 2.0]);
+        let body = |clicks, seconds| timeline.moving(clicks, seconds, &[4], 0).body;
+        // Not yet started, half-way in, in place, then the emphasis.
+        assert!(!body(0, 0.25).seen);
+        assert_eq!(body(0, 1.0).coming, Some((EffectKind::Fade, 0.5)));
+        assert!(body(0, 1.5).seen && body(0, 1.5).coming.is_none());
+        assert_eq!(body(0, 2.0).emphasis, Some((EffectKind::Pulse, 0.5)));
+        assert!(body(0, 2.5).still());
+        // Going out: a quarter gone, then gone.
+        assert_eq!(body(1, 0.5).coming, Some((EffectKind::Fade, 0.75)));
+        assert!(!body(1, 2.0).seen);
+        // Another shape is left as it is.
+        assert!(timeline.moving(0, 1.0, &[9], 0).body.still());
+    }
 
     /// One effect's node, as PowerPoint writes it.
     fn node(preset: &str, delay: u32, target: &str, behaviours: &str) -> String {
