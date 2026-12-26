@@ -524,11 +524,14 @@ pub trait DrawPort: Send + Sync {
     /// are kept in the cache by that hash and what `fonts` says), in the
     /// fonts its item chose. Returns
     /// [`ApiError::PresentationNotImported`] for a file that can't be read.
+    /// It says how many slides it has drawn through `progress`, and gives
+    /// up between slides once that is stopped.
     fn draw(
         &self,
         path: std::path::PathBuf,
         hash: String,
         fonts: DrawFonts,
+        progress: Progress,
     ) -> BoxFuture<'_, Result<SlidePictures, ApiError>>;
 }
 
@@ -542,6 +545,7 @@ impl DrawPort for NoDrawings {
         _path: std::path::PathBuf,
         _hash: String,
         _fonts: DrawFonts,
+        _progress: Progress,
     ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
         Box::pin(async {
             Err(ApiError::NoPresentationApp {

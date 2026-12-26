@@ -78,8 +78,14 @@ impl ThumbnailPort for MediaThumbnails {
                 let file = std::fs::read(path).map_err(|error| error.to_string())?;
                 let hash = blake3::hash(&file).to_hex().to_string();
                 drop(file);
-                let pictures = crate::drawn::draw(self.cache.as_deref(), path, &hash, fonts)
-                    .map_err(|error| error.to_string())?;
+                let pictures = crate::drawn::draw(
+                    self.cache.as_deref(),
+                    path,
+                    &hash,
+                    fonts,
+                    &opal_core::ports::Progress::default(),
+                )
+                .map_err(|error| error.to_string())?;
                 let page = pictures
                     .pages
                     .get(*slide as usize)

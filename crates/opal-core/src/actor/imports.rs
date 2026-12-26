@@ -251,6 +251,7 @@ impl CoreHandle {
                 &from,
                 &name,
                 crate::ports::DrawFonts::default(),
+                import.progress.clone(),
             )
             .await
         } else {

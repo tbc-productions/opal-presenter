@@ -2384,7 +2384,9 @@ impl CoreHandle {
             .ok()
             .flatten()?;
         let fonts = crate::ports::DrawFonts::of(root, content);
-        let drawn = self.drawn_from(path, &hash, title, fonts).await?;
+        let drawn = self
+            .drawn_from(path, &hash, title, fonts, crate::ports::Progress::default())
+            .await?;
         if content.images_from.as_ref() != Some(&hash) || !drawn.wants_pictures() {
             return Some(drawn);
         }
@@ -2424,7 +2426,10 @@ impl CoreHandle {
             .ok()
             .flatten();
         let drawn = match hash {
-            Some(hash) => self.drawn_from(path, &hash, "", fonts).await,
+            Some(hash) => {
+                self.drawn_from(path, &hash, "", fonts, crate::ports::Progress::default())
+                    .await
+            }
             None => None,
         };
         Ok(opal_api::PresentationFonts {
@@ -2440,12 +2445,13 @@ impl CoreHandle {
         hash: &opal_model::AssetRef,
         title: &str,
         fonts: crate::ports::DrawFonts,
+        progress: crate::ports::Progress,
     ) -> Option<crate::ports::SlidePictures> {
         let hash = hash.hash()?.to_owned();
         let drawings = Arc::clone(&self.ports.drawings);
         let drawn = self
             .runtime
-            .spawn(async move { drawings.draw(path, hash, fonts).await })
+            .spawn(async move { drawings.draw(path, hash, fonts, progress).await })
             .await;
         match drawn {
             Ok(Ok(pictures)) => Some(pictures),

@@ -1171,6 +1171,7 @@ impl opal_core::ports::DrawPort for FakeDrawer {
         path: PathBuf,
         hash: String,
         fonts: opal_core::ports::DrawFonts,
+        _progress: opal_core::ports::Progress,
     ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
         Box::pin(async move {
             self.asked.lock().unwrap().push(hash.clone());
