@@ -117,7 +117,7 @@ pub enum Fill {
 }
 
 /// What a part says of a fill.
-enum Said {
+pub(crate) enum Said {
     /// Nothing: it comes from somewhere else.
     Nothing,
     /// That there is none.
@@ -128,7 +128,7 @@ enum Said {
 
 /// Reads the fill among `properties`' children. One this doesn't draw
 /// (a pattern) is named in `unknown` and taken as no fill.
-fn fill(
+pub(crate) fn fill(
     properties: Node<'_, '_>,
     palette: &Palette,
     links: &Links,
@@ -222,6 +222,8 @@ pub(crate) struct Context<'a> {
     pub(crate) defaults: Option<Node<'a, 'a>>,
     /// The slide's number among the shown slides, from 1.
     pub(crate) number: usize,
+    /// The presentation's table styles.
+    pub(crate) tables: Option<Node<'a, 'a>>,
 }
 
 pub(crate) fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
@@ -236,7 +238,7 @@ pub(crate) fn number(node: Node<'_, '_>, name: &str) -> Option<f64> {
     node.attribute(name)?.parse().ok()
 }
 
-fn flag(node: Node<'_, '_>, name: &str) -> bool {
+pub(crate) fn flag(node: Node<'_, '_>, name: &str) -> bool {
     matches!(node.attribute(name), Some("1" | "true"))
 }
 
@@ -256,6 +258,13 @@ pub(crate) fn deck(file: impl Read + Seek) -> Option<Deck> {
         )
     });
     let defaults = child(root, "defaultTextStyle");
+    let tables = links
+        .of_kind("/tableStyles")
+        .and_then(|name| parts.text(&name));
+    let tables = tables
+        .as_ref()
+        .and_then(|text| roxmltree::Document::parse(text).ok());
+    let tables = tables.as_ref().map(roxmltree::Document::root_element);
     let names: Vec<String> = root
         .descendants()
         .filter(|node| node.has_tag_name("sldId"))
@@ -277,7 +286,7 @@ pub(crate) fn deck(file: impl Read + Seek) -> Option<Deck> {
             &mut parts,
             &name,
             xml.root_element(),
-            defaults,
+            (defaults, tables),
             number,
         ));
     }
@@ -295,7 +304,7 @@ fn slide<'a, R: Read + Seek>(
     parts: &mut Parts<R>,
     name: &str,
     xml: Node<'a, 'a>,
-    defaults: Option<Node<'a, 'a>>,
+    (defaults, tables): (Option<Node<'a, 'a>>, Option<Node<'a, 'a>>),
     number: usize,
 ) -> Drawing {
     let links = Links::of(parts, name);
@@ -340,6 +349,7 @@ fn slide<'a, R: Read + Seek>(
         master: master.as_ref(),
         defaults,
         number,
+        tables,
     };
     let own = Source { xml, links: &links };
     let mut drawing = Drawing::default();
@@ -386,7 +396,7 @@ fn background(
 /// Where a group puts its children: their own coordinates scaled and moved
 /// into the group's box.
 #[derive(Clone, Copy)]
-struct Placement {
+pub(crate) struct Placement {
     scale: (f64, f64),
     offset: (f64, f64),
 }
@@ -397,7 +407,7 @@ impl Placement {
         offset: (0.0, 0.0),
     };
 
-    fn frame(self, frame: Frame) -> Frame {
+    pub(crate) fn frame(self, frame: Frame) -> Frame {
         Frame {
             x: frame.x * self.scale.0 + self.offset.0,
             y: frame.y * self.scale.1 + self.offset.1,
@@ -488,12 +498,15 @@ fn group(
                 group(node, source, context, own, inner, drawing);
             }
             "graphicFrame" => {
+                if let Some(table) = node.descendants().find(|node| node.has_tag_name("tbl")) {
+                    crate::table::table(node, table, source, context, placement, drawing);
+                    continue;
+                }
                 let what = node
                     .descendants()
                     .find(|node| node.has_tag_name("graphicData"))
                     .and_then(|data| data.attribute("uri"))
                     .map_or("object", |uri| match uri.rsplit('/').next() {
-                        Some("table") => "table",
                         Some("chart") => "chart",
                         Some("diagram") => "diagram",
                         _ => "object",

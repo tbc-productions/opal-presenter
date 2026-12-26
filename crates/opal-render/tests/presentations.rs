@@ -93,7 +93,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
         Err(error) => panic!("GPU set-up failed: {error}"),
     };
     let mut failures = Vec::new();
-    for (name, slides) in [("text", 3), ("shapes", 2), ("pictures", 2)] {
+    for (name, slides) in [("text", 3), ("shapes", 2), ("pictures", 2), ("tables", 1)] {
         let deck = opal_render::drawn::deck(&file(name), 1).expect("the test file reads");
         assert_eq!(deck.slides.len(), slides, "{name}");
         assert!(
@@ -117,7 +117,7 @@ fn a_slide_says_what_it_has_that_opal_does_not_draw() {
     assert_eq!(
         deck.missing,
         [
-            vec!["pattern fill", "shape: cloud", "table", "picture"],
+            vec!["chart", "pattern fill", "shape: cloud", "picture"],
             vec![]
         ]
     );

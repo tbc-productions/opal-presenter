@@ -274,15 +274,75 @@ def pictures():
     return [(one, 2, image), (two, 2, image)]
 
 
+STYLE_ID = "{5C22544A-7EE6-4342-B048-85BB5E4F5ABC}"
+
+
+def borders(sides):
+    return "<a:tcBdr>" + "".join(f'<a:{side}><a:ln w="12700" cmpd="sng">{solid("bg1")}</a:ln></a:{side}>' for side in sides) + "</a:tcBdr>"
+
+
+def part(name, text, fill, sides=()):
+    return f'<a:{name}><a:tcTxStyle{text}</a:tcTxStyle><a:tcStyle>{borders(sides) if sides else ""}{fill}</a:tcStyle></a:{name}>'
+
+
+# A style like the one a new table gets: a header row in the accent colour
+# with bold white words, rows in two tints, and white lines between.
+TABLE_STYLES = HEAD + (f'<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{STYLE_ID}"><a:tblStyle styleId="{STYLE_ID}" styleName="Medium Style 2 - Accent 1">'
+    + part("wholeTbl", '><a:fontRef idx="minor"/><a:schemeClr val="dk1"/>', '<a:fill>' + solid("accent1", '<a:tint val="20000"/>') + '</a:fill>', ("left", "right", "top", "bottom", "insideH", "insideV"))
+    + part("band1H", ">", '<a:fill>' + solid("accent1", '<a:tint val="40000"/>') + '</a:fill>')
+    + part("firstCol", ' b="on">', "")
+    + part("lastRow", ' b="on">', '<a:fill>' + solid("accent1") + '</a:fill>', ("top",)).replace('w="12700"', 'w="38100"').replace('b="on">', 'b="on"><a:schemeClr val="lt1"/>')
+    + part("firstRow", ' b="on"><a:schemeClr val="lt1"/>', '<a:fill>' + solid("accent1") + '</a:fill>', ("bottom",)).replace('w="12700"', 'w="38100"')
+    + '</a:tblStyle></a:tblStyleLst>')
+
+
+def cell(text, attrs="", inner="", pattrs="", ppr=""):
+    body = para(text, ppr) if text else '<a:p><a:endParaRPr lang="en-AU"/></a:p>'
+    return f'<a:tc{attrs}><a:txBody><a:bodyPr/><a:lstStyle/>{body}</a:txBody><a:tcPr{pattrs}>{inner}</a:tcPr></a:tc>'
+
+
+def table(pid, x, y, widths, rows, flags, style=True):
+    grid = "".join(f'<a:gridCol w="{w}"/>' for w in widths)
+    body = "".join(f'<a:tr h="{h}">{"".join(cells)}</a:tr>' for h, cells in rows)
+    named = f"<a:tableStyleId>{STYLE_ID}</a:tableStyleId>" if style else ""
+    return (f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{pid}" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
+            f'<p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{sum(widths)}" cy="{sum(h for h, _ in rows)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
+            f'<a:tbl><a:tblPr{flags}>{named}</a:tblPr><a:tblGrid>{grid}</a:tblGrid>{body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>')
+
+
+def tables():
+    """Tables: a style's header, bands and totals, and cells with a look of their own."""
+    right = '<a:pPr algn="r"/>'
+    styled = table(10, 838200, 1600200, [3048000, 1524000, 1524000], [
+        (457200, [cell("Service"), cell("Adults", ppr=right), cell("Children", ppr=right)]),
+        (457200, [cell("Morning"), cell("182", ppr=right), cell("41", ppr=right)]),
+        (457200, [cell("Evening"), cell("96", ppr=right), cell("12", ppr=right)]),
+        (457200, [cell("Midweek"), cell("38", ppr=right), cell("", ppr=right)]),
+        (457200, [cell("Total"), cell("316", ppr=right), cell("53", ppr=right)]),
+    ], ' firstRow="1" lastRow="1" firstCol="1" bandRow="1"')
+    edge = lambda side, colour, width=25400: f'<a:{side} w="{width}">{solid(colour)}</a:{side}>'
+    none = lambda side: f'<a:{side}><a:noFill/></a:{side}>'
+    ruled = edge("lnL", "tx2") + edge("lnR", "tx2") + edge("lnT", "tx2") + edge("lnB", "tx2")
+    plain = table(20, 7010400, 1600200, [1447800, 1447800, 1447800], [
+        (609600, [cell("Across two", ' gridSpan="2"', ruled + solid("accent2")), cell("", ' hMerge="1"'),
+                  cell("Down two", ' rowSpan="2"', ruled, ' anchor="ctr"')]),
+        (609600, [cell("Bottom", "", ruled, ' anchor="b"'), cell("Wide margins", "", ruled, ' marL="365760" marT="182880"'),
+                  cell("", ' vMerge="1"')]),
+        (609600, [cell("No lines", "", none("lnL") + none("lnR") + none("lnT") + none("lnB")),
+                  cell("Under only", "", none("lnL") + none("lnR") + none("lnT") + edge("lnB", "accent1", 38100)),
+                  cell("Tinted", "", ruled + solid("accent1", '<a:lumMod val="20000"/><a:lumOff val="80000"/>'))]),
+    ], "", style=False)
+    one = slide(title("Tables") + styled + plain)
+    return [(one, 2, [])]
+
+
 def missing():
     """Things Opal doesn't draw, so each is named as missing."""
-    table = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="10" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
-             + '<p:xfrm><a:off x="838200" y="1825625"/><a:ext cx="4572000" cy="741680"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
-             + '<a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="2286000"/><a:gridCol w="2286000"/></a:tblGrid>'
-             + "".join('<a:tr h="370840">' + "".join(f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>{para(t)}</a:txBody><a:tcPr/></a:tc>' for t in row) + '</a:tr>' for row in (("One", "Two"), ("Three", "Four")))
-             + '</a:tbl></a:graphicData></a:graphic></p:graphicFrame>')
+    chart = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="10" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+             + '<p:xfrm><a:off x="838200" y="1825625"/><a:ext cx="4572000" cy="1371600"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+             + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
     pattern = '<a:pattFill prst="pct50"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
-    one = slide(title("What Opal leaves out") + table
+    one = slide(title("What Opal leaves out") + chart
                 + shape(20, "Cloud", "cloud", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
                 + pic(22, "rId2", xfrm(838200, 3429000, 2286000, 1371600)))
@@ -307,14 +367,16 @@ def write(path, slides, media=None):
                    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="emf" ContentType="image/x-emf"/>'
                    '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
                    '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>'
-                   '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' + overrides + '</Types>')
+                   '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>'
+                   '<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>' + overrides + '</Types>')
         z.writestr("_rels/.rels", rels([("rId1", "officeDocument", "ppt/presentation.xml")]))
         ids = "".join(f'<p:sldId id="{256 + n}" r:id="rId{n + 2}"/>' for n in range(len(slides)))
         z.writestr("ppt/presentation.xml", HEAD + f'<p:presentation {NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
                    f'<p:sldIdLst>{ids}</p:sldIdLst><p:sldSz cx="{W}" cy="{H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>')
         z.writestr("ppt/_rels/presentation.xml.rels", rels([("rId1", "slideMaster", "slideMasters/slideMaster1.xml")]
                    + [(f"rId{n + 2}", "slide", f"slides/slide{n + 1}.xml") for n in range(len(slides))]
-                   + [(f"rId{len(slides) + 2}", "theme", "theme/theme1.xml")]))
+                   + [(f"rId{len(slides) + 2}", "theme", "theme/theme1.xml"), (f"rId{len(slides) + 3}", "tableStyles", "tableStyles.xml")]))
+        z.writestr("ppt/tableStyles.xml", TABLE_STYLES)
         z.writestr("ppt/theme/theme1.xml", THEME)
         z.writestr("ppt/slideMasters/slideMaster1.xml", MASTER)
         z.writestr("ppt/slideMasters/_rels/slideMaster1.xml.rels", rels([(f"rId{n + 1}", "slideLayout", f"../slideLayouts/slideLayout{n + 1}.xml") for n in range(len(LAYOUTS))]
@@ -333,4 +395,5 @@ out = sys.argv[1]
 write(f"{out}/text.pptx", text())
 write(f"{out}/shapes.pptx", shapes())
 write(f"{out}/pictures.pptx", pictures(), {"image1.png": png(240, 210)})
+write(f"{out}/tables.pptx", tables())
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

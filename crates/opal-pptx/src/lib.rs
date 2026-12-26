@@ -15,6 +15,7 @@ use std::path::Path;
 mod colour;
 mod drawing;
 mod geometry;
+mod table;
 mod text;
 
 pub use colour::Rgba;

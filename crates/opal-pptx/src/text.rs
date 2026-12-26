@@ -110,13 +110,13 @@ const DEFAULT_SIZE: f64 = 18.0;
 
 /// A run's look, as far as one place sets it.
 #[derive(Default, Clone)]
-struct Look {
-    size: Option<f64>,
-    bold: Option<bool>,
-    italic: Option<bool>,
-    underline: Option<bool>,
-    colour: Option<Rgba>,
-    font: Option<String>,
+pub(crate) struct Look {
+    pub(crate) size: Option<f64>,
+    pub(crate) bold: Option<bool>,
+    pub(crate) italic: Option<bool>,
+    pub(crate) underline: Option<bool>,
+    pub(crate) colour: Option<Rgba>,
+    pub(crate) font: Option<String>,
 }
 
 impl Look {
@@ -142,7 +142,7 @@ impl Look {
     }
 
     /// This look, with what it leaves unset taken from `other`.
-    fn or(self, other: Self) -> Self {
+    pub(crate) fn or(self, other: Self) -> Self {
         Self {
             size: self.size.or(other.size),
             bold: self.bold.or(other.bold),
@@ -334,12 +334,6 @@ pub(crate) fn body(
     context: &Context<'_>,
 ) -> TextBody {
     let palette = context.palette;
-    let inset = |name: &str, usual: f64| {
-        chain
-            .body(name)
-            .and_then(|inset| inset.parse().ok())
-            .unwrap_or(usual)
-    };
     // The shape's style can colour its text; then the theme's text colour.
     let fallback = Look {
         colour: style
@@ -348,11 +342,27 @@ pub(crate) fn body(
             .or_else(|| palette.text()),
         ..Look::default()
     };
+    body_with(body, chain, &fallback, context)
+}
+
+/// Reads the text in `body`, with `fallback` for what nothing else sets.
+pub(crate) fn body_with(
+    body: Node<'_, '_>,
+    chain: &Chain<'_>,
+    fallback: &Look,
+    context: &Context<'_>,
+) -> TextBody {
+    let inset = |name: &str, usual: f64| {
+        chain
+            .body(name)
+            .and_then(|inset| inset.parse().ok())
+            .unwrap_or(usual)
+    };
     let mut counts: Vec<(u8, u32)> = Vec::new();
     let mut paragraphs: Vec<Paragraph> = body
         .children()
         .filter(|node| node.has_tag_name("p"))
-        .map(|paragraph| self::paragraph(paragraph, chain, &fallback, context, &mut counts))
+        .map(|paragraph| self::paragraph(paragraph, chain, fallback, context, &mut counts))
         .collect();
     // Text that is all empty paragraphs is no text: a placeholder nobody
     // typed in shows nothing in a show.
