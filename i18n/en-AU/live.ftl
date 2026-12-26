@@ -18,6 +18,7 @@ presentation-undrawn-chart = chart
 presentation-undrawn-diagram = SmartArt
 presentation-undrawn-object = embedded object
 presentation-undrawn-picture = picture
+presentation-undrawn-linked = linked video or sound
 presentation-undrawn-pattern = pattern fill
 presentation-undrawn-effects = shadow or glow
 presentation-undrawn-3d = 3D

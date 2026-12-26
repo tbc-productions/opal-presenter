@@ -33,39 +33,62 @@ const DECKS: usize = 4;
 static READ: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<opal_pptx_draw::DrawnDeck>)>> =
     std::sync::Mutex::new(Vec::new());
 
-/// Where the video or sound in `part` of a presentation is kept for
-/// playing, beside the pictures under `root`.
-pub(crate) fn media_file(root: &Path, part: &str) -> Option<PathBuf> {
-    let name = Path::new(part).file_name()?;
-    Some(root.join("media").join(name))
+/// Where a presentation's video or sound is kept for playing, beside the
+/// pictures under `root`: one in `part` of the file, or one the file
+/// reaches by `link`.
+pub(crate) fn media_file(root: &Path, part: &str, link: Option<&str>) -> Option<PathBuf> {
+    let folder = root.join("media");
+    let Some(link) = link else {
+        return Some(folder.join(Path::new(part).file_name()?));
+    };
+    // Two links can end in the same name, so each has its own.
+    let name = opal_pptx::linked_name(link);
+    let end = Path::new(&name).extension()?.to_str()?.to_ascii_lowercase();
+    let known = blake3::hash(link.as_bytes()).to_hex();
+    Some(folder.join(format!("linked-{}.{end}", &known[..16])))
 }
 
 /// Copies out the videos and sounds the slides of `deck` play, from the
-/// presentation at `path`, unless they are already beside its pictures.
-fn keep_media(path: &Path, root: &Path, deck: &opal_pptx_draw::DrawnDeck) {
-    let mut wanted: Vec<String> = deck
+/// presentation at `path` or, for the ones it links to, from the files
+/// `linked` to it, unless they are already beside its pictures.
+fn keep_media(
+    path: &Path,
+    root: &Path,
+    deck: &opal_pptx_draw::DrawnDeck,
+    linked: &[(String, PathBuf)],
+) {
+    let mut wanted: Vec<(String, Option<String>)> = deck
         .media
         .iter()
         .flatten()
-        .map(|media| media.part.clone())
-        .filter(|part| media_file(root, part).is_some_and(|file| !file.exists()))
+        .map(|media| (media.part.clone(), media.link.clone()))
+        .filter(|(part, link)| {
+            media_file(root, part, link.as_deref()).is_some_and(|file| !file.exists())
+        })
         .collect();
     wanted.sort_unstable();
     wanted.dedup();
-    if wanted.is_empty() {
-        return;
-    }
-    for part in wanted {
-        let Some(file) = media_file(root, &part) else {
+    for (part, link) in wanted {
+        let Some(file) = media_file(root, &part, link.as_deref()) else {
             continue;
         };
+        let from = link.as_ref().and_then(|link| {
+            let (_, from) = linked.iter().find(|(known, _)| known == link)?;
+            Some(from)
+        });
+        if link.is_some() && from.is_none() {
+            continue;
+        }
         // Written under another name first, so a half-written file is
         // never played.
         let partial = file.with_extension("partial");
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| opal_pptx::copy_part(path, &part, &partial))
+            .and_then(|()| match from {
+                Some(from) => std::fs::copy(from, &partial),
+                None => opal_pptx::copy_part(path, &part, &partial),
+            })
             .and_then(|_| std::fs::rename(&partial, &file));
         if let Err(error) = written {
             eprintln!("[opal-output] {}: {error}", file.display());
@@ -151,6 +174,12 @@ pub(crate) fn draw(
             .iter()
             .filter_map(|(name, file)| Some((name.clone(), std::fs::read(file).ok()?)))
             .collect(),
+        links: fonts
+            .linked
+            .iter()
+            .filter(|(_, file)| file.is_file())
+            .map(|(link, _)| link.clone())
+            .collect(),
     };
     let Some(root) = cache.filter(|_| safe).map(|cache| {
         cache
@@ -178,7 +207,7 @@ pub(crate) fn draw(
             if read_deck(&root).is_none() {
                 let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
                 if let Some(deck) = opal_pptx_draw::deck(path, key, &choices) {
-                    keep_media(path, &root, &deck);
+                    keep_media(path, &root, &deck, &fonts.linked);
                     remember(&root, deck);
                 }
             }
@@ -221,7 +250,7 @@ pub(crate) fn draw(
     match made {
         Ok(pages) => {
             let missing = deck.missing.clone();
-            keep_media(path, &root, &deck);
+            keep_media(path, &root, &deck, &fonts.linked);
             remember(&root, deck);
             Ok(SlidePictures {
                 fonts: used,
@@ -239,7 +268,7 @@ pub(crate) fn draw(
 /// The folder for a file with this hash drawn with these font choices:
 /// the hash alone when its item made none.
 fn folder(hash: &str, choices: &FontChoices) -> String {
-    if choices.replacements.is_empty() && choices.files.is_empty() {
+    if choices.replacements.is_empty() && choices.files.is_empty() && choices.links.is_empty() {
         return hash.to_owned();
     }
     let mut hasher = blake3::Hasher::new();
@@ -253,6 +282,11 @@ fn folder(hash: &str, choices: &FontChoices) -> String {
         hasher.update(name.as_bytes());
         hasher.update(&[1]);
         hasher.update(blake3::hash(file).as_bytes());
+    }
+    // A slide says whether its linked video or sound is here.
+    for link in &choices.links {
+        hasher.update(&[2]);
+        hasher.update(link.as_bytes());
     }
     format!("{hash}-{}", &hasher.finalize().to_hex()[..16])
 }
@@ -435,12 +469,28 @@ mod tests {
         assert_eq!(folder(&hash, &FontChoices::default()), hash);
         let replaced = FontChoices {
             replacements: [("Gotham".to_owned(), "Inter".to_owned())].into(),
-            files: Vec::new(),
+            ..FontChoices::default()
         };
         let added = FontChoices {
             replacements: std::collections::BTreeMap::new(),
             files: vec![("Gotham".to_owned(), b"a font".to_vec())],
+            links: Vec::new(),
         };
+        // A linked file the item keeps changes what its slides say.
+        let linked = FontChoices {
+            links: vec!["file:///D:/Music/Song.mp3".to_owned()],
+            ..FontChoices::default()
+        };
+        assert_ne!(folder(&hash, &linked), hash);
+        let root = Path::new("/cache/drawn");
+        assert_eq!(
+            media_file(root, "ppt/media/media1.mp4", None),
+            Some(root.join("media/media1.mp4"))
+        );
+        let kept = media_file(root, "", Some("file:///D:/Music/Song.MP3")).unwrap();
+        let name = kept.file_stem().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("linked-") && name.len() == 23, "{name}");
+        assert_eq!(kept.extension().and_then(|end| end.to_str()), Some("mp3"));
         let (one, two) = (folder(&hash, &replaced), folder(&hash, &added));
         assert!(
             one.starts_with(&format!("{hash}-")) && one.len() == 81,

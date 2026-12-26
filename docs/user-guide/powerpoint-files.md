@@ -19,7 +19,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Reflections, soft edges and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | A click at a time: **Next** brings in or takes out what each click does, then moves on, and **Previous** undoes them. Most effects play as they do in PowerPoint; the rest come in at once. See [Animations](#animations) | Yes, a click at a time | No: each slide shows as it ends up |
-| Videos and sound | Yes, when they are kept in the file. See [Videos and sound](#videos-and-sound) | Yes | No |
+| Videos and sound | Yes. See [Videos and sound](#videos-and-sound) | Yes | No |
 | Slides that advance by themselves | Yes | Yes, when the slides’ own timings are turned on | Yes |
 | Speaker notes | Yes, beside each slide in Preview, Live and the service, and on stage displays | Yes, the same | Yes, the same |
 | Hidden slides | Left out | Left out | Left out |
@@ -93,14 +93,17 @@ Not yet:
 
 ## Videos and sound
 
-Shown in Opal, a video or sound kept in the file plays when its slide goes live, and stops when the slide changes or the outputs are blanked. A video plays in its place on the slide, under anything the slide has on top of it. It starts where the file trims it, loops if the file says so, and plays as loud as the file says.
+Shown in Opal, a video or sound plays when its slide goes live, and stops when the slide changes or the outputs are blanked. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own.
+
+A video or sound the file only links to is copied into the library when you add the presentation, so it plays on any computer. Opal looks where the link says, then beside the presentation. If it finds nothing, the slide has a yellow warning; put the file beside the presentation and add it again. A video plays in its place on the slide, under anything the slide has on top of it. It starts where the file trims it, loops if the file says so, and plays as loud as the file says.
 
 Not yet:
 
-- A video or sound the file only links to. It shows as its picture.
 - More than one on a slide: the first video plays, or else the first sound.
+- A video on a slide while a sound from an earlier slide is still playing. It shows as its picture.
 - Starting on a click, pausing, and trimming the end. It always starts with the slide and plays to its end.
-- Sound that carries on across slides.
+- A sound that carries on across slides, when you go straight to a slide in the middle of its run. It starts when you reach the slide it is on.
+- MIDI files, and links to the web.
 - Video in Preview, on stage displays, and on an output with a safe area. They show the video’s picture; the sound still plays.
 
 ## Speaker notes

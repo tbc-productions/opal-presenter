@@ -1102,24 +1102,45 @@ impl Playing {
     }
 }
 
-/// The video or sound slide `index` of `item` has, when it is a
-/// presentation Opal draws: the read presentation and the slide's place
-/// in it, with the file kept for playing.
+/// The slide whose video or sound plays while slide `index` shows, given
+/// what each slide has: its own, or else the nearest sound before it
+/// that lasts this far. Such a sound gives way to another sound, but not
+/// to a video: one thing plays at a time, and the sound was there first.
+fn media_slide(media: &[Option<opal_pptx_draw::SlideMedia>], index: usize) -> Option<usize> {
+    let own = media.get(index)?.as_ref();
+    let sound = |at: &usize| media[*at].as_ref().is_some_and(|media| !media.video);
+    let carried = (0..index).rev().find(sound).filter(|at| {
+        media[*at]
+            .as_ref()
+            .is_some_and(|media| at + media.slides > index)
+    });
+    match own {
+        Some(own) if !own.video || carried.is_none() => Some(index),
+        _ => carried,
+    }
+}
+
+/// The video or sound slide `index` of `item` plays, when it is a
+/// presentation Opal draws: its own, or else a sound still carrying on
+/// from a slide before it. Gives the read presentation and the place in
+/// it of the slide the video or sound is on, with the file kept for
+/// playing.
 fn slide_media(
     item: &ItemSlides,
     index: usize,
 ) -> Option<(Arc<opal_pptx_draw::DrawnDeck>, usize, std::path::PathBuf)> {
     let (own, index) = item.own_slide(index);
     let pictures = own.pictures.as_ref()?;
-    if pictures.stand_ins.contains(&index) {
-        return None;
-    }
     let deck = crate::drawn::read_deck(&pictures.root)
         .filter(|deck| deck.slides.len() == pictures.pages.len())?;
-    let media = deck.media.get(index)?.as_ref()?;
-    let file =
-        crate::drawn::media_file(&pictures.root, &media.part).filter(|file| file.exists())?;
-    Some((deck, index, file))
+    let at = media_slide(&deck.media, index)?;
+    if pictures.stand_ins.contains(&at) {
+        return None;
+    }
+    let media = deck.media.get(at)?.as_ref()?;
+    let file = crate::drawn::media_file(&pictures.root, &media.part, media.link.as_deref())
+        .filter(|file| file.exists())?;
+    Some((deck, at, file))
 }
 
 /// Puts the video of a presentation's slide in its box on the slide, and
@@ -1180,6 +1201,9 @@ fn slide_playback(
         paused: false,
         to_streams: false,
     };
+    // A sound carried on from an earlier slide is still that slide's.
+    let (_, own) = item.own_slide(index);
+    let index = index - own.saturating_sub(at).min(index);
     Some((
         Source::Slide(Arc::clone(item), index),
         Feed::File(file),
@@ -2553,6 +2577,64 @@ fn steps_aside(on_stage: bool, in_own_app: bool, blank: Option<api::BlankMode>) 
             Some(_) => false,
             None => in_own_app,
         }
+}
+
+#[cfg(test)]
+mod media_slide_tests {
+    use opal_pptx_draw::SlideMedia;
+
+    use super::media_slide;
+
+    fn media(video: bool, slides: usize) -> SlideMedia {
+        SlideMedia {
+            part: "ppt/media/media1.mp3".into(),
+            link: None,
+            slides,
+            video,
+            place: [0.0; 4],
+            trim: (0.0, 0.0),
+            looped: false,
+            volume: 1.0,
+            playing: None,
+            playing_builds: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_sound_carries_on_for_its_slides_until_another_starts() {
+        // A sound for three slides with a video on the second, a gap, a
+        // video, then a sound for four that another sound cuts short.
+        let deck = [
+            Some(media(false, 3)),
+            Some(media(true, 1)),
+            None,
+            None,
+            Some(media(true, 1)),
+            None,
+            Some(media(false, 4)),
+            Some(media(false, 1)),
+            None,
+        ];
+        let playing: Vec<Option<usize>> = (0..10).map(|at| media_slide(&deck, at)).collect();
+        assert_eq!(
+            playing,
+            [
+                Some(0),
+                // The sound carries on over a slide with a video.
+                Some(0),
+                Some(0),
+                None,
+                Some(4),
+                // A video stops with its slide.
+                None,
+                Some(6),
+                Some(7),
+                // The longer sound gave way, and does not come back.
+                None,
+                None,
+            ]
+        );
+    }
 }
 
 #[cfg(test)]

@@ -272,11 +272,15 @@ pub struct DrawFonts {
     /// The font files the item added, each with the name of the font it
     /// is for.
     pub files: Vec<(String, std::path::PathBuf)>,
+    /// The videos and sounds the presentation links to that the item
+    /// keeps: each link as the presentation writes it, with its file.
+    pub linked: Vec<(String, std::path::PathBuf)>,
 }
 
 impl DrawFonts {
     /// What the presentation `content`, in the library at `root`, says
-    /// about its fonts. A font file that is gone is left out.
+    /// about its fonts and the files it links to. A file that is gone is
+    /// left out.
     #[must_use]
     pub fn of(
         root: &std::path::Path,
@@ -293,11 +297,39 @@ impl DrawFonts {
                     path.is_file().then(|| (family.family.clone(), path))
                 })
                 .collect(),
+            linked: content
+                .linked
+                .iter()
+                .filter_map(|linked| {
+                    let path = opal_library::asset_path(root, &linked.asset)?;
+                    path.is_file().then(|| (linked.link.clone(), path))
+                })
+                .collect(),
         }
     }
 }
 
+/// What a slide is said to be missing when its video or sound is only
+/// linked to and the file isn't with the item. A picture of the slide
+/// would not bring it back.
+pub const LINKED_MEDIA: &str = "linked media";
+
 impl SlidePictures {
+    /// Whether slide `index` has something Opal doesn't draw that a
+    /// picture of the slide would show.
+    #[must_use]
+    pub fn wants_picture(&self, index: usize) -> bool {
+        self.missing
+            .get(index)
+            .is_some_and(|missing| missing.iter().any(|thing| thing != LINKED_MEDIA))
+    }
+
+    /// Whether any slide does (see [`Self::wants_picture`]).
+    #[must_use]
+    pub fn wants_pictures(&self) -> bool {
+        (0..self.missing.len()).any(|index| self.wants_picture(index))
+    }
+
     /// These facts about the presentation's slides (which play animations,
     /// and their notes) with the pictures `drawn` of them.
     #[must_use]

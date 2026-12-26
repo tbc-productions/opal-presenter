@@ -213,6 +213,28 @@ fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
 }
 
 #[test]
+fn a_linked_sound_plays_when_its_item_has_the_file() {
+    const LINK: &str = "file:///D:/Music/Opening%20song.mp3";
+    assert_eq!(opal_pptx::linked_media(&file("linked")), [LINK]);
+    // Without the file, nothing plays and the slide says so.
+    let deck = opal_pptx_draw::deck(&file("linked"), 1, &FontChoices::default()).unwrap();
+    assert!(deck.media.iter().all(Option::is_none));
+    assert_eq!(deck.missing[0], ["linked media"]);
+    assert_eq!(deck.missing[1].len(), 0);
+    // With it, the sound plays for three slides.
+    let choices = FontChoices {
+        links: vec![LINK.to_owned()],
+        ..FontChoices::default()
+    };
+    let deck = opal_pptx_draw::deck(&file("linked"), 1, &choices).unwrap();
+    let media = deck.media[0].as_ref().expect("the slide has a sound");
+    assert!(!media.video);
+    assert_eq!((media.link.as_deref(), media.slides), (Some(LINK), 3));
+    assert!((media.volume - 0.8).abs() < 1e-9);
+    assert_eq!(deck.missing[0].len(), 0);
+}
+
+#[test]
 fn a_video_has_its_place_and_a_slide_with_a_hole_to_play_behind() {
     let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
     let media = deck.media[0].as_ref().expect("the slide has a video");
@@ -329,6 +351,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
     let choices = FontChoices {
         replacements: [("opal nowhere sans".to_owned(), "Inter".to_owned())].into(),
         files: Vec::new(),
+        links: Vec::new(),
     };
     let replaced = opal_pptx_draw::deck(&file("missing"), 1, &choices).unwrap();
     assert_eq!(
@@ -345,6 +368,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
     let added = FontChoices {
         replacements: [("Opal Nowhere Sans".to_owned(), "Inter".to_owned())].into(),
         files: vec![("Inter".to_owned(), inter.clone())],
+        links: Vec::new(),
     };
     let deck = opal_pptx_draw::deck(&file("text"), 1, &added).unwrap();
     assert!(
@@ -356,6 +380,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
     let other = FontChoices {
         replacements: std::collections::BTreeMap::new(),
         files: vec![("Opal Nowhere Sans".to_owned(), inter)],
+        links: Vec::new(),
     };
     let deck = opal_pptx_draw::deck(&file("missing"), 1, &other).unwrap();
     assert_eq!(

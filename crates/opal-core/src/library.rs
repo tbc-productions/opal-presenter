@@ -2695,6 +2695,33 @@ impl Lane {
             json["content"]["images"] = serde_json::Value::Array(images);
             json["content"]["imagesFrom"] = from.as_str().into();
         }
+        // The videos and sounds the file only links to come with it, so
+        // the item plays on any computer. One that can't be found is left
+        // out, and its slide says so.
+        let mut linked = Vec::new();
+        let beside = path.parent().unwrap_or(Path::new(""));
+        for link in opal_pptx::linked_media(path) {
+            let found = opal_pptx::linked_places(&link, beside)
+                .into_iter()
+                .find(|place| place.is_file());
+            let Some(found) = found else { continue };
+            let Ok(kept) = library.add_asset_named(&found, &opal_pptx::linked_name(&link)) else {
+                continue;
+            };
+            let entry = serde_json::json!({
+                "path": kept.path,
+                "blake3": kept.asset.hash().unwrap_or_default(),
+            });
+            if let Some(assets) = json["assets"].as_array_mut()
+                && !assets.contains(&entry)
+            {
+                assets.push(entry);
+            }
+            linked.push(serde_json::json!({ "link": link, "asset": kept.asset.as_str() }));
+        }
+        if !linked.is_empty() {
+            json["content"]["linked"] = serde_json::Value::Array(linked);
+        }
         // Opal made this item, so nothing the operator can change would
         // make it one that saves.
         let fault = |error: ApiError| match error {

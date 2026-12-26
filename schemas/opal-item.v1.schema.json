@@ -205,7 +205,19 @@
         "images": { "type": "array", "items": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" } },
         "imagesFrom": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$", "description": "The BLAKE3 hash of the file the images were made from" },
         "fonts": { "type": "array", "items": { "$ref": "#/$defs/fontFamily" }, "description": "Font files added for fonts the file names" },
-        "fontReplacements": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The font used in place of one the file names, by that one's name" }
+        "fontReplacements": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The font used in place of one the file names, by that one's name" },
+        "linked": {
+          "type": "array",
+          "description": "Videos and sounds the file links to, kept with the item",
+          "items": {
+            "type": "object",
+            "required": ["link", "asset"],
+            "properties": {
+              "link": { "type": "string", "description": "The link as the file writes it" },
+              "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" }
+            }
+          }
+        }
       }
     },
     "webContent": {

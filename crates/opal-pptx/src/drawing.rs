@@ -201,11 +201,16 @@ pub enum ShapeKind {
     Chart(Box<crate::chart::Chart>),
 }
 
-/// A video or sound kept in the file, played where its picture is.
+/// A video or sound on a slide, played where its picture is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Media {
-    /// The part of the file that holds it, such as `ppt/media/media1.mp4`.
+    /// The part of the file that holds it, such as `ppt/media/media1.mp4`;
+    /// empty for one the file only links to.
     pub part: String,
+    /// For one the file only links to, the link as the file writes it.
+    pub link: Option<String>,
+    /// How many slides a sound plays for, counting this one.
+    pub slides: usize,
     /// Whether it has pictures: a video, not a sound.
     pub video: bool,
     /// The seconds left off its start.
@@ -218,8 +223,8 @@ pub struct Media {
     pub volume: f64,
 }
 
-/// The video or sound a picture stands for, if it is kept in the file
-/// (one that is only linked to is left as its picture).
+/// The video or sound a picture stands for: kept in the file, or linked
+/// to.
 fn media(node: Node<'_, '_>, links: &Links) -> Option<Media> {
     let about = path(node, &["nvPicPr", "nvPr"])?;
     let video = child(about, "videoFile").is_some();
@@ -228,9 +233,23 @@ fn media(node: Node<'_, '_>, links: &Links) -> Option<Media> {
     }
     let kept = about
         .descendants()
-        .find(|found| found.tag_name().name() == "media")?;
-    let part = links.target(kept.attribute((RELATIONSHIPS, "embed"))?)?;
-    let trim = child(kept, "trim");
+        .find(|found| found.tag_name().name() == "media");
+    let embedded = kept
+        .and_then(|kept| kept.attribute((RELATIONSHIPS, "embed")))
+        .and_then(|id| links.target(id));
+    let (part, link) = if let Some(part) = embedded {
+        (part, None)
+    } else {
+        // The newer link first: it is the one PowerPoint keeps up to date.
+        let named = child(about, "videoFile").or_else(|| child(about, "audioFile"));
+        let link = [kept, named]
+            .into_iter()
+            .flatten()
+            .filter_map(|node| node.attribute((RELATIONSHIPS, "link")))
+            .find_map(|id| links.outside(id))?;
+        (String::new(), Some(link.to_owned()))
+    };
+    let trim = kept.and_then(|kept| child(kept, "trim"));
     let seconds = |name| {
         trim.and_then(|trim| number(trim, name))
             .filter(|ms| ms.is_finite() && *ms > 0.0)
@@ -248,8 +267,15 @@ fn media(node: Node<'_, '_>, links: &Links) -> Option<Media> {
     });
     let muted =
         playing.is_some_and(|playing| matches!(playing.attribute("mute"), Some("1" | "true")));
+    // A sound may carry on over the slides that follow.
+    let slides = playing
+        .filter(|_| !video)
+        .and_then(|playing| playing.attribute("numSld")?.parse::<usize>().ok())
+        .map_or(1, |slides| slides.max(1));
     Some(Media {
         part,
+        link,
+        slides,
         video,
         trim_start: seconds("st"),
         trim_end: seconds("end"),
@@ -1396,7 +1422,7 @@ mod tests {
             r#"<p:pic><p:nvPicPr><p:cNvPr id="4" name="clip"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rId9"/><p:extLst><p:ext uri="x"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="rId3"><p14:trim st="1500" end="250"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr>{}</p:spPr></p:pic><p:video><p:cMediaNode vol="80000"><p:cTn id="7" repeatCount="indefinite"/><p:tgtEl><p:spTgt spid="4"/></p:tgtEl></p:cMediaNode></p:video>"#,
             frame(100, 100, 400, 300),
         );
-        // A sound that is only linked to stays a picture.
+        // A sound that is linked to nothing stays a picture.
         let linked = format!(
             r#"<p:pic><p:nvPicPr><p:cNvPr id="5" name="song"/><p:cNvPicPr/><p:nvPr><a:audioFile r:link="rId9"/></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr>{}</p:spPr></p:pic>"#,
             frame(0, 0, 50, 50),
@@ -1415,6 +1441,8 @@ mod tests {
             media(pictures[0]),
             Some(Media {
                 part: "ppt/media/media1.mp4".into(),
+                link: None,
+                slides: 1,
                 video: true,
                 trim_start: 1.5,
                 trim_end: 0.25,

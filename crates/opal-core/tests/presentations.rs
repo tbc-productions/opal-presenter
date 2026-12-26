@@ -1349,6 +1349,47 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     assert_eq!(setup.item(&talk).await.item["content"].get("show"), None);
 }
 
+#[tokio::test]
+async fn a_linked_sound_found_beside_the_file_is_kept_with_the_item() {
+    // The file links to a sound on another computer's drive.
+    const FILE: &[u8] = include_bytes!("../../opal-pptx-draw/tests/presentations/linked.pptx");
+    let drawn = TempDir::new("drawn-linked");
+    let drawer = Arc::new(FakeDrawer {
+        root: drawn.0.clone(),
+        asked: Mutex::new(Vec::new()),
+        fonts: Mutex::default(),
+    });
+    let setup = Setup::with("linked", false, Some(drawer)).await;
+    std::fs::write(setup.dir.0.join("Opening song.mp3"), b"a song").unwrap();
+    let receipt = setup.import("linked.pptx", FILE).await.unwrap();
+    let talk = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let item = setup.item(&talk).await.item;
+    let linked = item["content"]["linked"].as_array().unwrap();
+    assert_eq!(linked.len(), 1);
+    assert_eq!(linked[0]["link"], "file:///D:/Music/Opening%20song.mp3");
+    // The copy is one of the item's files, under the sound's own name.
+    let hash = linked[0]["asset"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("blake3:");
+    let entry = item["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["blake3"] == hash)
+        .expect("the sound is listed");
+    let path = entry["path"].as_str().unwrap();
+    assert!(path.ends_with("Opening song.mp3"), "{path}");
+    assert_eq!(std::fs::read(setup.library.join(path)).unwrap(), b"a song");
+}
+
 /// The `blake3:` references of the files an item (as JSON) lists.
 #[tokio::test]
 async fn next_plays_a_drawn_slides_builds_before_it_moves_on() {

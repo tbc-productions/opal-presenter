@@ -43,7 +43,8 @@ def png(width, height):
 
 def rels(items):
     kind = lambda k: k if k.startswith("http") else f"{REL}/{k}"
-    body = "".join(f'<Relationship Id="{i}" Type="{kind(k)}" Target="{t}"/>' for i, k, t in items)
+    outside = lambda t: ' TargetMode="External"' if t.startswith("file:") else ""
+    body = "".join(f'<Relationship Id="{i}" Type="{kind(k)}" Target="{t}"{outside(t)}/>' for i, k, t in items)
     return HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>'
 
 
@@ -388,6 +389,23 @@ def video():
                   'wrap="square" anchor="ctr"', fill=solid("000000"))
     one = slide(title("A video") + clip + caption)
     return [(one, 2, links)]
+
+
+LINK = "file:///D:/Music/Opening%20song.mp3"
+
+
+def linked():
+    """A sound the file only links to, set to play over three slides, then two plain slides."""
+    links = [("rId2", "image", "../media/image1.png"), ("rId3", "audio", LINK), ("rId4", "media", LINK)]
+    sound = ('<p:pic><p:nvPicPr><p:cNvPr id="10" name="Opening song.mp3"/><p:cNvPicPr/><p:nvPr><a:audioFile r:link="rId3"/>'
+             '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:link="rId4"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+             '<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+             f'<p:spPr>{xfrm(5638800, 3009900, 914400, 838200)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+    plays = ('<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
+             '<p:audio><p:cMediaNode vol="80000" numSld="3"><p:cTn id="2" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn>'
+             '<p:tgtEl><p:spTgt spid="10"/></p:tgtEl></p:cMediaNode></p:audio></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>')
+    one = slide(title("A linked sound") + sound, after=plays)
+    return [(one, 2, links), (slide(title("It carries on")), 2, []), (slide(title("And on")), 2, [])]
 
 
 STYLE_ID = "{5C22544A-7EE6-4342-B048-85BB5E4F5ABC}"
@@ -753,4 +771,5 @@ slides, parts = diagrams()
 write(f"{out}/diagrams.pptx", slides, charts=parts)
 write(f"{out}/builds.pptx", builds())
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
+write(f"{out}/linked.pptx", linked(), {"image1.png": png(240, 210)})
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

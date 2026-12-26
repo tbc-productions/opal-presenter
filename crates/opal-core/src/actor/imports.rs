@@ -262,7 +262,7 @@ impl CoreHandle {
         let pictures = match drawn {
             // A slide with something Opal doesn't draw shows the picture
             // an app makes of it, where there is an app to make one.
-            Some(drawn) if !drawn.missing.is_empty() => {
+            Some(drawn) if drawn.wants_pictures() => {
                 match self.converted(import, &path, kind).await {
                     Ok(pictures) => pictures.filter(|made| made.pages.len() == drawn.pages.len()),
                     Err(Stop::Cancelled) => return Err(Stop::Cancelled),

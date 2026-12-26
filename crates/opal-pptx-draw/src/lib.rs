@@ -125,8 +125,13 @@ pub struct Page {
 /// A video or sound on a slide, played by Opal where its picture is.
 #[derive(Debug, Clone)]
 pub struct SlideMedia {
-    /// The part of the file that holds it.
+    /// The part of the file that holds it; empty for one the file links
+    /// to.
     pub part: String,
+    /// For one the file links to, the link as the file writes it.
+    pub link: Option<String>,
+    /// How many slides a sound plays for, counting this one.
+    pub slides: usize,
     /// Whether it has pictures.
     pub video: bool,
     /// Where it is on the slide: its left, top, width and height as
@@ -200,6 +205,9 @@ pub struct FontChoices {
     /// Font files the item added, each with the name of the font the
     /// presentation names that it is for.
     pub files: Vec<(String, Vec<u8>)>,
+    /// The links to videos and sounds, as the presentation writes them,
+    /// whose files the item keeps: only these play.
+    pub links: Vec<String>,
 }
 
 /// Where a font a presentation names comes from.
@@ -478,16 +486,20 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         };
         let drawing = Arc::new(drawing);
         let clicks = drawing.timeline.clicks();
-        out.media
-            .push(slide_media(&drawing, deck.size).map(|(at, mut media)| {
-                if media.video {
-                    media.playing = Some(page(Some(at), None, &drawing));
-                    media.playing_builds = (0..clicks)
-                        .map(|played| page(Some(at), Some(played), &drawing))
-                        .collect();
-                }
-                media
-            }));
+        let played = slide_media(&drawing, deck.size, &choices.links);
+        // A video or sound whose file isn't with the item.
+        if played.is_none() && has_media(&drawing) {
+            missing.push("linked media".to_owned());
+        }
+        out.media.push(played.map(|(at, mut media)| {
+            if media.video {
+                media.playing = Some(page(Some(at), None, &drawing));
+                media.playing_builds = (0..clicks)
+                    .map(|played| page(Some(at), Some(played), &drawing))
+                    .collect();
+            }
+            media
+        }));
         out.builds.push(
             (0..clicks)
                 .map(|played| page(None, Some(played), &drawing))
@@ -511,9 +523,22 @@ fn aspect(size: (f64, f64)) -> f64 {
     }
 }
 
+/// Whether `drawing` has a video or sound at all, playable or not.
+fn has_media(drawing: &Drawing) -> bool {
+    drawing
+        .shapes
+        .iter()
+        .any(|shape| matches!(shape.kind, ShapeKind::Picture { media: Some(_), .. }))
+}
+
 /// The video or sound `drawing` plays, with which of its shapes it is: the
-/// first video, or else the first sound.
-fn slide_media(drawing: &Drawing, size: (f64, f64)) -> Option<(usize, SlideMedia)> {
+/// first video, or else the first sound. One the file only links to
+/// counts when its link is among `links`.
+fn slide_media(
+    drawing: &Drawing,
+    size: (f64, f64),
+    links: &[String],
+) -> Option<(usize, SlideMedia)> {
     let all = || {
         drawing.shapes.iter().enumerate().filter_map(|(at, shape)| {
             let ShapeKind::Picture {
@@ -522,7 +547,8 @@ fn slide_media(drawing: &Drawing, size: (f64, f64)) -> Option<(usize, SlideMedia
             else {
                 return None;
             };
-            Some((at, shape.frame, media))
+            let here = media.link.as_ref().is_none_or(|link| links.contains(link));
+            here.then_some((at, shape.frame, media))
         })
     };
     let (at, frame, media) = all()
@@ -535,6 +561,8 @@ fn slide_media(drawing: &Drawing, size: (f64, f64)) -> Option<(usize, SlideMedia
         at,
         SlideMedia {
             part: media.part.clone(),
+            link: media.link.clone(),
+            slides: media.slides,
             video: media.video,
             place: [
                 frame.x / size.0,
