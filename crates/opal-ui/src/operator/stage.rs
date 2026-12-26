@@ -179,6 +179,7 @@ impl Operator {
         let mut rows = self.deck_rows(
             &state.slides,
             &state.raised,
+            &state.notes,
             state.index,
             state.item.as_ref(),
         );

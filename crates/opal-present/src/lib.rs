@@ -301,6 +301,7 @@ impl ShowPort for AppShows {
                     app: app.name().into(),
                     place,
                     animated: Vec::new(),
+                    notes: Vec::new(),
                 })
             },
             || Err(slow(None)),
@@ -369,6 +370,7 @@ impl ShowPort for AppShows {
                     root: converted.root,
                     pages: converted.pages,
                     animated: Vec::new(),
+                    notes: Vec::new(),
                 })
         })
     }

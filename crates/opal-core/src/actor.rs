@@ -2369,11 +2369,12 @@ impl CoreHandle {
         let found = opal_library::asset_path(&root, &content.asset);
         let port = Arc::clone(&self.ports.shows);
         let kind = content.presentation_type.clone();
-        let animated = self.animated_slides(found.clone()).await;
+        let (animated, notes) = self.presentation_facts(found.clone()).await;
         let slide_pictures = |pages| crate::ports::SlidePictures {
             root: root.clone(),
             pages,
             animated: animated.clone(),
+            notes: notes.clone(),
         };
         if !live {
             // Pictures kept with the item come from the library, while they
@@ -2416,6 +2417,7 @@ impl CoreHandle {
             match converted {
                 Ok(mut pictures) => {
                     pictures.animated.clone_from(&animated);
+                    pictures.notes.clone_from(&notes);
                     // PDFs draw anywhere, so their pages aren't kept.
                     if let (true, Some(from)) = (keep, hash) {
                         let _ = self.library.send(Job::KeepPictures {
@@ -2446,19 +2448,29 @@ impl CoreHandle {
                 problem: format!("the slide show task failed: {error}"),
             })??;
         opened.animated.clone_from(&animated);
+        opened.notes.clone_from(&notes);
         file.show = Some(opened);
         file.pictures = kept.map(slide_pictures);
         Ok(file)
     }
 
-    /// The slides of the presentation file at `path` that play an
-    /// animation on a click (none without a file).
-    async fn animated_slides(&self, path: Option<std::path::PathBuf>) -> Vec<usize> {
+    /// What the presentation file at `path` says of its slides, when it is
+    /// a `PowerPoint` file: those that play an animation on a click (from
+    /// 0), and each slide's speaker notes. Both count only the slides its
+    /// show shows (hidden ones are left out, as they are from its
+    /// pictures), and both are empty without a file or for any other kind.
+    async fn presentation_facts(
+        &self,
+        path: Option<std::path::PathBuf>,
+    ) -> (Vec<usize>, Vec<String>) {
         let Some(path) = path else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         self.runtime
-            .spawn_blocking(move || crate::animations::animated_slides(&path))
+            .spawn_blocking(move || {
+                opal_pptx::Presentation::open(&path)
+                    .map_or_else(Default::default, |file| (file.animated(), file.notes()))
+            })
             .await
             .unwrap_or_default()
     }
@@ -3660,6 +3672,7 @@ impl CoreHandle {
         let slides = boxed(|| self.read(move |state| state.shown(slides))).await?;
         Ok(opal_api::EntrySlides {
             raised: slides.raised(),
+            notes: slides.notes().to_vec(),
             slides: slides.texts,
             sections: slides.info.sections,
         })

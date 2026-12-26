@@ -77,7 +77,7 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 - Notes are plain text kept with each slide in the file, so Opal reads them when the file is added, whichever way the presentation is shown.
 - They show under each slide in the Preview, Live and service slide lists, in the smaller secondary text, up to a few lines, with the rest in a help tip. A slide with no notes shows nothing extra.
 - `preview.state`, `live.state` and the service's slides carry each slide's `notes`, so the web remote, MCP and plugins get them too.
-- A stage display can show the live slide's notes: notes are one of the things a stage display layout can include, off by default.
+- A stage display shows the live slide's notes whenever the presentation has any: the slide's picture with the next slide's smaller under it, and the notes beside them, shrunk to fit. A presentation without notes fills the stage display with the slide.
 - Keynote presentations' notes can be read the same way when Keynote is installed. That is not part of this plan.
 
 ## How it fits the architecture
@@ -106,6 +106,8 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 5. **Graphs and effects.** Charts, shadow, glow, soft edges and reflection, diagrams' and equations' ready-drawn versions.
 6. **Later, if wanted.** Motion paths, Morph, more chart types, Impress (`.odp`) files drawn the same way.
 
+Each phase also updates the user guide's [What works in PowerPoint files](../user-guide/powerpoint-files.md), which lists for people using Opal what each way of showing a file keeps. When `drawn` arrives in phase 2 it gains a column for Opal's own drawing, kept current from then on.
+
 Each phase is one branch and one pull request. `drawn` becomes the default for PowerPoint files at the end of phase 2. Mockups (the missing-fonts dialog, notes in the slide lists, the choice in properties, the slide marks) start on their own canvas, and go to `opal-design` once agreed.
 
 ## Decided
@@ -113,5 +115,5 @@ Each phase is one branch and one pull request. `drawn` becomes the default for P
 Agreed with the owner on 2026-12-26:
 
 - Opal bundles Carlito, Caladea and the Liberation fonts.
-- A stage display can show the live slide's notes, as part of this plan.
+- A stage display can show the live slide's notes, as part of this plan: notes beside the slide (the first of the two layouts mocked up), and notes shrink to fit.
 - The choice in properties is **Show in**, with **Opal**, **PowerPoint** and **Pictures**.

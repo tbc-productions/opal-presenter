@@ -3030,6 +3030,7 @@ impl Operator {
         &self,
         slides: &[String],
         raised: &[Vec<[usize; 2]>],
+        notes: &[String],
         current: Option<usize>,
         item: Option<&opal_api::LiveItem>,
     ) -> Vec<SlideRow> {
@@ -3082,7 +3083,7 @@ impl Operator {
                     } else {
                         slide.as_str().into()
                     },
-                    number: number.into(),
+                    number: number.as_str().into(),
                     live: current == Some(index),
                     section: first
                         .map_or_else(String::new, |s| section_heading(&self.text, &names, s))
@@ -3102,6 +3103,17 @@ impl Operator {
                     }),
                     feed: feed.is_some(),
                     feed_name: feed.unwrap_or_default().into(),
+                    // A presentation's speaker notes go where a slide's
+                    // words would: its slides have only their numbers.
+                    notes: notes
+                        .get(index)
+                        .filter(|_| *slide == number)
+                        .map_or_else(SharedString::new, |notes| notes.as_str().into()),
+                    noted: !notes.is_empty(),
+                    notes_tip: notes
+                        .get(index)
+                        .filter(|_| *slide == number)
+                        .map_or_else(SharedString::new, |notes| wrapped(notes, 64).into()),
                 }
             })
             .collect()
@@ -3109,7 +3121,13 @@ impl Operator {
 
     fn show_live(&self, live: LiveState) {
         let model = self.window.global::<LiveModel<'_>>();
-        let mut rows = self.deck_rows(&live.slides, &live.raised, live.index, live.item.as_ref());
+        let mut rows = self.deck_rows(
+            &live.slides,
+            &live.raised,
+            &live.notes,
+            live.index,
+            live.item.as_ref(),
+        );
         self.picture_rows(
             thumbs::SlideList::Live,
             &mut rows,
@@ -3934,6 +3952,33 @@ fn spawn(future: impl std::future::Future<Output = ()> + 'static) {
     }
 }
 
+/// `text` broken into lines of `width` characters at most (a longer word
+/// has a line to itself), keeping its own line breaks: for a tooltip,
+/// which doesn't wrap.
+pub(super) fn wrapped(text: &str, width: usize) -> String {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+/// Notes on one line, for a row with room for no more: each run of
+/// line breaks and spaces becomes one space.
+pub(super) fn one_line(notes: &str) -> String {
+    notes.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// How a slide list names the section a slide starts: its label, a song's
 /// cover slide, or its type and number ("Verse 2").
 /// A slide's label at the left of a slide list: its own (where a
@@ -4256,6 +4301,23 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
 #[cfg(test)]
 mod tests {
     use super::monitor_map;
+
+    #[test]
+    fn notes_wrap_for_a_tooltip_and_join_for_a_row() {
+        assert_eq!(
+            super::wrapped("Welcome everyone, and mention the picnic\n\nPray", 20),
+            "Welcome everyone,\nand mention the\npicnic\n\nPray"
+        );
+        assert_eq!(
+            super::wrapped("Supercalifragilistic word", 5),
+            "Supercalifragilistic\nword"
+        );
+        assert_eq!(super::wrapped("", 20), "");
+        assert_eq!(
+            super::one_line(" Welcome\n\n everyone  \n"),
+            "Welcome everyone"
+        );
+    }
 
     #[test]
     fn raised_words_are_coloured_and_the_rest_kept_as_written() {

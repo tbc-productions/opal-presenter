@@ -4857,6 +4857,7 @@ dependencies = [
  "opal-lm",
  "opal-model",
  "opal-plugins",
+ "opal-pptx",
  "roxmltree",
  "rusqlite",
  "serde",
@@ -5105,6 +5106,14 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "ureq",
+ "zip",
+]
+
+[[package]]
+name = "opal-pptx"
+version = "0.1.2"
+dependencies = [
+ "roxmltree",
  "zip",
 ]
 

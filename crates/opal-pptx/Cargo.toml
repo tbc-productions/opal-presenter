@@ -1,0 +1,16 @@
+[package]
+name = "opal-pptx"
+description = "Reads PowerPoint (.pptx) presentations: their slides and speaker notes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+roxmltree.workspace = true
+zip.workspace = true

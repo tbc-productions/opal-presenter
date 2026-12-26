@@ -206,6 +206,9 @@ pub struct OpenedShow {
     pub place: ShowPlace,
     /// The slides that play an animation on a click, from 0.
     pub animated: Vec<usize>,
+    /// Each slide's speaker notes, in order; empty when none has any or
+    /// they aren't known.
+    pub notes: Vec<String>,
 }
 
 /// A move in a presentation shown in its own app.
@@ -230,6 +233,9 @@ pub struct SlidePictures {
     pub pages: Vec<String>,
     /// The slides that play an animation on a click, from 0.
     pub animated: Vec<usize>,
+    /// Each slide's speaker notes, in order; empty when none has any or
+    /// they aren't known.
+    pub notes: Vec<String>,
 }
 
 impl SlidePictures {

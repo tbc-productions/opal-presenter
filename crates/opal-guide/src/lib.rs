@@ -43,6 +43,7 @@ pub const PAGES: &[Page] = pages!(
     "library",
     "song-editor",
     "media-and-presentations",
+    "powerpoint-files",
     "services",
     "preview-and-live",
     "bibles",

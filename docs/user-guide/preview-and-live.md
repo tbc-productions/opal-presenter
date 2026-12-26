@@ -19,6 +19,8 @@ enough, a presentation’s slides show as a grid of larger pictures with
 each number beneath, the current one ringed; the arrow keys, Enter and
 Space work as they do in the list.
 
+A PowerPoint presentation’s speaker notes show beside each slide’s picture, in Preview, Live and the service’s slides. A presentation with notes stays a list, so there is room to read them. Rest the pointer on notes that are cut short to see the rest. A stage display shows the live slide’s notes beside the slide.
+
 As you move through the slides, each list scrolls to keep the current
 slide and the one after it in view.
 **Opal Presenter › Settings… › Service › Preview and Live › When the slide

@@ -37,7 +37,6 @@
 
 mod actor;
 mod alerts;
-mod animations;
 mod autosave;
 mod bible_usage;
 mod cloud;
