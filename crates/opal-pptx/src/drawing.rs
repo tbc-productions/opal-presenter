@@ -469,25 +469,12 @@ pub(crate) fn fill(
                     .map_or(Said::Unfilled, |c| Said::Fill(Fill::Solid(c)));
             }
             "gradFill" => {
-                let mut stops: Vec<(f64, Rgba)> = child(node, "gsLst")
-                    .into_iter()
-                    .flat_map(|list| list.children())
-                    .filter(|stop| stop.has_tag_name("gs"))
-                    .filter_map(|stop| {
-                        Some((number(stop, "pos")? / 100_000.0, palette.colour(stop)?))
+                return blend(node, palette).map_or(Said::Unfilled, |blend| {
+                    Said::Fill(Fill::Gradient {
+                        stops: blend.stops,
+                        angle: blend.angle,
+                        radial: blend.radial,
                     })
-                    .collect();
-                stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-                if stops.is_empty() {
-                    return Said::Unfilled;
-                }
-                return Said::Fill(Fill::Gradient {
-                    stops,
-                    angle: child(node, "lin")
-                        .and_then(|line| number(line, "ang"))
-                        .unwrap_or(0.0)
-                        / 60_000.0,
-                    radial: child(node, "path").is_some(),
                 });
             }
             "blipFill" => {
@@ -519,6 +506,34 @@ pub(crate) fn fill(
         }
     }
     Said::Nothing
+}
+
+/// What a `gradFill` says of the colours that run into each other.
+/// `None` if it names no colour.
+pub(crate) fn blend(node: Node<'_, '_>, palette: &Palette) -> Option<crate::text::Blend> {
+    let mut stops: Vec<(f64, Rgba)> = child(node, "gsLst")
+        .into_iter()
+        .flat_map(|list| list.children())
+        .filter(|stop| stop.has_tag_name("gs"))
+        .filter_map(|stop| {
+            Some((
+                (number(stop, "pos")? / 100_000.0).clamp(0.0, 1.0),
+                palette.colour(stop)?,
+            ))
+        })
+        .collect();
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if stops.is_empty() {
+        return None;
+    }
+    Some(crate::text::Blend {
+        stops,
+        angle: child(node, "lin")
+            .and_then(|line| number(line, "ang"))
+            .unwrap_or(0.0)
+            / 60_000.0,
+        radial: child(node, "path").is_some(),
+    })
 }
 
 /// The eight rows of the pattern PowerPoint names `name`, each a row of
@@ -580,6 +595,20 @@ fn pattern(name: &str) -> Option<[u8; 8]> {
         "dotDmnd" => [0x80, 0, 0x22, 0, 0x08, 0, 0x22, 0],
         "dashHorz" => [0xF0, 0, 0, 0, 0x0F, 0, 0, 0],
         "dashVert" => [0x80, 0x80, 0x80, 0x80, 0x08, 0x08, 0x08, 0x08],
+        "dashDnDiag" => [0x88, 0x44, 0x22, 0x11, 0, 0, 0, 0],
+        "dashUpDiag" => return mirrored("dashDnDiag"),
+        "smConfetti" => [0x80, 0x08, 0x02, 0x20, 0x04, 0x40, 0x01, 0x10],
+        "lgConfetti" => [0xB1, 0x30, 0x03, 0x1B, 0xD8, 0xC0, 0x0C, 0x8D],
+        "horzBrick" => [0xFF, 0x80, 0x80, 0x80, 0xFF, 0x08, 0x08, 0x08],
+        "diagBrick" => [0x01, 0x02, 0x04, 0x08, 0x18, 0x24, 0x42, 0x81],
+        "plaid" => [0xAA, 0x55, 0xAA, 0x55, 0xF0, 0xF0, 0xF0, 0xF0],
+        "sphere" => [0x77, 0x89, 0x8F, 0x8F, 0x77, 0x98, 0xF8, 0xF8],
+        "weave" => [0x88, 0x54, 0x22, 0x45, 0x88, 0x15, 0x22, 0x51],
+        "divot" => [0, 0x10, 0x08, 0x10, 0, 0x01, 0x80, 0x01],
+        "shingle" => [0x03, 0x84, 0x48, 0x30, 0x0C, 0x02, 0x01, 0x01],
+        "wave" => [0, 0x18, 0x25, 0xC0, 0, 0x18, 0x25, 0xC0],
+        "trellis" => [0xFF, 0x66, 0xFF, 0x99, 0xFF, 0x66, 0xFF, 0x99],
+        "zigZag" => [0x81, 0x42, 0x24, 0x18, 0x81, 0x42, 0x24, 0x18],
         _ => return None,
     })
 }
