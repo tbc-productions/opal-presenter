@@ -31,7 +31,7 @@ impl Build {
     pub fn length(&self) -> f64 {
         self.effects
             .iter()
-            .map(|effect| effect.start + effect.duration)
+            .map(|effect| effect.start + effect.span())
             .fold(0.0, f64::max)
     }
 }
@@ -50,8 +50,12 @@ pub struct Effect {
     pub kind: EffectKind,
     /// When it starts, in seconds after its build does.
     pub start: f64,
-    /// How long it plays, in seconds.
+    /// How long it plays once through, in seconds.
     pub duration: f64,
+    /// How many times it plays through; 1 unless the file repeats it.
+    pub repeat: f64,
+    /// Whether each time through it then plays back to its start.
+    pub back: bool,
 }
 
 /// How much of a shape an effect plays on.
@@ -530,6 +534,8 @@ fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<
             kind: EffectKind::Play,
             start: (offset + delay(node)).min(MOST_SECONDS),
             duration: 0.0,
+            repeat: 1.0,
+            back: false,
         });
     }
     let (class, moves) = match node.attribute("presetClass")? {
@@ -581,7 +587,23 @@ fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<
         kind,
         start: (offset + delay(node)).min(MOST_SECONDS),
         duration,
+        repeat: repeats(node),
+        back: matches!(node.attribute("autoRev"), Some("1" | "true")),
     })
+}
+
+/// How many times an effect plays through: the file counts in
+/// thousandths, and one that goes on until the next click or the end of
+/// its slide plays for as long as an effect may.
+fn repeats(node: Node<'_, '_>) -> f64 {
+    match node.attribute("repeatCount") {
+        Some("indefinite") => f64::INFINITY,
+        Some(count) => crate::drawing::sound(count)
+            .map(|count| count / 1000.0)
+            .filter(|count| *count > 0.0)
+            .unwrap_or(1.0),
+        None => 1.0,
+    }
 }
 
 /// The longest an effect waits or plays: a file can ask for any time.
@@ -777,6 +799,49 @@ impl Seen {
 }
 
 impl Effect {
+    /// How long it plays in all, in seconds: every time through, and the
+    /// way back each time when it plays back.
+    #[must_use]
+    pub fn span(&self) -> f64 {
+        let ways = if self.back { 2.0 } else { 1.0 };
+        let span = self.duration * self.repeat * ways;
+        if span.is_nan() {
+            return 0.0;
+        }
+        span.clamp(0.0, MOST_SECONDS)
+    }
+
+    /// How far through it is `passed` seconds after it starts, from 0 to 1.
+    /// `None` once an emphasis that plays back has ended where it began,
+    /// leaving its target as it found it.
+    fn played(&self, passed: f64) -> Option<f64> {
+        if self.duration <= 0.0 {
+            return Some(1.0);
+        }
+        let span = self.span();
+        if passed >= span {
+            if self.back {
+                // What comes in stays in, and what goes out stays out.
+                return (self.class != EffectClass::Emphasis).then_some(1.0);
+            }
+            // It may stop part of the way through its last time.
+            let partial = (span / self.duration).fract();
+            let stopped = partial > 1e-9 && span < MOST_SECONDS;
+            return Some(if stopped { partial } else { 1.0 });
+        }
+        let times = passed.max(0.0) / self.duration;
+        Some(if self.back {
+            let there_and_back = times.rem_euclid(2.0);
+            if there_and_back <= 1.0 {
+                there_and_back
+            } else {
+                2.0 - there_and_back
+            }
+        } else {
+            times.fract()
+        })
+    }
+
     /// Whether it changes what is seen once it has played: it brings its
     /// target in or takes it out.
     fn shows_or_hides(&self) -> bool {
@@ -864,13 +929,35 @@ impl Timeline {
         self.times().first().copied().unwrap_or(0.0)
     }
 
+    /// How long a slide the file times waits for the animations that
+    /// start with it, in seconds. One that never ends is counted once
+    /// through, so it doesn't hold the slide.
+    #[must_use]
+    pub fn settles(&self) -> f64 {
+        self.steps().first().map_or(0.0, |step| {
+            step.iter()
+                .map(|effect| {
+                    let once = Effect {
+                        repeat: if effect.repeat.is_finite() {
+                            effect.repeat
+                        } else {
+                            1.0
+                        },
+                        ..effect.clone()
+                    };
+                    effect.start + once.span()
+                })
+                .fold(0.0, f64::max)
+        })
+    }
+
     /// How long each step's effects play.
     fn times(&self) -> Vec<f64> {
         self.steps()
             .iter()
             .map(|step| {
                 step.iter()
-                    .map(|effect| effect.start + effect.duration)
+                    .map(|effect| effect.start + effect.span())
                     .fold(0.0, f64::max)
             })
             .collect()
@@ -911,12 +998,9 @@ impl Timeline {
                     if now < effect.start {
                         continue;
                     }
-                    let played = if effect.duration > 0.0 {
-                        ((now - effect.start) / effect.duration).min(1.0)
-                    } else {
-                        1.0
-                    };
-                    state.take(effect, played);
+                    if let Some(played) = effect.played(now - effect.start) {
+                        state.take(effect, played);
+                    }
                 }
             }
             state
@@ -946,7 +1030,90 @@ mod tests {
             kind,
             start,
             duration,
+            repeat: 1.0,
+            back: false,
         }
+    }
+
+    #[test]
+    fn an_effect_repeats_and_plays_back() {
+        let grow = |repeat: f64, back: bool| Effect {
+            repeat,
+            back,
+            ..effect(EffectClass::Emphasis, EffectKind::Grow(2.0, 2.0), 0.0, 1.0)
+        };
+        // Three times through takes three times as long, and each time
+        // starts again from the start.
+        let thrice = grow(3.0, false);
+        assert!((thrice.span() - 3.0).abs() < 1e-9);
+        assert_eq!(thrice.played(0.5), Some(0.5));
+        assert_eq!(thrice.played(1.25), Some(0.25));
+        assert_eq!(thrice.played(3.0), Some(1.0));
+        // Two and a half times stops half-way.
+        assert_eq!(grow(2.5, false).played(9.0), Some(0.5));
+        // There and back takes twice as long, and ends where it began:
+        // the shape is left as it was.
+        let back = grow(1.0, true);
+        assert!((back.span() - 2.0).abs() < 1e-9);
+        assert_eq!(back.played(0.75), Some(0.75));
+        assert_eq!(back.played(1.5), Some(0.5));
+        assert_eq!(back.played(2.0), None);
+        // What comes in there and back stays in.
+        let fade = Effect {
+            back: true,
+            ..effect(EffectClass::Entrance, EffectKind::Fade, 0.0, 1.0)
+        };
+        assert_eq!(fade.played(1.5), Some(0.5));
+        assert_eq!(fade.played(2.0), Some(1.0));
+        // One that never ends plays for as long as an effect may.
+        let endless = grow(f64::INFINITY, false);
+        assert!((endless.span() - MOST_SECONDS).abs() < 1e-9);
+        assert_eq!(endless.played(100.25), Some(0.25));
+        // A build is as long as its effects, repeats included, and a
+        // shape that grew there and back is as it was afterwards.
+        let timeline = Timeline {
+            builds: vec![Build {
+                automatic: false,
+                effects: vec![grow(2.0, true)],
+            }],
+        };
+        assert!((timeline.builds[0].length() - 4.0).abs() < 1e-9);
+        // An endless effect that starts with the slide doesn't hold a
+        // timed slide past its first time through.
+        let opening = Timeline {
+            builds: vec![Build {
+                automatic: true,
+                effects: vec![grow(f64::INFINITY, true)],
+            }],
+        };
+        assert!((opening.opening() - MOST_SECONDS).abs() < 1e-9);
+        assert!((opening.settles() - 2.0).abs() < 1e-9);
+        let during = timeline.at(Some(1), 0.5, &[4], 0).body.changed.unwrap();
+        assert!(during.scale.0 > 1.0);
+        assert_eq!(timeline.at(None, f64::INFINITY, &[4], 0).body.changed, None);
+    }
+
+    #[test]
+    fn repeats_and_playing_back_are_read() {
+        let emphasis = |more: &str| {
+            format!(r#"presetID="6" presetClass="emph" nodeType="clickEffect" {more}"#)
+        };
+        let scale = r#"<p:animScale><p:cBhvr><p:cTn dur="1000"/></p:cBhvr><p:by x="150000" y="150000"/></p:animScale>"#;
+        let read_one = |more: &str| {
+            let timeline = read(&click(WAITS, &[(0, &node(&emphasis(more), 0, "", scale))]));
+            let effect = timeline.builds[0].effects[0].clone();
+            (effect.repeat, effect.back)
+        };
+        assert_eq!(read_one(""), (1.0, false));
+        assert_eq!(read_one(r#"repeatCount="3000" autoRev="1""#), (3.0, true));
+        assert_eq!(read_one(r#"repeatCount="2500""#), (2.5, false));
+        assert_eq!(
+            read_one(r#"repeatCount="indefinite""#),
+            (f64::INFINITY, false)
+        );
+        // A count that makes no sense plays once.
+        assert_eq!(read_one(r#"repeatCount="0""#), (1.0, false));
+        assert_eq!(read_one(r#"repeatCount="lots""#), (1.0, false));
     }
 
     #[test]
@@ -1070,6 +1237,8 @@ mod tests {
                     kind: EffectKind::Fade,
                     start: 0.0,
                     duration: 0.75,
+                    repeat: 1.0,
+                    back: false,
                 },
                 // After the fade, and a quarter of a second more.
                 Effect {
@@ -1079,6 +1248,8 @@ mod tests {
                     kind: EffectKind::Fly(Side::Left),
                     start: 1.0,
                     duration: 0.5,
+                    repeat: 1.0,
+                    back: false,
                 },
             ]
         );

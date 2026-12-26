@@ -78,6 +78,8 @@ These play as they do in PowerPoint:
 - Emphasis: pulse, grow or shrink, spin, transparency, and fill, line and font colour, changed to another colour or made lighter, darker, duller or a different hue. A shape stays grown, turned, see-through or in its new colour afterwards.
 - Motion paths. A shape stays where its path ends.
 
+An effect set to repeat plays that many times, and one set to auto-reverse plays back to where it began each time. One set to repeat until the next click or the end of the slide goes on for up to a minute.
+
 Any other effect that brings a shape in or takes it out does so at once.
 
 Thumbnails and Preview show a slide as it ends up, after every click.
@@ -86,7 +88,7 @@ A slide with animations has a pointer in the top right corner of its thumbnail, 
 
 Not yet:
 
-- A motion path that turns its shape to follow it, or runs backwards. The shape moves along it without turning.
+- A motion path that turns its shape to follow it. The shape moves along it without turning.
 - Animations started by clicking a shape. Their shapes show from the start.
 - A stage display showing notes: it shows the slide as it ends up.
 
