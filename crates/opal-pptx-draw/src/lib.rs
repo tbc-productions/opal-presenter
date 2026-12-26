@@ -913,7 +913,7 @@ impl Painter<'_> {
                     within = own.to_path(0.1);
                     edge = own.to_path(0.1);
                 }
-                if let Some(shadow) = &shape.shadow {
+                for shadow in [&shape.glow, &shape.shadow].into_iter().flatten() {
                     let places = (onto, placed(frame, true));
                     cast_shadow(self.scene, shadow, places, &within, None, scale);
                 }
@@ -931,7 +931,7 @@ impl Painter<'_> {
                 let at = onto * placed(frame, true);
                 let (filled, stroked) = paths(outlines);
                 let line = line.filter(|line| line.width > 0.0);
-                if let Some(shadow) = &shape.shadow {
+                for shadow in [&shape.glow, &shape.shadow].into_iter().flatten() {
                     // An unfilled shape's line casts the shadow.
                     let (behind, width) = match (fill, line) {
                         (Some(_), _) => (&filled, None),

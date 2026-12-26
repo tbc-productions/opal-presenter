@@ -335,11 +335,12 @@ def shapes():
                 + shape(11, "Sharp", "ellipse", xfrm(3657600, 1905000, 2286000, 1371600), solid("accent6"), cast(0, 101600, 2700000, 60))
                 + shape(12, "Turned", "star5", xfrm(6477000, 1905000, 1676400, 1371600, 1800000), solid("accent2"), cast(63500, 76200, 5400000, 50))
                 + shape(13, "Line", "line", xfrm(8686800, 1905000, 2590800, 1371600), "", ln("accent5", 57150).replace("</a:ln>", "</a:ln>" + cast(50800, 50800, 2700000, 50)))
-                + shape(14, "Ring", "donut", xfrm(838200, 3733800, 1676400, 1676400), solid("accent3"), cast(101600, 50800, 2700000, 50))
+                + shape(14, "Ring", "donut", xfrm(838200, 3733800, 1676400, 1676400), solid("accent3"),
+                        '<a:effectLst><a:glow rad="139700"><a:srgbClr val="F2B134"><a:alpha val="60000"/></a:srgbClr></a:glow></a:effectLst>')
                 + box(15, xfrm(3048000, 3733800, 8229600, 1676400),
                       f'<a:p>{run("Soft shadow on text", ' sz="4000" b="1">' + cast(50800, 38100, 2700000, 45))}</a:p>'
                       + f'<a:p>{run("and a sharp one", ' sz="3200">' + cast(0, 25400, 2700000, 60))}</a:p>'))
-    seven = slide(title("Shadows") + shadowed)
+    seven = slide(title("Shadows and a glow") + shadowed)
     return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, [])]
 
 

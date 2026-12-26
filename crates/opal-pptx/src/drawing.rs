@@ -69,6 +69,8 @@ pub struct Shape {
     pub kind: ShapeKind,
     /// The shadow it casts, if any.
     pub shadow: Option<Shadow>,
+    /// The glow round it, if any: a shadow that falls nowhere.
+    pub glow: Option<Shadow>,
 }
 
 /// A shadow cast behind a shape, a picture or text.
@@ -103,22 +105,31 @@ pub(crate) fn shadow(effects: Node<'_, '_>, palette: &Palette) -> Option<Shadow>
     })
 }
 
-/// A shape's shadow, from its properties; the other effects there are
-/// noted as not drawn.
+/// A shape's shadow and glow, from its properties; the other effects
+/// there are noted as not drawn.
 fn effects(
-    properties: Node<'_, '_>,
+    properties: Option<Node<'_, '_>>,
     palette: &Palette,
     unknown: &mut BTreeSet<String>,
-) -> Option<Shadow> {
-    let effects = child(properties, "effectLst")?;
+) -> (Option<Shadow>, Option<Shadow>) {
+    let Some(effects) = properties.and_then(|properties| child(properties, "effectLst")) else {
+        return (None, None);
+    };
     if effects
         .children()
         .filter(Node::is_element)
-        .any(|effect| effect.tag_name().name() != "outerShdw")
+        .any(|effect| !matches!(effect.tag_name().name(), "outerShdw" | "glow"))
     {
         unknown.insert("effects".to_owned());
     }
-    shadow(effects, palette)
+    let glow = child(effects, "glow").map(|glow| Shadow {
+        colour: palette.colour(glow).unwrap_or([255, 255, 255, 255]),
+        blur: number(glow, "rad").unwrap_or(0.0),
+        x: 0.0,
+        y: 0.0,
+        turns: true,
+    });
+    (shadow(effects, palette), glow)
 }
 
 /// A shape's box before it is turned: its left, top, width and height,
@@ -897,8 +908,7 @@ fn picture(
     let fill = child(node, "blipFill")?;
     let properties = child(node, "spPr");
     let palette = context.palette;
-    let shadow =
-        properties.and_then(|properties| effects(properties, palette, &mut drawing.unknown));
+    let (shadow, glow) = effects(properties, palette, &mut drawing.unknown);
     let line = properties
         .and_then(|properties| child(properties, "ln"))
         .filter(|outline| child(*outline, "noFill").is_none())
@@ -917,6 +927,7 @@ fn picture(
     let frame = placement.frame(frame);
     Some(Shape {
         shadow,
+        glow,
         frame,
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
@@ -963,14 +974,13 @@ fn shape(
             .flatten()
     };
     let mut said = Said::Nothing;
-    let mut shadow = None;
+    let (shadow, glow) = effects(properties, palette, &mut drawing.unknown);
     if let Some(properties) = properties {
         for name in ["scene3d", "sp3d"] {
             if child(properties, name).is_some_and(|node| node.has_children()) {
                 drawing.unknown.insert("3D".to_owned());
             }
         }
-        shadow = effects(properties, palette, &mut drawing.unknown);
         said = fill(properties, palette, source.links, &mut drawing.unknown);
     }
     let fill = match said {
@@ -1006,6 +1016,7 @@ fn shape(
     Some(Shape {
         frame,
         shadow,
+        glow,
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
             fill,
