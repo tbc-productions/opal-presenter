@@ -32,7 +32,7 @@ pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn};
 pub use timeline::{
-    Build, Effect, EffectClass, EffectKind, Moving, Part, PartState, Seen, Side, Timeline,
+    Build, Changed, Effect, EffectClass, EffectKind, Moving, Part, PartState, Seen, Side, Timeline,
 };
 pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 
@@ -342,15 +342,22 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
         .and_then(|notes| parts.text(&notes))
         .map_or_else(Default::default, |notes| notes::read(&notes));
     let (notes, notes_marks) = notes;
+    let timeline = timeline::timeline(drawing::child(xml.root_element(), "timing"));
+    let mut timing = transition::read(&xml);
+    // A slide that moves on by itself first lets what starts with it
+    // play out.
+    if let Some(after) = &mut timing.advance_after {
+        *after = after.max(timeline.opening().min(600.0));
+    }
     Slide {
         hidden: matches!(xml.root_element().attribute("show"), Some("0" | "false")),
         clicks: xml.descendants().any(|node| {
             node.has_tag_name("cTn") && node.attribute("nodeType") == Some("clickEffect")
         }),
-        builds: timeline::timeline(drawing::child(xml.root_element(), "timing")).clicks(),
+        builds: timeline.clicks(),
         notes,
         notes_marks,
-        timing: transition::read(&xml),
+        timing,
     }
 }
 
