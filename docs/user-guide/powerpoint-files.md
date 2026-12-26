@@ -89,7 +89,7 @@ Not yet:
 - A motion path that turns its shape to follow it, or runs backwards. The shape moves along it without turning.
 - Movement when going back with **Previous**: each click shows at once.
 - Animations started by clicking a shape. Their shapes show from the start.
-- An output with a safe area, and a stage display showing notes: they show the slide as it ends up.
+- A stage display showing notes: it shows the slide as it ends up.
 
 ## Videos and sound
 
@@ -102,7 +102,7 @@ Not yet:
 - More than one on a slide: one plays. Opal picks one the slide starts by itself before one that waits to be clicked, and a video before a sound.
 - Pausing, and trimming the end. It plays to its end.
 - MIDI files, and links to the web.
-- Video in Preview, on stage displays, and on an output with a safe area. They show the video’s picture; the sound still plays.
+- Video in Preview and on stage displays. They show the video’s picture; the sound still plays.
 
 ## Speaker notes
 

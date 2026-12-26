@@ -242,7 +242,11 @@ impl Decks {
     ) -> (Option<Arc<Slide>>, bool) {
         let mut slide = self.slide(output, live.at.as_ref(), item);
         if let (Some((index, _)), Some(current)) = (&live.at, item.borrow().as_ref()) {
-            before_click(&mut slide, current, *index, live);
+            let safe = current
+                .outputs
+                .get(output)
+                .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
+            before_click(&mut slide, current, *index, live, safe);
         }
         let stage = item
             .borrow()
@@ -377,10 +381,10 @@ fn picture_deck(
         .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
     let look = SlideLook::default();
     // A presentation Opal read itself is drawn from its shapes, sharp at
-    // the output's own size; its pictures are for a safe area (which they
-    // sit inside) and for the slides an app's picture stands in for.
+    // the output's own size and inside its safe area; its pictures are
+    // for the slides an app's picture stands in for.
     let read = crate::drawn::read_deck(&pictures.root)
-        .filter(|read| read.slides.len() == pictures.pages.len() && safe == SafeArea::NONE);
+        .filter(|read| read.slides.len() == pictures.pages.len());
     item.slides
         .iter()
         .zip(&pictures.pages)
@@ -390,7 +394,7 @@ fn picture_deck(
                 && notes.get(index).is_none()
                 && !pictures.stand_ins.contains(&index)
             {
-                return Some(Arc::new(drawn.clone()));
+                return Some(Arc::new(inside(drawn, safe)));
             }
             let picture = opal_model::AssetRef::blake3(page);
             let content = match notes.get(index) {
@@ -447,6 +451,14 @@ fn picture_deck(
         .collect()
 }
 
+/// A slide a presentation draws itself, kept inside `safe`.
+fn inside(slide: &Slide, safe: SafeArea) -> Slide {
+    Slide {
+        drawn: slide.drawn.as_ref().map(|drawn| drawn.inside(safe)),
+        ..slide.clone()
+    }
+}
+
 /// How often a slide is drawn again while a click's effects play on it.
 const FRAME: Duration = Duration::from_millis(16);
 
@@ -479,10 +491,16 @@ fn build_length(item: &ItemSlides, index: usize, step: usize) -> Option<Duration
 }
 
 /// Swaps a presentation's slide for how it looks when only some of its
-/// animations' clicks have played, part-way through the one playing. A
-/// slide shown as a picture (in a safe area, or with notes on a stage
-/// display) stays whole.
-fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize, live: &Live) {
+/// animations' clicks have played, part-way through the one playing,
+/// inside the output's `safe` area. A slide shown as a picture (with
+/// notes on a stage display) stays whole.
+fn before_click(
+    slide: &mut Option<Arc<Slide>>,
+    item: &ItemSlides,
+    index: usize,
+    live: &Live,
+    safe: SafeArea,
+) {
     let (own, at) = item.own_slide(index);
     let playing = live.playing.filter(|(step, _)| *step == live.build);
     if live.build >= own.builds(at) && playing.is_none() && live.morph.is_none() {
@@ -495,7 +513,13 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
     else {
         return;
     };
-    let whole = deck.slides.get(at).and_then(|whole| whole.drawn.as_ref());
+    // As the output's own slides are: inside its safe area.
+    let whole = deck
+        .slides
+        .get(at)
+        .and_then(|whole| whole.drawn.as_ref())
+        .map(|whole| whole.inside(safe));
+    let whole = whole.as_ref();
     // Coming in by Morph, it is part of the way from the slide before.
     let morphing = live.morph.and_then(|(from, since, _)| {
         let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
@@ -504,7 +528,7 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
     if let (Some(whole), Some(page), Some(shown)) = (whole, morphing, slide.as_ref())
         && shown.drawn.as_ref() == Some(whole)
     {
-        *slide = Some(Arc::new(page));
+        *slide = Some(Arc::new(inside(&page, safe)));
         return;
     }
     if live.build >= own.builds(at) && playing.is_none() {
@@ -519,7 +543,7 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
     if let (Some(whole), Some(page), Some(shown)) = (whole, page, slide.as_ref())
         && shown.drawn.as_ref() == Some(whole)
     {
-        *slide = Some(Arc::new(page));
+        *slide = Some(Arc::new(inside(&page, safe)));
     }
 }
 
@@ -1118,11 +1142,20 @@ struct Playing {
 
 impl Playing {
     /// Swaps a slide whose video is playing for the one that lets the
-    /// video show through.
-    fn show_through(&self, slide: &mut Option<Arc<Slide>>) {
+    /// video show through, inside the output's `safe` area as the slide
+    /// is.
+    fn show_through(&self, slide: &mut Option<Arc<Slide>>, safe: SafeArea) {
         let drawn = slide.as_ref().and_then(|slide| slide.drawn.as_ref());
-        if let Some((_, playing)) = self.behind.iter().find(|(still, _)| Some(still) == drawn) {
-            *slide = Some(Arc::clone(playing));
+        let found = self
+            .behind
+            .iter()
+            .find(|(still, _)| Some(&still.inside(safe)) == drawn);
+        if let Some((_, playing)) = found {
+            *slide = Some(if safe == SafeArea::NONE {
+                Arc::clone(playing)
+            } else {
+                Arc::new(inside(playing, safe))
+            });
         }
     }
 }
@@ -2678,7 +2711,12 @@ impl OutputLink {
                 .decks
                 .shown(output, &state.live, item, state.logo.as_ref());
             if let Some(playing) = &state.playing {
-                playing.show_through(&mut shown.slide);
+                let safe = item
+                    .borrow()
+                    .as_ref()
+                    .and_then(|item| item.outputs.get(output))
+                    .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
+                playing.show_through(&mut shown.slide, safe);
             }
             if ticked {
                 let _ = self.system.replace_slide(*window, shown.slide);

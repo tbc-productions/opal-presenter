@@ -768,10 +768,12 @@ A presentation is shown one of three ways (`show` in the item):
 - The outputs, Preview and Live don't show those pictures: `SlideDrawer`
   keeps the last few presentations it read, and the output's deck takes
   each slide from there, so it is drawn from its shapes at the output's
-  own size (sharp on a 4K screen, and ready for video and animation). The
-  picture shows instead when the presentation is no longer read, on an
-  output with a safe area, on a stage display's notes layout, and for a
-  slide an app's picture stands in for.
+  own size (sharp on a 4K screen, and ready for video and animation). On
+  an output with a safe area the slide is drawn whole inside it
+  (`DrawnSlide::inside`), and its video is placed inside the same. The
+  picture shows instead when the presentation is no longer read, on a
+  stage display's notes layout, and for a slide an app's picture stands
+  in for.
 - Each slide's transition and the time after which it moves on by itself
   are read with the notes (`opal-pptx`'s `Timing`), turned into Opal's own
   transitions, and kept beside the slides (`ItemSlides::slide_transition`,

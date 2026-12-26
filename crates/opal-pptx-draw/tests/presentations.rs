@@ -142,6 +142,25 @@ fn a_slide_with_animations_is_drawn_as_it_looks_before_each_click() {
             failures.push(failure);
         }
     }
+    // On an output that keeps its edges clear, the slide sits whole
+    // inside them, here after two clicks.
+    let safe = opal_model::theme::SafeArea {
+        top: 0.1,
+        right: 0.05,
+        bottom: 0.2,
+        left: 0.25,
+    };
+    let inset = opal_render::Slide {
+        drawn: deck.builds[0][2]
+            .drawn
+            .as_ref()
+            .map(|drawn| drawn.inside(safe)),
+        ..deck.builds[0][2].clone()
+    };
+    let image = renderer.render_slide(&inset, SIZE.0, SIZE.1).unwrap();
+    if let Err(failure) = check("builds-1-click-2-safe", &image) {
+        failures.push(failure);
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // A slide with no animations has nothing to click through.
     let plain = opal_pptx_draw::deck(&file("tables"), 1, &FontChoices::default()).unwrap();
