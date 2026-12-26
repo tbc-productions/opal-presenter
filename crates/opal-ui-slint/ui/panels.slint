@@ -62,6 +62,14 @@ export struct SlideRow {
     // `feed-name` (the device's name or the stream's address).
     feed: bool,
     feed-name: string,
+    // A presentation's slide: its speaker notes, shown beside its picture
+    // (empty without); and whether any slide of the item has notes, so
+    // every row keeps the same shape.
+    notes: string,
+    noted: bool,
+    // The notes again for a tooltip, which doesn't wrap: broken into
+    // lines of a readable length.
+    notes-tip: string,
     // Whether the words have raised or lowered parts (verse numbers,
     // footnote letters): they show from `styled` (light) or `styled-dark`,
     // in a quieter shade, as a list can't raise them.
@@ -934,12 +942,22 @@ component SlideItem inherits Rectangle {
     in property <length> tag-width: 30px;
     // The item's title, for the thumbnail's label.
     in property <string> item-title;
+    // The list is wide enough for a larger picture beside notes.
+    in property <bool> roomy;
     callback chosen();
     callback activated();
 
     property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
+    // A presentation with notes, where there is room: a larger picture,
+    // as the notes make each row tall anyway.
+    property <bool> large: slide.noted && root.roomy;
+    property <length> picture-width: root.large ? SlideMetrics.noted-width : SlideMetrics.thumbnail-width;
+    property <length> picture-height: root.large ? SlideMetrics.noted-height : SlideMetrics.thumbnail-height;
     // Where the words start: after the thumbnail, for a pictured slide.
-    property <length> words-x: root.tag-width + 10px + (slide.pictured ? SlideMetrics.thumbnail-width + 10px : 0);
+    property <length> words-x: root.tag-width + 10px + (slide.pictured ? root.picture-width + 10px : 0);
+    // The notes' height as drawn: three lines at most.
+    property <length> notes-cap: 74px;
+    property <length> notes-height: slide.notes == "" ? 0 : min(root.notes-cap, notes.preferred-height);
     // Room kept at the row's end for a loop slide's time.
     property <length> time-room: slide.time == "" ? 0 : time-text.preferred-width + 12px;
 
@@ -947,10 +965,10 @@ component SlideItem inherits Rectangle {
     // ignores `max-height`, so the cap is applied here.
     property <length> words-height: min(92px, slide.marked ? styled.preferred-height : words.preferred-height);
 
-    height: slide.pictured ? max(SlideMetrics.thumbnail-height + 12px, root.words-height + 16px) : max(40px, root.words-height + 16px);
+    height: slide.pictured ? max(root.picture-height + 12px, root.words-height + 16px, root.notes-height + 16px) : max(40px, root.words-height + 16px);
     background: slide.live ? (root.tally ? root.mark.with-alpha(0.2) : FluentTheme.selected) : touch.has-hover ? FluentTheme.tab-hover : transparent;
     accessible-role: list-item;
-    accessible-label: (slide.section != "" ? slide.section + ", " : "") + slide.tag + " " + slide.text + (slide.time != "" ? ", " + slide.time : "");
+    accessible-label: (slide.section != "" ? slide.section + ", " : "") + slide.tag + " " + slide.text + (slide.time != "" ? ", " + slide.time : "") + (slide.notes != "" ? ", " + slide.notes : "");
     accessible-item-selected: slide.live;
     accessible-action-default => {
         root.chosen();
@@ -996,8 +1014,8 @@ component SlideItem inherits Rectangle {
     if slide.pictured: Thumbnail {
         x: root.tag-width + 10px;
         y: (parent.height - self.height) / 2;
-        width: SlideMetrics.thumbnail-width;
-        height: SlideMetrics.thumbnail-height;
+        width: root.picture-width;
+        height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
         animated: slide.animated;
@@ -1040,6 +1058,30 @@ component SlideItem inherits Rectangle {
         vertical-alignment: center;
         // At most about four lines per slide.
         max-height: 92px;
+    }
+
+    // A presentation's speaker notes, beside the slide's picture: quieter
+    // than a slide's words, as they are for the operator, not the screen.
+    notes := Text {
+        visible: slide.notes != "";
+        x: root.words-x;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room);
+        height: root.notes-height;
+        text: slide.notes;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        line-height-factor: 1.4;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+        accessible-role: none;
+    }
+
+    // The whole of notes too long for the row, while the pointer rests
+    // on it.
+    if slide.notes != "" && notes.preferred-height > root.notes-cap: Tooltip {
+        text: @markdown("\{slide.notes-tip}");
     }
 
     // A line under each row.
@@ -1244,8 +1286,9 @@ component SlideList inherits Rectangle {
     property <length> tag-width: max(30px, tags.preferred-width + 10px);
 
     // A presentation (slides that are pictures, without words) in a panel
-    // wide enough for two tiles or more: the grid.
-    property <bool> grid: root.slides.length > 1 && root.slides[0].pictured && root.slides[0].text == "" && root.width >= 340px;
+    // wide enough for two tiles or more: the grid. One with speaker notes
+    // stays a list, where the notes have room beside each picture.
+    property <bool> grid: root.slides.length > 1 && root.slides[0].pictured && root.slides[0].text == "" && !root.slides[0].noted && root.width >= 340px;
     property <int> columns: max(2, floor((root.width - 12px) / 168px));
     property <length> tile-width: (root.width - 12px - (self.columns - 1) * 4px) / self.columns;
     property <length> picture-height: (self.tile-width - 12px) * 9 / 16;
@@ -1485,6 +1528,7 @@ component SlideList inherits Rectangle {
                 held: root.held;
                 tag-width: root.tag-width;
                 item-title: root.item-title;
+                roomy: root.width >= 340px;
                 // Only rows that can be seen ask for their thumbnails, so a
                 // long presentation stays quick.
                 property <bool> on-screen: self.y + self.height >= -scroll.content-y && self.y <= -scroll.content-y + scroll.visible-height;

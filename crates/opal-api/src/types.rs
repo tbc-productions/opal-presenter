@@ -131,6 +131,11 @@ pub struct LiveState {
     /// any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
+    /// Each slide's speaker notes (a presentation's, as its author wrote
+    /// them), as plain text with a line for each paragraph: one for each
+    /// slide, empty for a slide without. Empty when no slide has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// The zero-based index of the live slide, or null when no slides are
     /// loaded.
     pub index: Option<usize>,
@@ -184,6 +189,11 @@ pub struct PreviewState {
     /// any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
+    /// Each slide's speaker notes (a presentation's, as its author wrote
+    /// them), as plain text with a line for each paragraph: one for each
+    /// slide, empty for a slide without. Empty when no slide has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// The zero-based index of the chosen slide, or null when Preview is
     /// empty.
     pub index: Option<usize>,
@@ -564,6 +574,11 @@ pub struct EntrySlides {
     /// any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
+    /// Each slide's speaker notes (a presentation's, as its author wrote
+    /// them), as plain text with a line for each paragraph: one for each
+    /// slide, empty for a slide without. Empty when no slide has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// The sections they come from, as `live.state` lists them.
     pub sections: Vec<LiveSection>,
 }

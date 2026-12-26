@@ -15321,6 +15321,13 @@
             "description": "Whether the live video or sound is paused.",
             "type": "boolean"
           },
+          "notes": {
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -20773,6 +20780,13 @@
             "default": null,
             "description": "How far the video or sound in Preview has got, or null when none\nis playing (it stops when it goes live)."
           },
+          "notes": {
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -21655,6 +21669,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "An entry's slides (`service.entry_slides`), as they would show live.",
         "properties": {
+          "notes": {
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {

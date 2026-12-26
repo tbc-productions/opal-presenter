@@ -18,6 +18,7 @@ prepare and run services with it.
   arrangements and chords.
 - [Media and presentations](media-and-presentations.md): pictures, videos,
   sound, live feeds, presentations, web pages and countdowns.
+- [What works in PowerPoint files](powerpoint-files.md): what each way of showing one keeps.
 - [Services](services.md): building the running order, notes and timings,
   loops, printing.
 - [Bibles](bibles.md): getting Bibles, finding passages and how verses look.

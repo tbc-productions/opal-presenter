@@ -1,0 +1,442 @@
+//! Reads `PowerPoint` (`.pptx`) presentations: their slides, in the order
+//! they show, with each slide's speaker notes and whether it plays
+//! animations on a click.
+//!
+//! A `.pptx` file is a zip of XML parts. Nothing here draws a slide, and
+//! nothing needs `PowerPoint`. A part that is missing or can't be read
+//! costs only what it held: the slide is still listed.
+
+use std::io::{Read, Seek};
+use std::path::Path;
+
+/// The most read of any one part of the file: a slide's XML is far smaller.
+const PART_LIMIT: u64 = 32 * 1024 * 1024;
+
+/// The relationships namespace, which `r:id` is in.
+const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/// A presentation's slides, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Presentation {
+    /// Every slide, hidden ones included.
+    pub slides: Vec<Slide>,
+}
+
+/// What Opal knows of one slide.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Slide {
+    /// Whether it is hidden: a slide show skips it.
+    pub hidden: bool,
+    /// Whether it has an animation that waits for a click, so it takes
+    /// more than one press to get through.
+    pub clicks: bool,
+    /// Its speaker notes as plain text, a line for each paragraph; empty
+    /// when it has none.
+    pub notes: String,
+}
+
+impl Presentation {
+    /// Reads the presentation file at `path`. `None` for a file that is
+    /// missing, isn't a `.pptx` file, or can't be read.
+    #[must_use]
+    pub fn open(path: &Path) -> Option<Self> {
+        Self::read(std::fs::File::open(path).ok()?)
+    }
+
+    /// Reads a presentation from `file`'s bytes. `None` when they aren't a
+    /// `.pptx` file.
+    #[must_use]
+    pub fn read(file: impl Read + Seek) -> Option<Self> {
+        let mut parts = Parts(zip::ZipArchive::new(file).ok()?);
+        let presentation = parts.text("ppt/presentation.xml")?;
+        let presentation = roxmltree::Document::parse(&presentation).ok()?;
+        let links = Links::of(&mut parts, "ppt/presentation.xml");
+        let slides = presentation
+            .descendants()
+            .filter(|node| node.has_tag_name("sldId"))
+            .filter_map(|node| links.target(node.attribute((RELATIONSHIPS, "id"))?))
+            .map(|name| slide(&mut parts, &name))
+            .collect();
+        Some(Self { slides })
+    }
+
+    /// The slides a slide show shows: all but the hidden ones.
+    pub fn shown(&self) -> impl Iterator<Item = &Slide> {
+        self.slides.iter().filter(|slide| !slide.hidden)
+    }
+
+    /// The slides that play an animation on a click, from 0, counting only
+    /// the slides a show shows.
+    #[must_use]
+    pub fn animated(&self) -> Vec<usize> {
+        self.shown()
+            .enumerate()
+            .filter_map(|(at, slide)| slide.clicks.then_some(at))
+            .collect()
+    }
+
+    /// Each shown slide's notes, in order; empty when none has any.
+    #[must_use]
+    pub fn notes(&self) -> Vec<String> {
+        if self.shown().all(|slide| slide.notes.is_empty()) {
+            return Vec::new();
+        }
+        self.shown().map(|slide| slide.notes.clone()).collect()
+    }
+}
+
+/// The file's parts, read by name.
+struct Parts<R: Read + Seek>(zip::ZipArchive<R>);
+
+impl<R: Read + Seek> Parts<R> {
+    fn text(&mut self, name: &str) -> Option<String> {
+        let mut text = String::new();
+        self.0
+            .by_name(name)
+            .ok()?
+            .take(PART_LIMIT)
+            .read_to_string(&mut text)
+            .ok()?;
+        Some(text)
+    }
+}
+
+/// A part's relationships: the other parts it names, by id and by kind.
+struct Links {
+    /// The folder the part is in, which targets are relative to.
+    folder: String,
+    /// Each relationship's id, type and target.
+    all: Vec<(String, String, String)>,
+}
+
+impl Links {
+    /// The relationships of the part named `part` (none when it has no
+    /// relationships part).
+    fn of<R: Read + Seek>(parts: &mut Parts<R>, part: &str) -> Self {
+        let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
+        let all = parts
+            .text(&format!("{folder}/_rels/{file}.rels"))
+            .and_then(|text| {
+                let links = roxmltree::Document::parse(&text).ok()?;
+                Some(
+                    links
+                        .descendants()
+                        .filter(|node| node.has_tag_name("Relationship"))
+                        // A link to somewhere outside the file is no part.
+                        .filter(|node| node.attribute("TargetMode") != Some("External"))
+                        .filter_map(|node| {
+                            Some((
+                                node.attribute("Id")?.to_owned(),
+                                node.attribute("Type").unwrap_or_default().to_owned(),
+                                node.attribute("Target")?.to_owned(),
+                            ))
+                        })
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        Self {
+            folder: folder.to_owned(),
+            all,
+        }
+    }
+
+    /// The part the relationship with `id` names.
+    fn target(&self, id: &str) -> Option<String> {
+        self.all
+            .iter()
+            .find(|(found, ..)| found == id)
+            .map(|(.., target)| self.resolve(target))
+    }
+
+    /// The part the first relationship of the kind ending `kind` names.
+    fn of_kind(&self, kind: &str) -> Option<String> {
+        self.all
+            .iter()
+            .find(|(_, found, _)| found.ends_with(kind))
+            .map(|(.., target)| self.resolve(target))
+    }
+
+    /// A target as a part's name: from the file's top when it starts with
+    /// `/`, else from this part's folder, with `..` and `.` worked out.
+    fn resolve(&self, target: &str) -> String {
+        let mut names: Vec<&str> = Vec::new();
+        let from = match target.strip_prefix('/') {
+            Some(absolute) => absolute.to_owned(),
+            None => format!("{}/{target}", self.folder),
+        };
+        for name in from.split('/') {
+            match name {
+                "" | "." => {}
+                ".." => {
+                    names.pop();
+                }
+                name => names.push(name),
+            }
+        }
+        names.join("/")
+    }
+}
+
+/// Reads the slide part named `name`. A slide that can't be read is still
+/// a slide, with nothing known about it.
+fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
+    let Some(text) = parts.text(name) else {
+        return Slide::default();
+    };
+    let Ok(xml) = roxmltree::Document::parse(&text) else {
+        return Slide::default();
+    };
+    let notes = Links::of(parts, name)
+        .of_kind("/notesSlide")
+        .and_then(|notes| parts.text(&notes))
+        .map_or_else(String::new, |notes| notes_text(&notes));
+    Slide {
+        hidden: matches!(xml.root_element().attribute("show"), Some("0" | "false")),
+        clicks: xml.descendants().any(|node| {
+            node.has_tag_name("cTn") && node.attribute("nodeType") == Some("clickEffect")
+        }),
+        notes,
+    }
+}
+
+/// The words of a notes page: its body placeholder's paragraphs, a line
+/// each. The page's other boxes (the slide's picture, the page number, the
+/// date, headers and footers) aren't notes.
+fn notes_text(xml: &str) -> String {
+    let Ok(xml) = roxmltree::Document::parse(xml) else {
+        return String::new();
+    };
+    let mut lines: Vec<String> = Vec::new();
+    for shape in xml.descendants().filter(|node| node.has_tag_name("sp")) {
+        let body = shape
+            .descendants()
+            .any(|node| node.has_tag_name("ph") && node.attribute("type") == Some("body"));
+        if !body {
+            continue;
+        }
+        let paragraphs = shape
+            .children()
+            .filter(|node| node.has_tag_name("txBody"))
+            .flat_map(|text| text.children().filter(|node| node.has_tag_name("p")));
+        for paragraph in paragraphs {
+            let mut line = String::new();
+            for part in paragraph.children() {
+                match part.tag_name().name() {
+                    // Runs and fields (a field's shown text is in its `t`).
+                    "r" | "fld" => {
+                        for text in part.children().filter(|node| node.has_tag_name("t")) {
+                            line.push_str(text.text().unwrap_or_default());
+                        }
+                    }
+                    "br" => line.push('\n'),
+                    _ => {}
+                }
+            }
+            // A vertical tab is how some files keep a line break.
+            lines.push(line.replace('\u{b}', "\n").trim_end().to_owned());
+        }
+    }
+    // Blank lines inside the notes are the author's; those around aren't.
+    let first = lines.iter().position(|line| !line.trim().is_empty());
+    let last = lines.iter().rposition(|line| !line.trim().is_empty());
+    match (first, last) {
+        (Some(first), Some(last)) => lines[first..=last].join("\n"),
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+    use std::io::{Cursor, Write as _};
+
+    use super::*;
+
+    const MAIN: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+    const NOTES_KIND: &str =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
+    const CLICK: &str = r#"<p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst><p:par><p:cTn id="3"><p:childTnLst><p:par><p:cTn id="5" presetClass="entr" nodeType="clickEffect"/></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#;
+    const AFTER: &str = r#"<p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:par><p:cTn id="5" presetClass="entr" nodeType="afterEffect"/></p:par></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#;
+
+    fn slide_xml(show: Option<&str>, timing: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?><p:sld {MAIN}{}><p:cSld/>{timing}</p:sld>"#,
+            show.map_or_else(String::new, |show| format!(r#" show="{show}""#))
+        )
+    }
+
+    /// A notes page: the slide's picture, a body with `paragraphs`, and a
+    /// page number.
+    fn notes_xml(paragraphs: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?><p:notes {MAIN}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:txBody><a:bodyPr/>{paragraphs}</p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum" idx="10"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:fld type="slidenum"><a:t>7</a:t></a:fld></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#
+        )
+    }
+
+    fn links(all: &[(&str, &str, &str)]) -> String {
+        let mut list = String::new();
+        for (id, kind, target) in all {
+            let _ = write!(
+                list,
+                r#"<Relationship Id="{id}" Type="{kind}" Target="{target}"/>"#
+            );
+        }
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{list}</Relationships>"#
+        )
+    }
+
+    fn file(parts: &[(&str, String)]) -> Cursor<Vec<u8>> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, text) in parts {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap()
+    }
+
+    /// Four slides, in show order: plain with notes; hidden, with a click
+    /// and notes; animated after the one before only; a click, with notes
+    /// that have nothing in them.
+    fn talk() -> Cursor<Vec<u8>> {
+        file(&[
+            (
+                "ppt/presentation.xml",
+                format!(
+                    r#"<p:presentation {MAIN}><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/><p:sldId id="258" r:id="rId4"/><p:sldId id="259" r:id="rId5"/></p:sldIdLst></p:presentation>"#
+                ),
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                links(&[
+                    ("rId2", "slide", "slides/slide4.xml"),
+                    ("rId3", "slide", "slides/slide2.xml"),
+                    ("rId4", "slide", "/ppt/slides/slide3.xml"),
+                    ("rId5", "slide", "slides/slide1.xml"),
+                ]),
+            ),
+            ("ppt/slides/slide4.xml", slide_xml(None, "")),
+            (
+                "ppt/slides/_rels/slide4.xml.rels",
+                links(&[
+                    ("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"),
+                    ("rId2", NOTES_KIND, "../notesSlides/notesSlide2.xml"),
+                ]),
+            ),
+            (
+                "ppt/notesSlides/notesSlide2.xml",
+                notes_xml(
+                    r#"<a:p><a:endParaRPr/></a:p><a:p><a:r><a:t>Welcome </a:t></a:r><a:r><a:rPr b="1"/><a:t>everyone</a:t></a:r></a:p><a:p/><a:p><a:r><a:t>Mention the picnic</a:t></a:r><a:br/><a:r><a:t>on Saturday &amp; Sunday</a:t></a:r></a:p><a:p/>"#,
+                ),
+            ),
+            ("ppt/slides/slide2.xml", slide_xml(Some("0"), CLICK)),
+            (
+                "ppt/slides/_rels/slide2.xml.rels",
+                links(&[("rId1", NOTES_KIND, "../notesSlides/notesSlide1.xml")]),
+            ),
+            (
+                "ppt/notesSlides/notesSlide1.xml",
+                notes_xml(r"<a:p><a:r><a:t>Not shown</a:t></a:r></a:p>"),
+            ),
+            ("ppt/slides/slide3.xml", slide_xml(None, AFTER)),
+            ("ppt/slides/slide1.xml", slide_xml(Some("1"), CLICK)),
+            (
+                "ppt/slides/_rels/slide1.xml.rels",
+                links(&[("rId1", NOTES_KIND, "/ppt/notesSlides/notesSlide3.xml")]),
+            ),
+            (
+                "ppt/notesSlides/notesSlide3.xml",
+                notes_xml(r"<a:p><a:endParaRPr/></a:p>"),
+            ),
+        ])
+    }
+
+    #[test]
+    fn reads_slides_in_show_order() {
+        let talk = Presentation::read(talk()).unwrap();
+        assert_eq!(talk.slides.len(), 4);
+        assert_eq!(
+            talk.slides.iter().map(|s| s.hidden).collect::<Vec<_>>(),
+            [false, true, false, false]
+        );
+        assert_eq!(talk.animated(), vec![2]);
+    }
+
+    #[test]
+    fn reads_notes_as_lines() {
+        let talk = Presentation::read(talk()).unwrap();
+        assert_eq!(
+            talk.slides[0].notes,
+            "Welcome everyone\n\nMention the picnic\non Saturday & Sunday"
+        );
+        assert_eq!(talk.slides[1].notes, "Not shown");
+        assert_eq!(talk.slides[3].notes, "");
+        // Hidden slides' notes are left out, as the slides are.
+        assert_eq!(
+            talk.notes(),
+            [
+                "Welcome everyone\n\nMention the picnic\non Saturday & Sunday",
+                "",
+                ""
+            ]
+        );
+    }
+
+    #[test]
+    fn no_notes_is_an_empty_list() {
+        let plain = Presentation::read(file(&[
+            (
+                "ppt/presentation.xml",
+                format!(
+                    r#"<p:presentation {MAIN}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>"#
+                ),
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                links(&[("rId1", "slide", "slides/slide1.xml")]),
+            ),
+            ("ppt/slides/slide1.xml", slide_xml(None, "")),
+        ]))
+        .unwrap();
+        assert_eq!(plain.slides.len(), 1);
+        assert_eq!(plain.notes(), Vec::<String>::new());
+        assert_eq!(plain.animated(), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn a_slide_that_cannot_be_read_is_still_a_slide() {
+        let torn = Presentation::read(file(&[
+            (
+                "ppt/presentation.xml",
+                format!(
+                    r#"<p:presentation {MAIN}><p:sldIdLst><p:sldId id="1" r:id="rId1"/><p:sldId id="2" r:id="rId2"/><p:sldId id="3" r:id="rId3"/></p:sldIdLst></p:presentation>"#
+                ),
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                links(&[
+                    ("rId1", "slide", "slides/slide1.xml"),
+                    ("rId2", "slide", "slides/slide2.xml"),
+                    ("rId3", "slide", "slides/slide3.xml"),
+                ]),
+            ),
+            ("ppt/slides/slide1.xml", "<not xml".to_owned()),
+            ("ppt/slides/slide3.xml", slide_xml(None, CLICK)),
+        ]))
+        .unwrap();
+        assert_eq!(torn.slides.len(), 3);
+        assert_eq!(torn.animated(), vec![2]);
+    }
+
+    #[test]
+    fn other_files_are_not_presentations() {
+        assert_eq!(Presentation::read(Cursor::new(b"%PDF-1.7".to_vec())), None);
+        assert_eq!(
+            Presentation::read(file(&[("word/document.xml", String::new())])),
+            None
+        );
+        assert_eq!(Presentation::open(Path::new("/nowhere/missing.pptx")), None);
+    }
+}

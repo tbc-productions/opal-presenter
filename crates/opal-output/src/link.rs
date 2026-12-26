@@ -308,12 +308,18 @@ pub fn main_output_deck(item: &ItemSlides) -> Vec<Arc<Slide>> {
 }
 
 /// A presentation shown as pictures: each slide its picture, the whole of
-/// it on black, inside the output's safe area.
+/// it on black, inside the output's safe area. On a stage display, a
+/// presentation with speaker notes shows each slide smaller with its notes
+/// beside it, the next slide and the clock.
 fn picture_deck(
     item: &ItemSlides,
     pictures: &opal_core::ports::SlidePictures,
     output: &api::OutputId,
+    clock: Option<&str>,
 ) -> Vec<Arc<Slide>> {
+    let stage = item.outputs.get(output).is_some_and(|look| look.stage);
+    let notes = if stage { item.notes() } else { &[] };
+    let count = item.slides.len().min(pictures.pages.len());
     let assets: Arc<dyn AssetSource> = Arc::new(FolderAssets::new(&pictures.root));
     let safe = item
         .outputs
@@ -323,15 +329,30 @@ fn picture_deck(
     item.slides
         .iter()
         .zip(&pictures.pages)
-        .filter_map(|(slide, page)| {
-            let theme = ThemeSpec::new(
-                None,
-                "Slide picture",
-                opal_model::theme::ThemeContent::picture(
-                    opal_model::AssetRef::blake3(page),
+        .enumerate()
+        .filter_map(|(index, (slide, page))| {
+            let picture = opal_model::AssetRef::blake3(page);
+            let content = match notes.get(index) {
+                Some(notes) => opal_model::theme::ThemeContent::stage_notes(
+                    picture,
+                    pictures
+                        .pages
+                        .get(index + 1)
+                        .filter(|_| index + 1 < count)
+                        .map(|next| opal_model::AssetRef::blake3(next)),
+                    notes,
+                    &format!("{} / {count}", index + 1),
+                ),
+                None => opal_model::theme::ThemeContent::picture(
+                    picture,
                     Some(opal_model::theme::MediaFit::Contain),
                     None,
                 ),
+            };
+            let theme = ThemeSpec::new(
+                None,
+                "Slide picture",
+                content,
                 opal_model::theme::ThemeSource::Output,
                 Arc::clone(&assets),
             );
@@ -346,7 +367,7 @@ fn picture_deck(
                     footer: None,
                     look: &look,
                     safe,
-                    clock: None,
+                    clock,
                 },
                 &[],
             )
@@ -508,7 +529,7 @@ fn theme_deck(
         return members_deck(item, output, ticks, notation);
     }
     if let Some(pictures) = &item.pictures {
-        return picture_deck(item, pictures, output);
+        return picture_deck(item, pictures, output, ticks.0.as_deref());
     }
     let (clock, count) = (ticks.0.as_deref(), ticks.1.as_deref());
     // A countdown's one slide, with its time now.

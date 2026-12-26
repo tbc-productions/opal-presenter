@@ -1250,6 +1250,7 @@ impl Operator {
                             opal_api::EntrySlides {
                                 slides: Vec::new(),
                                 raised: Vec::new(),
+                                notes: Vec::new(),
                                 sections: Vec::new(),
                             },
                         );
@@ -1842,12 +1843,21 @@ impl Operator {
                         slint::StyledText::default()
                     }
                 };
+                // A presentation's slide: its speaker notes, where it has
+                // no words of its own to show.
+                let notes = slides
+                    .notes
+                    .get(index)
+                    .filter(|_| words.is_empty())
+                    .map_or("", String::as_str);
                 ServiceRow {
                     marked,
                     styled: styled(super::RAISED_LIGHT),
                     styled_dark: styled(super::RAISED_DARK),
                     id: entry.into(),
                     title: words.into(),
+                    notes: super::wrapped(notes, 64).into(),
+                    note_line: super::one_line(notes).into(),
                     slide: true,
                     tag: tag.into(),
                     tags: tags_sample.as_str().into(),

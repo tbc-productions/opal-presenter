@@ -147,6 +147,7 @@ Every user-visible action is a typed `Command` (changes something) or `Query`
 | `opal-ui` | The Slint operator interface: its logic in Rust. |
 | `opal-ui-slint` | The operator interface’s Slint files (`ui/`) and their icons, compiled to Rust and re-exported by `opal-ui`. Kept apart so changing `opal-ui`’s Rust doesn’t recompile the generated code. |
 | `opal-present` | PDF rendering, conversion of presentations to images, and live control of PowerPoint, Keynote and Impress. |
+| `opal-pptx` | Reads PowerPoint (`.pptx`) files without PowerPoint: their slides in show order, which are hidden, which wait for a click, and each slide's speaker notes. It draws nothing and knows nothing of the library. |
 | `opal-web` | Web page items and the SongSelect sign-in window. |
 | `opal-bible` | Bible files (OSIS, Zefania, OpenSong, USX, USFM, JSON, CSV, SWORD and WordProject), reference parsing, search, and downloads of freely licensed translations from fetch.bible. |
 | `opal-import` | Importers for other programs and formats, one module per format (OpenLyrics, ChordPro, SongSelect, OpenSong, SongShow Plus, EasyWorship and OpenLP). Each turns source files into `opal-model` items plus a report of warnings, skipped items and assets; source fields with no core field go to `opal.import:` metadata. It also writes songs as OpenLyrics. See [the importers](format/importers.md). |
@@ -800,6 +801,14 @@ A presentation is shown one of two ways (`show` in the item):
 - pdfium is a separate library, not linked at build time. Opal looks for it
   in `OPAL_PDFIUM`, next to the executable (and in `../Frameworks` and
   `../lib`), in `<data>/pdfium/`, then on the system. Installers bundle it.
+
+**Speaker notes** (`opal-pptx`):
+
+- When a PowerPoint file is got ready to show (`open_show`), the core reads it with `opal-pptx` on a blocking thread: the slides that wait for a click (`LiveItem.animated`) and each slide's speaker notes. Both count only the slides a show shows, as the pictures do. Nothing is kept in the item: the file travels with it, so the notes are read wherever it is shown, with no app installed.
+- Notes are plain text, a line for each paragraph of the notes page's body. `preview.state`, `live.state` and `service.entry_slides` carry them as `notes`, one for each slide, empty when no slide has any. When the file's shown slides and the slides Opal shows don't match one for one (the pictures are out of date, or an app counted differently), there are no notes rather than notes beside the wrong slides.
+- In a loop, each item's notes stay beside its own slides.
+- The Preview and Live lists show a presentation with notes as rows (a larger picture with its notes beside it, three lines at most, the rest in a tooltip) instead of the grid; the service's slide rows show them on one line.
+- On a stage display, a presentation with notes is drawn with a built-in layout (`ThemeContent::stage_notes`, built in `opal-output`'s `picture_deck`): the live slide's picture, the next slide's smaller under it with the slide's number, the notes beside them shrunk to fit, and the stage theme's title and clock in their usual places. A presentation without notes fills the stage display with the slide, as it does every other output.
 
 **Live control** (`opal-present`):
 

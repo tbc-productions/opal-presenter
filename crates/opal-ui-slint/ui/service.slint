@@ -56,6 +56,9 @@ export struct ServiceRow {
     // The operator's whole note, shown in a tooltip; its first line is in
     // `detail`.
     notes: string,
+    // A presentation's slide: its speaker notes on one line (the whole
+    // of them is in `notes`). Empty for anything else.
+    note-line: string,
     // When it is planned to start ("0:00"), or empty.
     start: string,
     // The same time in seconds, drawn with digits that line up.
@@ -458,7 +461,7 @@ component EntryRow inherits Rectangle {
     border-color: FluentTheme.accent;
     opacity: drag.dragging ? 0.45 : 1;
     accessible-role: list-item;
-    accessible-label: entry.loop-item ? entry.title + ", " + entry.time : entry.slide && entry.section != "" ? entry.section + ", " + entry.title : entry.title;
+    accessible-label: entry.loop-item ? entry.title + ", " + entry.time : entry.slide && entry.section != "" ? entry.section + ", " + entry.title : entry.slide && entry.note-line != "" ? entry.tag + " " + entry.title + ", " + entry.note-line : entry.title;
     accessible-description: (entry.problem != "" ? (entry.problem-error ? InfoBarText.error : InfoBarText.warning) + ": " + entry.problem + " " : "") + (entry.live || entry.playing ? (entry.detail != "" ? ServiceModel.live-text + ", " + entry.detail : ServiceModel.live-text) : entry.detail);
     accessible-item-selected: selected || entry.chosen;
     accessible-item-index: index;
@@ -848,10 +851,12 @@ component EntryRow inherits Rectangle {
             label: entry.title;
         }
 
+        // Its words, or for a presentation's slide its speaker notes,
+        // quieter, on one line.
         if !entry.marked: Text {
             horizontal-stretch: 1;
-            text: entry.title;
-            color: FluentTheme.text;
+            text: entry.title != "" ? entry.title : entry.note-line;
+            color: entry.title != "" ? FluentTheme.text : FluentTheme.text-muted;
             font-size: TypeScale.caption;
             vertical-alignment: center;
             overflow: elide;
@@ -869,8 +874,9 @@ component EntryRow inherits Rectangle {
         }
     }
 
-    // The whole note, while the pointer rests on the entry.
-    if entry.notes != "" && !entry.slide: Tooltip {
+    // The whole note, while the pointer rests on the entry (or, on a
+    // presentation's slide, its speaker notes).
+    if entry.notes != "": Tooltip {
         text: @markdown("\{entry.notes}");
     }
 

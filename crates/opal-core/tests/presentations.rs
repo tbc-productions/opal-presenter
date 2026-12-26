@@ -114,6 +114,7 @@ impl opal_core::ports::ShowPort for FakeApps {
                 app: "PowerPoint".into(),
                 place: ShowPlace { slide: 1, count: 2 },
                 animated: Vec::new(),
+                notes: Vec::new(),
             })
         })
     }
@@ -169,6 +170,7 @@ impl opal_core::ports::ShowPort for FakeApps {
                         root: self.root.clone(),
                         pages: Vec::new(),
                         animated: Vec::new(),
+                        notes: Vec::new(),
                     });
                 }
                 Mode::WaitForStop => {
@@ -200,6 +202,7 @@ impl opal_core::ports::ShowPort for FakeApps {
                 root: self.root.clone(),
                 pages,
                 animated: Vec::new(),
+                notes: Vec::new(),
             })
         })
     }
@@ -947,6 +950,122 @@ async fn a_live_show_has_its_pictures_and_is_covered_while_it_steps_to_a_slide()
         .await
         .unwrap();
     assert_eq!(setup.apps.log(), ["step to 2"]);
+}
+
+/// A PowerPoint file with a slide for each of `notes`, in order: `None`
+/// for a slide with no notes page, and `hidden` slides left out of a show.
+fn pptx(notes: &[Option<&str>], hidden: &[usize]) -> Vec<u8> {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    const NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+    const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut part = |name: String, text: String| {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    };
+    let (mut ids, mut links) = (String::new(), String::new());
+    for (at, notes) in notes.iter().enumerate() {
+        let n = at + 1;
+        let _ = write!(ids, r#"<p:sldId id="{}" r:id="rId{n}"/>"#, 255 + n);
+        let _ = write!(
+            links,
+            r#"<Relationship Id="rId{n}" Type="slide" Target="slides/slide{n}.xml"/>"#
+        );
+        let show = if hidden.contains(&at) {
+            r#" show="0""#
+        } else {
+            ""
+        };
+        part(
+            format!("ppt/slides/slide{n}.xml"),
+            format!("<p:sld {NS}{show}><p:cSld/></p:sld>"),
+        );
+        let Some(notes) = notes else { continue };
+        part(
+            format!("ppt/slides/_rels/slide{n}.xml.rels"),
+            format!(
+                r#"<Relationships xmlns="{RELS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide{n}.xml"/></Relationships>"#
+            ),
+        );
+        let mut paragraphs = String::new();
+        for line in notes.lines() {
+            let _ = write!(paragraphs, "<a:p><a:r><a:t>{line}</a:t></a:r></a:p>");
+        }
+        part(
+            format!("ppt/notesSlides/notesSlide{n}.xml"),
+            format!(
+                r#"<p:notes {NS}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody>{paragraphs}</p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#
+            ),
+        );
+    }
+    part(
+        "ppt/presentation.xml".into(),
+        format!("<p:presentation {NS}><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>"),
+    );
+    part(
+        "ppt/_rels/presentation.xml.rels".into(),
+        format!(r#"<Relationships xmlns="{RELS}">{links}</Relationships>"#),
+    );
+    zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
+    let setup = Setup::new("notes", true).await;
+    // Three slides, the second hidden: the show (and the pretend app's
+    // two pictures) has the first and the third.
+    let file = pptx(
+        &[
+            Some("Welcome everyone\nMention the picnic"),
+            Some("Hidden"),
+            None,
+        ],
+        &[1],
+    );
+    let talk = setup.add("talk.pptx", &file).await;
+
+    // Shown in its own app: Preview has its pictures, and its notes.
+    setup.preview(&talk).await.unwrap();
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 2);
+    assert_eq!(preview.notes, ["Welcome everyone\nMention the picnic", ""]);
+
+    // Live in its app, the notes still go with its slides.
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let load = opal_api::LoadItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(load.clone()).await.unwrap();
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.item.unwrap().shown_in.as_deref(), Some("PowerPoint"));
+    assert_eq!(live.notes, ["Welcome everyone\nMention the picnic", ""]);
+
+    // And shown as pictures.
+    setup.as_pictures(&talk).await;
+    setup.core.dispatch(load).await.unwrap();
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.item.unwrap().shown_in, None);
+    assert_eq!(live.notes, ["Welcome everyone\nMention the picnic", ""]);
+
+    // A presentation without notes has none, and nor does a file whose
+    // slides don't match the slides shown (here four, for two pictures).
+    for (name, file) in [
+        ("plain.pptx", pptx(&[None, None], &[])),
+        (
+            "long.pptx",
+            pptx(&[Some("One"), None, None, Some("Four")], &[]),
+        ),
+    ] {
+        let other = setup.add(name, &file).await;
+        setup.preview(&other).await.unwrap();
+        let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+        assert_eq!(preview.slides.len(), 2, "{name}");
+        assert_eq!(preview.notes, Vec::<String>::new(), "{name}");
+    }
 }
 
 /// The `blake3:` references of the files an item (as JSON) lists.

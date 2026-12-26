@@ -420,6 +420,20 @@ impl ThemeContent {
         builtin::picture(asset, fit, focus)
     }
 
+    /// A presentation's slide for the people on stage: its picture, the
+    /// next slide's smaller under it, the slide's speaker `notes` beside
+    /// them (shrunk to fit), `position` (such as "2 / 12"), and the stage
+    /// theme's title and clock.
+    #[must_use]
+    pub fn stage_notes(
+        live: AssetRef,
+        next: Option<AssetRef>,
+        notes: &str,
+        position: &str,
+    ) -> Self {
+        builtin::stage_notes(live, next, notes, position)
+    }
+
     /// A video or sound playing: nothing drawn, so the output's video (or
     /// black) shows.
     #[must_use]

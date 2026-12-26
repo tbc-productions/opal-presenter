@@ -3253,6 +3253,7 @@ impl opal_core::ports::ShowPort for FakeShows {
                 app: "Keynote".into(),
                 place,
                 animated: Vec::new(),
+                notes: Vec::new(),
             })
         })
     }
@@ -3304,6 +3305,7 @@ impl opal_core::ports::ShowPort for FakeShows {
                 root,
                 pages,
                 animated: Vec::new(),
+                notes: Vec::new(),
             })
         })
     }
