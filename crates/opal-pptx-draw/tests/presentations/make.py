@@ -249,9 +249,22 @@ def text():
             + art(13, xfrm(4419600, 3505200, 3200400, 1371600), "textChevronInverted", ["Bent in the middle"], filled("1F2A44"), '<a:gd name="adj" fmla="val 60000"/>')
             + art(14, xfrm(8001000, 3505200, 3200400, 1371600), "textFadeRight", ["Shorter at the end"], hollow)
             + art(15, xfrm(838200, 5257800, 3200400, 685800), "textPlain", ["Stretched to fit"], filled("F2B134"))
-            + art(16, xfrm(4419600, 5257800, 6781800, 685800), "textWave1", ["A wave is not bent yet"], filled("1F2A44")))
+            + art(16, xfrm(4419600, 5257800, 6781800, 685800), "textButton", ["A button is not bent yet"], filled("1F2A44")))
     eight = slide(title("Bent words") + bent)
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, [])]
+    curved = (art(10, xfrm(838200, 1676400, 2438400, 1066800), "textInflate", ["Swelling in the middle"], filled("2E6FDE"))
+              + art(11, xfrm(3505200, 1676400, 2438400, 1066800), "textDeflate", ["Pinched in the middle"], filled("1F2A44"))
+              + art(12, xfrm(6172200, 1676400, 2438400, 1066800), "textWave1", ["One wave, rising first"], filled("D7263D"))
+              + art(13, xfrm(8839200, 1676400, 2438400, 1066800), "textDoubleWave1", ["Two waves along"], hollow)
+              + art(14, xfrm(838200, 2971800, 2438400, 1066800), "textCanUp", ["Round a can"], filled("7B2CBF"))
+              + art(15, xfrm(3505200, 2971800, 2438400, 1066800), "textCurveUp", ["Curving upwards"], filled("2E6FDE"))
+              + art(16, xfrm(6172200, 2971800, 2438400, 1066800), "textStop", ["Stop"], filled("D7263D"))
+              + art(17, xfrm(8839200, 2971800, 2438400, 1066800), "textDeflateBottom", ["Pinched below"], hollow)
+              + art(18, xfrm(838200, 4267200, 2133600, 2133600), "textArchUp", ["Over the top"], filled("1F2A44"))
+              + art(19, xfrm(3505200, 4267200, 2133600, 2133600), "textArchDown", ["Along the bottom"], filled("2E6FDE"))
+              + art(20, xfrm(6172200, 4267200, 2133600, 2133600), "textCircle", ["All the way round a ring, once "], filled("D7263D"))
+              + art(21, xfrm(8839200, 4267200, 2133600, 2133600), "textArchUpPour", ["Filling the top"], filled("7B2CBF")))
+    nine = slide(title("Curved words") + curved)
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, [])]
 
 
 def shapes():
