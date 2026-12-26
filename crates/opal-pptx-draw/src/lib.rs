@@ -13,6 +13,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use opal_pptx::Capitals;
 use opal_pptx::{
     Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
     ShapeKind, TabAlign, TextBody, Turn,
@@ -33,6 +34,29 @@ use opal_render::{DrawnSlide, FontScope, Slide};
 
 /// The file's units (EMUs) in a point.
 const POINT: f64 = 12_700.0;
+
+/// How large a small capital is drawn, beside a capital.
+const SMALL_CAPITAL: f64 = 0.8;
+
+/// How a run of text is inked.
+#[derive(Clone, Copy)]
+struct Ink {
+    colour: Color,
+    /// How far it is raised, in points.
+    rise: f64,
+    /// The highlight behind it.
+    behind: Option<Color>,
+}
+
+impl Ink {
+    fn plain(colour: Color) -> Self {
+        Self {
+            colour,
+            rise: 0.0,
+            behind: None,
+        }
+    }
+}
 
 /// How large superscript and subscript are drawn, beside their size.
 const RAISED: f64 = 2.0 / 3.0;
@@ -789,7 +813,7 @@ struct Placed {
     layout: Layout<u32>,
     /// The colour of each run and how far it is raised, by the index its
     /// glyphs carry.
-    colours: Vec<(Color, f64)>,
+    colours: Vec<Ink>,
     x: f64,
     y: f64,
     /// What starts the paragraph, and how far left of it that sits.
@@ -964,6 +988,10 @@ impl Painter<'_> {
                 bullet,
             });
             y += height;
+            // The space below the last paragraph is below the text.
+            if index + 1 < body.paragraphs.len() {
+                y += paragraph.space_after * body.scale;
+            }
         }
         let down = top
             + match body.anchor {
@@ -981,8 +1009,8 @@ impl Painter<'_> {
                 let colour = paragraph
                     .colours
                     .first()
-                    .map_or(Color::BLACK, |look| look.0);
-                draw_layout(self.scene, bullet, place, &[(colour, 0.0)]);
+                    .map_or(Color::BLACK, |look| look.colour);
+                draw_layout(self.scene, bullet, place, &[Ink::plain(colour)]);
             }
         }
     }
@@ -994,7 +1022,7 @@ impl Painter<'_> {
         paragraph: &Paragraph,
         body: &TextBody,
         room: Option<f32>,
-    ) -> (Layout<u32>, Vec<(Color, f64)>) {
+    ) -> (Layout<u32>, Vec<Ink>) {
         // A tab is a gap as wide as it takes to reach its stop, which is
         // known only once all before it is laid out: so one more is
         // settled each time round.
@@ -1019,10 +1047,13 @@ impl Painter<'_> {
         paragraph: &Paragraph,
         body: &TextBody,
         gaps: &[f32],
-    ) -> (Layout<u32>, Vec<(Color, f64)>, usize) {
+    ) -> (Layout<u32>, Vec<Ink>, usize) {
         let mut words = String::new();
         let mut ranges = Vec::with_capacity(paragraph.runs.len());
         let mut tabs = Vec::new();
+        // The letters typed small that are shown as small capitals, and
+        // the size of the text they are in.
+        let mut small = Vec::new();
         for run in &paragraph.runs {
             let from = words.len();
             for letter in run.text.chars() {
@@ -1034,7 +1065,14 @@ impl Painter<'_> {
                         tabs.push(words.len());
                         words.push('\u{200b}');
                     }
-                    letter => words.push(letter),
+                    letter if run.capitals == Capitals::None => words.push(letter),
+                    letter => {
+                        let start = words.len();
+                        words.extend(letter.to_uppercase());
+                        if run.capitals == Capitals::Small && letter.is_lowercase() {
+                            small.push((start..words.len(), run.size));
+                        }
+                    }
                 }
             }
             ranges.push(from..words.len());
@@ -1050,9 +1088,10 @@ impl Painter<'_> {
         builder.push_default(StyleProperty::FontSize(
             (paragraph.size * body.scale) as f32,
         ));
-        builder.push_default(StyleProperty::LineHeight(LineHeight::MetricsRelative(
-            spacing,
-        )));
+        builder.push_default(StyleProperty::LineHeight(match paragraph.line_height {
+            Some(points) => LineHeight::Absolute((points * body.scale) as f32),
+            None => LineHeight::MetricsRelative(spacing),
+        }));
         builder.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(
             fonts.families("", None),
         ))));
@@ -1063,7 +1102,17 @@ impl Painter<'_> {
             // Raised or lowered text is two thirds the size, as in
             // PowerPoint.
             let size = run.size * body.scale * if run.rise == 0.0 { 1.0 } else { RAISED };
-            colours.push((colour(run.colour), run.rise * run.size * body.scale));
+            colours.push(Ink {
+                colour: colour(run.colour),
+                rise: run.rise * run.size * body.scale,
+                behind: run.highlight.map(colour),
+            });
+            if run.letter_spacing != 0.0 {
+                builder.push(
+                    StyleProperty::LetterSpacing((run.letter_spacing * body.scale) as f32),
+                    range(),
+                );
+            }
             builder.push(StyleProperty::Brush(index), range());
             builder.push(StyleProperty::FontSize(size as f32), range());
             if let Some(font) = &run.font {
@@ -1087,8 +1136,12 @@ impl Painter<'_> {
                 builder.push(StyleProperty::Strikethrough(true), range());
             }
         }
+        for (range, size) in small {
+            let size = size * body.scale * SMALL_CAPITAL;
+            builder.push(StyleProperty::FontSize(size as f32), range);
+        }
         if colours.is_empty() {
-            colours.push((Color::BLACK, 0.0));
+            colours.push(Ink::plain(Color::BLACK));
         }
         for (tab, index) in tabs.iter().enumerate() {
             builder.push_inline_box(InlineBox {
@@ -1135,19 +1188,30 @@ fn first_baseline(layout: &Layout<u32>) -> f32 {
 /// Draws a layout's glyphs, each run in the colour its index names.
 /// Draws `layout` at `at`. Each run's brush picks its colour and how far
 /// it is raised above its line from `looks`.
-fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[(Color, f64)]) {
+fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink]) {
     for line in layout.lines() {
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 continue;
             };
-            let (colour, rise) = looks
+            let ink = looks
                 .get(run.style().brush as usize)
                 .or(looks.first())
                 .copied()
-                .unwrap_or((Color::BLACK, 0.0));
-            let at = at * Affine::translate((0.0, -rise));
-            opal_render::text::draw_run(scene, &run, at, colour);
+                .unwrap_or(Ink::plain(Color::BLACK));
+            if let Some(behind) = ink.behind {
+                let metrics = line.metrics();
+                let left = f64::from(run.offset());
+                let behind_it = Rect::new(
+                    left,
+                    f64::from(metrics.block_min_coord),
+                    left + f64::from(run.advance()),
+                    f64::from(metrics.block_max_coord),
+                );
+                scene.fill(Fill::NonZero, at, behind, None, &behind_it);
+            }
+            let at = at * Affine::translate((0.0, -ink.rise));
+            opal_render::text::draw_run(scene, &run, at, ink.colour);
         }
     }
 }

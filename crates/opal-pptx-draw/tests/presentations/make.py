@@ -216,7 +216,15 @@ def text():
                  + shape(11, "Left stop", "line", xfrm(3672840, 1600200, 0, 3200400), "", ln("accent1", 6350))
                  + shape(12, "Centre stop", "line", xfrm(6416040, 1600200, 0, 3200400), "", ln("accent1", 6350))
                  + shape(13, "Right stop", "line", xfrm(9159240, 1600200, 0, 3200400), "", ln("accent1", 6350)))
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, [])]
+    yellow = '><a:highlight><a:srgbClr val="FFE066"/></a:highlight>'
+    spaced = (para("A third of an inch below this paragraph", '<a:pPr><a:spcAft><a:spcPts val="2400"/></a:spcAft></a:pPr>')
+              + para("Lines set exactly thirty points apart, in a paragraph long enough to wrap on to a second line so that the height shows between them",
+                     '<a:pPr><a:lnSpc><a:spcPts val="3000"/></a:lnSpc><a:spcAft><a:spcPct val="50000"/></a:spcAft></a:pPr>')
+              + f'<a:p>{run("Shown in capitals, ", ' cap="all"')}{run("in Small Capitals, ", ' cap="small"')}{run("and as typed")}</a:p>'
+              + f'<a:p>{run("Letters spaced out, ", ' spc="600"')}{run("letters drawn tighter, ", ' spc="-150"')}{run("and as usual")}</a:p>'
+              + f'<a:p>{run("Some words ")}{run("highlighted in yellow", yellow)}{run(" in a line of text")}</a:p>')
+    six = slide(title("Spacing, capitals and highlight") + box(10, xfrm(838200, 1825625, 10515600, 3657600), spaced, 'wrap="square"', line=edge))
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, [])]
 
 
 def shapes():

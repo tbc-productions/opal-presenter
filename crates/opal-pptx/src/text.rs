@@ -92,8 +92,13 @@ pub struct Paragraph {
     pub indent: f64,
     /// Its line height as a multiple of the font's own.
     pub line_spacing: f64,
+    /// The height of each of its lines in points, when the file fixes
+    /// it; `line_spacing` is then not used.
+    pub line_height: Option<f64>,
     /// The space above it, in points.
     pub space_before: f64,
+    /// The space below it, in points.
+    pub space_after: f64,
     /// Its own tab stops, each how far from the text's left edge, in
     /// order.
     pub tabs: Vec<(f64, TabAlign)>,
@@ -144,6 +149,55 @@ pub struct Run {
     /// above 0 for superscript, below for subscript. Such text is drawn
     /// smaller.
     pub rise: f64,
+    /// Whether it is shown in capitals whatever was typed.
+    pub capitals: Capitals,
+    /// The space added after each letter, in points; below 0 is tighter.
+    pub letter_spacing: f64,
+    /// The colour behind it, when it is highlighted.
+    pub highlight: Option<Rgba>,
+}
+
+/// How text is shown in capitals whatever was typed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Capitals {
+    /// As typed.
+    #[default]
+    None,
+    /// All in capitals.
+    All,
+    /// All in capitals, those typed as small letters a little smaller.
+    Small,
+}
+
+/// A space above or below a paragraph, as the file gives it.
+#[derive(Clone, Copy)]
+enum Space {
+    Points(f64),
+    /// A share of a line of the paragraph's text.
+    Lines(f64),
+}
+
+impl Space {
+    fn read(node: Node<'_, '_>, name: &str) -> Option<Self> {
+        let space = child(node, name)?;
+        // Hundredths of a point, or a percentage in thousandths.
+        child(space, "spcPts")
+            .and_then(|points| number(points, "val"))
+            .map(|points| Self::Points(points / 100.0))
+            .or_else(|| {
+                child(space, "spcPct")
+                    .and_then(|share| number(share, "val"))
+                    .map(|share| Self::Lines(share / 100_000.0))
+            })
+    }
+
+    /// In points, for text of `size`.
+    fn points(self, size: f64) -> f64 {
+        match self {
+            Self::Points(points) => points,
+            Self::Lines(lines) => lines * size * 1.2,
+        }
+    }
 }
 
 /// The text size when nothing sets one.
@@ -158,6 +212,9 @@ pub(crate) struct Look {
     pub(crate) underline: Option<bool>,
     pub(crate) strike: Option<bool>,
     pub(crate) rise: Option<f64>,
+    pub(crate) capitals: Option<Capitals>,
+    pub(crate) letter_spacing: Option<f64>,
+    pub(crate) highlight: Option<Rgba>,
     pub(crate) colour: Option<Rgba>,
     pub(crate) font: Option<String>,
 }
@@ -180,6 +237,14 @@ impl Look {
             strike: node.attribute("strike").map(|line| line != "noStrike"),
             // Thousandths of a percent of the size.
             rise: number(node, "baseline").map(|rise| (rise / 100_000.0).clamp(-1.0, 1.0)),
+            capitals: node.attribute("cap").map(|capitals| match capitals {
+                "all" => Capitals::All,
+                "small" => Capitals::Small,
+                _ => Capitals::None,
+            }),
+            // Hundredths of a point.
+            letter_spacing: number(node, "spc").map(|space| space / 100.0),
+            highlight: child(node, "highlight").and_then(|fill| palette.colour(fill)),
             colour: child(node, "solidFill").and_then(|fill| palette.colour(fill)),
             font: child(node, "latin")
                 .and_then(|face| face.attribute("typeface"))
@@ -196,6 +261,9 @@ impl Look {
             underline: self.underline.or(other.underline),
             strike: self.strike.or(other.strike),
             rise: self.rise.or(other.rise),
+            capitals: self.capitals.or(other.capitals),
+            letter_spacing: self.letter_spacing.or(other.letter_spacing),
+            highlight: self.highlight.or(other.highlight),
             colour: self.colour.or(other.colour),
             font: self.font.or(other.font),
         }
@@ -218,7 +286,9 @@ struct Setting {
     margin: Option<f64>,
     indent: Option<f64>,
     line_spacing: Option<f64>,
-    space_before: Option<f64>,
+    line_height: Option<f64>,
+    space_before: Option<Space>,
+    space_after: Option<Space>,
     tabs: Option<Vec<(f64, TabAlign)>>,
     tab_size: Option<f64>,
 }
@@ -273,9 +343,11 @@ impl Setting {
                 .and_then(|spacing| number(spacing, "val"))
                 .map(|spacing| spacing / 100_000.0),
             // Hundredths of a point.
-            space_before: path(node, &["spcBef", "spcPts"])
+            line_height: path(node, &["lnSpc", "spcPts"])
                 .and_then(|spacing| number(spacing, "val"))
                 .map(|spacing| spacing / 100.0),
+            space_before: Space::read(node, "spcBef"),
+            space_after: Space::read(node, "spcAft"),
         }
     }
 
@@ -286,7 +358,9 @@ impl Setting {
             margin: self.margin.or(other.margin),
             indent: self.indent.or(other.indent),
             line_spacing: self.line_spacing.or(other.line_spacing),
+            line_height: self.line_height.or(other.line_height),
             space_before: self.space_before.or(other.space_before),
+            space_after: self.space_after.or(other.space_after),
             tabs: self.tabs.or(other.tabs),
             tab_size: self.tab_size.or(other.tab_size),
         }
@@ -520,6 +594,9 @@ fn paragraph(
                     underline: look.underline.unwrap_or(false),
                     strike: look.strike.unwrap_or(false),
                     rise: look.rise.unwrap_or(0.0),
+                    capitals: look.capitals.unwrap_or_default(),
+                    letter_spacing: look.letter_spacing.unwrap_or(0.0),
+                    highlight: look.highlight,
                 })
             })
             .collect();
@@ -549,6 +626,12 @@ fn paragraph(
                 other
             }
         };
+        // A space given in lines is of the paragraph's largest text.
+        let tallest = runs
+            .iter()
+            .map(|run| run.size)
+            .fold(0.0, f64::max)
+            .max(if runs.is_empty() { DEFAULT_SIZE } else { 0.0 });
         Paragraph {
             align: setting.align.unwrap_or_default(),
             level,
@@ -556,7 +639,13 @@ fn paragraph(
             margin: setting.margin.unwrap_or(0.0),
             indent: setting.indent.unwrap_or(0.0),
             line_spacing: setting.line_spacing.unwrap_or(1.0),
-            space_before: setting.space_before.unwrap_or(0.0),
+            line_height: setting.line_height,
+            space_before: setting
+                .space_before
+                .map_or(0.0, |space| space.points(tallest)),
+            space_after: setting
+                .space_after
+                .map_or(0.0, |space| space.points(tallest)),
             tabs: setting.tabs.unwrap_or_default(),
             // An inch, unless the file says.
             tab_size: setting.tab_size.unwrap_or(914_400.0),
