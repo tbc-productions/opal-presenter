@@ -421,7 +421,19 @@ def shapes():
         "actionButtonBackPrevious", "actionButtonEnd", "actionButtonBeginning", "actionButtonReturn", "actionButtonDocument",
         "actionButtonSound", "actionButtonMovie", "gear6", "gear9", "funnel", "mathNotEqual", "cornerTabs", "squareTabs", "plaqueTabs",
         "chartX", "chartStar", "chartPlus"], columns=11)
-    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, []), (ten, 2, [])]
+    def inner(blur, dist, direction, alpha=55):
+        return (f'<a:effectLst><a:innerShdw blurRad="{blur}" dist="{dist}" dir="{direction}">'
+                f'<a:srgbClr val="000000"><a:alpha val="{alpha}000"/></a:srgbClr></a:innerShdw></a:effectLst>')
+    ready = ('<a:effectLst><a:prstShdw prst="shdw1" dist="101600" dir="2700000">'
+             '<a:srgbClr val="1F2A44"><a:alpha val="70000"/></a:srgbClr></a:prstShdw></a:effectLst>')
+    sunk = (shape(10, "Soft", "roundRect", xfrm(838200, 1905000, 2286000, 1371600), solid("accent1"), inner(127000, 76200, 2700000))
+            + shape(11, "Sharp", "ellipse", xfrm(3657600, 1905000, 2286000, 1371600), solid("accent6"), inner(0, 101600, 2700000, 60))
+            + shape(12, "Turned", "star5", xfrm(6477000, 1905000, 1676400, 1371600, 1800000), solid("accent2"), inner(63500, 76200, 5400000))
+            + shape(13, "All round", "rect", xfrm(8686800, 1905000, 2590800, 1371600), solid("accent5"), inner(190500, 0, 0, 70))
+            + shape(14, "Ring", "donut", xfrm(838200, 3733800, 1676400, 1676400), solid("accent3"), inner(63500, 50800, 2700000))
+            + shape(15, "Ready-made", "roundRect", xfrm(3657600, 3886200, 2286000, 1371600), solid("accent4"), ready))
+    eleven = slide(title("Shadows inside") + sunk)
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, []), (ten, 2, []), (eleven, 2, [])]
 
 
 def pictures():

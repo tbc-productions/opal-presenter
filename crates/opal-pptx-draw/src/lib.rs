@@ -962,6 +962,49 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
     (filled, stroked)
 }
 
+/// Softens an edge: `path` again in ever wider lines of `shade`, widest
+/// and faintest first, so each step out is a little lighter, as far as
+/// `reach` points either side of a line of `width`. `scale` is how many
+/// pixels a point is.
+fn soften(
+    scene: &mut Scene,
+    at: Affine,
+    shade: Color,
+    (reach, width): (f64, f64),
+    path: &BezPath,
+    scale: f64,
+) {
+    if reach <= 0.0 {
+        return;
+    }
+    let dark = f64::from(shade.components[3]);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let steps = ((reach * scale / 2.0).ceil() as usize).clamp(3, 16);
+    // How dark it is at each step out, the edge first.
+    #[allow(clippy::cast_precision_loss)]
+    let darkness = |step: usize| {
+        let out = (step as f64 - 0.5) / steps as f64;
+        dark * (1.0 - out).powi(2)
+    };
+    for step in (1..=steps).rev() {
+        let outside = if step == steps {
+            0.0
+        } else {
+            darkness(step + 1)
+        };
+        let alpha = 1.0 - (1.0 - darkness(step)) / (1.0 - outside).max(1e-6);
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let (wide, alpha) = (
+            width + 2.0 * reach * step as f64 / steps as f64,
+            alpha.clamp(0.0, 1.0) as f32,
+        );
+        let pen = Stroke::new(wide)
+            .with_join(Join::Round)
+            .with_caps(Cap::Round);
+        scene.stroke(&pen, at, shade.with_alpha(alpha), None, path);
+    }
+}
+
 /// Draws the shadow that `path` casts: filled, or a line of `width`
 /// points when it has one. `places` are the slide's place on the output
 /// and the shape's on the slide, and `scale` is how many pixels a point
@@ -981,43 +1024,9 @@ fn cast_shadow(
         places.0 * fall * places.1
     };
     let shade = colour(shadow.colour);
-    let dark = f64::from(shade.components[3]);
     let reach = shadow.blur / POINT;
-    // The soft edge is the outline again in ever wider lines, widest and
-    // faintest first, so each step out is a little lighter.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let steps = if reach > 0.0 {
-        ((reach * scale / 2.0).ceil() as usize).clamp(3, 16)
-    } else {
-        0
-    };
-    // How dark the shadow is at each step out, the edge first.
-    #[allow(clippy::cast_precision_loss)]
-    let darkness = |step: usize| {
-        let out = (step as f64 - 0.5) / steps as f64;
-        dark * (1.0 - out).powi(2)
-    };
-    let soften = |scene: &mut Scene| {
-        for step in (1..=steps).rev() {
-            let outside = if step == steps {
-                0.0
-            } else {
-                darkness(step + 1)
-            };
-            let alpha = 1.0 - (1.0 - darkness(step)) / (1.0 - outside).max(1e-6);
-            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-            let (wide, alpha) = (
-                width.unwrap_or(0.0) + 2.0 * reach * step as f64 / steps as f64,
-                alpha.clamp(0.0, 1.0) as f32,
-            );
-            let pen = Stroke::new(wide)
-                .with_join(Join::Round)
-                .with_caps(Cap::Round);
-            scene.stroke(&pen, at, shade.with_alpha(alpha), None, path);
-        }
-    };
     if let Some(width) = width {
-        soften(scene);
+        soften(scene, at, shade, (reach, width), path, scale);
         scene.stroke(&Stroke::new(width), at, shade, None, path);
     } else {
         scene.fill(Fill::NonZero, at, shade, None, path);
@@ -1025,9 +1034,33 @@ fn cast_shadow(
         let mut outside = Rect::new(-1e5, -1e5, 1e5, 1e5).to_path(0.1);
         outside.extend(path.iter());
         scene.push_clip_layer(Fill::EvenOdd, at, &outside);
-        soften(scene);
+        soften(scene, at, shade, (reach, 0.0), path, scale);
         scene.pop_layer();
     }
+}
+
+/// Draws the shadow that the edge of `path` casts inside it, over what
+/// fills it: the shape's own outside, moved the way the shadow falls and
+/// seen only within the shape. `at` is the shape's place on the output.
+fn inner_shadow(scene: &mut Scene, shadow: &Shadow, at: Affine, path: &BezPath, scale: f64) {
+    let fallen = at * Affine::translate((shadow.x / POINT, shadow.y / POINT));
+    let shade = colour(shadow.colour);
+    let mut outside = Rect::new(-1e5, -1e5, 1e5, 1e5).to_path(0.1);
+    outside.extend(path.iter());
+    scene.push_clip_layer(Fill::NonZero, at, path);
+    scene.fill(Fill::EvenOdd, fallen, shade, None, &outside);
+    // Softened inwards only, where the outside has not been.
+    scene.push_clip_layer(Fill::NonZero, fallen, path);
+    soften(
+        scene,
+        fallen,
+        shade,
+        (shadow.blur / POINT, 0.0),
+        path,
+        scale,
+    );
+    scene.pop_layer();
+    scene.pop_layer();
 }
 
 /// The most tabs in one paragraph that are taken to their stops.
@@ -1834,6 +1867,9 @@ impl Painter<'_> {
                 }
                 let part = recolour::name(part, recolour.as_ref());
                 self.picture(&part, *crop, at, own, Some(&within), *opacity);
+                if let Some(inner) = &shape.inner {
+                    inner_shadow(self.scene, inner, at, &within, scale);
+                }
                 if let Some(line) = line.filter(|line| line.width > 0.0) {
                     draw_line(self.scene, &line, at, edge);
                 }
@@ -1863,6 +1899,10 @@ impl Painter<'_> {
                 }
                 if let Some(fill) = fill.as_ref().filter(|_| body) {
                     self.fill(fill, at, &filled, own);
+                    // Inside what fills it, and under its line.
+                    if let Some(inner) = &shape.inner {
+                        inner_shadow(self.scene, inner, at, &filled, scale);
+                    }
                 }
                 if let Some(line) = line.filter(|_| body) {
                     draw_line(self.scene, &line, at, stroked);

@@ -267,6 +267,7 @@ mod tests {
             },
             shadow: None,
             glow: None,
+            inner: None,
             ids: vec![id],
             name: name.to_owned(),
             soft: 0.0,

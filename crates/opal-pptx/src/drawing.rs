@@ -82,6 +82,8 @@ pub struct Shape {
     pub shadow: Option<Shadow>,
     /// The glow round it, if any: a shadow that falls nowhere.
     pub glow: Option<Shadow>,
+    /// The shadow that falls inside it from its own edge, if any.
+    pub inner: Option<Shadow>,
     /// The ids an animation can name it by: its own, then those of the
     /// groups it is in. Empty for a master's or a layout's shape.
     pub ids: Vec<u32>,
@@ -169,19 +171,26 @@ pub struct Shadow {
 
 /// The shadow among `effects` (an `effectLst`), if there is one.
 pub(crate) fn shadow(effects: Node<'_, '_>, palette: &Palette) -> Option<Shadow> {
-    let cast = child(effects, "outerShdw")?;
+    // One of the ready-made shadows falls the same way, with a hard edge.
+    let cast = child(effects, "outerShdw").or_else(|| child(effects, "prstShdw"))?;
+    Some(cast_by(cast, palette))
+}
+
+/// The shadow `cast` describes: how far it falls and which way, how soft
+/// it is, and its colour.
+fn cast_by(cast: Node<'_, '_>, palette: &Palette) -> Shadow {
     let far = number(cast, "dist").unwrap_or(0.0);
     // Sixty-thousandths of a degree, clockwise from the right.
     let (sin, cos) = (number(cast, "dir").unwrap_or(0.0) / 60_000.0)
         .to_radians()
         .sin_cos();
-    Some(Shadow {
+    Shadow {
         colour: palette.colour(cast).unwrap_or([0, 0, 0, 255]),
         blur: number(cast, "blurRad").unwrap_or(0.0),
         x: far * cos,
         y: far * sin,
         turns: cast.attribute("rotWithShape") != Some("0"),
-    })
+    }
 }
 
 /// How far in a shape's edge fades and its reflection, from its
@@ -213,14 +222,14 @@ fn effects(
     properties: Option<Node<'_, '_>>,
     palette: &Palette,
     unknown: &mut BTreeSet<String>,
-) -> (Option<Shadow>, Option<Shadow>) {
+) -> (Option<Shadow>, Option<Shadow>, Option<Shadow>) {
     let Some(effects) = properties.and_then(|properties| child(properties, "effectLst")) else {
-        return (None, None);
+        return (None, None, None);
     };
     if effects.children().filter(Node::is_element).any(|effect| {
         !matches!(
             effect.tag_name().name(),
-            "outerShdw" | "glow" | "softEdge" | "reflection"
+            "outerShdw" | "prstShdw" | "innerShdw" | "glow" | "softEdge" | "reflection"
         )
     }) {
         unknown.insert("effects".to_owned());
@@ -232,7 +241,12 @@ fn effects(
         y: 0.0,
         turns: true,
     });
-    (shadow(effects, palette), glow)
+    // An inner shadow always turns with its shape.
+    let inner = child(effects, "innerShdw").map(|cast| Shadow {
+        turns: true,
+        ..cast_by(cast, palette)
+    });
+    (shadow(effects, palette), glow, inner)
 }
 
 /// A shape's box before it is turned: its left, top, width and height,
@@ -1343,6 +1357,7 @@ fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Opt
         frame: placement.frame(frame(child(node, "xfrm")?)?),
         shadow: None,
         glow: None,
+        inner: None,
         ids: Vec::new(),
         name: String::new(),
         soft: 0.0,
@@ -1362,7 +1377,7 @@ fn picture(
     let fill = child(node, "blipFill")?;
     let properties = child(node, "spPr");
     let palette = context.palette;
-    let (shadow, glow) = effects(properties, palette, &mut drawing.unknown);
+    let (shadow, glow, inner) = effects(properties, palette, &mut drawing.unknown);
     let line = properties
         .and_then(|properties| child(properties, "ln"))
         .filter(|outline| child(*outline, "noFill").is_none())
@@ -1383,6 +1398,7 @@ fn picture(
     Some(Shape {
         shadow,
         glow,
+        inner,
         frame,
         ids: Vec::new(),
         name: String::new(),
@@ -1434,7 +1450,7 @@ fn shape(
             .flatten()
     };
     let mut said = Said::Nothing;
-    let (shadow, glow) = effects(properties, palette, &mut drawing.unknown);
+    let (shadow, glow, inner) = effects(properties, palette, &mut drawing.unknown);
     if let Some(properties) = properties {
         for name in ["scene3d", "sp3d"] {
             if child(properties, name).is_some_and(|node| node.has_children()) {
@@ -1479,6 +1495,7 @@ fn shape(
         frame,
         shadow,
         glow,
+        inner,
         ids: Vec::new(),
         name: String::new(),
         soft,
@@ -1834,6 +1851,43 @@ mod tests {
             .frame(held);
         assert_eq!((frame.x.round(), frame.y.round()), (280.0, 140.0));
         assert!((frame.rotation - 190.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn shadows_inside_a_shape_and_ready_made_ones_are_read() {
+        let shaped = |effects: &str| {
+            let shape = format!(
+                r#"<p:sp><p:spPr>{}<a:prstGeom prst="rect"/><a:effectLst>{effects}</a:effectLst></p:spPr></p:sp>"#,
+                frame(0, 0, 100, 100)
+            );
+            let deck = deck(presentation(&[(r#"showMasterSp="0""#, &shape)])).unwrap();
+            (
+                deck.slides[0].shapes[0].clone(),
+                deck.slides[0].unknown.clone(),
+            )
+        };
+        // Straight down, softened, half black: inside the shape.
+        let (shape, unknown) = shaped(
+            r#"<a:innerShdw blurRad="50800" dist="25400" dir="5400000"><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:innerShdw>"#,
+        );
+        let inner = shape.inner.unwrap();
+        assert_eq!((inner.colour, inner.turns), ([0, 0, 0, 128], true));
+        assert!(inner.x.abs() < 1e-6 && (inner.y - 25_400.0).abs() < 1e-6);
+        assert!((inner.blur - 50_800.0).abs() < 1e-9);
+        assert_eq!(shape.shadow, None);
+        assert!(unknown.is_empty());
+        // A ready-made shadow falls behind the shape, with a hard edge.
+        let (shape, unknown) = shaped(
+            r#"<a:prstShdw prst="shdw1" dist="12700" dir="0"><a:srgbClr val="FF0000"/></a:prstShdw>"#,
+        );
+        let cast = shape.shadow.unwrap();
+        assert_eq!(cast.colour, [255, 0, 0, 255]);
+        assert!((cast.x - 12_700.0).abs() < 1e-6 && cast.y.abs() < 1e-6 && cast.blur == 0.0);
+        assert_eq!(shape.inner, None);
+        assert!(unknown.is_empty());
+        // A blur is still not drawn, and the slide says so.
+        let (_, unknown) = shaped(r#"<a:blur rad="63500"/>"#);
+        assert!(unknown.contains("effects"));
     }
 
     #[test]
