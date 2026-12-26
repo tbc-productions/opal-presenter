@@ -15,11 +15,11 @@ use std::sync::Arc;
 
 use opal_pptx::{
     Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
-    ShapeKind, TextBody, Turn,
+    ShapeKind, TabAlign, TextBody, Turn,
 };
 use parley::{
-    Alignment, AlignmentOptions, FontFamily, FontStyle, FontWeight, Layout, LineHeight,
-    PositionedLayoutItem, StyleProperty,
+    Alignment, AlignmentOptions, FontFamily, FontStyle, FontWeight, InlineBox, InlineBoxKind,
+    Layout, LineHeight, PositionedLayoutItem, StyleProperty, VerticalAlign,
 };
 use vello::Scene;
 use vello::kurbo::{Affine, BezPath, Ellipse, PathEl, Point, Rect, Shape as _, Stroke, Vec2};
@@ -584,6 +584,58 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
     (filled, stroked)
 }
 
+/// The most tabs in one paragraph that are taken to their stops.
+const MOST_TABS: usize = 32;
+
+/// How wide the gap of `layout`'s tab number `tab` is for the text after
+/// it to sit at its tab stop, the tabs after it having no gap yet.
+#[allow(clippy::cast_possible_truncation)]
+fn tab_gap(layout: &Layout<u32>, tab: usize, paragraph: &Paragraph) -> f32 {
+    let margin = paragraph.margin / POINT;
+    for line in layout.lines() {
+        let mut found = None;
+        // Where the text after the tab ends: at the next tab, or the
+        // line's last letter.
+        let metrics = line.metrics();
+        let mut end = f64::from(metrics.advance - metrics.hanging_advance);
+        for item in line.items() {
+            let PositionedLayoutItem::InlineBox(gap) = item else {
+                continue;
+            };
+            if gap.id == tab as u64 {
+                found = Some(f64::from(gap.x));
+            } else if found.is_some() && gap.id > tab as u64 {
+                end = end.min(f64::from(gap.x));
+            }
+        }
+        let Some(x) = found else {
+            continue;
+        };
+        // Stops are measured from the text's left edge, the paragraph
+        // from its margin.
+        let from = margin + x;
+        let after = (end - x).max(0.0);
+        let own = paragraph
+            .tabs
+            .iter()
+            .map(|(stop, align)| (stop / POINT, *align))
+            .find(|(stop, _)| *stop > from + 0.01);
+        let (stop, align) = own.unwrap_or_else(|| {
+            let size = (paragraph.tab_size / POINT).max(1.0);
+            (((from + 0.01) / size).floor() * size + size, TabAlign::Left)
+        });
+        let gap = stop
+            - from
+            - match align {
+                TabAlign::Left => 0.0,
+                TabAlign::Centre => after / 2.0,
+                TabAlign::Right => after,
+            };
+        return gap.max(0.0) as f32;
+    }
+    0.0
+}
+
 /// How large one square of a pattern fill is, in points.
 const PATTERN_SQUARE: f64 = 0.75;
 
@@ -870,8 +922,8 @@ impl Painter<'_> {
             }
             let margin = paragraph.margin / POINT;
             let room = (inner.0 - margin).max(1.0);
-            let (mut layout, colours) = self.paragraph(paragraph, body);
-            layout.break_all_lines(body.wrap.then_some(room as f32));
+            let (mut layout, colours) =
+                self.tabbed(paragraph, body, body.wrap.then_some(room as f32));
             layout.align(
                 match paragraph.align {
                     Align::Left => Alignment::Left,
@@ -935,20 +987,56 @@ impl Painter<'_> {
         }
     }
 
+    /// Lays out a paragraph and breaks its lines in `room`, the text
+    /// after each tab at the tab stop it reaches.
+    fn tabbed(
+        &mut self,
+        paragraph: &Paragraph,
+        body: &TextBody,
+        room: Option<f32>,
+    ) -> (Layout<u32>, Vec<(Color, f64)>) {
+        // A tab is a gap as wide as it takes to reach its stop, which is
+        // known only once all before it is laid out: so one more is
+        // settled each time round.
+        let mut gaps = Vec::new();
+        loop {
+            let (mut layout, colours, tabs) = self.paragraph(paragraph, body, &gaps);
+            layout.break_all_lines(room);
+            if gaps.len() >= tabs.min(MOST_TABS) {
+                return (layout, colours);
+            }
+            let gap = tab_gap(&layout, gaps.len(), paragraph);
+            gaps.push(gap);
+        }
+    }
+
     /// Lays out one paragraph's runs, in points, before its lines are
-    /// broken; with each run's colour.
+    /// broken, each tab in it a gap as wide as `gaps` says (none, past
+    /// those); with each run's colour and how many tabs it has.
     #[allow(clippy::cast_possible_truncation)]
     fn paragraph(
         &mut self,
         paragraph: &Paragraph,
         body: &TextBody,
-    ) -> (Layout<u32>, Vec<(Color, f64)>) {
+        gaps: &[f32],
+    ) -> (Layout<u32>, Vec<(Color, f64)>, usize) {
         let mut words = String::new();
         let mut ranges = Vec::with_capacity(paragraph.runs.len());
+        let mut tabs = Vec::new();
         for run in &paragraph.runs {
             let from = words.len();
-            // A vertical tab is how some files keep a line break.
-            words.push_str(&run.text.replace('\u{b}', "\n"));
+            for letter in run.text.chars() {
+                match letter {
+                    // A vertical tab is how some files keep a line break.
+                    '\u{b}' => words.push('\n'),
+                    // A tab draws nothing itself: its gap goes before it.
+                    '\t' => {
+                        tabs.push(words.len());
+                        words.push('\u{200b}');
+                    }
+                    letter => words.push(letter),
+                }
+            }
             ranges.push(from..words.len());
         }
         // An empty paragraph is still a line tall.
@@ -1002,7 +1090,18 @@ impl Painter<'_> {
         if colours.is_empty() {
             colours.push((Color::BLACK, 0.0));
         }
-        (builder.build(&words), colours)
+        for (tab, index) in tabs.iter().enumerate() {
+            builder.push_inline_box(InlineBox {
+                id: tab as u64,
+                kind: InlineBoxKind::InFlow,
+                index: *index,
+                width: gaps.get(tab).copied().unwrap_or(0.0),
+                height: 0.0,
+                baseline: None,
+                vertical_align: VerticalAlign::default(),
+            });
+        }
+        (builder.build(&words), colours, tabs.len())
     }
 
     /// Lays out a paragraph's bullet, in the look of its first run.

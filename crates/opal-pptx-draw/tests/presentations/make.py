@@ -209,7 +209,14 @@ def text():
               + box(12, xfrm(2667000, 3429000, 1371600, 2743200), para("Reads up the shape, at its far side"), 'wrap="square" vert="vert270" anchor="b"', line=edge)
               + box(13, xfrm(4495800, 3429000, 2743200, 1371600), para("Across, as usual"), 'wrap="square" anchor="ctr"', line=edge))
     four = slide(title("Struck, raised, lowered and turned") + box(10, xfrm(838200, 1825625, 10515600, 1371600), marks, 'wrap="square"') + turned)
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, [])]
+    stops = '<a:pPr><a:tabLst><a:tab pos="2743200" algn="l"/><a:tab pos="5486400" algn="ctr"/><a:tab pos="8229600" algn="r"/></a:tabLst></a:pPr>'
+    tabbed = (para("Item\tLeft\tCentre\tRight", stops, ' b="1"') + para("Bread\tSourdough\tTwo loaves\t$14.00", stops)
+              + para("Milk\tFull cream\tSix\t$9.60", stops) + para("One\ttab\tan inch\tapart"))
+    five = slide(title("Tab stops") + box(10, xfrm(838200, 1825625, 10515600, 2743200), tabbed, 'wrap="square"', line=edge)
+                 + shape(11, "Left stop", "line", xfrm(3672840, 1600200, 0, 3200400), "", ln("accent1", 6350))
+                 + shape(12, "Centre stop", "line", xfrm(6416040, 1600200, 0, 3200400), "", ln("accent1", 6350))
+                 + shape(13, "Right stop", "line", xfrm(9159240, 1600200, 0, 3200400), "", ln("accent1", 6350)))
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, [])]
 
 
 def shapes():

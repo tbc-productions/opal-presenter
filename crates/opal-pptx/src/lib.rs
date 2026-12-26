@@ -27,7 +27,7 @@ pub use drawing::{
 };
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
-pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody, Turn};
+pub use text::{Align, Anchor, Bullet, Paragraph, Run, TabAlign, TextBody, Turn};
 pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 
 /// The most read of any one part of the file: a slide's XML is far smaller.

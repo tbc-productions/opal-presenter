@@ -94,10 +94,27 @@ pub struct Paragraph {
     pub line_spacing: f64,
     /// The space above it, in points.
     pub space_before: f64,
+    /// Its own tab stops, each how far from the text's left edge, in
+    /// order.
+    pub tabs: Vec<(f64, TabAlign)>,
+    /// How far apart the tab stops past its own are.
+    pub tab_size: f64,
     /// The text size at its end, in points: how tall it is when empty.
     pub size: f64,
     /// Its text, in runs of one look each. A line break is a run of "\n".
     pub runs: Vec<Run>,
+}
+
+/// Which part of the text after a tab sits at the tab stop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TabAlign {
+    /// Its start.
+    #[default]
+    Left,
+    /// Its middle.
+    Centre,
+    /// Its end.
+    Right,
 }
 
 /// Text in one look.
@@ -202,6 +219,8 @@ struct Setting {
     indent: Option<f64>,
     line_spacing: Option<f64>,
     space_before: Option<f64>,
+    tabs: Option<Vec<(f64, TabAlign)>>,
+    tab_size: Option<f64>,
 }
 
 impl Setting {
@@ -230,6 +249,25 @@ impl Setting {
             bullet,
             margin: number(node, "marL"),
             indent: number(node, "indent"),
+            tabs: child(node, "tabLst").map(|list| {
+                let mut tabs: Vec<(f64, TabAlign)> = list
+                    .children()
+                    .filter(|tab| tab.tag_name().name() == "tab")
+                    .filter_map(|tab| {
+                        let align = match tab.attribute("algn") {
+                            Some("ctr") => TabAlign::Centre,
+                            // A decimal stop lines numbers up on their
+                            // point: whole numbers sit as at a right one.
+                            Some("r" | "dec") => TabAlign::Right,
+                            _ => TabAlign::Left,
+                        };
+                        Some((number(tab, "pos")?, align))
+                    })
+                    .collect();
+                tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                tabs
+            }),
+            tab_size: number(node, "defTabSz"),
             // A percentage in thousandths.
             line_spacing: path(node, &["lnSpc", "spcPct"])
                 .and_then(|spacing| number(spacing, "val"))
@@ -249,6 +287,8 @@ impl Setting {
             indent: self.indent.or(other.indent),
             line_spacing: self.line_spacing.or(other.line_spacing),
             space_before: self.space_before.or(other.space_before),
+            tabs: self.tabs.or(other.tabs),
+            tab_size: self.tab_size.or(other.tab_size),
         }
     }
 }
@@ -517,6 +557,9 @@ fn paragraph(
             indent: setting.indent.unwrap_or(0.0),
             line_spacing: setting.line_spacing.unwrap_or(1.0),
             space_before: setting.space_before.unwrap_or(0.0),
+            tabs: setting.tabs.unwrap_or_default(),
+            // An inch, unless the file says.
+            tab_size: setting.tab_size.unwrap_or(914_400.0),
             size: Look::read(child(paragraph, "endParaRPr"), palette)
                 .or(base)
                 .size
