@@ -764,7 +764,14 @@ A presentation is shown one of three ways (`show` in the item):
   folder under the file's hash and the item's font choices, with what each
   slide is missing and the fonts it uses beside them. From there a drawn
   presentation travels as pictures do (`ItemSlides.pictures`), so every
-  output, transition and thumbnail works unchanged.
+  thumbnail, stage display and transition works unchanged.
+- The outputs, Preview and Live don't show those pictures: `SlideDrawer`
+  keeps the last few presentations it read, and the output's deck takes
+  each slide from there, so it is drawn from its shapes at the output's
+  own size (sharp on a 4K screen, and ready for video and animation). The
+  picture shows instead when the presentation is no longer read, on an
+  output with a safe area, on a stage display's notes layout, and for a
+  slide an app's picture stands in for.
 - A slide with something Opal doesn't draw shows the picture an app made of
   it when the item keeps one (made when the file is added, where an app is
   installed), and is marked in the slide lists either way.

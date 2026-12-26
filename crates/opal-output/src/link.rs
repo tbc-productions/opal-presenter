@@ -327,11 +327,22 @@ fn picture_deck(
         .get(output)
         .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
     let look = SlideLook::default();
+    // A presentation Opal read itself is drawn from its shapes, sharp at
+    // the output's own size; its pictures are for a safe area (which they
+    // sit inside) and for the slides an app's picture stands in for.
+    let read = crate::drawn::read_deck(&pictures.root)
+        .filter(|read| read.slides.len() == pictures.pages.len() && safe == SafeArea::NONE);
     item.slides
         .iter()
         .zip(&pictures.pages)
         .enumerate()
         .filter_map(|(index, (slide, page))| {
+            if let Some(drawn) = read.as_ref().and_then(|read| read.slides.get(index))
+                && notes.get(index).is_none()
+                && !pictures.stand_ins.contains(&index)
+            {
+                return Some(Arc::new(drawn.clone()));
+            }
             let picture = opal_model::AssetRef::blake3(page);
             let content = match notes.get(index) {
                 Some(notes) => opal_model::theme::ThemeContent::stage_notes(
