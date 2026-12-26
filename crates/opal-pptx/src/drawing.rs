@@ -83,6 +83,68 @@ pub struct Shape {
     /// The ids an animation can name it by: its own, then those of the
     /// groups it is in. Empty for a master's or a layout's shape.
     pub ids: Vec<u32>,
+    /// How far in from its edge it fades away: 0 for a sharp edge.
+    pub soft: f64,
+    /// Its reflection beneath it, if it has one.
+    pub reflection: Option<Reflection>,
+}
+
+/// A shape's reflection: itself upside down beneath it, fading away.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reflection {
+    /// How far beneath the shape it starts.
+    pub gap: f64,
+    /// How solid it is where it starts, from 0 to 1.
+    pub start: f64,
+    /// How solid it is where it ends.
+    pub end: f64,
+    /// How far down the shape's height it reaches, from 0 to 1.
+    pub reach: f64,
+}
+
+/// How a picture's colours are changed from the file's.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Recolour {
+    /// Whether it is shown in greys.
+    pub grey: bool,
+    /// The two colours it is shown in, from its darks to its lights.
+    pub duotone: Option<(Rgba, Rgba)>,
+    /// How bright a part has to be to show white, from 0 to 1, where it
+    /// is shown in black and white only.
+    pub threshold: Option<f64>,
+    /// How much brighter it is, from -1 (black) to 1 (white).
+    pub bright: f64,
+    /// How much more contrast it has, from -1 (flat grey) to 1.
+    pub contrast: f64,
+    /// A colour it has, and the colour shown in its place.
+    pub swap: Option<(Rgba, Rgba)>,
+}
+
+impl Recolour {
+    /// What a `blip` says of its picture's colours, if anything.
+    fn read(blip: Node<'_, '_>, palette: &Palette) -> Option<Self> {
+        let part = |node: Node<'_, '_>, name: &str| {
+            number(node, name).map_or(0.0, |value| (value / 100_000.0).clamp(-1.0, 1.0))
+        };
+        let light = child(blip, "lum");
+        let read = Self {
+            grey: child(blip, "grayscl").is_some(),
+            duotone: child(blip, "duotone").and_then(|two| {
+                let mut two = palette.colours(two);
+                Some((two.next()?, two.next()?))
+            }),
+            threshold: child(blip, "biLevel")
+                .map(|level| number(level, "thresh").map_or(0.5, |at| at / 100_000.0)),
+            bright: light.map_or(0.0, |light| part(light, "bright")),
+            contrast: light.map_or(0.0, |light| part(light, "contrast")),
+            swap: child(blip, "clrChange").and_then(|change| {
+                let from = palette.colour(child(change, "clrFrom")?)?;
+                let to = palette.colour(child(change, "clrTo")?)?;
+                Some((from, to))
+            }),
+        };
+        (read != Self::default()).then_some(read)
+    }
 }
 
 /// A shadow cast behind a shape, a picture or text.
@@ -117,8 +179,31 @@ pub(crate) fn shadow(effects: Node<'_, '_>, palette: &Palette) -> Option<Shadow>
     })
 }
 
+/// How far in a shape's edge fades and its reflection, from its
+/// properties.
+fn edges(properties: Option<Node<'_, '_>>) -> (f64, Option<Reflection>) {
+    let Some(effects) = properties.and_then(|properties| child(properties, "effectLst")) else {
+        return (0.0, None);
+    };
+    let soft = child(effects, "softEdge")
+        .and_then(|edge| number(edge, "rad"))
+        .map_or(0.0, |soft| soft.max(0.0));
+    let reflection = child(effects, "reflection").map(|mirrored| {
+        let part = |name: &str, otherwise: f64| {
+            number(mirrored, name).map_or(otherwise, |value| (value / 100_000.0).clamp(0.0, 1.0))
+        };
+        Reflection {
+            gap: number(mirrored, "dist").unwrap_or(0.0).max(0.0),
+            start: part("stA", 1.0),
+            end: part("endA", 0.0),
+            reach: part("endPos", 1.0),
+        }
+    });
+    (soft, reflection)
+}
+
 /// A shape's shadow and glow, from its properties; the other effects
-/// there are noted as not drawn.
+/// there that Opal doesn't draw are noted.
 fn effects(
     properties: Option<Node<'_, '_>>,
     palette: &Palette,
@@ -127,11 +212,12 @@ fn effects(
     let Some(effects) = properties.and_then(|properties| child(properties, "effectLst")) else {
         return (None, None);
     };
-    if effects
-        .children()
-        .filter(Node::is_element)
-        .any(|effect| !matches!(effect.tag_name().name(), "outerShdw" | "glow"))
-    {
+    if effects.children().filter(Node::is_element).any(|effect| {
+        !matches!(
+            effect.tag_name().name(),
+            "outerShdw" | "glow" | "softEdge" | "reflection"
+        )
+    }) {
         unknown.insert("effects".to_owned());
     }
     let glow = child(effects, "glow").map(|glow| Shadow {
@@ -183,6 +269,8 @@ pub enum ShapeKind {
         /// The part of the file that holds it, such as
         /// `ppt/media/image1.png`.
         part: String,
+        /// How its colours are changed, when they are.
+        recolour: Option<Recolour>,
         /// How much is cut from its left, top, right and bottom, each as a
         /// fraction of its size.
         crop: [f64; 4],
@@ -1077,6 +1165,8 @@ fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Opt
         shadow: None,
         glow: None,
         ids: Vec::new(),
+        soft: 0.0,
+        reflection: None,
         kind: ShapeKind::Chart(Box::new(chart)),
     })
 }
@@ -1109,13 +1199,17 @@ fn picture(
         .and_then(|solid| number(solid, "amt"))
         .map_or(1.0, |solid| (solid / 100_000.0).clamp(0.0, 1.0));
     let frame = placement.frame(frame);
+    let (soft, reflection) = edges(properties);
     Some(Shape {
         shadow,
         glow,
         frame,
         ids: Vec::new(),
+        soft,
+        reflection,
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
+            recolour: child(fill, "blip").and_then(|blip| Recolour::read(blip, palette)),
             crop: crop(fill),
             media: media(node, source.links),
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
@@ -1198,11 +1292,14 @@ fn shape(
     let text = child(node, "txBody").map(|body| text::body(body, &chain, style, context));
     // A shape in a group is drawn at the size the group gives it.
     let frame = placement.frame(frame);
+    let (soft, reflection) = edges(properties);
     Some(Shape {
         frame,
         shadow,
         glow,
         ids: Vec::new(),
+        soft,
+        reflection,
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
             fill,

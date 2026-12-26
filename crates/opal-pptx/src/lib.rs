@@ -27,7 +27,8 @@ mod transition;
 pub use chart::{Chart, ChartGroup, ChartKind, LegendSide, Series, Stacking};
 pub use colour::Rgba;
 pub use drawing::{
-    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shadow, Shape, ShapeKind,
+    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Recolour, Reflection, Shadow,
+    Shape, ShapeKind,
 };
 pub use geometry::{Outline, Segment};
 pub use linked::{linked_name, linked_places};
