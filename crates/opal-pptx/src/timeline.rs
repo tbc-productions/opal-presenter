@@ -410,11 +410,13 @@ mod tests {
     }
 
     fn click(conditions: &str, groups: &[(u32, &str)]) -> String {
+        use std::fmt::Write as _;
         let mut all = String::new();
         for (delay, nodes) in groups {
-            all.push_str(&format!(
+            let _ = write!(
+                all,
                 r#"<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="{delay}"/></p:stCondLst><p:childTnLst>{nodes}</p:childTnLst></p:cTn></p:par>"#
-            ));
+            );
         }
         let groups = all;
         format!(

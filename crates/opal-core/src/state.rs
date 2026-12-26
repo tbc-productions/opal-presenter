@@ -40,6 +40,10 @@ pub(crate) struct State {
     /// unblanked), which the next move counts from.
     advance: Option<opal_api::AutoAdvance>,
     shown_at: std::time::Instant,
+    /// How many clicks of a slide's builds have played, with the slide
+    /// and the item (by when it was loaded) they count for. See
+    /// [`Self::build`].
+    build: Option<(usize, std::time::Instant, usize)>,
     /// The loop showing live, and the one in Preview: where each is in its
     /// rounds.
     live_loop: Option<crate::loops::LoopPlayer>,
@@ -144,6 +148,7 @@ impl State {
             blank: None,
             advance: None,
             shown_at: std::time::Instant::now(),
+            build: None,
             live_loop: None,
             preview_loop: None,
             alerts: crate::alerts::AlertDesk::default(),
@@ -3664,6 +3669,7 @@ impl State {
                 .filter(|item| item.texts == self.deck.slides)
                 .map_or_else(Vec::new, |item| item.notes_marks().to_vec()),
             index: self.deck.index,
+            build: self.build(),
             blank: self.blank,
             item: self.deck.item.as_ref().map(|item| item.info.clone()),
             advance: self.advance,
@@ -4215,8 +4221,9 @@ impl State {
         let Some(advance) = self.advance else {
             // A presentation's slide that its file times: on to the next,
             // and no further than the last.
+            // It counts from the slide's last build.
             let seconds = self.deck.item.as_ref()?.advance_after(index)?;
-            return (index + 1 < self.deck.slides.len())
+            return (index + 1 < self.deck.slides.len() && self.build() >= self.builds())
                 .then(|| self.shown_at + std::time::Duration::from_secs_f64(seconds));
         };
         // A video in a loop plays to its end first.
@@ -4571,6 +4578,20 @@ impl State {
         let Some(index) = self.deck.index else {
             return;
         };
+        // A slide's builds play first, a click at a time; going back
+        // undoes them one by one.
+        let (played, most) = (self.build(), self.builds());
+        let within = match direction {
+            Direction::Forward if played < most => Some(played + 1),
+            Direction::Back if played > 0 => Some(played - 1),
+            Direction::Forward | Direction::Back => None,
+        };
+        if let Some(played) = within {
+            self.set_build(index, played);
+            self.shown_at = std::time::Instant::now();
+            events.push(self.live_slide_event());
+            return;
+        }
         let count = self.deck.slides.len();
         let wrap = self.settings.live.at_end == opal_api::EndOfItem::Wrap;
         let next = match direction {
@@ -4581,8 +4602,47 @@ impl State {
             Direction::Forward | Direction::Back => return,
         };
         if next != index && next < count {
+            // Going back, the slide before shows as it was left: all of
+            // it.
+            let built = match direction {
+                Direction::Back => self.deck.item.as_ref().map_or(0, |item| item.builds(next)),
+                Direction::Forward => 0,
+            };
+            self.set_build(next, built);
             self.set_index(Some(next), events);
         }
+    }
+
+    /// How many clicks the live slide's builds take.
+    fn builds(&self) -> usize {
+        match (self.deck.index, &self.deck.item) {
+            (Some(index), Some(item)) => item.builds(index),
+            _ => 0,
+        }
+    }
+
+    /// How many clicks of the live slide's builds have played. A slide
+    /// nobody has stepped through starts with none, or with all of them
+    /// while slides move on by themselves, so nothing is left unseen.
+    pub fn build(&self) -> usize {
+        let (Some(index), Some(item)) = (self.deck.index, &self.deck.item) else {
+            return 0;
+        };
+        let most = item.builds(index);
+        match self.build {
+            Some((at, loaded, played)) if at == index && loaded == item.started => played.min(most),
+            _ if self.advance.is_some() || self.live_loop.is_some() => most,
+            _ => 0,
+        }
+    }
+
+    /// Notes that `played` clicks of slide `index`'s builds have played.
+    fn set_build(&mut self, index: usize, played: usize) {
+        self.build = self
+            .deck
+            .item
+            .as_ref()
+            .map(|item| (index, item.started, played));
     }
 
     /// Whether moving on (or back) from the live slide would leave the
@@ -4597,8 +4657,9 @@ impl State {
         }
         let count = self.deck.slides.len();
         match self.deck.index {
-            Some(index) if forward => index + 1 >= count,
-            Some(index) => index == 0,
+            // The last slide's builds play before the item is left.
+            Some(index) if forward => index + 1 >= count && self.build() >= self.builds(),
+            Some(index) => index == 0 && self.build() == 0,
             None => false,
         }
     }
@@ -4932,7 +4993,13 @@ impl State {
             return Err(ApiError::SlideOutOfRange { index, count });
         }
         if self.deck.index != Some(index) {
+            self.set_build(index, 0);
             self.set_index(Some(index), events);
+        } else if self.build() > 0 && self.advance.is_none() && self.live_loop.is_none() {
+            // The slide again, from its start.
+            self.set_build(index, 0);
+            self.shown_at = std::time::Instant::now();
+            events.push(self.live_slide_event());
         }
         Ok(())
     }
@@ -5234,6 +5301,7 @@ impl State {
                 .deck
                 .index
                 .and_then(|index| self.deck.slides.get(index).cloned()),
+            build: self.build(),
         }
     }
 
@@ -6274,6 +6342,7 @@ mod tests {
         Event::LiveSlideChanged {
             index: Some(index),
             text: Some(text.into()),
+            build: 0,
         }
     }
 
@@ -6315,7 +6384,8 @@ mod tests {
             events[1],
             Event::LiveSlideChanged {
                 index: None,
-                text: None
+                text: None,
+                build: 0,
             }
         );
         assert_eq!(state.live_state().index, None);

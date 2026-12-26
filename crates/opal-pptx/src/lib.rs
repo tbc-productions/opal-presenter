@@ -104,6 +104,9 @@ pub struct Slide {
     /// Whether it has an animation that waits for a click, so it takes
     /// more than one press to get through.
     pub clicks: bool,
+    /// How many clicks its animations take before it is all shown: each
+    /// brings something in or takes something out.
+    pub builds: usize,
     /// Its speaker notes as plain text, a line for each paragraph (a
     /// bulleted or numbered one after its bullet or number); empty when it
     /// has none.
@@ -166,6 +169,16 @@ impl Presentation {
             .enumerate()
             .filter_map(|(at, slide)| slide.clicks.then_some(at))
             .collect()
+    }
+
+    /// How many clicks each shown slide's animations take, in order;
+    /// empty when none takes any.
+    #[must_use]
+    pub fn builds(&self) -> Vec<usize> {
+        if self.shown().all(|slide| slide.builds == 0) {
+            return Vec::new();
+        }
+        self.shown().map(|slide| slide.builds).collect()
     }
 
     /// Each shown slide's notes, in order; empty when none has any.
@@ -332,6 +345,7 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
         clicks: xml.descendants().any(|node| {
             node.has_tag_name("cTn") && node.attribute("nodeType") == Some("clickEffect")
         }),
+        builds: timeline::timeline(drawing::child(xml.root_element(), "timing")).clicks(),
         notes,
         notes_marks,
         timing: transition::read(&xml),

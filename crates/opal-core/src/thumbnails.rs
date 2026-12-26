@@ -36,7 +36,7 @@ pub const DEFAULT_CAP: u64 = 256 * 1024 * 1024;
 
 /// Changes when the way thumbnails are drawn changes, so old ones are
 /// drawn again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// How many thumbnails are drawn at once: half the computer's cores
 /// (between 2 and 6), so a screenful of new ones arrives quickly while

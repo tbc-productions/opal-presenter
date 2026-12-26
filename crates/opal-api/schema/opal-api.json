@@ -15564,6 +15564,12 @@
             ],
             "description": "How the output is blanked, or null when the slide is showing."
           },
+          "build": {
+            "description": "How many clicks of the live slide's builds have played, when it is\na presentation's slide with animations: `live.next_slide` plays the\nnext before it moves on. 0 for a slide as it comes up.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "index": {
             "description": "The zero-based index of the live slide, or null when no slides are\nloaded.",
             "format": "uint",
@@ -37205,6 +37211,12 @@
       {
         "description": "A different slide is live, or the live slide's content changed.",
         "properties": {
+          "build": {
+            "description": "How many clicks of the slide's builds have played: 0 for a\nslide as it comes up, and for one with no builds.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "index": {
             "description": "The zero-based index of the live slide, or null when none is.",
             "format": "uint",

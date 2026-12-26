@@ -229,6 +229,9 @@ pub struct ItemSlides {
     /// When each slide moves on by itself, as a presentation's file says;
     /// empty when none does. See [`Self::advance_after`].
     pub advance_after: Vec<Option<f64>>,
+    /// How many clicks each slide's animations take, for a presentation
+    /// Opal draws; empty when none takes any. See [`Self::builds`].
+    pub builds: Vec<usize>,
     /// A loop: each of its items' slides, which follow one another
     /// (`slides` and `texts` hold them all, in order).
     pub members: Vec<Arc<ItemSlides>>,
@@ -468,6 +471,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -646,6 +650,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            builds: Vec::new(),
             members,
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -720,6 +725,9 @@ impl ItemSlides {
         }
         if !self.advance_after.is_empty() {
             self.advance_after.insert(0, None);
+        }
+        if !self.builds.is_empty() {
+            self.builds.insert(0, 0);
         }
         if !self.durations.is_empty() {
             self.durations.insert(0, None);
@@ -904,6 +912,22 @@ impl ItemSlides {
         item.advance_after.get(index).copied().flatten()
     }
 
+    /// How many clicks slide `index` takes before it is all shown: the
+    /// builds of a presentation's slide that Opal draws. None for a slide
+    /// that shows as a picture.
+    #[must_use]
+    pub fn builds(&self, index: usize) -> usize {
+        let (item, index) = self.own_slide(index);
+        let pictured = item
+            .pictures
+            .as_ref()
+            .is_some_and(|pictures| pictures.stand_ins.contains(&index));
+        if pictured {
+            return 0;
+        }
+        item.builds.get(index).copied().unwrap_or(0)
+    }
+
     /// The loop's item that slide `index` belongs to, if this is a
     /// set.
     #[must_use]
@@ -1008,6 +1032,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1078,6 +1103,7 @@ impl ItemSlides {
             notes_marks: notes_for(&pictures.notes_marks, count),
             slide_transitions: notes_for(&pictures.transitions, count),
             advance_after: notes_for(&pictures.advance_after, count),
+            builds: notes_for(&pictures.builds, count),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1151,6 +1177,7 @@ impl ItemSlides {
             notes_marks: notes_for(&show.notes_marks, count as usize),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),
@@ -1215,6 +1242,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
             item_transition: file.item_transition.clone(),

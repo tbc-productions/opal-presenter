@@ -145,6 +145,11 @@ pub struct LiveState {
     /// The zero-based index of the live slide, or null when no slides are
     /// loaded.
     pub index: Option<usize>,
+    /// How many clicks of the live slide's builds have played, when it is
+    /// a presentation's slide with animations: `live.next_slide` plays the
+    /// next before it moves on. 0 for a slide as it comes up.
+    #[serde(default, skip_serializing_if = "crate::event::is_zero")]
+    pub build: usize,
     /// How the output is blanked, or null when the slide is showing.
     pub blank: Option<BlankMode>,
     /// The item the slides came from (`live.load_item`), or null for text

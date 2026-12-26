@@ -18,7 +18,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Shadows and glows | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
 | Reflections, soft edges and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
-| Animations | Not yet: each slide shows as it ends up | Yes, a click at a time | No: each slide shows as it ends up |
+| Animations | A click at a time: **Next** brings in or takes out what each click does, then moves on, and **Previous** undoes them. Each comes in at once, without its effect’s movement yet. See [Animations](#animations) | Yes, a click at a time | No: each slide shows as it ends up |
 | Videos and sound | Yes, when they are kept in the file. See [Videos and sound](#videos-and-sound) | Yes | No |
 | Slides that advance by themselves | Yes | Yes, when the slides’ own timings are turned on | Yes |
 | Speaker notes | Yes, beside each slide in Preview, Live and the service, and on stage displays | Yes, the same | Yes, the same |
@@ -57,6 +57,24 @@ Shown in Opal or as pictures, each slide comes in with the transition the file g
 A transition chosen for the service entry replaces the file’s, for every slide.
 
 A slide the file times moves on by itself after that time, and the last slide stays. While **Auto-advance** is on in Live, its time is used instead of the file’s.
+
+## Animations
+
+Shown in Opal, a slide with animations comes up as it starts: what an animation brings in is not there yet. Each **Next** plays one click’s worth, as in PowerPoint: it brings in or takes out the shapes or paragraphs that click does, along with anything set to follow them. After the last, **Next** moves to the next slide.
+
+**Previous** undoes them one at a time, then goes back to the slide before with everything on it. Choosing a slide in the list shows it from its start.
+
+A slide the file times starts counting once all of it is showing. While **Auto-advance** is on, or in a loop, each slide shows with everything on it.
+
+Thumbnails and Preview show a slide as it ends up, after every click.
+
+Not yet:
+
+- The effects’ movement. Whatever the effect (fade, fly in, wipe and so on), its shape comes in or goes out at once.
+- Emphasis effects (pulse, grow, spin, colour changes) and motion paths. Their shapes stay as they are.
+- Waits and delays. What follows a click by itself shows with the click.
+- Animations started by clicking a shape. Their shapes show from the start.
+- An output with a safe area, and a stage display showing notes: they show the slide as it ends up.
 
 ## Videos and sound
 
