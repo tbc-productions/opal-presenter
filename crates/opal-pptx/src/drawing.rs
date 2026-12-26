@@ -293,6 +293,127 @@ pub struct Line {
     pub colour: Rgba,
     /// Its width.
     pub width: f64,
+    /// Its dashes.
+    pub dash: Dash,
+    /// What its start and its end carry.
+    pub ends: [Option<LineEnd>; 2],
+}
+
+/// How a line is broken into dashes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Dash {
+    /// Unbroken.
+    #[default]
+    Solid,
+    /// Square dots.
+    Dot,
+    /// Dashes.
+    Dash,
+    /// Long dashes.
+    LongDash,
+    /// A dash, then a dot.
+    DashDot,
+    /// A long dash, then a dot.
+    LongDashDot,
+    /// A long dash, then two dots.
+    LongDashDotDot,
+    /// Short dashes, close together.
+    ShortDash,
+    /// Dots, close together.
+    ShortDot,
+    /// A short dash, then a dot, close together.
+    ShortDashDot,
+    /// A short dash, then two dots, close together.
+    ShortDashDotDot,
+}
+
+impl Dash {
+    /// The lengths drawn and left out in turn, in line widths; empty for
+    /// an unbroken line.
+    #[must_use]
+    pub fn pattern(self) -> &'static [f64] {
+        match self {
+            Self::Solid => &[],
+            Self::Dot => &[1.0, 3.0],
+            Self::Dash => &[4.0, 3.0],
+            Self::LongDash => &[8.0, 3.0],
+            Self::DashDot => &[4.0, 3.0, 1.0, 3.0],
+            Self::LongDashDot => &[8.0, 3.0, 1.0, 3.0],
+            Self::LongDashDotDot => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
+            Self::ShortDash => &[3.0, 1.0],
+            Self::ShortDot => &[1.0, 1.0],
+            Self::ShortDashDot => &[3.0, 1.0, 1.0, 1.0],
+            Self::ShortDashDotDot => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        }
+    }
+
+    /// What a `ln` says of its dashes.
+    pub(crate) fn read(outline: Node<'_, '_>) -> Self {
+        match child(outline, "prstDash").and_then(|dash| dash.attribute("val")) {
+            Some("dot") => Self::Dot,
+            Some("dash") => Self::Dash,
+            Some("lgDash") => Self::LongDash,
+            Some("dashDot") => Self::DashDot,
+            Some("lgDashDot") => Self::LongDashDot,
+            Some("lgDashDotDot") => Self::LongDashDotDot,
+            Some("sysDash") => Self::ShortDash,
+            Some("sysDot") => Self::ShortDot,
+            Some("sysDashDot") => Self::ShortDashDot,
+            Some("sysDashDotDot") => Self::ShortDashDotDot,
+            _ => Self::Solid,
+        }
+    }
+}
+
+/// What the end of a line carries: an arrowhead or another mark.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineEnd {
+    /// Its shape.
+    pub kind: EndKind,
+    /// How wide it is across the line, in line widths.
+    pub width: f64,
+    /// How long it is along the line, in line widths.
+    pub length: f64,
+}
+
+/// The shape at the end of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndKind {
+    /// A filled triangle.
+    Triangle,
+    /// A filled arrowhead with a notch at its back.
+    Stealth,
+    /// Two strokes, open at the back.
+    Arrow,
+    /// A filled diamond, centred on the end.
+    Diamond,
+    /// A filled oval, centred on the end.
+    Oval,
+}
+
+impl LineEnd {
+    /// What the `headEnd` or `tailEnd` named `name` of a `ln` says.
+    fn read(outline: Node<'_, '_>, name: &str) -> Option<Self> {
+        let end = child(outline, name)?;
+        let kind = match end.attribute("type")? {
+            "triangle" => EndKind::Triangle,
+            "stealth" => EndKind::Stealth,
+            "arrow" => EndKind::Arrow,
+            "diamond" => EndKind::Diamond,
+            "oval" => EndKind::Oval,
+            _ => return None,
+        };
+        let size = |name: &str| match end.attribute(name) {
+            Some("sm") => 2.0,
+            Some("lg") => 5.0,
+            _ => 3.0,
+        };
+        Some(Self {
+            kind,
+            width: size("w"),
+            length: size("len"),
+        })
+    }
 }
 
 /// A line's width when the file gives none: three quarters of a point.
@@ -689,10 +810,17 @@ fn shape(
             .map(|colour| Line {
                 colour,
                 width: number(outline, "w").unwrap_or(HAIRLINE),
+                dash: Dash::read(outline),
+                ends: [
+                    LineEnd::read(outline, "headEnd"),
+                    LineEnd::read(outline, "tailEnd"),
+                ],
             }),
         None => styled("lnRef").map(|colour| Line {
             colour,
             width: HAIRLINE,
+            dash: Dash::Solid,
+            ends: [None; 2],
         }),
     };
     let chain = Chain::new(node, placeholder, patterns, context);
@@ -1005,7 +1133,7 @@ mod tests {
         );
         assert!(matches!(
             &ellipse.kind,
-            ShapeKind::Geometry { fill: None, line: Some(Line { colour: [255, 0, 0, 128], width }), .. } if (*width - 12_700.0).abs() < 1e-9
+            ShapeKind::Geometry { fill: None, line: Some(Line { colour: [255, 0, 0, 128], width, .. }), .. } if (*width - 12_700.0).abs() < 1e-9
         ));
         assert_eq!(
             slide.shapes[1],

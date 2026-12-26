@@ -119,6 +119,8 @@ fn line(outline: Node<'_, '_>, context: &Context<'_>) -> Option<Edge> {
         Edge::Line(Line {
             colour,
             width: number(outline, "w").unwrap_or(BORDER),
+            dash: crate::drawing::Dash::read(outline),
+            ends: [None; 2],
         })
     }))
 }
@@ -132,6 +134,8 @@ fn styled_line(border: Node<'_, '_>, context: &Context<'_>) -> Option<Edge> {
     Some(Edge::Line(Line {
         colour,
         width: BORDER,
+        dash: crate::drawing::Dash::Solid,
+        ends: [None; 2],
     }))
 }
 

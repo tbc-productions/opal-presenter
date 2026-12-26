@@ -257,7 +257,27 @@ def shapes():
         + group,
         background=('<p:bg><p:bgPr><a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="bg1"/></a:gs><a:gs pos="100000"><a:schemeClr val="bg2"><a:lumMod val="90000"/></a:schemeClr></a:gs></a:gsLst>'
                     '<a:lin ang="5400000" scaled="0"/></a:gradFill><a:effectLst/></p:bgPr></p:bg>'))
-    return [(one, 2, []), (two, 2, [])]
+    def stroke(pid, x, y, cx, cy, colour, width, extra, preset="line", flip=""):
+        return (f'<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{pid}" name="Line {pid}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>'
+                + xfrm(x, y, cx, cy, flip=flip) + f'<a:prstGeom prst="{preset}"><a:avLst/></a:prstGeom>'
+                + f'<a:ln w="{width}">{solid(colour)}{extra}</a:ln></p:spPr></p:cxnSp>')
+    lines = ""
+    dashes = ["dot", "dash", "lgDash", "dashDot", "lgDashDotDot", "sysDash", "sysDot"]
+    for n, dash in enumerate(dashes):
+        lines += stroke(10 + n, 838200, 1905000 + n * 457200, 4572000, 0, "tx2", 38100, f'<a:prstDash val="{dash}"/>')
+    ends = [("triangle", "med", "none", ""), ("stealth", "lg", "oval", "sm"), ("arrow", "med", "arrow", "med"),
+            ("diamond", "med", "triangle", "sm"), ("oval", "lg", "stealth", "med")]
+    for n, (tail, tail_size, head, head_size) in enumerate(ends):
+        head_end = f'<a:headEnd type="{head}" w="{head_size}" len="{head_size}"/>' if head != "none" else ""
+        lines += stroke(30 + n, 6096000, 1905000 + n * 533400, 4572000, 0, "accent1", 28575,
+                        head_end + f'<a:tailEnd type="{tail}" w="{tail_size}" len="{tail_size}"/>')
+    lines += stroke(40, 6096000, 4724400, 2286000, 1066800, "accent2", 38100, '<a:prstDash val="dash"/><a:tailEnd type="triangle"/>')
+    lines += shape(41, "Arc", "", xfrm(9144000, 4724400, 1066800, 1066800), "<a:noFill/>",
+                   f'<a:ln w="19050">{solid("accent5")}<a:headEnd type="triangle"/><a:tailEnd type="triangle"/></a:ln>', geometry=arc)
+    lines += shape(42, "Dashed box", "roundRect", xfrm(838200, 5257800, 4572000, 762000), "<a:noFill/>",
+                   f'<a:ln w="28575">{solid("accent3")}<a:prstDash val="lgDash"/></a:ln>')
+    three = slide(title("Dashes and arrowheads") + lines)
+    return [(one, 2, []), (two, 2, []), (three, 2, [])]
 
 
 def pictures():

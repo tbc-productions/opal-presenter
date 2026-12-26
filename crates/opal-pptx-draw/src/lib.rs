@@ -14,7 +14,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use opal_pptx::{
-    Align, Anchor, Bullet, Drawing, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
+    Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
     ShapeKind, TextBody,
 };
 use parley::{
@@ -22,7 +22,7 @@ use parley::{
     PositionedLayoutItem, StyleProperty,
 };
 use vello::Scene;
-use vello::kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
+use vello::kurbo::{Affine, BezPath, Ellipse, PathEl, Point, Rect, Shape as _, Stroke, Vec2};
 use vello::peniko::{BlendMode, Brush, Color, Compose, Fill, Gradient, ImageBrush, ImageData, Mix};
 
 use opal_render::text::TextLayout;
@@ -507,13 +507,7 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
                     painter.fill(fill, at, &filled, own);
                 }
                 if let Some(line) = line.filter(|line| line.width > 0.0) {
-                    painter.scene.stroke(
-                        &Stroke::new(line.width / POINT),
-                        at,
-                        colour(line.colour),
-                        None,
-                        &stroked,
-                    );
+                    draw_line(painter.scene, &line, at, stroked);
                 }
                 if let Some(text) = text {
                     // Text is never mirrored: a shape turned upside down
@@ -585,6 +579,133 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
         }
     }
     (filled, stroked)
+}
+
+/// Strokes `path` as `line` says: its width and dashes, and whatever its
+/// two ends carry when it is one open figure.
+fn draw_line(scene: &mut Scene, line: &opal_pptx::Line, at: Affine, mut path: BezPath) {
+    let width = line.width / POINT;
+    let paint = colour(line.colour);
+    let mut heads = BezPath::new();
+    let mut open = BezPath::new();
+    let figures = path
+        .elements()
+        .iter()
+        .filter(|step| matches!(step, PathEl::MoveTo(_)))
+        .count();
+    let closed = path
+        .elements()
+        .iter()
+        .any(|step| matches!(step, PathEl::ClosePath));
+    if figures == 1 && !closed && line.ends.iter().any(Option::is_some) {
+        let mut steps = path.elements().to_vec();
+        for (end, at_start) in line.ends.iter().zip([true, false]) {
+            let Some(end) = end else { continue };
+            let Some((tip, back)) = end_of(&steps, at_start) else {
+                continue;
+            };
+            let along = tip - back;
+            let Some(along) = (along.hypot() > 1e-9).then(|| along / along.hypot()) else {
+                continue;
+            };
+            // A thin line still gets a head that can be seen.
+            let unit = width.max(2.0);
+            let (length, half) = (end.length * unit, end.width * unit / 2.0);
+            let across = Vec2::new(-along.y, along.x);
+            let base = tip - along * length;
+            let mut pulled = 0.0;
+            match end.kind {
+                EndKind::Triangle | EndKind::Stealth => {
+                    heads.move_to(tip);
+                    heads.line_to(base + across * half);
+                    if end.kind == EndKind::Stealth {
+                        heads.line_to(tip - along * (length * 0.6));
+                    }
+                    heads.line_to(base - across * half);
+                    heads.close_path();
+                    // The line stops inside the head, not at its point.
+                    pulled = length * 0.5;
+                }
+                EndKind::Arrow => {
+                    open.move_to(base + across * half);
+                    open.line_to(tip);
+                    open.line_to(base - across * half);
+                }
+                EndKind::Diamond => {
+                    heads.move_to(tip + along * (length / 2.0));
+                    heads.line_to(tip + across * half);
+                    heads.line_to(tip - along * (length / 2.0));
+                    heads.line_to(tip - across * half);
+                    heads.close_path();
+                }
+                EndKind::Oval => {
+                    let oval = Ellipse::new(tip, (length / 2.0, half), along.atan2());
+                    heads.extend(oval.to_path(0.05));
+                }
+            }
+            if pulled > 0.0 {
+                pull_back(&mut steps, at_start, tip - along * pulled);
+            }
+        }
+        path = BezPath::from_vec(steps);
+    }
+    let pattern: Vec<f64> = line
+        .dash
+        .pattern()
+        .iter()
+        .map(|part| part * width)
+        .collect();
+    let stroke = Stroke::new(width);
+    let dashed = if pattern.is_empty() {
+        stroke.clone()
+    } else {
+        stroke.clone().with_dashes(0.0, pattern)
+    };
+    scene.stroke(&dashed, at, paint, None, &path);
+    if !heads.elements().is_empty() {
+        scene.fill(Fill::NonZero, at, paint, None, &heads);
+    }
+    if !open.elements().is_empty() {
+        scene.stroke(&stroke, at, paint, None, &open);
+    }
+}
+
+/// The point at one end of an open figure, and the point the figure comes
+/// to it from: the next point along that is somewhere else.
+fn end_of(steps: &[PathEl], at_start: bool) -> Option<(Point, Point)> {
+    let mut points: Vec<Point> = Vec::new();
+    for step in steps {
+        match *step {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) => points.push(p),
+            PathEl::QuadTo(a, p) => points.extend([a, p]),
+            PathEl::CurveTo(a, b, p) => points.extend([a, b, p]),
+            PathEl::ClosePath => {}
+        }
+    }
+    if at_start {
+        points.reverse();
+    }
+    let tip = *points.last()?;
+    let back = points
+        .iter()
+        .rev()
+        .find(|point| point.distance(tip) > 1e-6)?;
+    Some((tip, *back))
+}
+
+/// Moves one end of an open figure to `to`.
+fn pull_back(steps: &mut [PathEl], at_start: bool, to: Point) {
+    let step = if at_start {
+        steps.first_mut()
+    } else {
+        steps.last_mut()
+    };
+    if let Some(
+        PathEl::MoveTo(p) | PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p),
+    ) = step
+    {
+        *p = to;
+    }
 }
 
 /// One paragraph laid out, and where it goes in its text box, in points.

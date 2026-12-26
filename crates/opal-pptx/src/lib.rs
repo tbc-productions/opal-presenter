@@ -22,7 +22,9 @@ mod text;
 mod transition;
 
 pub use colour::Rgba;
-pub use drawing::{Deck, Drawing, Fill, Frame, Line, Media, Shape, ShapeKind};
+pub use drawing::{
+    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shape, ShapeKind,
+};
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody};
