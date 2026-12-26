@@ -23,8 +23,22 @@ pub struct TextBody {
     /// How much of the space between lines that app took away to fit, as
     /// a fraction of the line height: 0 for none.
     pub line_reduction: f64,
+    /// Which way the text is turned in its shape.
+    pub turn: Turn,
     /// The paragraphs.
     pub paragraphs: Vec<Paragraph>,
+}
+
+/// Which way text is turned in its shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Turn {
+    /// Not turned: it reads across.
+    #[default]
+    None,
+    /// A quarter turn clockwise: it reads down the shape.
+    Down,
+    /// A quarter turn the other way: it reads up the shape.
+    Up,
 }
 
 /// Where text sits in its shape, top to bottom.
@@ -402,6 +416,11 @@ pub(crate) fn body_with(
             inset("bIns", 45_720.0),
         ],
         wrap: chain.body("wrap") != Some("none"),
+        turn: match chain.body("vert") {
+            Some("vert" | "eaVert" | "mongolianVert") => Turn::Down,
+            Some("vert270") => Turn::Up,
+            _ => Turn::None,
+        },
         // A percentage in thousandths, on the shape's own settings only.
         scale: path(body, &["bodyPr", "normAutofit"])
             .and_then(|fit| number(fit, "fontScale"))

@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use opal_pptx::{
     Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
-    ShapeKind, TextBody,
+    ShapeKind, TextBody, Turn,
 };
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontStyle, FontWeight, Layout, LineHeight,
@@ -803,9 +803,25 @@ impl Painter<'_> {
     #[allow(clippy::cast_possible_truncation)]
     fn text(&mut self, body: &TextBody, frame: Frame, at: Affine) {
         let [left, top, right, bottom] = body.insets.map(|inset| inset / POINT);
+        // Turned text is laid out in the shape's box turned the other
+        // way, each inset staying with its side of the shape.
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let ([left, top, right, bottom], (width, height), at) = match body.turn {
+            Turn::None => ([left, top, right, bottom], (frame.width, frame.height), at),
+            Turn::Down => (
+                [top, right, bottom, left],
+                (frame.height, frame.width),
+                at * Affine::translate((frame.width, 0.0)) * Affine::rotate(quarter),
+            ),
+            Turn::Up => (
+                [bottom, left, top, right],
+                (frame.height, frame.width),
+                at * Affine::translate((0.0, frame.height)) * Affine::rotate(-quarter),
+            ),
+        };
         let inner = (
-            (frame.width - left - right).max(1.0),
-            (frame.height - top - bottom).max(0.0),
+            (width - left - right).max(1.0),
+            (height - top - bottom).max(0.0),
         );
         let mut placed = Vec::with_capacity(body.paragraphs.len());
         let mut y = 0.0;

@@ -205,7 +205,10 @@ def text():
     marks = (f'<a:p>{run("Water is H")}{run("2", " baseline=\"-25000\"")}{run("O, and E = mc")}{run("2", " baseline=\"30000\"")}</a:p>'
              + f'<a:p>{run("Was ")}{run("$20", " strike=\"sngStrike\"")}{run(", now $15, on the 1")}{run("st", " baseline=\"30000\"")}{run(" of May")}</a:p>'
              + f'<a:p>{run("Struck and underlined", " strike=\"dblStrike\" u=\"sng\"")}{run(" beside plain words")}</a:p>')
-    four = slide(title("Struck, raised and lowered") + box(10, xfrm(838200, 1825625, 10515600, 2743200), marks, 'wrap="square"'))
+    turned = (box(11, xfrm(838200, 3429000, 1371600, 2743200), para("Reads down the shape, wrapped in it"), 'wrap="square" vert="vert"', line=edge)
+              + box(12, xfrm(2667000, 3429000, 1371600, 2743200), para("Reads up the shape, at its far side"), 'wrap="square" vert="vert270" anchor="b"', line=edge)
+              + box(13, xfrm(4495800, 3429000, 2743200, 1371600), para("Across, as usual"), 'wrap="square" anchor="ctr"', line=edge))
+    four = slide(title("Struck, raised, lowered and turned") + box(10, xfrm(838200, 1825625, 10515600, 1371600), marks, 'wrap="square"') + turned)
     return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, [])]
 
 
