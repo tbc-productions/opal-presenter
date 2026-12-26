@@ -475,7 +475,99 @@ class Parts(zipfile.ZipFile):
         super().writestr(info, data)
 
 
-def write(path, slides, media=None):
+CHART_NS = ('xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"')
+
+
+def cache(kind, values):
+    points = "".join(f'<c:pt idx="{n}"><c:v>{v}</c:v></c:pt>' for n, v in enumerate(values) if v is not None)
+    ref, held = ("strRef", "strCache") if kind == "str" else ("numRef", "numCache")
+    return f'<c:{ref}><c:f>Sheet1!$A$1</c:f><c:{held}><c:ptCount val="{len(values)}"/>{points}</c:{held}></c:{ref}>'
+
+
+def ser(n, name, cats, values, colour=None, xs=None, extra=""):
+    look = f'<c:spPr>{solid(colour)}</c:spPr>' if colour else ""
+    data = (f'<c:xVal>{cache("num", xs)}</c:xVal><c:yVal>{cache("num", values)}</c:yVal>' if xs
+            else f'<c:cat>{cache("str", cats)}</c:cat><c:val>{cache("num", values)}</c:val>')
+    return f'<c:ser><c:idx val="{n}"/><c:order val="{n}"/><c:tx>{cache("str", [name])}</c:tx>{look}{extra}{data}</c:ser>'
+
+
+def chart_part(plots, title=None, legend=None, text=None):
+    """A chart part: `plots` is the plot area's chart elements, already written."""
+    heading = ""
+    if title is not None:
+        heading = ('<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>' + title + '</a:t></a:r></a:p></c:rich></c:tx></c:title>'
+                   if title else '<c:title/>')
+    key = f'<c:legend><c:legendPos val="{legend}"/></c:legend>' if legend else ""
+    words = f'<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr>{solid(text)}</a:defRPr></a:pPr></a:p></c:txPr>' if text else ""
+    return HEAD + (f'<c:chartSpace {CHART_NS}><c:chart>{heading}<c:plotArea><c:layout/>{plots}'
+                   f'<c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea>{key}</c:chart>{words}</c:chartSpace>')
+
+
+def graphic(pid, name, frame, rid):
+    return (f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{pid}" name="{name}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+            f'<p:xfrm><a:off x="{frame[0]}" y="{frame[1]}"/><a:ext cx="{frame[2]}" cy="{frame[3]}"/></p:xfrm>'
+            '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+            f'<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="{rid}"/></a:graphicData></a:graphic></p:graphicFrame>')
+
+
+MONTHS = ["January", "February", "March", "April"]
+LABELS = '<c:dLbls><c:showVal val="1"/></c:dLbls>'
+
+
+def graphs():
+    """Slides of graphs, and the chart parts they show."""
+    whole = (W // 16, H // 6, W * 7 // 8, H * 3 // 4)
+    left = (W // 24, H // 6, W * 11 // 24, H * 3 // 4)
+    right = (W // 2, H // 6, W * 11 // 24, H * 3 // 4)
+    morning = [120, 135, 150, 142]
+    evening = [80, 95, 70, 110]
+    online = [30, 45, 60, 75]
+    three = lambda extra="": (ser(0, "Morning", MONTHS, morning, extra=extra) + ser(1, "Evening", MONTHS, evening, extra=extra)
+                              + ser(2, "Online", MONTHS, online, extra=extra))
+    parts = {
+        # Columns side by side, with a heading, a key and each value written.
+        "chart1.xml": chart_part(f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{three()}{LABELS}</c:barChart>',
+                                 "Attendance", "b"),
+        # Bars lying across, stacked; and columns as shares of the whole.
+        "chart2.xml": chart_part(f'<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/>{three()}{LABELS}</c:barChart>',
+                                 "Stacked", "r"),
+        "chart3.xml": chart_part(f'<c:barChart><c:barDir val="col"/><c:grouping val="percentStacked"/>{three()}</c:barChart>',
+                                 "Shares", "t"),
+        # Lines with markers and a gap, over columns; values below zero.
+        "chart4.xml": chart_part(
+            '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>' + ser(0, "Giving", MONTHS, [40, -25, 60, 35], "2E75B6") + '</c:barChart>'
+            '<c:lineChart><c:grouping val="standard"/>'
+            + ser(1, "Target", MONTHS, [30, 30, None, 45], "C00000", extra='<c:marker><c:symbol val="circle"/></c:marker>')
+            + '</c:lineChart>', "Columns and a line", "b"),
+        "chart5.xml": chart_part(f'<c:areaChart><c:grouping val="stacked"/>{three()}</c:areaChart>', "Stacked areas", "b"),
+        # A pie with its slices' shares, and a ring.
+        "chart6.xml": chart_part('<c:pieChart><c:varyColors val="1"/>' + ser(0, "Ages", ["Children", "Youth", "Adults", "Seniors"], [18, 12, 48, 22])
+                                 + '<c:dLbls><c:showPercent val="1"/></c:dLbls></c:pieChart>', "", "r"),
+        "chart7.xml": chart_part('<c:doughnutChart><c:varyColors val="1"/>' + ser(0, "Budget", ["Staff", "Building", "Missions"], [55, 30, 15])
+                                 + '<c:holeSize val="60"/></c:doughnutChart>', "Budget", "b"),
+        # Points, and points joined up.
+        "chart8.xml": chart_part(
+            '<c:scatterChart><c:scatterStyle val="lineMarker"/>'
+            + ser(0, "Rooms", None, [22, 41, 38, 64, 71, 95], xs=[10, 25, 30, 48, 60, 82], extra='<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>')
+            + ser(1, "Trend", None, [18, 96], xs=[8, 85], extra='<c:marker><c:symbol val="none"/></c:marker>')
+            + '</c:scatterChart>', "Seats and people", "b", "FFFFFF"),
+        "chart9.xml": chart_part('<c:lineChart><c:grouping val="standard"/>' + three('<c:marker><c:symbol val="none"/></c:marker>')
+                                 + '</c:lineChart>', "Lines", "r", "FFFFFF"),
+    }
+    link = lambda *numbers: [(f"rId{n + 2}", "chart", f"../charts/chart{number}.xml") for n, number in enumerate(numbers)]
+    slides = [
+        (slide(graphic(2, "Columns", whole, "rId2")), 0, link(1)),
+        (slide(graphic(2, "Stacked", left, "rId2") + graphic(3, "Shares", right, "rId3")), 0, link(2, 3)),
+        (slide(graphic(2, "Mixed", left, "rId2") + graphic(3, "Areas", right, "rId3")), 0, link(4, 5)),
+        (slide(graphic(2, "Pie", left, "rId2") + graphic(3, "Ring", right, "rId3")), 0, link(6, 7)),
+        (slide(graphic(2, "Points", left, "rId2") + graphic(3, "Lines", right, "rId3"),
+               background='<p:bg><p:bgPr>' + solid("1F2A44") + '<a:effectLst/></p:bgPr></p:bg>'), 0, link(8, 9)),
+    ]
+    return slides, parts
+
+
+def write(path, slides, media=None, charts=None):
     with Parts(path, "w") as z:
         overrides = "".join(f'<Override PartName="/ppt/slides/slide{n + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' for n in range(len(slides)))
         overrides += "".join(f'<Override PartName="/ppt/slideLayouts/slideLayout{n + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' for n in range(len(LAYOUTS)))
@@ -505,6 +597,8 @@ def write(path, slides, media=None):
             z.writestr(f"ppt/slides/_rels/slide{n + 1}.xml.rels", rels([("rId1", "slideLayout", f"../slideLayouts/slideLayout{lay + 1}.xml")] + extra))
         for name, data in (media or {}).items():
             z.writestr(f"ppt/media/{name}", data)
+        for name, data in (charts or {}).items():
+            z.writestr(f"ppt/charts/{name}", data)
 
 
 out = sys.argv[1]
@@ -512,5 +606,7 @@ write(f"{out}/text.pptx", text())
 write(f"{out}/shapes.pptx", shapes())
 write(f"{out}/pictures.pptx", pictures(), {"image1.png": png(240, 210)})
 write(f"{out}/tables.pptx", tables())
+slides, charts = graphs()
+write(f"{out}/graphs.pptx", slides, charts=charts)
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

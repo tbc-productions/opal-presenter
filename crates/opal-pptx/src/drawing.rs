@@ -46,13 +46,19 @@ impl Drawing {
     pub fn fonts(&self) -> BTreeSet<String> {
         let bodies = self.shapes.iter().filter_map(|shape| match &shape.kind {
             ShapeKind::Geometry { text, .. } => text.as_ref(),
-            ShapeKind::Picture { .. } => None,
+            ShapeKind::Picture { .. } | ShapeKind::Chart(_) => None,
+        });
+        // A graph's words are all in one font.
+        let graphs = self.shapes.iter().filter_map(|shape| match &shape.kind {
+            ShapeKind::Chart(chart) => chart.font.as_deref(),
+            _ => None,
         });
         bodies
             .flat_map(|body| &body.paragraphs)
             .flat_map(|paragraph| &paragraph.runs)
             .filter(|run| !run.text.trim().is_empty())
             .filter_map(|run| run.font.as_deref())
+            .chain(graphs)
             .map(str::trim)
             .filter(|font| !font.is_empty())
             .map(str::to_owned)
@@ -185,6 +191,8 @@ pub enum ShapeKind {
         /// How solid it is, from 0 (not seen) to 1.
         opacity: f64,
     },
+    /// A graph.
+    Chart(Box<crate::chart::Chart>),
 }
 
 /// A video or sound kept in the file, played where its picture is.
@@ -591,6 +599,9 @@ pub(crate) struct Context<'a> {
     pub(crate) number: usize,
     /// The presentation's table styles.
     pub(crate) tables: Option<Node<'a, 'a>>,
+    /// The slide's graphs: each one's part, as text, by the id the
+    /// slide knows it by.
+    pub(crate) charts: &'a [(String, String)],
 }
 
 pub(crate) fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
@@ -680,6 +691,11 @@ fn slide<'a, R: Read + Seek>(
     number: usize,
 ) -> Drawing {
     let links = Links::of(parts, name);
+    let charts: Vec<(String, String)> = links
+        .all_of_kind("/chart")
+        .into_iter()
+        .filter_map(|(id, part)| Some((id, parts.text(&part)?)))
+        .collect();
     let layout = part(parts, links.of_kind("/slideLayout"));
     let master = layout
         .as_ref()
@@ -722,6 +738,7 @@ fn slide<'a, R: Read + Seek>(
         defaults,
         number,
         tables,
+        charts: &charts,
     };
     let own = Source { xml, links: &links };
     let mut drawing = Drawing::default();
@@ -874,6 +891,10 @@ fn group(
                     crate::table::table(node, table, source, context, placement, drawing);
                     continue;
                 }
+                if let Some(shape) = graph(node, context, placement) {
+                    drawing.shapes.push(shape);
+                    continue;
+                }
                 let what = node
                     .descendants()
                     .find(|node| node.has_tag_name("graphicData"))
@@ -895,6 +916,23 @@ fn group(
             _ => {}
         }
     }
+}
+
+/// The graph in a `graphicFrame`, when it holds one that is drawn.
+fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Option<Shape> {
+    let id = node
+        .descendants()
+        .find(|node| node.has_tag_name("chart"))?
+        .attribute((RELATIONSHIPS, "id"))?;
+    let (_, text) = context.charts.iter().find(|(found, _)| found == id)?;
+    let xml = roxmltree::Document::parse(text).ok()?;
+    let chart = crate::chart::chart(xml.root_element(), context.palette)?;
+    Some(Shape {
+        frame: placement.frame(frame(child(node, "xfrm")?)?),
+        shadow: None,
+        glow: None,
+        kind: ShapeKind::Chart(Box::new(chart)),
+    })
 }
 
 fn picture(
@@ -1266,7 +1304,7 @@ mod tests {
         let deck = deck(presentation(&[("", &format!("{video}{linked}"))])).unwrap();
         let media = |shape: &Shape| match &shape.kind {
             ShapeKind::Picture { media, .. } => media.clone(),
-            ShapeKind::Geometry { .. } => None,
+            _ => None,
         };
         let pictures: Vec<&Shape> = deck.slides[0]
             .shapes

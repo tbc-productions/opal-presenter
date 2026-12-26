@@ -12,6 +12,7 @@
 use std::io::{Read, Seek};
 use std::path::Path;
 
+mod chart;
 mod colour;
 mod drawing;
 mod fonts;
@@ -21,6 +22,7 @@ mod table;
 mod text;
 mod transition;
 
+pub use chart::{Chart, ChartGroup, ChartKind, LegendSide, Series, Stacking};
 pub use colour::Rgba;
 pub use drawing::{
     Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shadow, Shape, ShapeKind,
@@ -269,6 +271,15 @@ impl Links {
             .iter()
             .find(|(found, ..)| found == id)
             .map(|(.., target)| self.resolve(target))
+    }
+
+    /// The id and part of every relationship of the kind ending `kind`.
+    fn all_of_kind(&self, kind: &str) -> Vec<(String, String)> {
+        self.all
+            .iter()
+            .filter(|(_, found, _)| found.ends_with(kind))
+            .map(|(id, _, target)| (id.clone(), self.resolve(target)))
+            .collect()
     }
 
     /// The part the first relationship of the kind ending `kind` names.
