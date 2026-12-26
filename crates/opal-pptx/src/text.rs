@@ -23,8 +23,22 @@ pub struct TextBody {
     /// How much of the space between lines that app took away to fit, as
     /// a fraction of the line height: 0 for none.
     pub line_reduction: f64,
+    /// Which way the text is turned in its shape.
+    pub turn: Turn,
     /// The paragraphs.
     pub paragraphs: Vec<Paragraph>,
+}
+
+/// Which way text is turned in its shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Turn {
+    /// Not turned: it reads across.
+    #[default]
+    None,
+    /// A quarter turn clockwise: it reads down the shape.
+    Down,
+    /// A quarter turn the other way: it reads up the shape.
+    Up,
 }
 
 /// Where text sits in its shape, top to bottom.
@@ -87,6 +101,10 @@ pub struct Paragraph {
 }
 
 /// Text in one look.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a look a run of text has or has not"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     /// The words.
@@ -103,6 +121,12 @@ pub struct Run {
     pub italic: bool,
     /// Underlined.
     pub underline: bool,
+    /// Struck through.
+    pub strike: bool,
+    /// How far it is raised above the line, as a fraction of its size:
+    /// above 0 for superscript, below for subscript. Such text is drawn
+    /// smaller.
+    pub rise: f64,
 }
 
 /// The text size when nothing sets one.
@@ -115,6 +139,8 @@ pub(crate) struct Look {
     pub(crate) bold: Option<bool>,
     pub(crate) italic: Option<bool>,
     pub(crate) underline: Option<bool>,
+    pub(crate) strike: Option<bool>,
+    pub(crate) rise: Option<f64>,
     pub(crate) colour: Option<Rgba>,
     pub(crate) font: Option<String>,
 }
@@ -134,6 +160,9 @@ impl Look {
             bold: flag("b"),
             italic: flag("i"),
             underline: node.attribute("u").map(|line| line != "none"),
+            strike: node.attribute("strike").map(|line| line != "noStrike"),
+            // Thousandths of a percent of the size.
+            rise: number(node, "baseline").map(|rise| (rise / 100_000.0).clamp(-1.0, 1.0)),
             colour: child(node, "solidFill").and_then(|fill| palette.colour(fill)),
             font: child(node, "latin")
                 .and_then(|face| face.attribute("typeface"))
@@ -148,6 +177,8 @@ impl Look {
             bold: self.bold.or(other.bold),
             italic: self.italic.or(other.italic),
             underline: self.underline.or(other.underline),
+            strike: self.strike.or(other.strike),
+            rise: self.rise.or(other.rise),
             colour: self.colour.or(other.colour),
             font: self.font.or(other.font),
         }
@@ -385,6 +416,11 @@ pub(crate) fn body_with(
             inset("bIns", 45_720.0),
         ],
         wrap: chain.body("wrap") != Some("none"),
+        turn: match chain.body("vert") {
+            Some("vert" | "eaVert" | "mongolianVert") => Turn::Down,
+            Some("vert270") => Turn::Up,
+            _ => Turn::None,
+        },
         // A percentage in thousandths, on the shape's own settings only.
         scale: path(body, &["bodyPr", "normAutofit"])
             .and_then(|fit| number(fit, "fontScale"))
@@ -442,6 +478,8 @@ fn paragraph(
                     bold: look.bold.unwrap_or(false),
                     italic: look.italic.unwrap_or(false),
                     underline: look.underline.unwrap_or(false),
+                    strike: look.strike.unwrap_or(false),
+                    rise: look.rise.unwrap_or(0.0),
                 })
             })
             .collect();

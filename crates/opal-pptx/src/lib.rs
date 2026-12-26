@@ -22,10 +22,12 @@ mod text;
 mod transition;
 
 pub use colour::Rgba;
-pub use drawing::{Deck, Drawing, Fill, Frame, Line, Media, Shape, ShapeKind};
+pub use drawing::{
+    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shape, ShapeKind,
+};
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
-pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody};
+pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody, Turn};
 pub use transition::{SlideTransition, Timing, Towards, TransitionKind};
 
 /// The most read of any one part of the file: a slide's XML is far smaller.

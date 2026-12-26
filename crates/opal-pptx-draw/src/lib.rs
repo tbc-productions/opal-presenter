@@ -14,22 +14,28 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use opal_pptx::{
-    Align, Anchor, Bullet, Drawing, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
-    ShapeKind, TextBody,
+    Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
+    ShapeKind, TextBody, Turn,
 };
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontStyle, FontWeight, Layout, LineHeight,
     PositionedLayoutItem, StyleProperty,
 };
 use vello::Scene;
-use vello::kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
-use vello::peniko::{BlendMode, Brush, Color, Compose, Fill, Gradient, ImageBrush, ImageData, Mix};
+use vello::kurbo::{Affine, BezPath, Ellipse, PathEl, Point, Rect, Shape as _, Stroke, Vec2};
+use vello::peniko::{
+    BlendMode, Blob, Brush, Color, Compose, Extend, Fill, Gradient, ImageAlphaType, ImageBrush,
+    ImageData, ImageFormat, ImageQuality, Mix,
+};
 
 use opal_render::text::TextLayout;
 use opal_render::{DrawnSlide, FontScope, Slide};
 
 /// The file's units (EMUs) in a point.
 const POINT: f64 = 12_700.0;
+
+/// How large superscript and subscript are drawn, beside their size.
+const RAISED: f64 = 2.0 / 3.0;
 
 /// The fonts that stand in for common ones where those aren't installed:
 /// each has the same letter widths, so lines break in the same places.
@@ -504,13 +510,7 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
                     painter.fill(fill, at, &filled, own);
                 }
                 if let Some(line) = line.filter(|line| line.width > 0.0) {
-                    painter.scene.stroke(
-                        &Stroke::new(line.width / POINT),
-                        at,
-                        colour(line.colour),
-                        None,
-                        &stroked,
-                    );
+                    draw_line(painter.scene, &line, at, stroked);
                 }
                 if let Some(text) = text {
                     // Text is never mirrored: a shape turned upside down
@@ -584,11 +584,160 @@ fn paths(outlines: &[Outline]) -> (BezPath, BezPath) {
     (filled, stroked)
 }
 
+/// How large one square of a pattern fill is, in points.
+const PATTERN_SQUARE: f64 = 0.75;
+
+/// A pattern fill's eight by eight squares as a picture to repeat.
+fn pattern_tile(rows: [u8; 8], fore: opal_pptx::Rgba, back: opal_pptx::Rgba) -> ImageData {
+    let mut pixels = Vec::with_capacity(8 * 8 * 4);
+    for row in rows {
+        for square in 0..8 {
+            let set = row & (0x80 >> square) != 0;
+            pixels.extend(if set { fore } else { back });
+        }
+    }
+    ImageData {
+        data: Blob::new(Arc::new(pixels)),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width: 8,
+        height: 8,
+    }
+}
+
+/// Strokes `path` as `line` says: its width and dashes, and whatever its
+/// two ends carry when it is one open figure.
+fn draw_line(scene: &mut Scene, line: &opal_pptx::Line, at: Affine, mut path: BezPath) {
+    let width = line.width / POINT;
+    let paint = colour(line.colour);
+    let mut heads = BezPath::new();
+    let mut open = BezPath::new();
+    let figures = path
+        .elements()
+        .iter()
+        .filter(|step| matches!(step, PathEl::MoveTo(_)))
+        .count();
+    let closed = path
+        .elements()
+        .iter()
+        .any(|step| matches!(step, PathEl::ClosePath));
+    if figures == 1 && !closed && line.ends.iter().any(Option::is_some) {
+        let mut steps = path.elements().to_vec();
+        for (end, at_start) in line.ends.iter().zip([true, false]) {
+            let Some(end) = end else { continue };
+            let Some((tip, back)) = end_of(&steps, at_start) else {
+                continue;
+            };
+            let along = tip - back;
+            let Some(along) = (along.hypot() > 1e-9).then(|| along / along.hypot()) else {
+                continue;
+            };
+            // A thin line still gets a head that can be seen.
+            let unit = width.max(2.0);
+            let (length, half) = (end.length * unit, end.width * unit / 2.0);
+            let across = Vec2::new(-along.y, along.x);
+            let base = tip - along * length;
+            let mut pulled = 0.0;
+            match end.kind {
+                EndKind::Triangle | EndKind::Stealth => {
+                    heads.move_to(tip);
+                    heads.line_to(base + across * half);
+                    if end.kind == EndKind::Stealth {
+                        heads.line_to(tip - along * (length * 0.6));
+                    }
+                    heads.line_to(base - across * half);
+                    heads.close_path();
+                    // The line stops inside the head, not at its point.
+                    pulled = length * 0.5;
+                }
+                EndKind::Arrow => {
+                    open.move_to(base + across * half);
+                    open.line_to(tip);
+                    open.line_to(base - across * half);
+                }
+                EndKind::Diamond => {
+                    heads.move_to(tip + along * (length / 2.0));
+                    heads.line_to(tip + across * half);
+                    heads.line_to(tip - along * (length / 2.0));
+                    heads.line_to(tip - across * half);
+                    heads.close_path();
+                }
+                EndKind::Oval => {
+                    let oval = Ellipse::new(tip, (length / 2.0, half), along.atan2());
+                    heads.extend(oval.to_path(0.05));
+                }
+            }
+            if pulled > 0.0 {
+                pull_back(&mut steps, at_start, tip - along * pulled);
+            }
+        }
+        path = BezPath::from_vec(steps);
+    }
+    let pattern: Vec<f64> = line
+        .dash
+        .pattern()
+        .iter()
+        .map(|part| part * width)
+        .collect();
+    let stroke = Stroke::new(width);
+    let dashed = if pattern.is_empty() {
+        stroke.clone()
+    } else {
+        stroke.clone().with_dashes(0.0, pattern)
+    };
+    scene.stroke(&dashed, at, paint, None, &path);
+    if !heads.elements().is_empty() {
+        scene.fill(Fill::NonZero, at, paint, None, &heads);
+    }
+    if !open.elements().is_empty() {
+        scene.stroke(&stroke, at, paint, None, &open);
+    }
+}
+
+/// The point at one end of an open figure, and the point the figure comes
+/// to it from: the next point along that is somewhere else.
+fn end_of(steps: &[PathEl], at_start: bool) -> Option<(Point, Point)> {
+    let mut points: Vec<Point> = Vec::new();
+    for step in steps {
+        match *step {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) => points.push(p),
+            PathEl::QuadTo(a, p) => points.extend([a, p]),
+            PathEl::CurveTo(a, b, p) => points.extend([a, b, p]),
+            PathEl::ClosePath => {}
+        }
+    }
+    if at_start {
+        points.reverse();
+    }
+    let tip = *points.last()?;
+    let back = points
+        .iter()
+        .rev()
+        .find(|point| point.distance(tip) > 1e-6)?;
+    Some((tip, *back))
+}
+
+/// Moves one end of an open figure to `to`.
+fn pull_back(steps: &mut [PathEl], at_start: bool, to: Point) {
+    let step = if at_start {
+        steps.first_mut()
+    } else {
+        steps.last_mut()
+    };
+    if let Some(
+        PathEl::MoveTo(p) | PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p),
+    ) = step
+    {
+        *p = to;
+    }
+}
+
 /// One paragraph laid out, and where it goes in its text box, in points.
 struct Placed {
     layout: Layout<u32>,
-    /// The colour of each run, by the index its glyphs carry.
-    colours: Vec<Color>,
+    /// The colour of each run and how far it is raised, by the index its
+    /// glyphs carry.
+    colours: Vec<(Color, f64)>,
     x: f64,
     y: f64,
     /// What starts the paragraph, and how far left of it that sits.
@@ -638,6 +787,21 @@ impl Painter<'_> {
                 self.picture(part, *crop, at, bounds, Some(path));
                 return;
             }
+            SlideFill::Pattern { rows, fore, back } => {
+                // One square of the pattern is a pixel of a screen at 96
+                // to the inch, whatever size the slide is shown.
+                let tile = ImageBrush::new(pattern_tile(*rows, *fore, *back))
+                    .with_extend(Extend::Repeat)
+                    .with_quality(ImageQuality::Medium);
+                self.scene.fill(
+                    Fill::NonZero,
+                    at,
+                    &tile,
+                    Some(Affine::scale(PATTERN_SQUARE)),
+                    path,
+                );
+                return;
+            }
         };
         self.scene.fill(Fill::NonZero, at, &brush, None, path);
     }
@@ -678,9 +842,25 @@ impl Painter<'_> {
     #[allow(clippy::cast_possible_truncation)]
     fn text(&mut self, body: &TextBody, frame: Frame, at: Affine) {
         let [left, top, right, bottom] = body.insets.map(|inset| inset / POINT);
+        // Turned text is laid out in the shape's box turned the other
+        // way, each inset staying with its side of the shape.
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let ([left, top, right, bottom], (width, height), at) = match body.turn {
+            Turn::None => ([left, top, right, bottom], (frame.width, frame.height), at),
+            Turn::Down => (
+                [top, right, bottom, left],
+                (frame.height, frame.width),
+                at * Affine::translate((frame.width, 0.0)) * Affine::rotate(quarter),
+            ),
+            Turn::Up => (
+                [bottom, left, top, right],
+                (frame.height, frame.width),
+                at * Affine::translate((0.0, frame.height)) * Affine::rotate(-quarter),
+            ),
+        };
         let inner = (
-            (frame.width - left - right).max(1.0),
-            (frame.height - top - bottom).max(0.0),
+            (width - left - right).max(1.0),
+            (height - top - bottom).max(0.0),
         );
         let mut placed = Vec::with_capacity(body.paragraphs.len());
         let mut y = 0.0;
@@ -746,8 +926,11 @@ impl Painter<'_> {
                 // On the first line's baseline, hung to its left.
                 let drop = first_baseline(&paragraph.layout) - first_baseline(bullet);
                 let place = place * Affine::translate((-hang, f64::from(drop)));
-                let colour = paragraph.colours.first().copied().unwrap_or(Color::BLACK);
-                draw_layout(self.scene, bullet, place, &[colour]);
+                let colour = paragraph
+                    .colours
+                    .first()
+                    .map_or(Color::BLACK, |look| look.0);
+                draw_layout(self.scene, bullet, place, &[(colour, 0.0)]);
             }
         }
     }
@@ -755,7 +938,11 @@ impl Painter<'_> {
     /// Lays out one paragraph's runs, in points, before its lines are
     /// broken; with each run's colour.
     #[allow(clippy::cast_possible_truncation)]
-    fn paragraph(&mut self, paragraph: &Paragraph, body: &TextBody) -> (Layout<u32>, Vec<Color>) {
+    fn paragraph(
+        &mut self,
+        paragraph: &Paragraph,
+        body: &TextBody,
+    ) -> (Layout<u32>, Vec<(Color, f64)>) {
         let mut words = String::new();
         let mut ranges = Vec::with_capacity(paragraph.runs.len());
         for run in &paragraph.runs {
@@ -785,12 +972,12 @@ impl Painter<'_> {
         for (run, range) in paragraph.runs.iter().zip(ranges) {
             let range = || range.clone();
             let index = u32::try_from(colours.len()).unwrap_or(0);
-            colours.push(colour(run.colour));
+            // Raised or lowered text is two thirds the size, as in
+            // PowerPoint.
+            let size = run.size * body.scale * if run.rise == 0.0 { 1.0 } else { RAISED };
+            colours.push((colour(run.colour), run.rise * run.size * body.scale));
             builder.push(StyleProperty::Brush(index), range());
-            builder.push(
-                StyleProperty::FontSize((run.size * body.scale) as f32),
-                range(),
-            );
+            builder.push(StyleProperty::FontSize(size as f32), range());
             if let Some(font) = &run.font {
                 builder.push(
                     StyleProperty::FontFamily(FontFamily::List(Cow::Owned(
@@ -808,9 +995,12 @@ impl Painter<'_> {
             if run.underline {
                 builder.push(StyleProperty::Underline(true), range());
             }
+            if run.strike {
+                builder.push(StyleProperty::Strikethrough(true), range());
+            }
         }
         if colours.is_empty() {
-            colours.push(Color::BLACK);
+            colours.push((Color::BLACK, 0.0));
         }
         (builder.build(&words), colours)
     }
@@ -844,17 +1034,20 @@ fn first_baseline(layout: &Layout<u32>) -> f32 {
 }
 
 /// Draws a layout's glyphs, each run in the colour its index names.
-fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, colours: &[Color]) {
+/// Draws `layout` at `at`. Each run's brush picks its colour and how far
+/// it is raised above its line from `looks`.
+fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[(Color, f64)]) {
     for line in layout.lines() {
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 continue;
             };
-            let colour = colours
+            let (colour, rise) = looks
                 .get(run.style().brush as usize)
-                .or(colours.first())
+                .or(looks.first())
                 .copied()
-                .unwrap_or(Color::BLACK);
+                .unwrap_or((Color::BLACK, 0.0));
+            let at = at * Affine::translate((0.0, -rise));
             opal_render::text::draw_run(scene, &run, at, colour);
         }
     }

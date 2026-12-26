@@ -202,7 +202,14 @@ def text():
     boxes += box(23, xfrm(838200, 5410200, 10515600, 914400),
                  f'<a:p><a:pPr algn="just"><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>{run("Justified, with lines one and a half times as far apart as usual, across the whole width of the slide so that it takes two lines to say and both edges line up.", " sz=\"1400\"")}</a:p>')
     three = slide(title("Boxes, anchors and alignment") + boxes)
-    return [(one, 0, []), (two, 1, []), (three, 2, [])]
+    marks = (f'<a:p>{run("Water is H")}{run("2", " baseline=\"-25000\"")}{run("O, and E = mc")}{run("2", " baseline=\"30000\"")}</a:p>'
+             + f'<a:p>{run("Was ")}{run("$20", " strike=\"sngStrike\"")}{run(", now $15, on the 1")}{run("st", " baseline=\"30000\"")}{run(" of May")}</a:p>'
+             + f'<a:p>{run("Struck and underlined", " strike=\"dblStrike\" u=\"sng\"")}{run(" beside plain words")}</a:p>')
+    turned = (box(11, xfrm(838200, 3429000, 1371600, 2743200), para("Reads down the shape, wrapped in it"), 'wrap="square" vert="vert"', line=edge)
+              + box(12, xfrm(2667000, 3429000, 1371600, 2743200), para("Reads up the shape, at its far side"), 'wrap="square" vert="vert270" anchor="b"', line=edge)
+              + box(13, xfrm(4495800, 3429000, 2743200, 1371600), para("Across, as usual"), 'wrap="square" anchor="ctr"', line=edge))
+    four = slide(title("Struck, raised, lowered and turned") + box(10, xfrm(838200, 1825625, 10515600, 1371600), marks, 'wrap="square"') + turned)
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, [])]
 
 
 def shapes():
@@ -253,7 +260,36 @@ def shapes():
         + group,
         background=('<p:bg><p:bgPr><a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="bg1"/></a:gs><a:gs pos="100000"><a:schemeClr val="bg2"><a:lumMod val="90000"/></a:schemeClr></a:gs></a:gsLst>'
                     '<a:lin ang="5400000" scaled="0"/></a:gradFill><a:effectLst/></p:bgPr></p:bg>'))
-    return [(one, 2, []), (two, 2, [])]
+    def stroke(pid, x, y, cx, cy, colour, width, extra, preset="line", flip=""):
+        return (f'<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{pid}" name="Line {pid}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>'
+                + xfrm(x, y, cx, cy, flip=flip) + f'<a:prstGeom prst="{preset}"><a:avLst/></a:prstGeom>'
+                + f'<a:ln w="{width}">{solid(colour)}{extra}</a:ln></p:spPr></p:cxnSp>')
+    lines = ""
+    dashes = ["dot", "dash", "lgDash", "dashDot", "lgDashDotDot", "sysDash", "sysDot"]
+    for n, dash in enumerate(dashes):
+        lines += stroke(10 + n, 838200, 1905000 + n * 457200, 4572000, 0, "tx2", 38100, f'<a:prstDash val="{dash}"/>')
+    ends = [("triangle", "med", "none", ""), ("stealth", "lg", "oval", "sm"), ("arrow", "med", "arrow", "med"),
+            ("diamond", "med", "triangle", "sm"), ("oval", "lg", "stealth", "med")]
+    for n, (tail, tail_size, head, head_size) in enumerate(ends):
+        head_end = f'<a:headEnd type="{head}" w="{head_size}" len="{head_size}"/>' if head != "none" else ""
+        lines += stroke(30 + n, 6096000, 1905000 + n * 533400, 4572000, 0, "accent1", 28575,
+                        head_end + f'<a:tailEnd type="{tail}" w="{tail_size}" len="{tail_size}"/>')
+    lines += stroke(40, 6096000, 4724400, 2286000, 1066800, "accent2", 38100, '<a:prstDash val="dash"/><a:tailEnd type="triangle"/>')
+    lines += shape(41, "Arc", "", xfrm(9144000, 4724400, 1066800, 1066800), "<a:noFill/>",
+                   f'<a:ln w="19050">{solid("accent5")}<a:headEnd type="triangle"/><a:tailEnd type="triangle"/></a:ln>', geometry=arc)
+    lines += shape(42, "Dashed box", "roundRect", xfrm(838200, 5257800, 4572000, 762000), "<a:noFill/>",
+                   f'<a:ln w="28575">{solid("accent3")}<a:prstDash val="lgDash"/></a:ln>')
+    three = slide(title("Dashes and arrowheads") + lines)
+    names = ["pct5", "pct20", "pct50", "pct75", "ltHorz", "dkVert", "ltDnDiag", "wdUpDiag",
+             "smGrid", "lgGrid", "diagCross", "smCheck", "lgCheck", "solidDmnd", "dotGrid", "dashHorz"]
+    swatches = ""
+    for n, name in enumerate(names):
+        patt = (f'<a:pattFill prst="{name}"><a:fgClr><a:schemeClr val="{"tx2" if n % 2 == 0 else "accent1"}"/></a:fgClr>'
+                f'<a:bgClr><a:schemeClr val="{"bg1" if n % 3 else "bg2"}"/></a:bgClr></a:pattFill>')
+        swatches += shape(10 + n, f"Pattern {name}", "ellipse" if n % 5 == 4 else "rect",
+                          xfrm(838200 + (n % 8) * 1333500, 1905000 + (n // 8) * 1981200, 1143000, 1676400), patt, ln("tx2", 12700))
+    four = slide(title("Pattern fills") + swatches)
+    return [(one, 2, []), (two, 2, []), (three, 2, []), (four, 2, [])]
 
 
 def pictures():
@@ -355,7 +391,7 @@ def missing():
     chart = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="10" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
              + '<p:xfrm><a:off x="838200" y="1825625"/><a:ext cx="4572000" cy="1371600"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
              + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
-    pattern = '<a:pattFill prst="pct50"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
+    pattern = '<a:pattFill prst="weave"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
     one = slide(title("What Opal leaves out") + chart
                 + shape(20, "Cloud", "cloud", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
