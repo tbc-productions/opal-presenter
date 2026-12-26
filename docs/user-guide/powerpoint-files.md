@@ -78,6 +78,8 @@ These play as they do in PowerPoint:
 - Emphasis: pulse, grow or shrink, spin, transparency, and fill, line and font colour, changed to another colour or made lighter, darker, duller or a different hue. A shape stays grown, turned, see-through or in its new colour afterwards.
 - Motion paths. A shape stays where its path ends.
 
+Words set to come in by letter or by word do, one after another at the file’s pace; each letter or word appears at once, whatever the effect. Words that go out or are emphasised that way do so all together.
+
 An effect set to repeat plays that many times, and one set to auto-reverse plays back to where it began each time. One set to repeat until the next click or the end of the slide goes on for up to a minute.
 
 Any other effect that brings a shape in or takes it out does so at once.

@@ -447,6 +447,84 @@ pub struct Paragraph {
     pub runs: Vec<Run>,
 }
 
+impl Paragraph {
+    /// How many letters it has, or how many words when `words`: what an
+    /// effect that brings it in a piece at a time counts.
+    #[must_use]
+    pub fn units(&self, words: bool) -> usize {
+        let text = self.runs.iter().flat_map(|run| run.text.chars());
+        if words {
+            let mut inside = false;
+            text.filter(|letter| {
+                let starts = !letter.is_whitespace() && !inside;
+                inside = !letter.is_whitespace();
+                starts
+            })
+            .count()
+        } else {
+            text.count()
+        }
+    }
+
+    /// The paragraph with only its first `shown` letters (or words, when
+    /// `words`) to be seen: the rest keep their room, in no colour.
+    #[must_use]
+    pub fn typed(&self, shown: usize, words: bool) -> Self {
+        // How many letters are seen.
+        let mut letters = shown;
+        if words {
+            let (mut inside, mut begun) = (false, 0);
+            letters = 0;
+            for letter in self.runs.iter().flat_map(|run| run.text.chars()) {
+                if !letter.is_whitespace() && !inside {
+                    begun += 1;
+                    if begun > shown {
+                        break;
+                    }
+                }
+                inside = !letter.is_whitespace();
+                letters += 1;
+            }
+        }
+        let hidden = |run: &Run, text: &str| Run {
+            text: text.to_owned(),
+            colour: [run.colour[0], run.colour[1], run.colour[2], 0],
+            underline: false,
+            strike: false,
+            highlight: None,
+            shadow: None,
+            outline: None,
+            blend: None,
+            ..run.clone()
+        };
+        let mut runs = Vec::with_capacity(self.runs.len() + 1);
+        for run in &self.runs {
+            let own = run.text.chars().count();
+            if letters >= own {
+                runs.push(run.clone());
+            } else if letters == 0 {
+                runs.push(hidden(run, &run.text));
+            } else {
+                let cut = run
+                    .text
+                    .char_indices()
+                    .nth(letters)
+                    .map_or(run.text.len(), |(at, _)| at);
+                runs.push(Run {
+                    text: run.text[..cut].to_owned(),
+                    ..run.clone()
+                });
+                runs.push(hidden(run, &run.text[cut..]));
+            }
+            letters = letters.saturating_sub(own);
+        }
+        Self {
+            runs,
+            ..self.clone()
+        }
+    }
+}
+
 /// Which part of the text after a tab sits at the tab stop.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TabAlign {
@@ -1211,6 +1289,70 @@ mod tests {
         near(three.bent(0.0, 2.0 / 3.0), (0.0, 2.0 / 3.0));
         near(three.bent(0.5, 0.5), (0.5, 0.5));
         near(three.bent(0.5, 1.0), (0.5, 1.0));
+    }
+
+    #[test]
+    fn a_paragraph_shows_only_the_letters_or_words_typed_so_far() {
+        let run = |text: &str, underline: bool| Run {
+            text: text.to_owned(),
+            font: None,
+            size: 18.0,
+            colour: [10, 20, 30, 255],
+            bold: false,
+            italic: false,
+            underline,
+            strike: false,
+            rise: 0.0,
+            capitals: Capitals::default(),
+            letter_spacing: 0.0,
+            highlight: Some([255, 255, 0, 255]),
+            shadow: None,
+            outline: None,
+            blend: None,
+        };
+        let paragraph = Paragraph {
+            runs: vec![run("So far", false), run(" so good", true)],
+            ..Paragraph::default()
+        };
+        assert_eq!((paragraph.units(false), paragraph.units(true)), (14, 4));
+        // The words stay as they are, whatever is seen, so nothing moves.
+        let words = |paragraph: &Paragraph| {
+            paragraph
+                .runs
+                .iter()
+                .map(|run| (run.text.clone(), run.colour[3], run.underline))
+                .collect::<Vec<_>>()
+        };
+        let own = |text: &str, alpha: u8, underline: bool| (text.to_owned(), alpha, underline);
+        // Two letters: the first run is cut, and the rest has no colour,
+        // underline or highlight.
+        let two = paragraph.typed(2, false);
+        assert_eq!(
+            words(&two),
+            [
+                own("So", 255, false),
+                own(" far", 0, false),
+                own(" so good", 0, false)
+            ]
+        );
+        assert_eq!(two.runs[0].highlight, Some([255, 255, 0, 255]));
+        assert_eq!(two.runs[1].highlight, None);
+        // Three words run into the second run, with the space after.
+        assert_eq!(
+            words(&paragraph.typed(3, true)),
+            [
+                own("So far", 255, false),
+                own(" so ", 255, true),
+                own("good", 0, false)
+            ]
+        );
+        // All of them, and more, is the paragraph itself.
+        assert_eq!(paragraph.typed(14, false), paragraph);
+        assert_eq!(paragraph.typed(9, true), paragraph);
+        assert_eq!(
+            words(&paragraph.typed(0, false))[0],
+            own("So far", 0, false)
+        );
     }
 
     #[test]

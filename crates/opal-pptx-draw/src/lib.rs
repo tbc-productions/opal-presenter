@@ -1690,6 +1690,33 @@ fn look(state: &PartState, around: Rect, page: Rect) -> Look {
     look
 }
 
+/// `shape` with those of its paragraphs that `which` marks showing only
+/// their first `shown` letters, or words when `words`: the rest of each
+/// is still to come.
+fn typed(
+    shape: &opal_pptx::Shape,
+    which: &[bool],
+    shown: usize,
+    words: bool,
+) -> Option<opal_pptx::Shape> {
+    let mut typed = shape.clone();
+    let ShapeKind::Geometry {
+        text: Some(text), ..
+    } = &mut typed.kind
+    else {
+        return None;
+    };
+    for (paragraph, _) in text
+        .paragraphs
+        .iter_mut()
+        .zip(which)
+        .filter(|(_, marked)| **marked)
+    {
+        *paragraph = paragraph.typed(shown, words);
+    }
+    Some(typed)
+}
+
 /// How many lines rub out a soft edge.
 const SOFT_STEPS: u8 = 16;
 
@@ -1736,7 +1763,11 @@ impl Painter<'_> {
                 lines: None,
             };
             let tinted = state.changed.and_then(|changed| tinted(shape, &changed));
-            painter.shape(tinted.as_ref().unwrap_or(shape), frame, onto, scale);
+            let shape = tinted.as_ref().unwrap_or(shape);
+            let typed = state
+                .typed
+                .and_then(|(shown, words)| typed(shape, &alike[1..], shown, words));
+            painter.shape(typed.as_ref().unwrap_or(shape), frame, onto, scale);
             // Paragraphs by themselves play across their own lines; with
             // the shape, across its box and the room a shadow or glow
             // takes around it.

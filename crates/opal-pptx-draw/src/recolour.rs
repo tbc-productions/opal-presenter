@@ -74,20 +74,17 @@ fn change(mut pixel: Rgba, recolour: &Recolour) -> Rgba {
     } else if recolour.grey {
         colour = [light; 3];
     }
-    // More contrast spreads the colours from mid grey; brighter moves
-    // them towards white, and darker towards black.
+    // More contrast spreads the colours from mid grey, and brighter
+    // then lifts every one by as much, up to half the way from black to
+    // white: only what ends past white or black is lost, so a picture
+    // with more of both keeps its darks.
     let spread = if recolour.contrast >= 0.0 {
         1.0 / (1.0 - recolour.contrast).max(0.01)
     } else {
         1.0 + recolour.contrast
     };
     let shown = colour.map(|part| {
-        let part = ((part - 0.5) * spread + 0.5).clamp(0.0, 1.0);
-        let part = if recolour.bright >= 0.0 {
-            part + (1.0 - part) * recolour.bright
-        } else {
-            part * (1.0 + recolour.bright)
-        };
+        let part = (part - 0.5) * spread + 0.5 + recolour.bright / 2.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let part = (part.clamp(0.0, 1.0) * 255.0).round() as u8;
         part
@@ -130,13 +127,43 @@ mod tests {
         };
         assert_eq!(change(red, &swap)[3], 0);
         assert_eq!(change([10, 10, 10, 255], &swap), [10, 10, 10, 255]);
-        // Brighter moves towards white without passing it.
+        // Brighter lifts every colour by as much, without passing white:
+        // all the way brighter is half the way from black to white.
         let bright = Recolour {
             bright: 0.5,
             ..Recolour::default()
         };
-        assert_eq!(change([0, 0, 0, 255], &bright), [128, 128, 128, 255]);
+        assert_eq!(change([0, 0, 0, 255], &bright), [64, 64, 64, 255]);
         assert_eq!(change([255, 255, 255, 255], &bright), [255, 255, 255, 255]);
+        assert_eq!(change([64, 64, 64, 255], &bright), [128, 128, 128, 255]);
+        // Brighter with more contrast keeps black black, and loses the
+        // palest to white.
+        let punchy = Recolour {
+            bright: 0.5,
+            contrast: 0.5,
+            ..Recolour::default()
+        };
+        assert_eq!(change([0, 0, 0, 255], &punchy), [0, 0, 0, 255]);
+        assert_eq!(change([64, 64, 64, 255], &punchy), [64, 64, 64, 255]);
+        assert_eq!(change([128, 128, 128, 255], &punchy), [192, 192, 192, 255]);
+        assert_eq!(change([200, 200, 200, 255], &punchy), [255, 255, 255, 255]);
+        // Darker takes as much from every colour.
+        let dark = Recolour {
+            bright: -0.5,
+            ..Recolour::default()
+        };
+        assert_eq!(change([255, 255, 255, 255], &dark), [191, 191, 191, 255]);
+        assert_eq!(change([64, 64, 64, 255], &dark), [0, 0, 0, 255]);
+        // Washed out, as PowerPoint makes it: white stays white and
+        // black is a pale grey.
+        let washed = Recolour {
+            bright: 0.7,
+            contrast: -0.7,
+            ..Recolour::default()
+        };
+        assert_eq!(change([255, 255, 255, 255], &washed), [255, 255, 255, 255]);
+        let black = change([0, 0, 0, 255], &washed)[0];
+        assert!((176..=181).contains(&black), "{black}");
     }
 
     #[test]
