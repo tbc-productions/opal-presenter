@@ -1,6 +1,8 @@
 //! A slide's animations: what plays at each click, on which shape, and
 //! for how long.
 
+use std::sync::Arc;
+
 use roxmltree::Node;
 
 use crate::drawing::child;
@@ -34,7 +36,7 @@ impl Build {
 }
 
 /// One effect on one shape, or on some of its paragraphs.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Effect {
     /// The id of the shape it plays on.
     pub shape: u32,
@@ -70,7 +72,8 @@ pub enum EffectClass {
     Entrance,
     /// Takes it out: it is not seen after.
     Exit,
-    /// Draws the eye to it, and leaves it as it was.
+    /// Draws the eye to it, or changes or moves it: it is seen before
+    /// and after.
     Emphasis,
 }
 
@@ -89,7 +92,7 @@ pub enum Side {
 
 /// What an effect looks like. An entrance plays it forwards and an exit
 /// backwards.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EffectKind {
     /// All at once. Effects Opal has no drawing for play as this.
     Appear,
@@ -114,13 +117,73 @@ pub enum EffectKind {
         /// Whether it opens from the middle.
         out: bool,
     },
+    /// Uncovered slat by slat, the slats `upright` or lying flat.
+    Blinds {
+        /// Whether the slats stand upright.
+        upright: bool,
+    },
+    /// Uncovered by a box that opens from its middle (`out`) or closes
+    /// on it.
+    Box {
+        /// Whether it opens from the middle.
+        out: bool,
+    },
+    /// Uncovered by a circle that opens from its middle (`out`) or
+    /// closes on it.
+    Circle {
+        /// Whether it opens from the middle.
+        out: bool,
+    },
+    /// Uncovered by a diamond that opens from its middle (`out`) or
+    /// closes on it.
+    Diamond {
+        /// Whether it opens from the middle.
+        out: bool,
+    },
+    /// Uncovered by a plus that opens from its middle (`out`) or closes
+    /// on it.
+    Plus {
+        /// Whether it opens from the middle.
+        out: bool,
+    },
+    /// Uncovered square by square, in two lots, each square opening
+    /// across or `down`.
+    Checkerboard {
+        /// Whether the squares open downwards.
+        down: bool,
+    },
+    /// Uncovered a few specks at a time.
+    Dissolve,
+    /// Uncovered a few thin bars at a time, `upright` or lying flat.
+    Bars {
+        /// Whether the bars stand upright.
+        upright: bool,
+    },
+    /// Uncovered by a stepped edge that crosses towards one corner.
+    Strips {
+        /// Whether it crosses to the right, rather than the left.
+        right: bool,
+        /// Whether it crosses downwards, rather than upwards.
+        down: bool,
+    },
+    /// Uncovered by two edges sweeping round from the top.
+    Wedge,
+    /// Uncovered by this many edges sweeping round like spokes.
+    Wheel(u8),
     /// Emphasis: swelling a little and back.
     Pulse,
     /// Emphasis: growing or shrinking to this many times its size across
     /// and down, and staying so.
     Grow(f64, f64),
-    /// Emphasis: turning this many degrees clockwise.
+    /// Emphasis: turning this many degrees clockwise, and staying so.
     Spin(f64),
+    /// Emphasis: fading to this much of itself, from 0 (clear) to 1, and
+    /// staying so.
+    Dim(f64),
+    /// Moving along these points, and staying at the last: each is how
+    /// far from its place the shape is, across and down, in slide widths
+    /// and heights.
+    Path(Arc<[(f64, f64)]>),
     /// Emphasis with nothing Opal draws: the target stays as it is.
     Nothing,
 }
@@ -175,56 +238,212 @@ fn kind(node: Node<'_, '_>, class: EffectClass) -> EffectKind {
     );
     let behaviour = |name: &str| node.descendants().find(|found| found.has_tag_name(name));
     if class == EffectClass::Emphasis {
+        if id == 26 {
+            return EffectKind::Pulse;
+        }
+        if let Some(scale) = behaviour("animScale") {
+            let by = child(scale, "by");
+            let factor = |name: &str| {
+                by.and_then(|by| by.attribute(name)?.parse::<f64>().ok())
+                    .map_or(1.5, |value| (value / 100_000.0).clamp(0.01, 100.0))
+            };
+            return EffectKind::Grow(factor("x"), factor("y"));
+        }
+        if let Some(turn) = behaviour("animRot") {
+            let by = turn.attribute("by").and_then(|by| by.parse::<f64>().ok());
+            return EffectKind::Spin(by.map_or(360.0, |by| by / 60_000.0));
+        }
         return match id {
-            6 => {
-                let by = behaviour("animScale").and_then(|scale| child(scale, "by"));
-                let factor = |name: &str| {
-                    by.and_then(|by| by.attribute(name)?.parse::<f64>().ok())
-                        .map_or(1.5, |value| (value / 100_000.0).clamp(0.01, 100.0))
-                };
-                EffectKind::Grow(factor("x"), factor("y"))
-            }
-            8 => EffectKind::Spin(
-                behaviour("animRot")
-                    .and_then(|turn| turn.attribute("by")?.parse::<f64>().ok())
-                    .map_or(360.0, |by| by / 60_000.0),
-            ),
-            26 => EffectKind::Pulse,
-            _ => EffectKind::Nothing,
+            6 => EffectKind::Grow(1.5, 1.5),
+            8 => EffectKind::Spin(360.0),
+            _ => dimmed(node).map_or(EffectKind::Nothing, EffectKind::Dim),
         };
     }
+    let filter = behaviour("animEffect").and_then(|effect| effect.attribute("filter"));
     match id {
-        2 => EffectKind::Fly(side(subtype)),
+        // These move, whatever else they do.
+        2 => return EffectKind::Fly(side(subtype)),
+        23 | 53 => return EffectKind::Zoom,
+        42 => return EffectKind::Float { up: true },
+        47 => return EffectKind::Float { up: false },
+        _ => {}
+    }
+    if let Some(kind) = filter.and_then(filtered) {
+        return kind;
+    }
+    match id {
         10 => EffectKind::Fade,
-        16 => {
-            let named = behaviour("animEffect").and_then(|effect| effect.attribute("filter"));
-            match named {
-                Some(filter) => EffectKind::Split {
-                    upright: filter.contains("Vertical"),
-                    out: filter.contains("(out"),
-                },
-                None => EffectKind::Split {
-                    upright: matches!(subtype, 21 | 37),
-                    out: matches!(subtype, 37 | 42),
-                },
-            }
-        }
+        16 => EffectKind::Split {
+            upright: matches!(subtype, 21 | 37),
+            out: matches!(subtype, 37 | 42),
+        },
         22 => EffectKind::Wipe(side(subtype)),
-        23 | 53 => EffectKind::Zoom,
-        42 => EffectKind::Float { up: true },
-        47 => EffectKind::Float { up: false },
         _ => EffectKind::Appear,
     }
 }
 
+/// How much of itself an emphasis leaves its target, when it sets how
+/// solid it is.
+fn dimmed(node: Node<'_, '_>) -> Option<f64> {
+    let named = node.descendants().find(|found| {
+        found.has_tag_name("attrName") && found.text().map(str::trim) == Some("style.opacity")
+    })?;
+    // The behaviour that names it: its `cBhvr`'s parent.
+    let behaviour = named
+        .ancestors()
+        .find(|found| found.has_tag_name("cBhvr"))?;
+    let value = behaviour
+        .parent()?
+        .descendants()
+        .find(|found| found.has_tag_name("strVal"))?
+        .attribute("val")?;
+    Some(value.trim().parse::<f64>().ok()?.clamp(0.0, 1.0))
+}
+
+/// The look an `animEffect`'s filter names, such as `blinds(horizontal)`.
+fn filtered(filter: &str) -> Option<EffectKind> {
+    let (name, way) = filter.split_once('(').unwrap_or((filter, ""));
+    let way = way.trim_end_matches(')').trim().to_ascii_lowercase();
+    let out = way.starts_with("out");
+    Some(match name.trim().to_ascii_lowercase().as_str() {
+        "fade" => EffectKind::Fade,
+        "blinds" => EffectKind::Blinds {
+            upright: way == "vertical",
+        },
+        "box" => EffectKind::Box { out },
+        "circle" => EffectKind::Circle { out },
+        "diamond" => EffectKind::Diamond { out },
+        "plus" => EffectKind::Plus { out },
+        "checkerboard" => EffectKind::Checkerboard {
+            down: way == "down",
+        },
+        "dissolve" => EffectKind::Dissolve,
+        "randombar" => EffectKind::Bars {
+            upright: way == "vertical",
+        },
+        "barn" => EffectKind::Split {
+            upright: way.contains("vertical"),
+            out,
+        },
+        "strips" => EffectKind::Strips {
+            right: way.contains("right"),
+            down: way.starts_with("down"),
+        },
+        "wedge" => EffectKind::Wedge,
+        "wheel" => EffectKind::Wheel(way.parse::<u8>().unwrap_or(4).clamp(1, 8)),
+        // A wipe is named for the side it starts from, or the way it
+        // goes up or down.
+        "wipe" | "slide" => EffectKind::Wipe(match way.as_str() {
+            "left" | "fromleft" => Side::Left,
+            "right" | "fromright" => Side::Right,
+            "up" | "fromtop" => Side::Top,
+            _ => Side::Bottom,
+        }),
+        _ => return None,
+    })
+}
+
+/// The most points a motion path is kept as.
+const MOST_POINTS: usize = 4000;
+
+/// The points along a motion path as the file writes it: moves (`M`),
+/// lines (`L`) and curves (`C`), a small letter counting from the point
+/// before, until it closes (`Z`) or ends (`E`).
+fn path(text: &str) -> Option<Arc<[(f64, f64)]>> {
+    let mut points: Vec<(f64, f64)> = Vec::new();
+    let mut numbers: Vec<f64> = Vec::new();
+    let mut command = 'M';
+    let mut at = (0.0, 0.0);
+    for token in text.split(|c: char| c.is_whitespace() || c == ',') {
+        if token.is_empty() {
+            continue;
+        }
+        if let Ok(number) = token.parse::<f64>() {
+            if !number.is_finite() {
+                return None;
+            }
+            numbers.push(number.clamp(-100.0, 100.0));
+        } else {
+            let mut letters = token.chars();
+            command = letters.next()?;
+            if letters.next().is_some() {
+                return None;
+            }
+            numbers.clear();
+            match command {
+                'Z' | 'z' => points.push(*points.first()?),
+                'E' | 'e' => break,
+                _ => {}
+            }
+            continue;
+        }
+        let from = if command.is_ascii_lowercase() {
+            at
+        } else {
+            (0.0, 0.0)
+        };
+        let wanted = match command.to_ascii_uppercase() {
+            'M' | 'L' => 2,
+            'C' => 6,
+            _ => return None,
+        };
+        if numbers.len() < wanted {
+            continue;
+        }
+        let end = (from.0 + numbers[wanted - 2], from.1 + numbers[wanted - 1]);
+        if wanted == 6 {
+            let (one, two) = (
+                (from.0 + numbers[0], from.1 + numbers[1]),
+                (from.0 + numbers[2], from.1 + numbers[3]),
+            );
+            for step in 1..16_u8 {
+                let t = f64::from(step) / 16.0;
+                let u = 1.0 - t;
+                let along = |a: f64, b: f64, c: f64, d: f64| {
+                    u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+                };
+                points.push((
+                    along(at.0, one.0, two.0, end.0),
+                    along(at.1, one.1, two.1, end.1),
+                ));
+            }
+        }
+        points.push(end);
+        at = end;
+        numbers.clear();
+        if points.len() > MOST_POINTS {
+            return None;
+        }
+    }
+    (points.len() > 1).then(|| points.into())
+}
+
+/// Where a shape is `played` of the way (from 0 to 1) along `points`.
+fn along(points: &[(f64, f64)], played: f64) -> (f64, f64) {
+    let length = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0).hypot(b.1 - a.1);
+    let whole: f64 = points.windows(2).map(|pair| length(pair[0], pair[1])).sum();
+    let mut left = whole * played.clamp(0.0, 1.0);
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let piece = length(a, b);
+        if left <= piece && piece > 0.0 {
+            let t = left / piece;
+            return (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        }
+        left -= piece;
+    }
+    points.last().copied().unwrap_or_default()
+}
+
 /// The effect in the time node `node`, starting `offset` seconds into
-/// its build. `None` for what is no effect on a shape: a motion path, a
-/// video's own controls, or a target that isn't a shape.
+/// its build. `None` for what is no effect on a shape: a video's own
+/// controls, a motion path with no path, or a target that isn't a shape.
 fn effect(node: Node<'_, '_>, offset: f64) -> Option<Effect> {
-    let class = match node.attribute("presetClass")? {
-        "entr" => EffectClass::Entrance,
-        "exit" => EffectClass::Exit,
-        "emph" => EffectClass::Emphasis,
+    let (class, moves) = match node.attribute("presetClass")? {
+        "entr" => (EffectClass::Entrance, false),
+        "exit" => (EffectClass::Exit, false),
+        "emph" => (EffectClass::Emphasis, false),
+        "path" => (EffectClass::Emphasis, true),
         _ => return None,
     };
     let target = node
@@ -241,7 +460,14 @@ fn effect(node: Node<'_, '_>, offset: f64) -> Option<Effect> {
         Some(_) => return None,
         None => Part::Whole,
     };
-    let kind = kind(node, class);
+    let kind = if moves {
+        let motion = node
+            .descendants()
+            .find(|found| found.has_tag_name("animMotion"))?;
+        EffectKind::Path(path(motion.attribute("path")?)?)
+    } else {
+        kind(node, class)
+    };
     // As long as its longest behaviour, which may start late.
     let duration = node
         .descendants()
@@ -312,23 +538,87 @@ pub struct Seen {
 }
 
 /// How one part of a shape looks part-way through a click's effects.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PartState {
     /// Whether it is seen at all.
     pub seen: bool,
     /// The effect bringing it in or taking it out, and how far in it is:
     /// from 0, out of sight, to 1, in its place.
     pub coming: Option<(EffectKind, f64)>,
-    /// The emphasis playing on it, and how far through it is, from 0
-    /// to 1.
-    pub emphasis: Option<(EffectKind, f64)>,
+    /// How far through a pulse it is, from 0 to 1.
+    pub pulse: Option<f64>,
+    /// How effects so far have left it, when they have changed it.
+    pub changed: Option<Changed>,
+}
+
+/// How effects have changed a part of a shape from how the slide has it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Changed {
+    /// How many times its size it is, across and down.
+    pub scale: (f64, f64),
+    /// How many degrees clockwise it is turned.
+    pub turn: f64,
+    /// How far from its place it is, across and down, in slide widths and
+    /// heights.
+    pub shift: (f64, f64),
+    /// How much of itself it is, from 0 (clear) to 1.
+    pub solid: f64,
+}
+
+impl Default for Changed {
+    fn default() -> Self {
+        Self {
+            scale: (1.0, 1.0),
+            turn: 0.0,
+            shift: (0.0, 0.0),
+            solid: 1.0,
+        }
+    }
 }
 
 impl PartState {
-    /// Whether it is seen as it is drawn, with nothing playing on it.
+    /// Whether it is seen as it is drawn, with nothing playing on it and
+    /// nothing having changed it.
     #[must_use]
     pub fn still(&self) -> bool {
-        self.coming.is_none() && self.emphasis.is_none()
+        self.coming.is_none() && self.pulse.is_none() && self.changed.is_none()
+    }
+
+    /// Takes in `effect`, `played` of the way through (from 0 to 1).
+    fn take(&mut self, effect: &Effect, played: f64) {
+        // Things that move or change start and settle gently.
+        let eased = played * played * (3.0 - 2.0 * played);
+        match effect.class {
+            EffectClass::Entrance => {
+                self.seen = true;
+                self.coming = (played < 1.0).then(|| (effect.kind.clone(), played));
+            }
+            EffectClass::Exit => {
+                self.seen = played < 1.0;
+                self.coming = self.seen.then(|| (effect.kind.clone(), 1.0 - played));
+            }
+            EffectClass::Emphasis => match &effect.kind {
+                EffectKind::Pulse => self.pulse = (played < 1.0).then_some(played),
+                EffectKind::Grow(across, down) => {
+                    let changed = self.changed.get_or_insert_with(Changed::default);
+                    changed.scale.0 *= 1.0 + (across - 1.0) * eased;
+                    changed.scale.1 *= 1.0 + (down - 1.0) * eased;
+                }
+                EffectKind::Spin(degrees) => {
+                    let changed = self.changed.get_or_insert_with(Changed::default);
+                    changed.turn = (changed.turn + degrees * eased) % 360.0;
+                }
+                EffectKind::Dim(to) => {
+                    let changed = self.changed.get_or_insert_with(Changed::default);
+                    changed.solid = 1.0 + (to - 1.0) * eased;
+                }
+                // Each path starts from the shape's own place.
+                EffectKind::Path(points) => {
+                    self.changed.get_or_insert_with(Changed::default).shift = along(points, eased);
+                }
+                _ => {}
+            },
+        }
     }
 }
 
@@ -387,7 +677,7 @@ impl Timeline {
             if let Some(step) = steps.last_mut() {
                 step.extend(build.effects.iter().map(|effect| Effect {
                     start: effect.start + after,
-                    ..*effect
+                    ..effect.clone()
                 }));
             }
             after += build.length();
@@ -406,27 +696,10 @@ impl Timeline {
     /// for `clicks` is the slide with every animation played.
     #[must_use]
     pub fn seen(&self, clicks: Option<usize>, ids: &[u32], paragraphs: usize) -> Seen {
-        let steps = self.steps();
-        let played = clicks.map_or(steps.len(), |clicks| (clicks + 1).min(steps.len()));
-        let own = |effect: &&Effect| ids.contains(&effect.shape) && effect.shows_or_hides();
-        let part = |place: Option<usize>| {
-            // What comes in first starts out of sight.
-            let first = steps
-                .iter()
-                .flatten()
-                .filter(own)
-                .find(|effect| effect.covers(place));
-            let starts = first.is_none_or(|effect| effect.class != EffectClass::Entrance);
-            steps[..played]
-                .iter()
-                .flatten()
-                .filter(own)
-                .filter(|effect| effect.covers(place))
-                .fold(starts, |_, effect| effect.class == EffectClass::Entrance)
-        };
+        let state = self.at(clicks, f64::INFINITY, ids, paragraphs);
         Seen {
-            body: part(None),
-            paragraphs: (0..paragraphs).map(|place| part(Some(place))).collect(),
+            body: state.body.seen,
+            paragraphs: state.paragraphs.iter().map(|part| part.seen).collect(),
         }
     }
 
@@ -434,9 +707,19 @@ impl Timeline {
     /// click.
     #[must_use]
     pub fn lengths(&self) -> Vec<f64> {
+        self.times().into_iter().skip(1).collect()
+    }
+
+    /// How long the effects that start with the slide play, in seconds.
+    #[must_use]
+    pub fn opening(&self) -> f64 {
+        self.times().first().copied().unwrap_or(0.0)
+    }
+
+    /// How long each step's effects play.
+    fn times(&self) -> Vec<f64> {
         self.steps()
             .iter()
-            .skip(1)
             .map(|step| {
                 step.iter()
                     .map(|effect| effect.start + effect.duration)
@@ -450,47 +733,49 @@ impl Timeline {
     /// `clicks` clicks.
     #[must_use]
     pub fn moving(&self, clicks: usize, seconds: f64, ids: &[u32], paragraphs: usize) -> Moving {
+        self.at(Some(clicks + 1), seconds, ids, paragraphs)
+    }
+
+    /// How each part of the shape known by `ids`, with this many
+    /// `paragraphs`, looks `seconds` into step `step` (0 is what starts
+    /// with the slide, 1 its first click), every step before it having
+    /// played. `None` for `step` is the last, and an endless `seconds` is
+    /// the step played out.
+    #[must_use]
+    pub fn at(&self, step: Option<usize>, seconds: f64, ids: &[u32], paragraphs: usize) -> Moving {
         let steps = self.steps();
-        let before = self.seen(Some(clicks), ids, paragraphs);
-        let playing = steps.get(clicks + 1).map_or(&[][..], Vec::as_slice);
-        let part = |place: Option<usize>, seen: bool| {
+        let last = step.map_or(steps.len() - 1, |step| step.min(steps.len() - 1));
+        let part = |place: Option<usize>| {
+            let own = |effect: &&Effect| ids.contains(&effect.shape) && effect.covers(place);
+            // What comes in first starts out of sight.
+            let first = steps
+                .iter()
+                .flatten()
+                .filter(own)
+                .find(|effect| effect.shows_or_hides());
             let mut state = PartState {
-                seen,
+                seen: first.is_none_or(|effect| effect.class != EffectClass::Entrance),
                 ..PartState::default()
             };
-            for effect in playing {
-                if !ids.contains(&effect.shape) || !effect.covers(place) || seconds < effect.start {
-                    continue;
-                }
-                let played = if effect.duration > 0.0 {
-                    ((seconds - effect.start) / effect.duration).min(1.0)
-                } else {
-                    1.0
-                };
-                match effect.class {
-                    EffectClass::Entrance => {
-                        state.seen = true;
-                        state.coming = (played < 1.0).then_some((effect.kind, played));
+            for (at, effects) in steps[..=last].iter().enumerate() {
+                let now = if at < last { f64::INFINITY } else { seconds };
+                for effect in effects.iter().filter(own) {
+                    if now < effect.start {
+                        continue;
                     }
-                    EffectClass::Exit => {
-                        state.seen = played < 1.0;
-                        state.coming = state.seen.then_some((effect.kind, 1.0 - played));
-                    }
-                    EffectClass::Emphasis => {
-                        state.emphasis = (played < 1.0).then_some((effect.kind, played));
-                    }
+                    let played = if effect.duration > 0.0 {
+                        ((now - effect.start) / effect.duration).min(1.0)
+                    } else {
+                        1.0
+                    };
+                    state.take(effect, played);
                 }
             }
             state
         };
         Moving {
-            body: part(None, before.body),
-            paragraphs: before
-                .paragraphs
-                .iter()
-                .enumerate()
-                .map(|(place, seen)| part(Some(place), *seen))
-                .collect(),
+            body: part(None),
+            paragraphs: (0..paragraphs).map(|place| part(Some(place))).collect(),
         }
     }
 
@@ -542,7 +827,7 @@ mod tests {
         assert!(!body(0, 0.25).seen);
         assert_eq!(body(0, 1.0).coming, Some((EffectKind::Fade, 0.5)));
         assert!(body(0, 1.5).seen && body(0, 1.5).coming.is_none());
-        assert_eq!(body(0, 2.0).emphasis, Some((EffectKind::Pulse, 0.5)));
+        assert_eq!(body(0, 2.0).pulse, Some(0.5));
         assert!(body(0, 2.5).still());
         // Going out: a quarter gone, then gone.
         assert_eq!(body(1, 0.5).coming, Some((EffectKind::Fade, 0.75)));
@@ -656,12 +941,13 @@ mod tests {
             click(WAITS, &[(0, &other)]),
             click(WAITS, &[(0, &path)]),
         ));
-        // The motion path is no build: its shape stays where it is.
+        // A motion path with no path is no build: its shape stays where
+        // it is.
         assert_eq!(timeline.builds.len(), 2);
         assert_eq!(timeline.clicks(), 1);
         assert!(timeline.builds[0].automatic);
         assert_eq!(timeline.builds[0].effects[0].kind, EffectKind::Spin(180.0));
-        let appear = timeline.builds[1].effects[0];
+        let appear = timeline.builds[1].effects[0].clone();
         assert_eq!((appear.kind, appear.duration), (EffectKind::Appear, 0.0));
     }
 
@@ -708,6 +994,117 @@ mod tests {
         assert_eq!(seen(None), seen(Some(3)));
         // Another shape is not touched.
         assert!(timeline.seen(Some(0), &[9], 2).all());
+    }
+
+    #[test]
+    fn effects_are_read_from_what_they_do() {
+        let kind = |preset: &str, behaviours: &str| {
+            let timeline = read(&click(WAITS, &[(0, &node(preset, 0, "", behaviours))]));
+            timeline.builds[0].effects[0].kind.clone()
+        };
+        let enter = r#"presetID="3" presetClass="entr" nodeType="clickEffect""#;
+        let filter = |filter: &str| {
+            format!(
+                r#"<p:animEffect transition="in" filter="{filter}"><p:cBhvr><p:cTn dur="500"/></p:cBhvr></p:animEffect>"#
+            )
+        };
+        assert_eq!(
+            kind(enter, &filter("blinds(vertical)")),
+            EffectKind::Blinds { upright: true }
+        );
+        assert_eq!(
+            kind(enter, &filter("box(out)")),
+            EffectKind::Box { out: true }
+        );
+        assert_eq!(kind(enter, &filter("wheel(8)")), EffectKind::Wheel(8));
+        assert_eq!(
+            kind(enter, &filter("strips(downRight)")),
+            EffectKind::Strips {
+                right: true,
+                down: true
+            }
+        );
+        assert_eq!(
+            kind(enter, &filter("barn(outVertical)")),
+            EffectKind::Split {
+                upright: true,
+                out: true
+            }
+        );
+        assert_eq!(
+            kind(enter, &filter("wipe(left)")),
+            EffectKind::Wipe(Side::Left)
+        );
+        // One with a look Opal doesn't know still comes in at once.
+        assert_eq!(kind(enter, &filter("image")), EffectKind::Appear);
+        let emphasis = r#"presetID="9" presetClass="emph" nodeType="clickEffect""#;
+        assert_eq!(
+            kind(
+                emphasis,
+                r#"<p:set><p:cBhvr><p:cTn dur="1"/><p:attrNameLst><p:attrName>style.opacity</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="0.25"/></p:to></p:set>"#
+            ),
+            EffectKind::Dim(0.25)
+        );
+        let moved = kind(
+            r#"presetID="35" presetClass="path" nodeType="clickEffect""#,
+            r#"<p:animMotion origin="layout" path="M 0 0 L 0.25 0 l 0 0.5 E" pathEditMode="relative"><p:cBhvr><p:cTn dur="2000"/></p:cBhvr></p:animMotion>"#,
+        );
+        assert_eq!(
+            moved,
+            EffectKind::Path([(0.0, 0.0), (0.25, 0.0), (0.25, 0.5)].into())
+        );
+    }
+
+    #[test]
+    fn what_changes_a_shape_leaves_it_changed() {
+        let timeline = Timeline {
+            builds: vec![
+                // With the slide: it comes in.
+                Build {
+                    automatic: true,
+                    effects: vec![effect(EffectClass::Entrance, EffectKind::Fade, 0.0, 1.0)],
+                },
+                // A click that moves it is no step of its own, so it
+                // follows: along a path three times as long down as across.
+                Build {
+                    automatic: false,
+                    effects: vec![effect(
+                        EffectClass::Emphasis,
+                        EffectKind::Path([(0.0, 0.0), (0.1, 0.0), (0.1, 0.3)].into()),
+                        0.0,
+                        2.0,
+                    )],
+                },
+                Build {
+                    automatic: false,
+                    effects: vec![
+                        effect(EffectClass::Exit, EffectKind::Fade, 0.0, 1.0),
+                        effect(EffectClass::Emphasis, EffectKind::Spin(450.0), 0.0, 1.0),
+                        effect(EffectClass::Emphasis, EffectKind::Grow(2.0, 0.5), 0.0, 1.0),
+                    ],
+                },
+            ],
+        };
+        assert!((timeline.opening() - 3.0).abs() < 1e-9);
+        assert_eq!(timeline.lengths(), [1.0]);
+        let body = |step, seconds| timeline.at(Some(step), seconds, &[4], 0).body;
+        // As the slide comes up it is yet to show, then half-way in.
+        assert_eq!(body(0, 0.0).coming, Some((EffectKind::Fade, 0.0)));
+        assert_eq!(body(0, 0.5).coming, Some((EffectKind::Fade, 0.5)));
+        // Half its time along the path is half its length: the corner
+        // and a third of the way down.
+        let shift = body(0, 2.0).changed.unwrap().shift;
+        assert!((shift.0 - 0.1).abs() < 1e-9 && (shift.1 - 0.1).abs() < 1e-9);
+        // Played out, it stays at the path's end, as it does before the
+        // click.
+        let settled = body(0, f64::INFINITY);
+        assert_eq!(settled.changed.unwrap().shift, (0.1, 0.3));
+        assert_eq!(body(1, 0.0).changed.unwrap().shift, (0.1, 0.3));
+        // Turned once and a quarter, it rests a quarter turned.
+        let turned = body(1, 0.999_999).changed.unwrap();
+        assert!((turned.turn - 90.0).abs() < 0.01);
+        assert!((turned.scale.0 - 2.0).abs() < 0.01 && (turned.scale.1 - 0.5).abs() < 0.01);
+        assert!(!timeline.at(None, f64::INFINITY, &[4], 0).body.seen);
     }
 
     #[test]

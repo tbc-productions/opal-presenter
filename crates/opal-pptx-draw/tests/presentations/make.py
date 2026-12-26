@@ -577,13 +577,14 @@ def effect(spid, preset, kind="clickEffect", paragraph=None, delay=0, behaviours
             f'{behaviours}</p:childTnLst></p:cTn></p:par>')
 
 
-def timing(clicks):
-    """A slide's timing: each click is a list of (delay, effects) groups."""
+def timing(clicks, opening=False):
+    """A slide's timing: each click is a list of (delay, effects) groups. With `opening`, the first starts with the slide."""
     body = ""
-    for groups in clicks:
+    for n, groups in enumerate(clicks):
         inner = "".join(f'<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="{delay}"/></p:stCondLst><p:childTnLst>{effects}</p:childTnLst></p:cTn></p:par>'
                         for delay, effects in groups)
-        body += f'<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>{inner}</p:childTnLst></p:cTn></p:par>'
+        begins = '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>' if opening and n == 0 else ""
+        body += f'<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="indefinite"/>{begins}</p:stCondLst><p:childTnLst>{inner}</p:childTnLst></p:cTn></p:par>'
     return ('<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
             f'<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{body}</p:childTnLst></p:cTn>'
             '</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>')
@@ -632,9 +633,47 @@ def builds():
     by_line = (effect(3, 'presetID="22" presetClass="entr" presetSubtype="8"', paragraph=0, behaviours=lasting(3))
                + effect(3, kinds[4][1], "withEffect", paragraph=1, behaviours=lasting(3))
                + effect(3, fade, "withEffect", paragraph=2, behaviours=fading))
+    # One of each look a shape can be uncovered with, all on one click.
+    filters = ["blinds(horizontal)", "box(in)", "checkerboard(across)", "circle(out)", "diamond(in)", "dissolve",
+               "plus(out)", "randombar(vertical)", "strips(downRight)", "wedge", "wheel(4)", "barn(inHorizontal)"]
+    looks, uncovering = title("Looks"), ""
+    for n, name in enumerate(filters):
+        spid = 5 + n
+        box = xfrm(W // 16 + (n % 4) * W * 7 // 32, H * 9 // 32 + (n // 4) * H * 7 // 32, W * 3 // 16, H * 3 // 16)
+        words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(name.split("(")[0], " sz=\"1400\">" + solid("FFFFFF"))}</a:p></p:txBody>'
+        looks += shape(spid, name, "rect", box, solid(f"accent{n % 6 + 1}"), text=words)
+        shown = f'<p:animEffect transition="in" filter="{name}"><p:cBhvr><p:cTn dur="1000"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr></p:animEffect>'
+        uncovering += effect(spid, 'presetID="3" presetClass="entr" presetSubtype="10"', "clickEffect" if n == 0 else "withEffect", behaviours=shown)
+    # Effects that start with the slide and leave their shapes changed: moved, grown, turned and dimmed.
+    def target(spid):
+        return f'<p:cBhvr><p:cTn dur="1000" fill="hold"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr>'
+
+    def lasting_effect(spid, preset, behaviours, kind="withEffect"):
+        return (f'<p:par><p:cTn {preset} fill="hold" nodeType="{kind}"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+                f'<p:childTnLst>{behaviours}</p:childTnLst></p:cTn></p:par>')
+
+    changes = [
+        ("Moves", 'presetID="35" presetClass="path" presetSubtype="0"',
+         lambda spid: f'<p:animMotion origin="layout" path="M 0 0 C 0.05 -0.1 0.1 -0.1 0.15 0 L 0.15 0.2 E" pathEditMode="relative">{target(spid)}</p:animMotion>'),
+        ("Grows", 'presetID="6" presetClass="emph" presetSubtype="0"',
+         lambda spid: f'<p:animScale>{target(spid)}<p:by x="150000" y="150000"/></p:animScale>'),
+        ("Turns", 'presetID="8" presetClass="emph" presetSubtype="0"',
+         lambda spid: f'<p:animRot by="2700000">{target(spid)}</p:animRot>'),
+        ("Dims", 'presetID="9" presetClass="emph" presetSubtype="0"',
+         lambda spid: f'<p:set><p:cBhvr><p:cTn dur="1000" fill="hold"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.opacity</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="0.3"/></p:to></p:set>'),
+    ]
+    changed, changing = title("Changes"), ""
+    for n, (word, preset, behaviour) in enumerate(changes):
+        spid = 5 + n
+        box = xfrm(W // 12 + n * W * 7 // 32, H * 3 // 8, W // 6, H // 6)
+        words = f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(word, ">" + solid("FFFFFF"))}</a:p></p:txBody>'
+        changed += shape(spid, word, "roundRect", box, solid(f"accent{n + 1}"), text=words)
+        changing += lasting_effect(spid, preset, behaviour(spid))
     return [(slide(shapes, after=timing(clicks)), 1, []),
             (slide(moving, after=timing([[(0, played)]])), 1, []),
-            (slide(lines, after=timing([[(0, by_line)]])), 1, [])]
+            (slide(lines, after=timing([[(0, by_line)]])), 1, []),
+            (slide(looks, after=timing([[(0, uncovering)]])), 1, []),
+            (slide(changed, after=timing([[(0, changing)]], opening=True)), 1, [])]
 
 
 DIAGRAM = "http://schemas.openxmlformats.org/drawingml/2006/diagram"

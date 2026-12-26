@@ -23,6 +23,7 @@ use parley::{
     Layout, LineHeight, PositionedLayoutItem, StyleProperty, VerticalAlign,
 };
 use vello::Scene;
+use vello::kurbo::Circle;
 use vello::kurbo::{
     Affine, BezPath, Cap, Ellipse, Join, PathEl, Point, Rect, Shape as _, Stroke, Vec2,
 };
@@ -113,11 +114,11 @@ pub struct Page {
     /// The shape left out, with a hole through the slide where it is: a
     /// video's poster while the video plays behind the slide.
     hole: Option<usize>,
-    /// How many clicks of the slide's animations have played; `None` is
-    /// the slide with all of them played.
-    clicks: Option<usize>,
-    /// How many thousandths of a second into the next click's effects
-    /// it is drawn; `None` is with none of them started.
+    /// The step of the slide's animations it is drawn at: 0 is what
+    /// starts with the slide, 1 its first click. `None` is the last.
+    step: Option<usize>,
+    /// How many thousandths of a second into that step it is drawn;
+    /// `None` is with the step played out.
     into: Option<u32>,
 }
 
@@ -248,7 +249,7 @@ impl Page {
             pictures,
             fonts: Arc::default(),
             hole: None,
-            clicks: None,
+            step: None,
             into: None,
         }
     }
@@ -295,6 +296,9 @@ pub struct DrawnDeck {
     pub used: Vec<(String, usize)>,
     /// For each slide, how long each click's effects play, in seconds.
     pub lengths: Vec<Vec<f64>>,
+    /// For each slide, how long the animations that start with it play,
+    /// in seconds.
+    pub openings: Vec<f64>,
     fonts: Arc<DeckFonts>,
     /// Each slide's page, for drawing it part-way through a click.
     pages: Vec<Page>,
@@ -306,14 +310,27 @@ impl DrawnDeck {
     /// has no such click.
     #[must_use]
     pub fn moving(&self, index: usize, clicks: usize, millis: u32) -> Option<Slide> {
-        let page = self.pages.get(index)?;
         self.lengths.get(index)?.get(clicks)?;
+        self.at(index, clicks + 1, millis)
+    }
+
+    /// Slide `index` as it looks `millis` thousandths of a second after
+    /// it comes up, while the animations that start with it play. `None`
+    /// when it has none that take any time.
+    #[must_use]
+    pub fn opening(&self, index: usize, millis: u32) -> Option<Slide> {
+        (*self.openings.get(index)? > 0.0).then(|| self.at(index, 0, millis))?
+    }
+
+    /// Slide `index`, `millis` into step `step` of its animations.
+    fn at(&self, index: usize, step: usize, millis: u32) -> Option<Slide> {
+        let page = self.pages.get(index)?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (page.key, clicks, millis).hash(&mut hasher);
+        (page.key, step, millis).hash(&mut hasher);
         Some(Slide {
             drawn: Some(DrawnSlide::new(Arc::new(Page {
                 key: hasher.finish(),
-                clicks: Some(clicks),
+                step: Some(step),
                 into: Some(millis),
                 ..page.clone()
             }))),
@@ -430,11 +447,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         .collect();
     let pictures = Arc::new(pictures);
     let mut out = DrawnDeck {
-        aspect: if deck.size.1 > 0.0 {
-            deck.size.0 / deck.size.1
-        } else {
-            16.0 / 9.0
-        },
+        aspect: aspect(deck.size),
         used: used.into_iter().collect(),
         fonts: Arc::clone(&fonts),
         ..DrawnDeck::default()
@@ -445,9 +458,9 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if picture_parts(&drawing).any(|part| !pictures.contains_key(&part)) {
             missing.push("picture".to_owned());
         }
-        let plain = |hole: Option<usize>, clicks: Option<usize>, drawing: &Arc<Drawing>| {
+        let plain = |hole: Option<usize>, step: Option<usize>, drawing: &Arc<Drawing>| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            (key, path, index, hole, clicks).hash(&mut hasher);
+            (key, path, index, hole, step).hash(&mut hasher);
             Page {
                 key: hasher.finish(),
                 size: deck.size,
@@ -455,12 +468,12 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
                 pictures: Arc::clone(&pictures),
                 fonts: Arc::clone(&fonts),
                 hole,
-                clicks,
+                step,
                 into: None,
             }
         };
-        let page = |hole, clicks, drawing: &Arc<Drawing>| Slide {
-            drawn: Some(DrawnSlide::new(Arc::new(plain(hole, clicks, drawing)))),
+        let page = |hole, step, drawing: &Arc<Drawing>| Slide {
+            drawn: Some(DrawnSlide::new(Arc::new(plain(hole, step, drawing)))),
             ..Slide::default()
         };
         let drawing = Arc::new(drawing);
@@ -482,10 +495,20 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         );
         out.slides.push(page(None, None, &drawing));
         out.lengths.push(drawing.timeline.lengths());
+        out.openings.push(drawing.timeline.opening());
         out.pages.push(plain(None, None, &drawing));
         out.missing.push(missing);
     }
     Some(out)
+}
+
+/// The width of slides of `size` over their height.
+fn aspect(size: (f64, f64)) -> f64 {
+    if size.1 > 0.0 {
+        size.0 / size.1
+    } else {
+        16.0 / 9.0
+    }
 }
 
 /// The video or sound `drawing` plays, with which of its shapes it is: the
@@ -613,16 +636,16 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
         };
         let timeline = &slide.drawing.timeline;
         let animated = !timeline.is_empty() && !shape.ids.is_empty();
-        if let (true, Some(clicks), Some(millis)) = (animated, slide.clicks, slide.into) {
-            let seconds = f64::from(millis) / 1000.0;
-            let moving = timeline.moving(clicks, seconds, &shape.ids, paragraphs);
+        if animated {
+            // Part-way through a step, or with it played out.
+            let seconds = slide
+                .into
+                .map_or(f64::INFINITY, |millis| f64::from(millis) / 1000.0);
+            let moving = timeline.at(slide.step, seconds, &shape.ids, paragraphs);
             let within = onto.transform_rect_bbox(page);
             painter.moving(shape, frame, onto, scale, &moving, within);
             continue;
         }
-        painter.seen = animated
-            .then(|| timeline.seen(slide.clicks, &shape.ids, paragraphs))
-            .filter(|seen| !seen.all());
         painter.shape(shape, frame, onto, scale);
     }
     scene.pop_layer();
@@ -999,7 +1022,7 @@ struct Painter<'a> {
 }
 
 /// How a part of a shape is put on the slide while an effect plays on
-/// it.
+/// it, or once effects have changed it.
 struct Look {
     /// How solid it is, from 0 to 1.
     opacity: f64,
@@ -1007,21 +1030,227 @@ struct Look {
     place: Affine,
     /// What of it shows.
     clip: BezPath,
+    /// Whether `clip` leaves out what two of its outlines both hold: a
+    /// shape with a hole in it.
+    holed: bool,
+}
+
+/// A number from 0 to 1 that is always the same for `a` and `b`, and
+/// scattered between neighbours.
+fn speck(a: u32, b: u32) -> f64 {
+    let mixed =
+        (a.wrapping_mul(73_856_093) ^ b.wrapping_mul(19_349_663)).wrapping_mul(2_654_435_761);
+    f64::from(mixed >> 8) / f64::from(1_u32 << 24)
+}
+
+/// One path of all of `rects`.
+fn all(rects: impl IntoIterator<Item = Rect>) -> BezPath {
+    let mut path = BezPath::new();
+    for rect in rects {
+        path.extend(rect.to_path(0.1));
+    }
+    path
+}
+
+/// The slice of a round about `centre`, `far` out, between two angles
+/// clockwise from straight up, in turns.
+fn slice(centre: Point, far: f64, from: f64, to: f64) -> BezPath {
+    let turn = std::f64::consts::TAU;
+    let mut path = BezPath::new();
+    path.move_to(centre);
+    let steps = ((to - from) * 72.0).ceil().clamp(1.0, 72.0);
+    let mut step = 0.0;
+    while step <= steps {
+        let angle = (from + (to - from) * step / steps) * turn;
+        path.line_to(centre + Vec2::new(angle.sin(), -angle.cos()) * far);
+        step += 1.0;
+    }
+    path.close_path();
+    path
+}
+
+/// What of the box `around` an effect of `kind` has uncovered when
+/// `shown` of it (from 0 to 1) has played, and whether that has a hole.
+/// `None` for an effect that uncovers nothing by parts.
+#[allow(clippy::too_many_lines, reason = "one arm for each look")]
+fn uncovered(kind: &EffectKind, shown: f64, around: Rect) -> Option<(BezPath, bool)> {
+    let (wide, high) = (around.width(), around.height());
+    let centre = around.center();
+    let far = wide.hypot(high) / 2.0;
+    // A box this share of `around`, about its middle.
+    let inner = |share: f64| Rect::from_center_size(centre, (wide * share, high * share));
+    let diamond = |share: f64| {
+        let mut path = BezPath::new();
+        path.move_to(centre + Vec2::new(0.0, -high * share));
+        path.line_to(centre + Vec2::new(wide * share, 0.0));
+        path.line_to(centre + Vec2::new(0.0, high * share));
+        path.line_to(centre + Vec2::new(-wide * share, 0.0));
+        path.close_path();
+        path
+    };
+    // The whole box with `hole` left out of it.
+    let around_hole = |hole: BezPath| {
+        let mut path = around.to_path(0.1);
+        path.extend(hole);
+        (path, true)
+    };
+    // A strip of the box from `from` to `to` of the way across, or down.
+    let strip = |upright: bool, from: f64, to: f64| {
+        if upright {
+            Rect::new(
+                around.x0 + wide * from,
+                around.y0,
+                around.x0 + wide * to,
+                around.y1,
+            )
+        } else {
+            Rect::new(
+                around.x0,
+                around.y0 + high * from,
+                around.x1,
+                around.y0 + high * to,
+            )
+        }
+    };
+    let whole = |path: BezPath| Some((path, false));
+    match *kind {
+        EffectKind::Wipe(side) => whole(
+            match side {
+                Side::Left => strip(true, 0.0, shown),
+                Side::Right => strip(true, 1.0 - shown, 1.0),
+                Side::Top => strip(false, 0.0, shown),
+                Side::Bottom => strip(false, 1.0 - shown, 1.0),
+            }
+            .to_path(0.1),
+        ),
+        EffectKind::Split { upright, out } => {
+            // Each half's share of the way across (or down).
+            let half = shown / 2.0;
+            whole(if out {
+                strip(upright, 0.5 - half, 0.5 + half).to_path(0.1)
+            } else {
+                all([strip(upright, 0.0, half), strip(upright, 1.0 - half, 1.0)])
+            })
+        }
+        EffectKind::Blinds { upright } => whole(all((0..6_u8).map(|slat| {
+            let from = f64::from(slat) / 6.0;
+            strip(upright, from, from + shown / 6.0)
+        }))),
+        EffectKind::Box { out: true } => whole(inner(shown).to_path(0.1)),
+        EffectKind::Box { out: false } => Some(around_hole(inner(1.0 - shown).to_path(0.1))),
+        EffectKind::Circle { out: true } => whole(Circle::new(centre, far * shown).to_path(0.1)),
+        EffectKind::Circle { out: false } => Some(around_hole(
+            Circle::new(centre, far * (1.0 - shown)).to_path(0.1),
+        )),
+        EffectKind::Diamond { out: true } => whole(diamond(shown)),
+        EffectKind::Diamond { out: false } => Some(around_hole(diamond(1.0 - shown))),
+        EffectKind::Plus { out: true } => whole(all([
+            Rect::from_center_size(centre, (wide, high * shown)),
+            Rect::from_center_size(centre, (wide * shown, high)),
+        ])),
+        EffectKind::Plus { out: false } => {
+            // The four corners, each growing towards the middle.
+            let (across, down) = (wide * shown / 2.0, high * shown / 2.0);
+            whole(all([
+                Rect::new(around.x0, around.y0, around.x0 + across, around.y0 + down),
+                Rect::new(around.x1 - across, around.y0, around.x1, around.y0 + down),
+                Rect::new(around.x0, around.y1 - down, around.x0 + across, around.y1),
+                Rect::new(around.x1 - across, around.y1 - down, around.x1, around.y1),
+            ]))
+        }
+        EffectKind::Checkerboard { down } => {
+            // Eight squares across; every other one, both ways, opens in
+            // the second half.
+            let rows = ((8.0 * high / wide.max(1.0)).round()).clamp(1.0, 32.0);
+            let (cell_wide, cell_high) = (wide / 8.0, high / rows);
+            let mut squares = Vec::new();
+            let mut row = 0.0;
+            while row < rows {
+                for column in 0..8_u8 {
+                    let late = (f64::from(column) + row) % 2.0;
+                    let open = (shown * 2.0 - late).clamp(0.0, 1.0);
+                    let corner = Point::new(
+                        around.x0 + f64::from(column) * cell_wide,
+                        around.y0 + row * cell_high,
+                    );
+                    squares.push(Rect::from_origin_size(
+                        corner,
+                        if down {
+                            (cell_wide, cell_high * open)
+                        } else {
+                            (cell_wide * open, cell_high)
+                        },
+                    ));
+                }
+                row += 1.0;
+            }
+            whole(all(squares))
+        }
+        EffectKind::Dissolve => {
+            let rows = ((32.0 * high / wide.max(1.0)).round()).clamp(1.0, 64.0);
+            let (cell_wide, cell_high) = (wide / 32.0, high / rows);
+            let mut specks = Vec::new();
+            let (mut row, mut number) = (0.0, 0_u32);
+            while row < rows {
+                for column in 0..32_u32 {
+                    if speck(column, number) < shown {
+                        specks.push(Rect::from_origin_size(
+                            (
+                                around.x0 + f64::from(column) * cell_wide,
+                                around.y0 + row * cell_high,
+                            ),
+                            (cell_wide, cell_high),
+                        ));
+                    }
+                }
+                row += 1.0;
+                number += 1;
+            }
+            whole(all(specks))
+        }
+        EffectKind::Bars { upright } => whole(all((0..48_u32).filter_map(|bar| {
+            let from = f64::from(bar) / 48.0;
+            (speck(bar, 7) < shown).then(|| strip(upright, from, from + 1.0 / 48.0))
+        }))),
+        EffectKind::Strips { right, down } => whole(all((0..12_u8).map(|column| {
+            // Each column opens a little after the one before it.
+            let place = if right { column } else { 11 - column };
+            let open = (shown * 2.0 - (f64::from(place) + 0.5) / 12.0).clamp(0.0, 1.0);
+            let x = around.x0 + wide * f64::from(column) / 12.0;
+            if down {
+                Rect::new(x, around.y0, x + wide / 12.0, around.y0 + high * open)
+            } else {
+                Rect::new(x, around.y1 - high * open, x + wide / 12.0, around.y1)
+            }
+        }))),
+        EffectKind::Wedge => whole(slice(centre, far, -shown / 2.0, shown / 2.0)),
+        EffectKind::Wheel(spokes) => {
+            let spokes = spokes.max(1);
+            let mut path = BezPath::new();
+            for spoke in 0..spokes {
+                let from = f64::from(spoke) / f64::from(spokes);
+                path.extend(slice(centre, far, from, from + shown / f64::from(spokes)));
+            }
+            whole(path)
+        }
+        _ => None,
+    }
 }
 
 /// How a part in `state` is put on the slide: `around` is the box its
 /// effect plays across and `page` the slide, both in pixels.
 fn look(state: &PartState, around: Rect, page: Rect) -> Look {
     use std::f64::consts::PI;
-    let (wide, high) = (around.width(), around.height());
     let centre = around.center().to_vec2();
     let about = |change: Affine| Affine::translate(centre) * change * Affine::translate(-centre);
     let mut look = Look {
         opacity: 1.0,
         place: Affine::IDENTITY,
         clip: page.to_path(0.1),
+        holed: false,
     };
-    if let Some((kind, shown)) = state.coming {
+    if let Some((kind, shown)) = &state.coming {
+        let shown = *shown;
         // Moving things slow into their place, and speed up out of it.
         let eased = 1.0 - (1.0 - shown).powi(3);
         let away = 1.0 - eased;
@@ -1035,68 +1264,35 @@ fn look(state: &PartState, around: Rect, page: Rect) -> Look {
                     Side::Bottom => (0.0, (page.y1 - around.y0) * away),
                 });
             }
-            EffectKind::Wipe(side) => {
-                let uncovered = match side {
-                    Side::Left => around.with_size((wide * shown, high)),
-                    Side::Top => around.with_size((wide, high * shown)),
-                    Side::Right => {
-                        Rect::new(around.x1 - wide * shown, around.y0, around.x1, around.y1)
-                    }
-                    Side::Bottom => {
-                        Rect::new(around.x0, around.y1 - high * shown, around.x1, around.y1)
-                    }
-                };
-                look.clip = uncovered.to_path(0.1);
-            }
             EffectKind::Zoom => look.place = about(Affine::scale(eased.max(0.001))),
             EffectKind::Float { up } => {
                 look.opacity = shown;
                 let drift = page.height() * 0.1 * away;
-                look.place = Affine::translate((0.0, if up { drift } else { -drift }));
+                look.place = Affine::translate((0.0, if *up { drift } else { -drift }));
             }
-            EffectKind::Split { upright, out } => {
-                // Each half's share of the way across (or down).
-                let half = shown / 2.0;
-                let strip = |from: f64, to: f64| {
-                    if upright {
-                        Rect::new(
-                            around.x0 + wide * from,
-                            around.y0,
-                            around.x0 + wide * to,
-                            around.y1,
-                        )
-                    } else {
-                        Rect::new(
-                            around.x0,
-                            around.y0 + high * from,
-                            around.x1,
-                            around.y0 + high * to,
-                        )
-                    }
-                };
-                look.clip = if out {
-                    strip(0.5 - half, 0.5 + half).to_path(0.1)
-                } else {
-                    let mut both = strip(0.0, half).to_path(0.1);
-                    both.extend(strip(1.0 - half, 1.0).to_path(0.1));
-                    both
-                };
+            kind => {
+                if let Some((clip, holed)) = uncovered(kind, shown, around) {
+                    look.clip = clip;
+                    look.holed = holed;
+                }
             }
-            EffectKind::Appear
-            | EffectKind::Pulse
-            | EffectKind::Grow(..)
-            | EffectKind::Spin(_)
-            | EffectKind::Nothing => {}
         }
     }
-    match state.emphasis {
-        Some((EffectKind::Pulse, played)) => {
-            look.place *= about(Affine::scale(1.0 + 0.05 * (PI * played).sin()));
-        }
-        Some((EffectKind::Spin(degrees), played)) => {
-            look.place *= about(Affine::rotate(degrees.to_radians() * played));
-        }
-        _ => {}
+    if let Some(changed) = &state.changed {
+        look.opacity *= changed.solid;
+        let moved = Affine::translate((
+            changed.shift.0 * page.width(),
+            changed.shift.1 * page.height(),
+        ));
+        let turned = Affine::rotate(changed.turn.to_radians())
+            * Affine::scale_non_uniform(changed.scale.0, changed.scale.1);
+        // What an effect uncovers moves and turns with its shape.
+        let change = moved * about(turned);
+        look.clip.apply_affine(change);
+        look.place = change * look.place;
+    }
+    if let Some(played) = state.pulse {
+        look.place *= about(Affine::scale(1.0 + 0.05 * (PI * played).sin()));
     }
     look
 }
@@ -1150,20 +1346,25 @@ impl Painter<'_> {
             let around = match painter.lines {
                 Some(lines) if !whole => lines.inflate(2.0, 2.0),
                 _ => {
-                    let pad = bounds.width().max(bounds.height()) * 0.25 + 8.0;
+                    let reach = [&shape.glow, &shape.shadow]
+                        .into_iter()
+                        .flatten()
+                        .map(|shadow| (shadow.blur + shadow.x.abs() + shadow.y.abs()) / POINT)
+                        .fold(0.0, f64::max);
+                    let pad = reach * scale + 4.0;
                     bounds.inflate(pad, pad)
                 }
             };
             let look = look(state, around, page);
             #[allow(clippy::cast_possible_truncation, reason = "from 0 to 1")]
             let opacity = look.opacity.clamp(0.0, 1.0) as f32;
-            self.scene.push_layer(
-                Fill::NonZero,
-                Mix::Normal,
-                opacity,
-                Affine::IDENTITY,
-                &look.clip,
-            );
+            let fill = if look.holed {
+                Fill::EvenOdd
+            } else {
+                Fill::NonZero
+            };
+            self.scene
+                .push_layer(fill, Mix::Normal, opacity, Affine::IDENTITY, &look.clip);
             self.scene.append(&part, Some(look.place));
             self.scene.pop_layer();
         }

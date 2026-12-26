@@ -61,14 +61,16 @@ struct Live {
     /// Whether the last change was a build of the slide already
     /// showing, which comes in at once.
     built: bool,
-    /// The click whose effects are playing on the live slide: how many
-    /// clicks had played before it, and when it started.
+    /// The step of the live slide's animations that is playing (0 is
+    /// what starts with the slide, 1 its first click), and when it
+    /// started: a moment still to come while the slide's transition runs.
     playing: Option<(usize, std::time::Instant)>,
 }
 
 impl Live {
     /// Takes in a `live_slide_changed` event. One more click of the slide
-    /// already showing plays its effects, where the outputs `move`.
+    /// already showing plays its effects, and another slide coming up
+    /// plays the ones that start with it, where the outputs `move`.
     fn slide_changed(
         &mut self,
         index: Option<usize>,
@@ -78,8 +80,16 @@ impl Live {
     ) {
         let before = self.at.as_ref().map(|(index, _)| *index);
         self.built = before == index && self.build != build;
-        self.playing = (moves && before == index && build == self.build + 1)
-            .then(|| (self.build, std::time::Instant::now()));
+        let another =
+            index.is_some() && (before != index || self.at.as_ref().map(|(_, text)| text) != text);
+        let step = if another {
+            (build == 0).then_some(0)
+        } else {
+            (build == self.build + 1).then_some(build)
+        };
+        self.playing = step
+            .filter(|_| moves)
+            .map(|step| (step, std::time::Instant::now()));
         self.at = index.zip(text.cloned());
         self.build = build;
     }
@@ -432,10 +442,11 @@ fn picture_deck(
 /// How often a slide is drawn again while a click's effects play on it.
 const FRAME: Duration = Duration::from_millis(16);
 
-/// How long the effects of the click after the first `from` clicks play
-/// on slide `index`. `None` when nothing moves: there are none, or the
-/// slide plays a video, which a moving slide has no window for.
-fn build_length(item: &ItemSlides, index: usize, from: usize) -> Option<Duration> {
+/// How long step `step` of slide `index`'s animations plays: 0 is what
+/// starts with the slide, 1 its first click. `None` when nothing moves:
+/// there are none, or the slide plays a video, which a moving slide has
+/// no window for.
+fn build_length(item: &ItemSlides, index: usize, step: usize) -> Option<Duration> {
     let (own, at) = item.own_slide(index);
     let deck = crate::drawn::read_deck(&own.pictures.as_ref()?.root)?;
     if deck
@@ -446,7 +457,10 @@ fn build_length(item: &ItemSlides, index: usize, from: usize) -> Option<Duration
     {
         return None;
     }
-    let seconds = *deck.lengths.get(at)?.get(from)?;
+    let seconds = match step.checked_sub(1) {
+        Some(click) => *deck.lengths.get(at)?.get(click)?,
+        None => *deck.openings.get(at)?,
+    };
     (seconds > 0.0).then(|| Duration::from_secs_f64(seconds.min(60.0)))
 }
 
@@ -456,7 +470,7 @@ fn build_length(item: &ItemSlides, index: usize, from: usize) -> Option<Duration
 /// display) stays whole.
 fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize, live: &Live) {
     let (own, at) = item.own_slide(index);
-    let playing = live.playing.filter(|(from, _)| from + 1 == live.build);
+    let playing = live.playing.filter(|(step, _)| *step == live.build);
     if live.build >= own.builds(at) && playing.is_none() {
         return;
     }
@@ -468,9 +482,13 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
         return;
     };
     let whole = deck.slides.get(at).and_then(|whole| whole.drawn.as_ref());
-    let moving = playing.and_then(|(from, since)| {
+    let moving = playing.and_then(|(step, since)| {
+        // Nothing has passed of a step that is yet to start.
         let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
-        deck.moving(at, from, millis)
+        match step.checked_sub(1) {
+            Some(click) => deck.moving(at, click, millis),
+            None => deck.opening(at, millis),
+        }
     });
     let page = moving.or_else(|| deck.builds.get(at)?.get(live.build).cloned());
     if let (Some(whole), Some(page), Some(shown)) = (whole, page, slide.as_ref())
@@ -1652,12 +1670,24 @@ impl OutputLink {
                         .live
                         .playing
                         .zip(*index)
-                        .and_then(|((from, _), index)| {
+                        .and_then(|((step, _), index)| {
                             let item = state.item.as_ref()?.borrow();
-                            build_length(item.as_deref()?, index, from)
+                            build_length(item.as_deref()?, index, step)
                         });
                     if length.is_none() {
                         state.live.playing = None;
+                    }
+                    // What starts with a slide waits for the slide to
+                    // come in.
+                    let wait = state
+                        .item
+                        .as_ref()
+                        .and_then(|item| chosen_transition(item, *index, false, false))
+                        .map_or(Duration::ZERO, |coming| {
+                            coming.duration.min(Duration::from_secs(10))
+                        });
+                    if let Some((0, since)) = &mut state.live.playing {
+                        *since += wait;
                     }
                     state.live.playing.map(|(_, since)| since).zip(length)
                 };
@@ -2018,8 +2048,8 @@ impl OutputLink {
         self.show(false);
     }
 
-    /// Draws the live slide again and again while the effects of the click
-    /// that started at `since` play, for `length`; then as they leave it.
+    /// Draws the live slide again and again while the effects of the step
+    /// that starts at `since` play, for `length`; then as they leave it.
     /// Another click, or another slide, ends it at once.
     fn play_build(&self, since: std::time::Instant, length: Duration) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
@@ -2028,6 +2058,8 @@ impl OutputLink {
         };
         let link = self.clone();
         runtime.spawn(async move {
+            // The slide's own transition plays first, left alone.
+            tokio::time::sleep_until(since.into()).await;
             loop {
                 tokio::time::sleep(FRAME).await;
                 let over = since.elapsed() >= length;

@@ -177,6 +177,26 @@ fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
     if let Err(failure) = check("builds-3-lines-500", &image) {
         failures.push(failure);
     }
+    // The fourth slide's shapes are each uncovered their own way.
+    let slide = deck.moving(3, 0, 500).expect("the slide has a click");
+    let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
+    if let Err(failure) = check("builds-4-looks-500", &image) {
+        failures.push(failure);
+    }
+    // The fifth slide's effects start with it, with no click, and leave
+    // their shapes moved, grown, turned and dimmed.
+    assert_eq!(deck.builds[4].len(), 0);
+    assert_eq!(deck.openings, [0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert!(deck.opening(0, 0).is_none());
+    for (name, slide) in [
+        ("builds-5-changes-500", deck.opening(4, 500).unwrap()),
+        ("builds-5-changes", deck.slides[4].clone()),
+    ] {
+        let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
+        if let Err(failure) = check(name, &image) {
+            failures.push(failure);
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // Once the effects have played, it is the slide after the click.
     let after = deck.moving(1, 0, 1000).unwrap();
