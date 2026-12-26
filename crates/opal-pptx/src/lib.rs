@@ -399,7 +399,7 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
     // A slide that moves on by itself first lets what starts with it
     // play out.
     if let Some(after) = &mut timing.advance_after {
-        *after = after.max(timeline.opening().min(600.0));
+        *after = after.max(timeline.settles().min(600.0));
     }
     Slide {
         hidden: matches!(xml.root_element().attribute("show"), Some("0" | "false")),
