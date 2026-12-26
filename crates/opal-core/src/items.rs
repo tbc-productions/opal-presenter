@@ -875,7 +875,8 @@ impl ItemSlides {
 
     /// This item, or in a set the item slide `index` belongs to, with the
     /// slide's place in it.
-    fn own_slide(&self, index: usize) -> (&Self, usize) {
+    #[must_use]
+    pub fn own_slide(&self, index: usize) -> (&Self, usize) {
         let mut start = 0;
         for member in &self.members {
             if (start..start + member.texts.len()).contains(&index) {

@@ -22,7 +22,7 @@ mod text;
 mod transition;
 
 pub use colour::Rgba;
-pub use drawing::{Deck, Drawing, Fill, Frame, Line, Shape, ShapeKind};
+pub use drawing::{Deck, Drawing, Fill, Frame, Line, Media, Shape, ShapeKind};
 pub use geometry::{Outline, Segment};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Paragraph, Run, TextBody};
@@ -60,6 +60,27 @@ pub fn parts(path: &Path, names: &[String]) -> Vec<(String, Vec<u8>)> {
             Some((name.clone(), bytes))
         })
         .collect()
+}
+
+/// The most copied out of one video or sound.
+const COPY_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
+
+/// Copies the part named `name` of the presentation file at `path` to the
+/// file `to`, a little at a time: a video can be far larger than fits in
+/// memory. Gives how many bytes were copied.
+///
+/// # Errors
+///
+/// When the file or the part can't be read, the part is larger than Opal
+/// copies, or `to` can't be written.
+pub fn copy_part(path: &Path, name: &str, to: &Path) -> std::io::Result<u64> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let part = zip.by_name(name)?;
+    if part.size() > COPY_LIMIT {
+        return Err(std::io::Error::other("the part is too large"));
+    }
+    let mut out = std::fs::File::create(to)?;
+    std::io::copy(&mut part.take(COPY_LIMIT), &mut out)
 }
 
 /// A presentation's slides, in order.

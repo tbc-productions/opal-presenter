@@ -236,6 +236,7 @@ impl MediaContent {
                 .background_colour()
                 .and_then(crate::theme::Colour::parse)
                 .map(|c| [c.r, c.g, c.b, c.a]),
+            within: None,
         }
     }
 
@@ -267,6 +268,25 @@ pub struct VideoPlacement {
     pub focus: (f64, f64),
     /// The colour around it (red, green, blue, alpha), or black.
     pub background: Option<[u8; 4]>,
+    /// A box on a page that it fills exactly, in place of the screen: a
+    /// video on a presentation's slide.
+    pub within: Option<PageBox>,
+}
+
+/// A box on a page, the page itself shown whole in the middle of the
+/// screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBox {
+    /// Its left edge, as a fraction of the page's width.
+    pub x: f64,
+    /// Its top edge, as a fraction of the page's height.
+    pub y: f64,
+    /// Its width, as a fraction of the page's.
+    pub width: f64,
+    /// Its height, as a fraction of the page's.
+    pub height: f64,
+    /// The page's width over its height.
+    pub aspect: f64,
 }
 
 impl Default for VideoPlacement {
@@ -275,6 +295,7 @@ impl Default for VideoPlacement {
             fit: VideoFit::Cover,
             focus: (0.5, 0.5),
             background: None,
+            within: None,
         }
     }
 }
@@ -284,6 +305,7 @@ impl VideoPlacement {
     /// of `screen_aspect`: its scale and offset in screen fractions (so it
     /// covers `offset .. offset + scale`). Covering crops around the focal
     /// point; containing leaves bars; stretching fills the screen exactly.
+    /// With [`Self::within`], it fills that box on its page instead.
     #[must_use]
     pub fn rect(&self, video_aspect: f64, screen_aspect: f64) -> ([f64; 2], [f64; 2]) {
         if !(video_aspect.is_finite() && screen_aspect.is_finite())
@@ -291,6 +313,23 @@ impl VideoPlacement {
             || screen_aspect <= 0.0
         {
             return ([1.0, 1.0], [0.0, 0.0]);
+        }
+        if let Some(place) = self.within.filter(|place| place.aspect > 0.0) {
+            // The page sits whole in the middle of the screen, and the
+            // video fills its box on it whatever its own shape.
+            let ratio = place.aspect / screen_aspect;
+            let page = if ratio >= 1.0 {
+                [1.0, 1.0 / ratio]
+            } else {
+                [ratio, 1.0]
+            };
+            return (
+                [page[0] * place.width, page[1] * place.height],
+                [
+                    (1.0 - page[0]) / 2.0 + page[0] * place.x,
+                    (1.0 - page[1]) / 2.0 + page[1] * place.y,
+                ],
+            );
         }
         let ratio = video_aspect / screen_aspect;
         let scale = match self.fit {
@@ -390,6 +429,29 @@ mod clip_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_on_a_page_fills_its_box_wherever_the_page_sits() {
+        let placement = VideoPlacement {
+            within: Some(PageBox {
+                x: 0.5,
+                y: 0.25,
+                width: 0.5,
+                height: 0.5,
+                aspect: 4.0 / 3.0,
+            }),
+            ..VideoPlacement::default()
+        };
+        // On a screen of the page's shape, the box is where it is drawn.
+        assert_eq!(
+            placement.rect(16.0 / 9.0, 4.0 / 3.0),
+            ([0.5, 0.5], [0.5, 0.25])
+        );
+        // On a wider screen the page has bars at its sides.
+        let (scale, offset) = placement.rect(1.0, 16.0 / 9.0);
+        assert!((scale[0] - 0.375).abs() < 1e-9 && (scale[1] - 0.5).abs() < 1e-9);
+        assert!((offset[0] - 0.5).abs() < 1e-9 && (offset[1] - 0.25).abs() < 1e-9);
+    }
 
     #[test]
     fn types_come_from_extensions() {

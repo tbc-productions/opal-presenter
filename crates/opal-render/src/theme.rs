@@ -1122,6 +1122,7 @@ pub fn background_video_placement(content: &ThemeContent) -> opal_model::media::
         fit,
         focus,
         background,
+        within: None,
     }
 }
 

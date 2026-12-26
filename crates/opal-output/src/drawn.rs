@@ -33,6 +33,46 @@ const DECKS: usize = 4;
 static READ: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<opal_pptx_draw::DrawnDeck>)>> =
     std::sync::Mutex::new(Vec::new());
 
+/// Where the video or sound in `part` of a presentation is kept for
+/// playing, beside the pictures under `root`.
+pub(crate) fn media_file(root: &Path, part: &str) -> Option<PathBuf> {
+    let name = Path::new(part).file_name()?;
+    Some(root.join("media").join(name))
+}
+
+/// Copies out the videos and sounds the slides of `deck` play, from the
+/// presentation at `path`, unless they are already beside its pictures.
+fn keep_media(path: &Path, root: &Path, deck: &opal_pptx_draw::DrawnDeck) {
+    let mut wanted: Vec<String> = deck
+        .media
+        .iter()
+        .flatten()
+        .map(|media| media.part.clone())
+        .filter(|part| media_file(root, part).is_some_and(|file| !file.exists()))
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    if wanted.is_empty() {
+        return;
+    }
+    for part in wanted {
+        let Some(file) = media_file(root, &part) else {
+            continue;
+        };
+        // Written under another name first, so a half-written file is
+        // never played.
+        let partial = file.with_extension("partial");
+        let written = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| opal_pptx::copy_part(path, &part, &partial))
+            .and_then(|_| std::fs::rename(&partial, &file));
+        if let Err(error) = written {
+            eprintln!("[opal-output] {}: {error}", file.display());
+        }
+    }
+}
+
 /// Keeps `deck` ready to draw, for the pictures under `root`.
 fn remember(root: &Path, deck: opal_pptx_draw::DrawnDeck) {
     let mut read = READ
@@ -138,6 +178,7 @@ pub(crate) fn draw(
             if read_deck(&root).is_none() {
                 let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
                 if let Some(deck) = opal_pptx_draw::deck(path, key, &choices) {
+                    keep_media(path, &root, &deck);
                     remember(&root, deck);
                 }
             }
@@ -180,6 +221,7 @@ pub(crate) fn draw(
     match made {
         Ok(pages) => {
             let missing = deck.missing.clone();
+            keep_media(path, &root, &deck);
             remember(&root, deck);
             Ok(SlidePictures {
                 fonts: used,

@@ -495,6 +495,7 @@ mod tests {
                 fit: VideoFit::Contain,
                 focus: (0.5, 0.5),
                 background: Some([10, 20, 30, 255]),
+                within: None,
             },
             16.0 / 9.0,
         )));

@@ -778,6 +778,12 @@ A presentation is shown one of three ways (`show` in the item):
   `advance_after`). An output uses the entry's transition, then the
   slide's own, then the theme's; a slide Opal draws with none cuts. With
   no `advance` set, the core moves on from a timed slide (`advance_due`).
+- A video or sound kept in the file is read with its picture (`opal-pptx`'s
+  `Media`) and copied out beside the slides' pictures when the file is
+  read. While its slide is live the output link plays it as it plays a
+  media item's file. A video is the output's video, placed in its box on
+  the page (`VideoPlacement::within`), behind a copy of the slide with a
+  hole where its picture was (`SlideMedia::playing`).
 - A slide with something Opal doesn't draw shows the picture an app made of
   it when the item keeps one (made when the file is added, where an app is
   installed), and is marked in the slide lists either way.

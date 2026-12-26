@@ -850,6 +850,9 @@ enum Source {
     /// A theme's background live feed: it carries on through items with
     /// the same one.
     BackgroundFeed(opal_render::BackgroundFeed),
+    /// The video or sound on a slide of a presentation Opal draws: the
+    /// live item and the slide. It starts when the slide is shown.
+    Slide(Arc<ItemSlides>, usize),
 }
 
 impl Source {
@@ -858,7 +861,7 @@ impl Source {
         match self {
             Self::Item(item) => item_ndi(item),
             Self::BackgroundFeed(feed) => matches!(feed, opal_render::BackgroundFeed::Ndi(_)),
-            Self::Background(..) => false,
+            Self::Background(..) | Self::Slide(..) => false,
         }
     }
 
@@ -866,6 +869,7 @@ impl Source {
         match (self, other) {
             (Self::Item(a), Self::Item(b)) => Arc::ptr_eq(a, b),
             (Self::BackgroundFeed(a), Self::BackgroundFeed(b)) => a == b,
+            (Self::Slide(a, a_at), Self::Slide(b, b_at)) => Arc::ptr_eq(a, b) && a_at == b_at,
             (Self::Background(a, a_start, a_end), Self::Background(b, b_start, b_end)) => {
                 a == b
                     && a_start.to_bits() == b_start.to_bits()
@@ -950,6 +954,97 @@ struct Playing {
     frames: Option<Arc<VideoFrames>>,
     /// The player; dropping it stops playing.
     player: VideoSource,
+    /// For a video on a presentation's slide: the slide as it is drawn,
+    /// and the one shown in its place while the video plays behind it.
+    behind: Option<(opal_render::DrawnSlide, Arc<Slide>)>,
+}
+
+impl Playing {
+    /// Swaps a slide whose video is playing for the one that lets the
+    /// video show through.
+    fn show_through(&self, slide: &mut Option<Arc<Slide>>) {
+        if let Some((still, playing)) = &self.behind
+            && slide
+                .as_ref()
+                .is_some_and(|slide| slide.drawn.as_ref() == Some(still))
+        {
+            *slide = Some(Arc::clone(playing));
+        }
+    }
+}
+
+/// The video or sound slide `index` of `item` has, when it is a
+/// presentation Opal draws: the read presentation and the slide's place
+/// in it, with the file kept for playing.
+fn slide_media(
+    item: &ItemSlides,
+    index: usize,
+) -> Option<(Arc<opal_pptx_draw::DrawnDeck>, usize, std::path::PathBuf)> {
+    let (own, index) = item.own_slide(index);
+    let pictures = own.pictures.as_ref()?;
+    if pictures.stand_ins.contains(&index) {
+        return None;
+    }
+    let deck = crate::drawn::read_deck(&pictures.root)
+        .filter(|deck| deck.slides.len() == pictures.pages.len())?;
+    let media = deck.media.get(index)?.as_ref()?;
+    let file =
+        crate::drawn::media_file(&pictures.root, &media.part).filter(|file| file.exists())?;
+    Some((deck, index, file))
+}
+
+/// Puts the video of a presentation's slide in its box on the slide, and
+/// gives the slide as it is drawn with the one that lets the video show
+/// through. `None` for anything else that plays.
+fn slide_video(
+    source: &Source,
+    frames: Option<&VideoFrames>,
+) -> Option<(opal_render::DrawnSlide, Arc<Slide>)> {
+    let (Source::Slide(item, index), Some(frames)) = (source, frames) else {
+        return None;
+    };
+    let (deck, at, _) = slide_media(item, *index)?;
+    let media = deck.media.get(at)?.as_ref()?;
+    frames.set_placement(opal_model::media::VideoPlacement {
+        within: Some(opal_model::media::PageBox {
+            x: media.place[0],
+            y: media.place[1],
+            width: media.place[2],
+            height: media.place[3],
+            aspect: deck.aspect,
+        }),
+        ..opal_model::media::VideoPlacement::default()
+    });
+    Some((
+        deck.slides.get(at)?.drawn.clone()?,
+        Arc::new(media.playing.clone()?),
+    ))
+}
+
+/// What the live slide of a presentation plays: its video or sound, from
+/// where the file says, as loud as it says.
+fn slide_playback(
+    item: &Arc<ItemSlides>,
+    index: usize,
+    device: Option<&String>,
+) -> Option<(Source, Feed, Playback, bool)> {
+    let (deck, at, file) = slide_media(item, index)?;
+    let media = deck.media.get(at)?.as_ref()?;
+    let playback = Playback {
+        looped: media.looped,
+        start: Some(media.trim.0).filter(|start| *start > 0.0),
+        end: None,
+        volume: media.volume,
+        device: device.cloned(),
+        paused: false,
+        to_streams: false,
+    };
+    Some((
+        Source::Slide(Arc::clone(item), index),
+        Feed::File(file),
+        playback,
+        media.video,
+    ))
 }
 
 /// What the live item plays: a video or sound file in a library, or its
@@ -2055,6 +2150,12 @@ impl OutputLink {
         let wanted = playing_item
             .as_ref()
             .and_then(|item| playback_of(item, device.as_ref()))
+            // Or the video or sound on a presentation's slide, unless the
+            // outputs are blanked.
+            .or_else(|| {
+                let item = current.as_ref().filter(|_| state.live.blank.is_none())?;
+                slide_playback(item, at?, device.as_ref())
+            })
             // An NDI feed plays only while NDI is on.
             .filter(|(_, feed, ..)| ndi_on || !matches!(feed, Feed::Ndi(_)));
         let unchanged = match (&state.playing, &wanted) {
@@ -2083,12 +2184,14 @@ impl OutputLink {
                     }
                     Arc::new(frames)
                 });
+                let behind = slide_video(&source, frames.as_deref());
                 match feed.start(frames.clone(), &playback) {
                     Ok(player) => {
                         state.playing = Some(Playing {
                             source,
                             frames,
                             player,
+                            behind,
                         });
                     }
                     Err(error) => eprintln!("[opal-output] {error}"),
@@ -2180,9 +2283,12 @@ impl OutputLink {
             };
             self.system
                 .show_web(*window, page, state.live.blank.is_none());
-            let shown = self
+            let mut shown = self
                 .decks
                 .shown(output, &state.live, item, state.logo.as_ref());
+            if let Some(playing) = &state.playing {
+                playing.show_through(&mut shown.slide);
+            }
             if ticked {
                 let _ = self.system.replace_slide(*window, shown.slide);
             } else {

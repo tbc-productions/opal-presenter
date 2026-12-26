@@ -5058,6 +5058,7 @@ dependencies = [
  "opal-core",
  "opal-media",
  "opal-model",
+ "opal-pptx",
  "opal-pptx-draw",
  "opal-render",
  "opal-ui",
@@ -5123,6 +5124,7 @@ dependencies = [
 name = "opal-pptx-draw"
 version = "0.1.2"
 dependencies = [
+ "opal-model",
  "opal-pptx",
  "opal-render",
  "parley",

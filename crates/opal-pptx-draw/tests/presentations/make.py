@@ -274,6 +274,20 @@ def pictures():
     return [(one, 2, image), (two, 2, image)]
 
 
+def video():
+    links = [("rId2", "image", "../media/image1.png"), ("rId3", "media", "../media/media1.mp4")]
+    clip = ('<p:pic><p:nvPicPr><p:cNvPr id="10" name="Clip"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rId3"/>'
+            '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="rId3">'
+            '<p14:trim st="500"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+            '<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+            f'<p:spPr>{xfrm(3048000, 1714500, 6096000, 3429000)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+    caption = box(11, xfrm(3048000, 4457700, 6096000, 685800),
+                  f'<a:p><a:pPr algn="ctr"/>{run("Over the video", ">" + solid("FFFFFF"))}</a:p>',
+                  'wrap="square" anchor="ctr"', fill=solid("000000"))
+    one = slide(title("A video") + clip + caption)
+    return [(one, 2, links)]
+
+
 STYLE_ID = "{5C22544A-7EE6-4342-B048-85BB5E4F5ABC}"
 
 
@@ -397,4 +411,5 @@ write(f"{out}/text.pptx", text())
 write(f"{out}/shapes.pptx", shapes())
 write(f"{out}/pictures.pptx", pictures(), {"image1.png": png(240, 210)})
 write(f"{out}/tables.pptx", tables())
+write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

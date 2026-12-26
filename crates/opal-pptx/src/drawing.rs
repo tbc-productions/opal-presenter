@@ -111,7 +111,75 @@ pub enum ShapeKind {
         /// How much is cut from its left, top, right and bottom, each as a
         /// fraction of its size.
         crop: [f64; 4],
+        /// The video or sound it stands for, when it is one's poster or
+        /// icon.
+        media: Option<Media>,
     },
+}
+
+/// A video or sound kept in the file, played where its picture is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Media {
+    /// The part of the file that holds it, such as `ppt/media/media1.mp4`.
+    pub part: String,
+    /// Whether it has pictures: a video, not a sound.
+    pub video: bool,
+    /// The seconds left off its start.
+    pub trim_start: f64,
+    /// The seconds left off its end.
+    pub trim_end: f64,
+    /// Whether it starts again when it ends.
+    pub looped: bool,
+    /// How loud it plays, from 0 to 1.
+    pub volume: f64,
+}
+
+/// The video or sound a picture stands for, if it is kept in the file
+/// (one that is only linked to is left as its picture).
+fn media(node: Node<'_, '_>, links: &Links) -> Option<Media> {
+    let about = path(node, &["nvPicPr", "nvPr"])?;
+    let video = child(about, "videoFile").is_some();
+    if !video && child(about, "audioFile").is_none() {
+        return None;
+    }
+    let kept = about
+        .descendants()
+        .find(|found| found.tag_name().name() == "media")?;
+    let part = links.target(kept.attribute((RELATIONSHIPS, "embed"))?)?;
+    let trim = child(kept, "trim");
+    let seconds = |name| {
+        trim.and_then(|trim| number(trim, name))
+            .filter(|ms| ms.is_finite() && *ms > 0.0)
+            .map_or(0.0, |ms| ms / 1000.0)
+    };
+    // How it plays is with the slide's timings, under the shape's id.
+    let id = path(node, &["nvPicPr", "cNvPr"]).and_then(|named| named.attribute("id"));
+    let playing = id.and_then(|id| {
+        node.document().root_element().descendants().find(|found| {
+            found.tag_name().name() == "cMediaNode"
+                && found.descendants().any(|target| {
+                    target.tag_name().name() == "spTgt" && target.attribute("spid") == Some(id)
+                })
+        })
+    });
+    let muted =
+        playing.is_some_and(|playing| matches!(playing.attribute("mute"), Some("1" | "true")));
+    Some(Media {
+        part,
+        video,
+        trim_start: seconds("st"),
+        trim_end: seconds("end"),
+        looped: playing
+            .and_then(|playing| child(playing, "cTn"))
+            .is_some_and(|times| times.attribute("repeatCount") == Some("indefinite")),
+        volume: if muted {
+            0.0
+        } else {
+            playing
+                .and_then(|playing| number(playing, "vol"))
+                .map_or(1.0, |volume| (volume / 100_000.0).clamp(0.0, 1.0))
+        },
+    })
 }
 
 /// What fills a shape or a slide.
@@ -561,6 +629,7 @@ fn picture(node: Node<'_, '_>, source: &Source<'_>, placement: Placement) -> Opt
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
             crop: crop(fill),
+            media: media(node, source.links),
         },
     })
 }
@@ -767,6 +836,7 @@ mod tests {
                 links(&[
                     ("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"),
                     ("rId2", "image", "../media/image1.png"),
+                    ("rId3", "media", "../media/media1.mp4"),
                 ]),
             ));
         }
@@ -867,6 +937,41 @@ mod tests {
     }
 
     #[test]
+    fn a_video_kept_in_the_file_comes_with_its_poster() {
+        let video = format!(
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="4" name="clip"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rId9"/><p:extLst><p:ext uri="x"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="rId3"><p14:trim st="1500" end="250"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr>{}</p:spPr></p:pic><p:video><p:cMediaNode vol="80000"><p:cTn id="7" repeatCount="indefinite"/><p:tgtEl><p:spTgt spid="4"/></p:tgtEl></p:cMediaNode></p:video>"#,
+            frame(100, 100, 400, 300),
+        );
+        // A sound that is only linked to stays a picture.
+        let linked = format!(
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="5" name="song"/><p:cNvPicPr/><p:nvPr><a:audioFile r:link="rId9"/></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr>{}</p:spPr></p:pic>"#,
+            frame(0, 0, 50, 50),
+        );
+        let deck = deck(presentation(&[("", &format!("{video}{linked}"))])).unwrap();
+        let media = |shape: &Shape| match &shape.kind {
+            ShapeKind::Picture { media, .. } => media.clone(),
+            ShapeKind::Geometry { .. } => None,
+        };
+        let pictures: Vec<&Shape> = deck.slides[0]
+            .shapes
+            .iter()
+            .filter(|shape| matches!(shape.kind, ShapeKind::Picture { .. }))
+            .collect();
+        assert_eq!(
+            media(pictures[0]),
+            Some(Media {
+                part: "ppt/media/media1.mp4".into(),
+                video: true,
+                trim_start: 1.5,
+                trim_end: 0.25,
+                looped: true,
+                volume: 0.8,
+            })
+        );
+        assert_eq!(media(pictures[1]), None);
+    }
+
+    #[test]
     fn groups_place_their_shapes_and_hidden_slides_and_empty_placeholders_are_left_out() {
         let group = format!(
             r#"<p:grpSp><p:grpSpPr><a:xfrm><a:off x="1000" y="2000"/><a:ext cx="400" cy="200"/><a:chOff x="100" y="100"/><a:chExt cx="800" cy="400"/></a:xfrm></p:grpSpPr><p:sp><p:spPr>{}<a:prstGeom prst="ellipse"/><a:noFill/><a:ln w="12700"><a:solidFill><a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln></p:spPr></p:sp><p:pic><p:blipFill><a:blip r:embed="rId2"/><a:srcRect l="25000" b="10000"/></p:blipFill><p:spPr>{}</p:spPr></p:pic></p:grpSp>"#,
@@ -915,6 +1020,7 @@ mod tests {
                 kind: ShapeKind::Picture {
                     part: "ppt/media/image1.png".into(),
                     crop: [0.25, 0.0, 0.0, 0.1],
+                    media: None,
                 },
             }
         );

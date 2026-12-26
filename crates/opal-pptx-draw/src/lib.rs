@@ -23,7 +23,7 @@ use parley::{
 };
 use vello::Scene;
 use vello::kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
-use vello::peniko::{Brush, Color, Fill, Gradient, ImageBrush, ImageData};
+use vello::peniko::{BlendMode, Brush, Color, Compose, Fill, Gradient, ImageBrush, ImageData, Mix};
 
 use opal_render::text::TextLayout;
 use opal_render::{DrawnSlide, FontScope, Slide};
@@ -56,6 +56,30 @@ pub struct Page {
     /// The presentation's own fonts and the ones chosen in place of
     /// others.
     fonts: Arc<DeckFonts>,
+    /// The shape left out, with a hole through the slide where it is: a
+    /// video's poster while the video plays behind the slide.
+    hole: Option<usize>,
+}
+
+/// A video or sound on a slide, played by Opal where its picture is.
+#[derive(Debug, Clone)]
+pub struct SlideMedia {
+    /// The part of the file that holds it.
+    pub part: String,
+    /// Whether it has pictures.
+    pub video: bool,
+    /// Where it is on the slide: its left, top, width and height as
+    /// fractions of the slide's.
+    pub place: [f64; 4],
+    /// The seconds left off its start and its end.
+    pub trim: (f64, f64),
+    /// Whether it starts again when it ends.
+    pub looped: bool,
+    /// How loud it plays, from 0 to 1.
+    pub volume: f64,
+    /// The slide to show while a video plays behind it: the same, with a
+    /// hole where the video is. `None` for a sound.
+    pub playing: Option<Slide>,
 }
 
 /// The fonts a presentation brings and the ones its item chose.
@@ -160,6 +184,7 @@ impl Page {
             drawing,
             pictures,
             fonts: Arc::default(),
+            hole: None,
         }
     }
 }
@@ -191,6 +216,9 @@ pub struct DrawnDeck {
     /// For each slide, what it has that Opal doesn't draw, such as
     /// "chart"; empty for a slide drawn in full.
     pub missing: Vec<Vec<String>>,
+    /// For each slide, the video or sound it plays: its first video, or
+    /// else its first sound.
+    pub media: Vec<Option<SlideMedia>>,
     /// The slides' width over their height.
     pub aspect: f64,
     /// Each font the slides name, with how many slides use it, by name.
@@ -321,21 +349,70 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if picture_parts(&drawing).any(|part| !pictures.contains_key(&part)) {
             missing.push("picture".to_owned());
         }
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (key, path, index).hash(&mut hasher);
-        out.slides.push(Slide {
-            drawn: Some(DrawnSlide::new(Arc::new(Page {
-                key: hasher.finish(),
-                size: deck.size,
-                drawing: Arc::new(drawing),
-                pictures: Arc::clone(&pictures),
-                fonts: Arc::clone(&fonts),
-            }))),
-            ..Slide::default()
-        });
+        let page = |hole: Option<usize>, drawing: &Arc<Drawing>| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (key, path, index, hole).hash(&mut hasher);
+            Slide {
+                drawn: Some(DrawnSlide::new(Arc::new(Page {
+                    key: hasher.finish(),
+                    size: deck.size,
+                    drawing: Arc::clone(drawing),
+                    pictures: Arc::clone(&pictures),
+                    fonts: Arc::clone(&fonts),
+                    hole,
+                }))),
+                ..Slide::default()
+            }
+        };
+        let drawing = Arc::new(drawing);
+        out.media
+            .push(slide_media(&drawing, deck.size).map(|(at, mut media)| {
+                media.playing = media.video.then(|| page(Some(at), &drawing));
+                media
+            }));
+        out.slides.push(page(None, &drawing));
         out.missing.push(missing);
     }
     Some(out)
+}
+
+/// The video or sound `drawing` plays, with which of its shapes it is: the
+/// first video, or else the first sound.
+fn slide_media(drawing: &Drawing, size: (f64, f64)) -> Option<(usize, SlideMedia)> {
+    let all = || {
+        drawing.shapes.iter().enumerate().filter_map(|(at, shape)| {
+            let ShapeKind::Picture {
+                media: Some(media), ..
+            } = &shape.kind
+            else {
+                return None;
+            };
+            Some((at, shape.frame, media))
+        })
+    };
+    let (at, frame, media) = all()
+        .find(|(.., media)| media.video)
+        .or_else(|| all().next())?;
+    if size.0 <= 0.0 || size.1 <= 0.0 {
+        return None;
+    }
+    Some((
+        at,
+        SlideMedia {
+            part: media.part.clone(),
+            video: media.video,
+            place: [
+                frame.x / size.0,
+                frame.y / size.1,
+                frame.width / size.0,
+                frame.height / size.1,
+            ],
+            trim: (media.trim_start, media.trim_end),
+            looped: media.looped,
+            volume: media.volume,
+            playing: None,
+        },
+    ))
 }
 
 /// The parts holding the pictures `drawing` uses.
@@ -391,11 +468,28 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
         &page.to_path(0.1),
         page,
     );
-    for shape in &slide.drawing.shapes {
+    for (index, shape) in slide.drawing.shapes.iter().enumerate() {
         let frame = in_points(shape.frame);
         let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+        if slide.hole == Some(index) {
+            // Cut through everything drawn so far, so what plays behind
+            // the slide shows here; later shapes still go over it.
+            let at = onto * placed(frame, true);
+            painter.scene.push_layer(
+                Fill::NonZero,
+                BlendMode::new(Mix::Normal, Compose::DestOut),
+                1.0,
+                at,
+                &own,
+            );
+            painter
+                .scene
+                .fill(Fill::NonZero, at, Color::BLACK, None, &own);
+            painter.scene.pop_layer();
+            continue;
+        }
         match &shape.kind {
-            ShapeKind::Picture { part, crop } => {
+            ShapeKind::Picture { part, crop, .. } => {
                 painter.picture(part, *crop, onto * placed(frame, true), own, None);
             }
             ShapeKind::Geometry {

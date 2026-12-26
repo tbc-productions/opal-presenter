@@ -17,7 +17,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Shadows, glows and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | Not yet: each slide shows as it ends up | Yes, a click at a time | No: each slide shows as it ends up |
-| Videos and sound | Not yet | Yes | No |
+| Videos and sound | Yes, when they are kept in the file. See [Videos and sound](#videos-and-sound) | Yes | No |
 | Slides that advance by themselves | Yes | Yes, when the slides’ own timings are turned on | Yes |
 | Speaker notes | Yes, beside each slide in Preview, Live and the service, and on stage displays | Yes, the same | Yes, the same |
 | Hidden slides | Left out | Left out | Left out |
@@ -55,6 +55,18 @@ Shown in Opal or as pictures, each slide comes in with the transition the file g
 A transition chosen for the service entry replaces the file’s, for every slide.
 
 A slide the file times moves on by itself after that time, and the last slide stays. While **Auto-advance** is on in Live, its time is used instead of the file’s.
+
+## Videos and sound
+
+Shown in Opal, a video or sound kept in the file plays when its slide goes live, and stops when the slide changes or the outputs are blanked. A video plays in its place on the slide, under anything the slide has on top of it. It starts where the file trims it, loops if the file says so, and plays as loud as the file says.
+
+Not yet:
+
+- A video or sound the file only links to. It shows as its picture.
+- More than one on a slide: the first video plays, or else the first sound.
+- Starting on a click, pausing, and trimming the end. It always starts with the slide and plays to its end.
+- Sound that carries on across slides.
+- Video in Preview, on stage displays, and on an output with a safe area. They show the video’s picture; the sound still plays.
 
 ## Speaker notes
 
