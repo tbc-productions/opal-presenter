@@ -260,6 +260,21 @@ pub struct Run {
     /// The line round its letters, if any: its colour, and its width in
     /// points.
     pub outline: Option<(Rgba, f64)>,
+    /// The colours that run through its letters in place of `colour`, if
+    /// any.
+    pub blend: Option<Blend>,
+}
+
+/// Colours that run into each other through letters.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Blend {
+    /// Each colour and how far along it sits, from 0 to 1.
+    pub stops: Vec<(f64, Rgba)>,
+    /// The way the colours run, in degrees clockwise from left to right.
+    /// Unused when `radial`.
+    pub angle: f64,
+    /// Whether the colours run out from the middle instead.
+    pub radial: bool,
 }
 
 /// How text is shown in capitals whatever was typed.
@@ -350,6 +365,9 @@ pub(crate) struct Look {
     /// and width, which is 0 for none.
     pub(crate) outline: Option<(Rgba, f64)>,
     pub(crate) colour: Option<Rgba>,
+    /// Set when the place says what fills its letters: the colours that
+    /// run through them, with no stops when it is one colour or none.
+    pub(crate) blend: Option<Blend>,
     pub(crate) font: Option<String>,
 }
 
@@ -394,13 +412,27 @@ impl Look {
             }),
             colour: child(node, "solidFill")
                 .and_then(|fill| palette.colour(fill))
-                // Letters filled with a blend take its first colour, and
-                // hollow ones are clear.
+                // Letters filled with a blend have its first colour where
+                // only one can be shown, and hollow ones are clear.
                 .or_else(|| {
                     let stops = child(child(node, "gradFill")?, "gsLst")?;
                     palette.colour(stops.children().find(Node::is_element)?)
                 })
                 .or_else(|| child(node, "noFill").map(|_| [0, 0, 0, 0])),
+            blend: node
+                .children()
+                .find(|fill| {
+                    matches!(
+                        fill.tag_name().name(),
+                        "solidFill" | "gradFill" | "noFill" | "pattFill" | "blipFill"
+                    )
+                })
+                .map(|fill| {
+                    Some(fill)
+                        .filter(|fill| fill.has_tag_name("gradFill"))
+                        .and_then(|fill| crate::drawing::blend(fill, palette))
+                        .unwrap_or_default()
+                }),
             font: child(node, "latin")
                 .and_then(|face| face.attribute("typeface"))
                 .and_then(|name| palette.font(name)),
@@ -422,6 +454,7 @@ impl Look {
             shadow: self.shadow.or(other.shadow),
             outline: self.outline.or(other.outline),
             colour: self.colour.or(other.colour),
+            blend: self.blend.or(other.blend),
             font: self.font.or(other.font),
         }
     }
@@ -758,6 +791,7 @@ fn paragraph(
                     highlight: look.highlight,
                     shadow: look.shadow.and_then(Cast::shadow),
                     outline: look.outline.filter(|(_, width)| *width > 0.0),
+                    blend: look.blend.filter(|blend| blend.stops.len() > 1),
                 })
             })
             .collect();
@@ -864,5 +898,30 @@ mod tests {
         // No shape, and a shape that isn't bent yet, leave the words be.
         assert_eq!(read(r#"<a:prstTxWarp prst="textNoShape"/>"#), None);
         assert_eq!(read(r#"<a:prstTxWarp prst="textWave1"/>"#), None);
+    }
+
+    #[test]
+    fn letters_keep_a_blend_until_a_nearer_place_fills_them_otherwise() {
+        let palette = Palette::default();
+        let look = |inner: &str| {
+            let xml = format!(r#"<a:rPr xmlns:a="a">{inner}</a:rPr>"#);
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            Look::read(Some(doc.root_element()), &palette)
+        };
+        let blend = r#"<a:gradFill><a:gsLst><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs></a:gsLst><a:lin ang="5400000"/></a:gradFill>"#;
+        // The colours in order, and a quarter turn from left to right.
+        let read = look(blend).blend.unwrap();
+        assert_eq!(
+            read.stops,
+            vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 255])]
+        );
+        assert!((read.angle - 90.0).abs() < 1e-9 && !read.radial);
+        // A place that says nothing of the fill leaves the blend be.
+        let kept = look(r#"<a:latin typeface="Inter"/>"#).or(look(blend));
+        assert_eq!(kept.blend.unwrap().stops.len(), 2);
+        // One colour nearer the words takes its place.
+        let one = look(r#"<a:solidFill><a:srgbClr val="00FF00"/></a:solidFill>"#).or(look(blend));
+        assert_eq!(one.blend, Some(Blend::default()));
+        assert_eq!(one.colour, Some([0, 255, 0, 255]));
     }
 }

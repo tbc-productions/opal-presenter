@@ -34,7 +34,8 @@ pub use geometry::{Outline, Segment};
 pub use linked::{linked_name, linked_places};
 pub use notes::NoteMark;
 pub use text::{
-    Align, Anchor, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn, Warp, WarpKind,
+    Align, Anchor, Blend, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn, Warp,
+    WarpKind,
 };
 pub use timeline::{
     Build, Changed, Effect, EffectClass, EffectKind, Moving, Paint, Part, PartState, Seen, Side,

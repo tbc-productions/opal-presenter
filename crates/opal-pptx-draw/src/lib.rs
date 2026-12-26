@@ -14,8 +14,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use opal_pptx::{
-    Align, Anchor, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph, Segment,
-    ShapeKind, TabAlign, TextBody, Turn, Warp,
+    Align, Anchor, Blend, Bullet, Drawing, EndKind, Fill as SlideFill, Frame, Outline, Paragraph,
+    Segment, ShapeKind, TabAlign, TextBody, Turn, Warp,
 };
 use opal_pptx::{Capitals, EffectKind, PartState, Run, Shadow, Side};
 use parley::{
@@ -46,9 +46,11 @@ const POINT: f64 = 12_700.0;
 const SMALL_CAPITAL: f64 = 0.8;
 
 /// How a run of text is inked.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Ink {
     colour: Color,
+    /// The colours that run through its letters in place of `colour`.
+    blend: Option<Blend>,
     /// How far it is raised, in points.
     rise: f64,
     /// The highlight behind it.
@@ -65,6 +67,7 @@ impl Ink {
     fn of(run: &Run, scale: f64) -> Self {
         Self {
             colour: colour(run.colour),
+            blend: run.blend.clone(),
             rise: run.rise * run.size * scale,
             behind: run.highlight.map(colour),
             shadow: run.shadow.map(|shadow| {
@@ -83,6 +86,7 @@ impl Ink {
     fn plain(colour: Color) -> Self {
         Self {
             colour,
+            blend: None,
             rise: 0.0,
             behind: None,
             shadow: None,
@@ -1011,6 +1015,31 @@ fn tab_gap(layout: &Layout<u32>, tab: usize, paragraph: &Paragraph) -> f32 {
     0.0
 }
 
+/// The brush for colours that run into each other across `bounds`: along
+/// `angle`, in degrees, or out from the middle when `radial`.
+fn blended(stops: &[(f64, opal_pptx::Rgba)], angle: f64, radial: bool, bounds: Rect) -> Brush {
+    #[allow(clippy::cast_possible_truncation)]
+    let stops: Vec<(f32, Color)> = stops
+        .iter()
+        .map(|(at, rgba)| (*at as f32, colour(*rgba)))
+        .collect();
+    let centre = bounds.center();
+    let gradient = if radial {
+        #[allow(clippy::cast_possible_truncation)]
+        let radius = (bounds.width().hypot(bounds.height()) / 2.0) as f32;
+        Gradient::new_radial(centre, radius)
+    } else {
+        // From edge to edge of the box, along the angle.
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let reach = f64::midpoint(bounds.width() * cos.abs(), bounds.height() * sin.abs());
+        Gradient::new_linear(
+            (centre.x - cos * reach, centre.y - sin * reach),
+            (centre.x + cos * reach, centre.y + sin * reach),
+        )
+    };
+    Brush::Gradient(gradient.with_stops(stops.as_slice()))
+}
+
 /// How large one square of a pattern fill is, in points.
 const PATTERN_SQUARE: f64 = 0.75;
 
@@ -1788,29 +1817,7 @@ impl Painter<'_> {
                 stops,
                 angle,
                 radial,
-            } => {
-                #[allow(clippy::cast_possible_truncation)]
-                let stops: Vec<(f32, Color)> = stops
-                    .iter()
-                    .map(|(at, rgba)| (*at as f32, colour(*rgba)))
-                    .collect();
-                let centre = bounds.center();
-                let gradient = if *radial {
-                    #[allow(clippy::cast_possible_truncation)]
-                    let radius = (bounds.width().hypot(bounds.height()) / 2.0) as f32;
-                    Gradient::new_radial(centre, radius)
-                } else {
-                    // From edge to edge of the box, along the angle.
-                    let (sin, cos) = angle.to_radians().sin_cos();
-                    let reach =
-                        f64::midpoint(bounds.width() * cos.abs(), bounds.height() * sin.abs());
-                    Gradient::new_linear(
-                        (centre.x - cos * reach, centre.y - sin * reach),
-                        (centre.x + cos * reach, centre.y + sin * reach),
-                    )
-                };
-                Brush::Gradient(gradient.with_stops(stops.as_slice()))
-            }
+            } => blended(stops, *angle, *radial, bounds),
             SlideFill::Picture { part, crop } => {
                 self.picture(part, *crop, at, bounds, Some(path), 1.0);
                 return;
@@ -2010,7 +2017,7 @@ impl Painter<'_> {
                     let ink = colours
                         .get(run.style().brush as usize)
                         .or(colours.first())
-                        .copied()
+                        .cloned()
                         .unwrap_or(Ink::plain(Color::BLACK));
                     if let Some(letters) = opal_render::text::run_path(&run) {
                         let place = Affine::translate((slack, top - ink.rise));
@@ -2049,7 +2056,11 @@ impl Painter<'_> {
                 continue;
             }
             let shaped = bend_path(letters, &bend, inked.width() / BEND_STEPS);
-            if ink.colour.components[3] > 0.0 {
+            if let Some(blend) = &ink.blend {
+                // One blend across all the words, as across a shape.
+                let brush = blended(&blend.stops, blend.angle, blend.radial, room);
+                self.scene.fill(Fill::NonZero, at, &brush, None, &shaped);
+            } else if ink.colour.components[3] > 0.0 {
                 self.scene
                     .fill(Fill::NonZero, at, ink.colour, None, &shaped);
             }
@@ -2238,10 +2249,10 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
             let ink = looks
                 .get(run.style().brush as usize)
                 .or(looks.first())
-                .copied()
+                .cloned()
                 .unwrap_or(Ink::plain(Color::BLACK));
+            let metrics = line.metrics();
             if let Some(behind) = ink.behind {
-                let metrics = line.metrics();
                 let left = f64::from(run.offset());
                 let behind_it = Rect::new(
                     left,
@@ -2271,7 +2282,24 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
                 let middle = shade.multiply_alpha(if spread > 0.1 { 0.6 } else { 1.0 });
                 opal_render::text::draw_run(scene, &run, at * Affine::translate(fall), middle);
             }
-            opal_render::text::draw_run(scene, &run, at, ink.colour);
+            // A blend runs across the whole of each line, so that words
+            // side by side share it; its letters are drawn as shapes.
+            let letters = ink
+                .blend
+                .as_ref()
+                .and_then(|blend| Some((blend, opal_render::text::run_path(&run)?)));
+            if let Some((blend, letters)) = letters {
+                let across = Rect::new(
+                    f64::from(metrics.offset),
+                    f64::from(metrics.block_min_coord),
+                    f64::from(metrics.offset + metrics.advance),
+                    f64::from(metrics.block_max_coord),
+                );
+                let brush = blended(&blend.stops, blend.angle, blend.radial, across);
+                scene.fill(Fill::NonZero, at, &brush, None, &letters);
+            } else {
+                opal_render::text::draw_run(scene, &run, at, ink.colour);
+            }
             if let Some((line, width)) = ink.outline {
                 opal_render::text::outline_run(scene, &run, at, line, width);
             }

@@ -231,7 +231,10 @@ def text():
              '<a:lin ang="5400000" scaled="0"/></a:gradFill>')
     outlined = (f'<a:p>{run("White with a dark line", ' sz="5400" b="1">' + lined("1F2A44", 19050) + solid("FFFFFF"))}</a:p>'
                 + f'<a:p>{run("Hollow letters", ' sz="5400" b="1">' + lined("D7263D", 25400) + "<a:noFill/>")}</a:p>'
-                + f'<a:p>{run("A blend takes its first colour, ", ' sz="2800">' + blend)}{run("and a line can be underlined", ' sz="2800" u="sng">' + lined("2E6FDE", 9525) + solid("F2B134"))}</a:p>')
+                + f'<a:p>{run("A blend runs down the letters, ", ' sz="2800">' + blend)}{run("and a line can be underlined", ' sz="2800" u="sng">' + lined("2E6FDE", 9525) + solid("F2B134"))}</a:p>')
+    across = ('<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="2E6FDE"/></a:gs><a:gs pos="50000"><a:srgbClr val="7B2CBF"/></a:gs>'
+              '<a:gs pos="100000"><a:srgbClr val="D7263D"/></a:gs></a:gsLst><a:lin ang="0" scaled="0"/></a:gradFill>')
+    outlined += f'<a:p>{run("One blend across ", ' sz="4000" b="1">' + across)}{run("two runs", ' sz="4000" b="1" i="1">' + across)}</a:p>'
     seven = slide(title("Outlined letters") + box(10, xfrm(838200, 1825625, 10515600, 3657600), outlined, 'wrap="square"', fill=solid("bg2")))
     def art(pid, frame, warp, words, props, adjust=""):
         return (f'<p:sp><p:nvSpPr><p:cNvPr id="{pid}" name="WordArt {pid}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
@@ -320,13 +323,15 @@ def shapes():
                    f'<a:ln w="28575">{solid("accent3")}<a:prstDash val="lgDash"/></a:ln>')
     three = slide(title("Dashes and arrowheads") + lines)
     names = ["pct5", "pct20", "pct50", "pct75", "ltHorz", "dkVert", "ltDnDiag", "wdUpDiag",
-             "smGrid", "lgGrid", "diagCross", "smCheck", "lgCheck", "solidDmnd", "dotGrid", "dashHorz"]
+             "smGrid", "lgGrid", "diagCross", "smCheck", "lgCheck", "solidDmnd", "dotGrid", "dashHorz",
+             "dashDnDiag", "smConfetti", "lgConfetti", "horzBrick", "diagBrick", "plaid", "sphere", "weave",
+             "divot", "shingle", "wave", "trellis", "zigZag", "dashUpDiag", "openDmnd", "dotDmnd"]
     swatches = ""
     for n, name in enumerate(names):
         patt = (f'<a:pattFill prst="{name}"><a:fgClr><a:schemeClr val="{"tx2" if n % 2 == 0 else "accent1"}"/></a:fgClr>'
                 f'<a:bgClr><a:schemeClr val="{"bg1" if n % 3 else "bg2"}"/></a:bgClr></a:pattFill>')
         swatches += shape(10 + n, f"Pattern {name}", "ellipse" if n % 5 == 4 else "rect",
-                          xfrm(838200 + (n % 8) * 1333500, 1905000 + (n // 8) * 1981200, 1143000, 1676400), patt, ln("tx2", 12700))
+                          xfrm(838200 + (n % 8) * 1333500, 1752600 + (n // 8) * 1219200, 1143000, 1066800), patt, ln("tx2", 12700))
     four = slide(title("Pattern fills") + swatches)
     def sheet(heading, presets, columns=10, first=10):
         cells = ""
@@ -561,7 +566,7 @@ def missing():
     chart = ('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="10" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
              + '<p:xfrm><a:off x="838200" y="1825625"/><a:ext cx="4572000" cy="1371600"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
              + '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>')
-    pattern = '<a:pattFill prst="weave"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
+    pattern = '<a:pattFill prst="tartan"><a:fgClr><a:schemeClr val="accent1"/></a:fgClr><a:bgClr><a:schemeClr val="bg1"/></a:bgClr></a:pattFill>'
     one = slide(title("What Opal leaves out") + chart
                 + shape(20, "Gear", "gear6", xfrm(6096000, 1825625, 2286000, 1371600), solid("accent2"), ln("tx2"))
                 + shape(21, "Pattern", "rect", xfrm(8763000, 1825625, 2286000, 1371600), pattern, ln("tx2"))
