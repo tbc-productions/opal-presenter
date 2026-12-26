@@ -31,6 +31,8 @@ use vello::peniko::{
     ImageData, ImageFormat, ImageQuality, Mix,
 };
 
+mod chart;
+
 use opal_render::text::TextLayout;
 use opal_render::{DrawnSlide, FontScope, Slide};
 
@@ -479,7 +481,7 @@ fn picture_parts(drawing: &Drawing) -> impl Iterator<Item = String> + '_ {
             fill: Some(SlideFill::Picture { part, .. }),
             ..
         } => Some(part.clone()),
-        ShapeKind::Geometry { .. } => None,
+        ShapeKind::Geometry { .. } | ShapeKind::Chart(_) => None,
     });
     background.into_iter().chain(shapes)
 }
@@ -922,6 +924,7 @@ impl Painter<'_> {
                     draw_line(self.scene, &line, at, edge);
                 }
             }
+            ShapeKind::Chart(chart) => self.chart(chart, own, onto * placed(frame, true)),
             ShapeKind::Geometry {
                 outlines,
                 fill,

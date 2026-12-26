@@ -108,6 +108,21 @@ impl Palette {
         })
     }
 
+    /// The theme's colour for the series or slice at `place` of a graph:
+    /// its six accents in turn.
+    pub(crate) fn accent(&self, place: usize) -> Rgba {
+        const USUAL: [Rgba; 6] = [
+            [0x44, 0x72, 0xC4, 255],
+            [0xED, 0x7D, 0x31, 255],
+            [0xA5, 0xA5, 0xA5, 255],
+            [0xFF, 0xC0, 0x00, 255],
+            [0x5B, 0x9B, 0xD5, 255],
+            [0x70, 0xAD, 0x47, 255],
+        ];
+        self.named(&format!("accent{}", place % 6 + 1))
+            .unwrap_or(USUAL[place % 6])
+    }
+
     /// The theme's colour for text.
     pub(crate) fn text(&self) -> Option<Rgba> {
         self.named("tx1")
