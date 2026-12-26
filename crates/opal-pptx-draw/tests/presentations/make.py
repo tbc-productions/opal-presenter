@@ -416,7 +416,7 @@ def morph():
         + shape(12, "Gone", "ellipse", xfrm(838200, 4572000, 1524000, 1143000), solid("accent2")))
     two = slide(
         title("Morph")
-        + shape(10, "Box", "roundRect", xfrm(6858000, 3657600, 3657600, 2286000, rot=1800000), solid("accent1"), "", words)
+        + shape(10, "Box", "roundRect", xfrm(6858000, 3657600, 3657600, 2286000, rot=1800000), solid("accent6"), "", words)
         + pic(11, "rId2", xfrm(838200, 1981200, 3657600, 3200400))
         + shape(13, "New", "star5", xfrm(8839200, 1447800, 1524000, 1524000), solid("accent4")),
         after=coming)
