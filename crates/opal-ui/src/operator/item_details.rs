@@ -55,10 +55,33 @@ impl Operator {
         model.set_countdown_finished_label(t("editor-countdown-finished"));
         model.set_countdown_finished_help(t("editor-countdown-finished-help"));
         model.set_show_in_label(t("item-details-show-in"));
+        model.set_fonts_text(t("item-details-fonts"));
         model.set_show_in_folder_text(
             text.text_with("library-panel-show-in-folder", &[("system", SYSTEM)])
                 .into(),
         );
+    }
+
+    /// The Fonts button: the presentation's fonts, in their own dialog.
+    fn connect_item_fonts(&self) {
+        let weak = self.this.clone();
+        self.item_details_model().on_fonts(move || {
+            opal_crash::guard(|| {
+                let Some(o) = weak.upgrade() else { return };
+                // The fonts are kept as they are chosen, so the details
+                // close first.
+                let id = o
+                    .editor
+                    .borrow()
+                    .draft
+                    .as_ref()
+                    .map(|draft| draft.item().id.to_string());
+                if let Some(id) = id {
+                    o.item_details_model().invoke_cancelled();
+                    o.show_presentation_fonts(id);
+                }
+            });
+        });
     }
 
     pub(super) fn connect_item_details(&self) {
@@ -69,6 +92,7 @@ impl Operator {
                 f(&operator);
             }
         };
+        self.connect_item_fonts();
         {
             let with = with.clone();
             model.on_title_edited(move |title| {
@@ -231,6 +255,11 @@ impl Operator {
             model.set_can_show_in_folder(has_file);
             model.set_has_tags(matches!(&item.body, Body::Presentation { .. }));
             self.show_presentation_ways(&item.body);
+            model.set_has_fonts(matches!(
+                &item.body,
+                Body::Presentation { content, .. }
+                    if content.shown() == opal_model::presentation::PresentationShow::Drawn
+            ));
             (kind, item.id.to_string(), facts(text, &item.body))
         };
         model.set_facts(facts.into());

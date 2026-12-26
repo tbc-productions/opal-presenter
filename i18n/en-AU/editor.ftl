@@ -705,6 +705,7 @@ item-details-heading = Item details
 # live feed: how many slides a presentation has.
 item-details-ok = OK
 item-details-show-in = Show in
+item-details-fonts = Fonts…
 item-details-show-in-opal = Opal
 item-details-show-in-pictures = Pictures
 item-details-show-in-help = Opal draws the slides itself, with no other app. { $app } shows them in its own app, with its animations and videos. Pictures shows a still picture of each slide.

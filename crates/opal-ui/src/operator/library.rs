@@ -1967,12 +1967,13 @@ impl Operator {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
-            if let Err(error) = operator
+            match operator
                 .core
                 .dispatch(opal_api::AddPresentation { paths })
                 .await
             {
-                operator.show_import_error(error);
+                Ok(receipt) => operator.added_presentations(&receipt.events),
+                Err(error) => operator.show_import_error(error),
             }
         });
     }

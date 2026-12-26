@@ -210,3 +210,26 @@ whats-new-forward = Next slide
 whats-new-position = { $at } of { $count }
 whats-new-no-picture = No picture
 whats-new-open = Open { $library }
+
+## A presentation's fonts
+
+presentation-fonts-heading = Fonts
+presentation-fonts-missing-heading = Missing fonts
+presentation-fonts-body = Fonts used by “{ $title }”.
+presentation-fonts-missing-body = “{ $title }” uses fonts this computer doesn’t have. Locate each font’s file or choose a font to use instead.
+presentation-fonts-slides = { $count ->
+    [one] 1 slide
+   *[other] { $count } slides
+}
+presentation-fonts-installed = Installed
+presentation-fonts-stand-in = Shown in { $font }
+presentation-fonts-in-file = In the file
+presentation-fonts-added = Font file added
+presentation-fonts-replaced = Replaced with { $font }
+presentation-fonts-missing = Missing
+presentation-fonts-replace = Replace with
+presentation-fonts-locate = Locate…
+presentation-fonts-reset = Reset
+presentation-fonts-close = Close
+presentation-fonts-locate-title = Locate { $font }
+presentation-fonts-files = Font files

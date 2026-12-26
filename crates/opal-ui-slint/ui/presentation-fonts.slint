@@ -1,0 +1,181 @@
+// The fonts of a presentation Opal draws: each font the slides name, how
+// many slides use it and where it comes from. A font this computer
+// doesn't have can be given its file (Locate) or another font to use in
+// its place; each choice is kept in the item as it is made
+// (`library.set_presentation_font`), so there is nothing to save. Opens
+// by itself when a presentation with missing fonts is added, and from an
+// item's details. Rust fills `PresentationFontsModel` from
+// `library.presentation_fonts`.
+
+import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
+import { DialogBody, DialogButton, DialogFooter, DialogFrame, DialogHeader, DialogSpacer } from "@opal-fluent/widgets.slint";
+import { FontPicker } from "@opal-fluent/font-picker.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct PresentationFontRow {
+    name: string,
+    // "3 slides"
+    slides: string,
+    // Where it comes from: "Missing", "In the file", "Replaced with Inter".
+    status: string,
+    // Nothing has it yet.
+    missing: bool,
+    // Its file can be found or another font chosen: missing, or one of
+    // those already done.
+    choosable: bool,
+    // It has a choice that can be taken back.
+    chosen: bool,
+    // The font used in its place, or empty.
+    replacement: string,
+    // The fonts to choose from, the closest first.
+    fonts: [string],
+}
+
+export global PresentationFontsModel {
+    in-out property <bool> open;
+    // "Missing fonts", or "Fonts" when opened from an item's details.
+    in property <string> heading;
+    // "“Sunday talk” uses fonts this computer doesn’t have. …"
+    in property <string> body;
+    in property <[PresentationFontRow]> rows;
+    in property <string> replace-label;
+    in property <string> replace-placeholder;
+    in property <string> locate-text;
+    in property <string> reset-text;
+    in property <string> close-text;
+    // Something is being changed: the rows wait.
+    in property <bool> busy;
+    callback replaced(row: int, font: string);
+    callback locate(row: int);
+    callback reset(row: int);
+    callback closed();
+}
+
+component FontRow inherits Rectangle {
+    in property <PresentationFontRow> font;
+    in property <int> at;
+
+    min-height: 56px;
+    accessible-role: list-item;
+    accessible-label: root.font.name + ", " + root.font.slides + ", " + root.font.status;
+
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.font.name;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.font.slides + " · " + root.font.status;
+                color: root.font.missing ? FluentTheme.caution : FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+        }
+
+        if root.font.choosable: HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+
+            VerticalLayout {
+                alignment: center;
+                FontPicker {
+                    width: 200px;
+                    label: PresentationFontsModel.replace-label + ", " + root.font.name;
+                    placeholder: PresentationFontsModel.replace-placeholder;
+                    fonts: root.font.fonts;
+                    current: root.font.replacement;
+                    enabled: !PresentationFontsModel.busy;
+                    chosen(index, name) => {
+                        PresentationFontsModel.replaced(root.at, name);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                DialogButton {
+                    text: root.font.chosen ? PresentationFontsModel.reset-text : PresentationFontsModel.locate-text;
+                    enabled: !PresentationFontsModel.busy;
+                    clicked => {
+                        if root.font.chosen {
+                            PresentationFontsModel.reset(root.at);
+                        } else {
+                            PresentationFontsModel.locate(root.at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PresentationFontsDialog inherits DialogFrame {
+    label: PresentationFontsModel.heading;
+    max-card-width: 600px;
+    fit: true;
+    dismissed => {
+        PresentationFontsModel.closed();
+    }
+
+    header := DialogHeader {
+        title: PresentationFontsModel.heading;
+    }
+
+    // The fonts scroll when the window is too short for them all, so the
+    // button always shows.
+    body := ScrollView {
+        height: min(all.preferred-height, root.height - 48px - header.preferred-height - footer.preferred-height - 2px);
+
+        all := DialogBody {
+            width: body.visible-width;
+            spacing: 4px;
+
+            if PresentationFontsModel.body != "": Text {
+                text: PresentationFontsModel.body;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+            }
+
+            VerticalLayout {
+                accessible-role: list;
+                accessible-label: PresentationFontsModel.heading;
+                for font[n] in PresentationFontsModel.rows: VerticalLayout {
+                    if n > 0: Rectangle {
+                        height: 1px;
+                        background: FluentTheme.divider;
+                    }
+
+                    FontRow {
+                        font: font;
+                        at: n;
+                    }
+                }
+            }
+        }
+    }
+
+    footer := DialogFooter {
+        DialogSpacer { }
+
+        DialogButton {
+            text: PresentationFontsModel.close-text;
+            primary: true;
+            clicked => {
+                PresentationFontsModel.closed();
+            }
+        }
+    }
+}

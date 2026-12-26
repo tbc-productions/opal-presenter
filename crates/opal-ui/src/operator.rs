@@ -53,6 +53,7 @@ mod guide;
 mod history;
 mod hooks;
 mod integrations;
+mod presentation_fonts;
 mod whats_new;
 pub use documents::Document;
 pub use hooks::{KeepPointerOff, RemoteControl};
@@ -206,6 +207,7 @@ pub struct Operator {
     /// The open What's new.
     whats_new: RefCell<whats_new::WhatsNewView>,
     arrangement_choice: RefCell<arrangement_choice::ArrangementChoiceView>,
+    presentation_fonts: RefCell<presentation_fonts::PresentationFontsView>,
     /// The settings dialog's draft.
     settings: RefCell<settings::SettingsView>,
     /// The media picker's filters and items.
@@ -403,6 +405,7 @@ impl Operator {
             compare: RefCell::default(),
             whats_new: RefCell::default(),
             arrangement_choice: RefCell::default(),
+            presentation_fonts: RefCell::default(),
             alerts: RefCell::new(alerts::AlertsView::default()),
             import_song: RefCell::new(None),
             language: RefCell::new(language_model::LanguageView::default()),
@@ -725,9 +728,15 @@ impl Operator {
     pub fn dev_import(&self, paths: &str) {
         self.dev_panel("presentations");
         let paths = paths.split(';').map(str::to_owned).collect();
-        let core = self.core.clone();
+        let operator = self.rc();
         spawn(async move {
-            let _ = core.dispatch(opal_api::AddPresentation { paths }).await;
+            let added = operator
+                .core
+                .dispatch(opal_api::AddPresentation { paths })
+                .await;
+            if let Ok(receipt) = added {
+                operator.added_presentations(&receipt.events);
+            }
         });
     }
 
@@ -2045,6 +2054,7 @@ impl Operator {
         self.connect_compare_libraries();
         self.connect_whats_new();
         self.connect_arrangement_choice();
+        self.connect_presentation_fonts();
         self.connect_access();
         self.connect_tidy();
         self.connect_source();
@@ -3145,6 +3155,7 @@ impl Operator {
                 .as_ref()
                 .map_or_else(SharedString::new, |item| item.title.as_str().into()),
         );
+        model.set_warning(fonts_warning(&self.text, live.item.as_ref()).into());
         model.set_blanked(live.blank.is_some());
         self.show_output_shown(live.blank);
         model.set_alert(live.alert.clone().unwrap_or_default().into());
@@ -4300,6 +4311,17 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
             operator.send_edit_key("a", false);
         });
     });
+}
+
+/// What to say of an item with fonts nothing here has; nothing for any
+/// other.
+fn fonts_warning(text: &opal_i18n::Localiser, item: Option<&opal_api::LiveItem>) -> String {
+    match item.map(|item| item.fonts_missing.as_slice()) {
+        Some(fonts) if !fonts.is_empty() => {
+            text.text_with("live-fonts-missing", &[("fonts", &fonts.join(", "))])
+        }
+        _ => String::new(),
+    }
 }
 
 /// How slide `index` of a presentation Opal draws is marked: 1 when an

@@ -11,6 +11,7 @@ live-unblank = Unblank
 live-blank-modes = Blank to
 # Read out after a slide's number when it plays animations on a click.
 live-slide-animated = Animations
+live-fonts-missing = Missing fonts: { $fonts }
 live-slide-stand-in = Shown as a picture. Opal doesn’t draw: { $things }
 live-slide-undrawn = Not drawn: { $things }
 presentation-undrawn-chart = chart
