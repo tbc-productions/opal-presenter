@@ -2385,7 +2385,7 @@ impl CoreHandle {
             .flatten()?;
         let fonts = crate::ports::DrawFonts::of(root, content);
         let drawn = self.drawn_from(path, &hash, title, fonts).await?;
-        if content.images_from.as_ref() != Some(&hash) || drawn.missing.is_empty() {
+        if content.images_from.as_ref() != Some(&hash) || !drawn.wants_pictures() {
             return Some(drawn);
         }
         let (root, images) = (root.to_owned(), content.images.clone());
@@ -5618,7 +5618,7 @@ fn with_stand_ins(
         return drawn;
     }
     for (index, image) in images.iter().enumerate() {
-        if drawn.missing.get(index).is_none_or(Vec::is_empty) {
+        if !drawn.wants_picture(index) {
             continue;
         }
         let (Some(name), Some(from)) = (image.hash(), opal_library::asset_path(root, image)) else {

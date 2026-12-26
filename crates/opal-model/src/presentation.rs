@@ -101,6 +101,24 @@ pub struct PresentationContent {
     /// name, for a presentation Opal draws.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub font_replacements: std::collections::BTreeMap<String, String>,
+    /// The videos and sounds the file links to instead of keeping, copied
+    /// in when the file was added. They travel with the item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<LinkedFile>,
+    /// Fields this version of Opal does not know, kept as they are.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A video or sound a presentation's file links to, kept with its item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedFile {
+    /// The link, as the presentation's file writes it.
+    pub link: String,
+    /// The file it named, in the library's assets. It must also be in the
+    /// item's `assets`.
+    pub asset: AssetRef,
     /// Fields this version of Opal does not know, kept as they are.
     #[serde(flatten)]
     pub extra: Extra,

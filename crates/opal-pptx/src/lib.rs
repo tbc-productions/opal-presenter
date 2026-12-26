@@ -17,6 +17,7 @@ mod colour;
 mod drawing;
 mod fonts;
 mod geometry;
+mod linked;
 mod notes;
 mod table;
 mod text;
@@ -29,6 +30,7 @@ pub use drawing::{
     Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Shadow, Shape, ShapeKind,
 };
 pub use geometry::{Outline, Segment};
+pub use linked::{linked_name, linked_places};
 pub use notes::NoteMark;
 pub use text::{Align, Anchor, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn};
 pub use timeline::{
@@ -68,6 +70,39 @@ pub fn parts(path: &Path, names: &[String]) -> Vec<(String, Vec<u8>)> {
             Some((name.clone(), bytes))
         })
         .collect()
+}
+
+/// The videos and sounds the presentation file at `path` links to instead
+/// of keeping, as the file writes each link, in the order of its slides'
+/// parts and each once. Empty for a file that can't be read.
+#[must_use]
+pub fn linked_media(path: &Path) -> Vec<String> {
+    let Ok(file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let Ok(zip) = zip::ZipArchive::new(file) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .filter(|name| name.starts_with("ppt/slides/_rels/") && name.ends_with(".rels"))
+        .map(std::borrow::Cow::into_owned)
+        .collect();
+    names.sort_unstable();
+    let mut parts = Parts(zip);
+    let mut all = Vec::new();
+    for name in names {
+        for link in parts
+            .text(&name)
+            .map_or_default(|text| linked::links(&text))
+        {
+            if !all.contains(&link) {
+                all.push(link);
+            }
+        }
+    }
+    all
 }
 
 /// The most copied out of one video or sound.
@@ -248,6 +283,8 @@ struct Links {
     folder: String,
     /// Each relationship's id, type and target.
     all: Vec<(String, String, String)>,
+    /// The id and target of each link to somewhere outside the file.
+    outside: Vec<(String, String)>,
 }
 
 impl Links {
@@ -255,31 +292,41 @@ impl Links {
     /// relationships part).
     fn of<R: Read + Seek>(parts: &mut Parts<R>, part: &str) -> Self {
         let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
-        let all = parts
-            .text(&format!("{folder}/_rels/{file}.rels"))
-            .and_then(|text| {
-                let links = roxmltree::Document::parse(&text).ok()?;
-                Some(
-                    links
-                        .descendants()
-                        .filter(|node| node.has_tag_name("Relationship"))
-                        // A link to somewhere outside the file is no part.
-                        .filter(|node| node.attribute("TargetMode") != Some("External"))
-                        .filter_map(|node| {
-                            Some((
-                                node.attribute("Id")?.to_owned(),
-                                node.attribute("Type").unwrap_or_default().to_owned(),
-                                node.attribute("Target")?.to_owned(),
-                            ))
-                        })
-                        .collect(),
-                )
-            })
-            .unwrap_or_default();
+        let mut all = Vec::new();
+        let mut outside = Vec::new();
+        let text = parts.text(&format!("{folder}/_rels/{file}.rels"));
+        let links = text
+            .as_deref()
+            .and_then(|text| roxmltree::Document::parse(text).ok());
+        for node in links.iter().flat_map(roxmltree::Document::descendants) {
+            if !node.has_tag_name("Relationship") {
+                continue;
+            }
+            let (Some(id), Some(target)) = (node.attribute("Id"), node.attribute("Target")) else {
+                continue;
+            };
+            // A link to somewhere outside the file is no part.
+            if node.attribute("TargetMode") == Some("External") {
+                outside.push((id.to_owned(), target.to_owned()));
+            } else {
+                let kind = node.attribute("Type").unwrap_or_default();
+                all.push((id.to_owned(), kind.to_owned(), target.to_owned()));
+            }
+        }
         Self {
             folder: folder.to_owned(),
             all,
+            outside,
         }
+    }
+
+    /// Where the link with `id` to somewhere outside the file goes, as
+    /// the file writes it.
+    fn outside(&self, id: &str) -> Option<&str> {
+        self.outside
+            .iter()
+            .find(|(found, _)| found == id)
+            .map(|(_, target)| target.as_str())
     }
 
     /// The part the relationship with `id` names.

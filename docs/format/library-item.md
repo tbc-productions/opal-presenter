@@ -530,6 +530,7 @@ Impress file kept beside its item (`library.add_presentation`). Its
 | `imagesFrom` | asset reference | The file the pictures were made from: the BLAKE3 hash of its contents when they were made. Optional. |
 | `fonts` | font families | Font files added for fonts the file names, as [a theme's `fonts`](theme.md#fonts): each family with its faces, each face's file also in the item's `assets`. Used only when Opal draws the file. Optional. |
 | `fontReplacements` | object | The font to use in place of one the file names: that font's name to the other's. Used only when Opal draws the file. Optional. |
+| `linked` | array | The videos and sounds the file links to instead of keeping, copied in when the file was added: each an object with `link` (the link as the file writes it) and `asset` (the file it named, also in the item's `assets`). Used only when Opal draws the file. Optional. |
 
 **Pictures kept with the item.** A PowerPoint, Keynote or Impress file is
 converted to pictures when it is added (by the app, or LibreOffice), and is
