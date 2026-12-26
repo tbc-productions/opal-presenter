@@ -8,7 +8,7 @@ use opal_pptx::{Drawing, Fill as SlideFill, Frame, PartState, Seen, Shape, Shape
 use vello::kurbo::{Affine, Rect, Shape as _};
 use vello::peniko::{Fill, Mix};
 
-use super::{Page, Painter, in_points, placed};
+use super::{Page, Painter, in_points, placed, tinted};
 
 /// Where a slide is in coming in by Morph.
 #[derive(Clone)]
@@ -58,6 +58,73 @@ fn between(was: Frame, now: Frame, played: f64) -> Frame {
         rotation: part(was.rotation, now.rotation),
         ..now
     }
+}
+
+/// The shape `new` on its way from the colours `old` has: its fill, its
+/// line and its words, each when both have one plain colour and the two
+/// differ. `None` when nothing of the kind changes.
+fn blended(old: &Shape, new: &Shape, played: f64) -> Option<Shape> {
+    let (
+        ShapeKind::Geometry {
+            fill: old_fill,
+            line: old_line,
+            text: old_text,
+            ..
+        },
+        ShapeKind::Geometry {
+            fill: new_fill,
+            line: new_line,
+            text: new_text,
+            ..
+        },
+    ) = (&old.kind, &new.kind)
+    else {
+        return None;
+    };
+    // The one colour all of a shape's words have, if they do.
+    let words = |text: &Option<opal_pptx::TextBody>| {
+        let mut colours = text
+            .iter()
+            .flat_map(|text| &text.paragraphs)
+            .flat_map(|paragraph| &paragraph.runs)
+            .map(|run| run.colour);
+        let first = colours.next()?;
+        colours.all(|colour| colour == first).then_some(first)
+    };
+    let mut from = new.clone();
+    let ShapeKind::Geometry {
+        fill, line, text, ..
+    } = &mut from.kind
+    else {
+        return None;
+    };
+    let mut changed = opal_pptx::Changed::default();
+    if let (Some(SlideFill::Solid(was)), Some(SlideFill::Solid(now))) = (old_fill, new_fill)
+        && was != now
+    {
+        *fill = Some(SlideFill::Solid(*was));
+        changed.fill = Some((*now, played));
+    }
+    if let (Some(was), Some(now), Some(line)) = (old_line, new_line, line.as_mut()) {
+        line.width = was.width + (now.width - was.width) * played;
+        if was.colour != now.colour {
+            line.colour = was.colour;
+            changed.line = Some((now.colour, played));
+        }
+    }
+    if let (Some(was), Some(now), Some(text)) = (words(old_text), words(new_text), text.as_mut())
+        && was != now
+    {
+        for run in text
+            .paragraphs
+            .iter_mut()
+            .flat_map(|paragraph| &mut paragraph.runs)
+        {
+            run.colour = was;
+        }
+        changed.text = Some((now, played));
+    }
+    tinted(&from, &changed).or_else(|| (from != *new).then_some(from))
 }
 
 /// Which of `shape` is seen as its slide comes up, before any of its
@@ -136,6 +203,8 @@ pub(crate) fn draw(
             continue;
         }
         let frame = in_points(shape.frame);
+        let between_colours = pair.and_then(|old| blended(&before[old], shape, played));
+        let shape = between_colours.as_ref().unwrap_or(shape);
         let Some(old) = pair.map(|old| in_points(before[old].frame)) else {
             painter.seen = Some(seen).filter(|seen| !seen.all());
             if shape.ids.is_empty() {
@@ -203,6 +272,22 @@ mod tests {
             soft: 0.0,
             reflection: None,
         }
+    }
+
+    #[test]
+    fn a_fill_is_part_of_the_way_between_two_colours() {
+        let filled = |colour| {
+            let mut shape = shape("Box", 2);
+            if let ShapeKind::Geometry { fill, .. } = &mut shape.kind {
+                *fill = Some(SlideFill::Solid(colour));
+            }
+            shape
+        };
+        let (red, blue) = (filled([200, 0, 0, 255]), filled([0, 0, 100, 255]));
+        let half = blended(&red, &blue, 0.5).expect("the fill changes");
+        assert_eq!(half, filled([100, 0, 50, 255]));
+        // Nothing to blend when the two are filled alike.
+        assert_eq!(blended(&red, &red, 0.5), None);
     }
 
     #[test]
