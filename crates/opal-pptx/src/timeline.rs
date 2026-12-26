@@ -207,7 +207,7 @@ pub struct Paint {
 
 /// A time in the file: thousandths of a second.
 fn seconds(text: Option<&str>) -> Option<f64> {
-    let value: f64 = text?.parse().ok()?;
+    let value = crate::drawing::sound(text?)?;
     Some((value / 1000.0).max(0.0))
 }
 
@@ -261,13 +261,13 @@ fn kind(node: Node<'_, '_>, class: EffectClass, palette: Option<&Palette>) -> Ef
         if let Some(scale) = behaviour("animScale") {
             let by = child(scale, "by");
             let factor = |name: &str| {
-                by.and_then(|by| by.attribute(name)?.parse::<f64>().ok())
+                by.and_then(|by| crate::drawing::sound(by.attribute(name)?))
                     .map_or(1.5, |value| (value / 100_000.0).clamp(0.01, 100.0))
             };
             return EffectKind::Grow(factor("x"), factor("y"));
         }
         if let Some(turn) = behaviour("animRot") {
-            let by = turn.attribute("by").and_then(|by| by.parse::<f64>().ok());
+            let by = turn.attribute("by").and_then(crate::drawing::sound);
             return EffectKind::Spin(by.map_or(360.0, |by| by / 60_000.0));
         }
         if let Some(paint) = palette.and_then(|palette| painted(node, palette)) {
@@ -343,7 +343,7 @@ fn dimmed(node: Node<'_, '_>) -> Option<f64> {
         .descendants()
         .find(|found| found.has_tag_name("strVal"))?
         .attribute("val")?;
-    Some(value.trim().parse::<f64>().ok()?.clamp(0.0, 1.0))
+    Some(crate::drawing::sound(value)?.clamp(0.0, 1.0))
 }
 
 /// The look an `animEffect`'s filter names, such as `blinds(horizontal)`.
@@ -404,7 +404,7 @@ fn path(text: &str) -> Option<Arc<[(f64, f64)]>> {
         if token.is_empty() {
             continue;
         }
-        if let Ok(number) = token.parse::<f64>() {
+        if let Some(number) = crate::drawing::sound(token) {
             if !number.is_finite() {
                 return None;
             }

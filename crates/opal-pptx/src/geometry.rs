@@ -202,7 +202,15 @@ pub(crate) fn preset(
     height: f64,
     adjust: &[(String, f64)],
 ) -> Option<Vec<Outline>> {
-    let (w, h) = (width, height);
+    // A box is never less than nothing.
+    let sound = |length: f64| {
+        if length.is_finite() {
+            length.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let (w, h) = (sound(width), sound(height));
     let short = w.min(h);
     // An adjustment by name, as a fraction (they are in thousandths of a
     // percent), or the preset's own value for it.

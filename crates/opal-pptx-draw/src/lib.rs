@@ -1107,7 +1107,9 @@ fn draw_line(scene: &mut Scene, line: &opal_pptx::Line, at: Affine, mut path: Be
         .map(|part| part * width)
         .collect();
     let stroke = Stroke::new(width);
-    let dashed = if pattern.is_empty() {
+    // A line too long for its dashes to be counted is drawn solid.
+    let period: f64 = pattern.iter().sum();
+    let dashed = if pattern.is_empty() || reach(&path) > period * MOST_DASHES {
         stroke.clone()
     } else {
         stroke.clone().with_dashes(0.0, pattern)
@@ -1119,6 +1121,37 @@ fn draw_line(scene: &mut Scene, line: &opal_pptx::Line, at: Affine, mut path: Be
     if !open.elements().is_empty() {
         scene.stroke(&stroke, at, paint, None, &open);
     }
+}
+
+/// The most dashes one line is cut into. No slide's line comes near it;
+/// a damaged file's can ask for millions.
+const MOST_DASHES: f64 = 20_000.0;
+
+/// How long `path` is at most: the length of the straight lines through
+/// all its points, which is quick to add up and never less than its own.
+fn reach(path: &BezPath) -> f64 {
+    let (mut length, mut from, mut start) = (0.0, Point::ZERO, Point::ZERO);
+    let on = |length: &mut f64, from: &mut Point, to: Point| {
+        *length += from.distance(to);
+        *from = to;
+    };
+    for step in path.elements() {
+        match *step {
+            PathEl::MoveTo(p) => (from, start) = (p, p),
+            PathEl::LineTo(p) => on(&mut length, &mut from, p),
+            PathEl::QuadTo(a, p) => {
+                on(&mut length, &mut from, a);
+                on(&mut length, &mut from, p);
+            }
+            PathEl::CurveTo(a, b, p) => {
+                on(&mut length, &mut from, a);
+                on(&mut length, &mut from, b);
+                on(&mut length, &mut from, p);
+            }
+            PathEl::ClosePath => on(&mut length, &mut from, start),
+        }
+    }
+    length
 }
 
 /// The point at one end of an open figure, and the point the figure comes
@@ -2115,6 +2148,18 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paths_reach_is_never_less_than_its_length() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((30.0, 0.0));
+        path.quad_to((30.0, 40.0), (0.0, 40.0));
+        path.close_path();
+        // 30 along, 40 down and 30 back for the curve, and 40 to close.
+        assert!((reach(&path) - 140.0).abs() < 1e-9);
+        assert!(reach(&path) >= path.perimeter(0.01));
+    }
 
     #[test]
     fn every_stand_in_font_ships_with_opal_in_four_faces() {

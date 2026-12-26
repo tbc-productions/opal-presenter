@@ -154,7 +154,13 @@ fn points(reference: Option<Node<'_, '_>>) -> Vec<Option<String>> {
     let count = val(cache, "ptCount")
         .and_then(|count| count.parse::<usize>().ok())
         .unwrap_or(0)
-        .max(found.iter().map(|(place, _)| place + 1).max().unwrap_or(0))
+        .max(
+            found
+                .iter()
+                .map(|(place, _)| place.saturating_add(1))
+                .max()
+                .unwrap_or(0),
+        )
         // A file can claim any number: only so many are kept.
         .min(MOST_POINTS);
     let mut all = vec![None; count];
@@ -196,7 +202,7 @@ fn series(node: Node<'_, '_>, place: usize, kind: ChartKind, palette: &Palette) 
     let numbers = |name: &str| -> Vec<Option<f64>> {
         points(child(node, name))
             .into_iter()
-            .map(|value| value.and_then(|value| value.trim().parse().ok()))
+            .map(|value| value.and_then(|value| crate::drawing::sound(&value)))
             .collect()
     };
     let scatter = kind == ChartKind::Scatter;
@@ -269,7 +275,7 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
             "pieChart" | "pie3DChart" => ChartKind::Pie { hole: 0.0 },
             "doughnutChart" => ChartKind::Pie {
                 hole: val(node, "holeSize")
-                    .and_then(|size| size.parse::<f64>().ok())
+                    .and_then(crate::drawing::sound)
                     .map_or(0.5, |size| (size / 100.0).clamp(0.1, 0.9)),
             },
             "scatterChart" => ChartKind::Scatter,
