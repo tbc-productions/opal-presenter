@@ -74,6 +74,7 @@ fn crop(aspect: f64, focus: (f64, f64)) -> (f32, f32, f32, f32) {
         fit: VideoFit::Cover,
         focus,
         background: None,
+        within: None,
     };
     let (scale, offset) = placement.rect(aspect, SCREEN_ASPECT);
     #[allow(clippy::cast_possible_truncation, reason = "fractions of a picture")]

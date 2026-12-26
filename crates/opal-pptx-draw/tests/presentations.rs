@@ -114,6 +114,60 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
 }
 
 #[test]
+fn a_video_has_its_place_and_a_slide_with_a_hole_to_play_behind() {
+    let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
+    let media = deck.media[0].as_ref().expect("the slide has a video");
+    assert!(media.video && !media.looped);
+    assert_eq!(media.part, "ppt/media/media1.mp4");
+    assert!((media.trim.0 - 0.5).abs() < 1e-9 && media.trim.1 == 0.0);
+    // The middle half of the slide, each way.
+    for (found, wanted) in media.place.iter().zip([0.25, 0.25, 0.5, 0.5]) {
+        assert!((found - wanted).abs() < 1e-9, "{:?}", media.place);
+    }
+    let playing = media
+        .playing
+        .as_ref()
+        .expect("a video has a slide to play behind");
+    assert_ne!(playing, &deck.slides[0]);
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    let still = renderer
+        .render_slide(&deck.slides[0], SIZE.0, SIZE.1)
+        .unwrap();
+    // A test pattern for the video, placed where the file puts it.
+    let video = opal_render::VideoFrames::new(renderer.gpu());
+    video.set_placement(opal_model::media::VideoPlacement {
+        within: Some(opal_model::media::PageBox {
+            x: media.place[0],
+            y: media.place[1],
+            width: media.place[2],
+            height: media.place[3],
+            aspect: deck.aspect,
+        }),
+        ..opal_model::media::VideoPlacement::default()
+    });
+    video.upload(&opal_render::TestPattern::new(320, 180).frame(1.0));
+    let picture = opal_render::Picture::still(Some(std::sync::Arc::new(playing.clone())));
+    let over = renderer
+        .render(&picture, Some(&video), SIZE.0, SIZE.1)
+        .unwrap();
+    // The video shows only in its box; the rest of the slide, and the
+    // caption drawn over the video's lower edge, are as they were.
+    let same = |x: u32, y: u32| still.pixel(x, y) == over.pixel(x, y);
+    assert!(!same(320, 150), "the video shows in its box");
+    assert!(same(40, 150) && same(320, 20), "the slide around it stays");
+    assert!(same(180, 262), "the caption stays over the video");
+    check("video-playing-1", &over).unwrap();
+    check("video-1", &still).unwrap();
+}
+
+#[test]
 fn a_slide_says_what_it_has_that_opal_does_not_draw() {
     let deck = opal_pptx_draw::deck(&file("missing"), 1, &FontChoices::default()).unwrap();
     assert_eq!(

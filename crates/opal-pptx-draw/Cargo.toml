@@ -15,6 +15,9 @@ opal-render.workspace = true
 vello.workspace = true
 parley.workspace = true
 
+[dev-dependencies]
+opal-model.workspace = true
+
 [lints]
 workspace = true
 
