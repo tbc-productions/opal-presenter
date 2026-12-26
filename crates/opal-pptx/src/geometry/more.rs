@@ -57,7 +57,7 @@ pub(super) fn grid(points: &[(f64, f64)], across: f64, down: f64, w: f64, h: f64
 
 /// An adjustment that is an angle (the file counts them in 60,000ths of
 /// a degree), in radians.
-fn angle(adjustment: f64) -> f64 {
+pub(super) fn angle(adjustment: f64) -> f64 {
     (adjustment * 100_000.0 / 60_000.0).to_radians()
 }
 

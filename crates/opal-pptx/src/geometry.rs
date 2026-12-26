@@ -8,6 +8,7 @@ use roxmltree::Node;
 
 use crate::drawing::number;
 
+mod last;
 mod more;
 mod rare;
 
@@ -511,7 +512,7 @@ mod tests {
         );
         let line = preset("line", 30.0, 40.0, &[]).unwrap();
         assert!(!line[0].filled && line[0].stroked);
-        assert_eq!(preset("gear6", 10.0, 10.0, &[]), None);
+        assert_eq!(preset("gear60", 10.0, 10.0, &[]), None);
     }
 
     #[test]

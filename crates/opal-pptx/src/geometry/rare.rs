@@ -17,10 +17,11 @@ pub(super) fn preset(name: &str, w: f64, h: f64, adj: Adjust<'_>) -> Option<Vec<
         .or_else(|| scrolls(name, w, h, adj))
         .or_else(|| bursts(name, w, h))
         .or_else(|| pictures(name, w, h, adj))
+        .or_else(|| super::last::preset(name, w, h, adj))
 }
 
 /// `segments` with every point moved by `to`.
-fn moved(segments: &[Segment], to: impl Fn(f64, f64) -> (f64, f64)) -> Vec<Segment> {
+pub(super) fn moved(segments: &[Segment], to: impl Fn(f64, f64) -> (f64, f64)) -> Vec<Segment> {
     segments
         .iter()
         .map(|segment| match *segment {
@@ -47,7 +48,7 @@ fn moved(segments: &[Segment], to: impl Fn(f64, f64) -> (f64, f64)) -> Vec<Segme
 
 /// Part of the ellipse about `centre`, from one angle of its own turning
 /// to another, as curves from where the pen is.
-fn round(pen: &mut Pen, centre: (f64, f64), radii: (f64, f64), from: f64, to: f64) {
+pub(super) fn round(pen: &mut Pen, centre: (f64, f64), radii: (f64, f64), from: f64, to: f64) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let pieces = ((to - from).abs() / FRAC_PI_2).ceil().max(1.0) as usize;
     #[allow(clippy::cast_precision_loss)]

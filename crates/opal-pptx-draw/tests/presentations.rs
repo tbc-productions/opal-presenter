@@ -96,7 +96,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
     let mut failures = Vec::new();
     for (name, slides) in [
         ("text", 9),
-        ("shapes", 9),
+        ("shapes", 10),
         ("pictures", 4),
         ("tables", 1),
         ("graphs", 7),
@@ -326,7 +326,7 @@ fn a_slide_says_what_it_has_that_opal_does_not_draw() {
     assert_eq!(
         deck.missing,
         [
-            vec!["chart", "pattern fill", "shape: gear6", "picture"],
+            vec!["chart", "pattern fill", "shape: gear60", "picture"],
             vec![]
         ]
     );
