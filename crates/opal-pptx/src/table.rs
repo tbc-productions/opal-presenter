@@ -118,7 +118,7 @@ fn line(outline: Node<'_, '_>, context: &Context<'_>) -> Option<Edge> {
     Some(context.palette.colour(fill).map_or(Edge::None, |colour| {
         Edge::Line(Line {
             colour,
-            width: number(outline, "w").unwrap_or(BORDER),
+            width: crate::drawing::line_width(outline).unwrap_or(BORDER),
             dash: crate::drawing::Dash::read(outline),
             ends: [None; 2],
         })

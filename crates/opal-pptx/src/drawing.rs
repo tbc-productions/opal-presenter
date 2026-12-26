@@ -762,8 +762,39 @@ pub(crate) fn path<'a>(node: Node<'a, 'a>, names: &[&str]) -> Option<Node<'a, 'a
     names.iter().try_fold(node, |node, name| child(node, name))
 }
 
+/// The largest number taken from a file, either way from 0. A damaged
+/// file can say anything, and a graph's values can be large.
+const MOST: f64 = 1e15;
+
+/// The largest place, size, angle or time taken from a file, either way
+/// from 0: a slide is about ten million units wide, so this is far off it
+/// and still small enough to draw.
+const FURTHEST: f64 = 1e9;
+
+/// `text` as a number a drawing can use: none that isn't one, and none
+/// beyond [`MOST`].
+pub(crate) fn sound(text: &str) -> Option<f64> {
+    let value: f64 = text.trim().parse().ok()?;
+    value.is_finite().then(|| value.clamp(-MOST, MOST))
+}
+
+/// The widest line PowerPoint draws: 1,584 points, in the file's units.
+const WIDEST: f64 = 1_584.0 * 12_700.0;
+
+/// How wide the line `outline` describes is, if it says: no wider than
+/// PowerPoint's widest.
+pub(crate) fn line_width(outline: Node<'_, '_>) -> Option<f64> {
+    Some(number(outline, "w")?.clamp(0.0, WIDEST))
+}
+
+/// The number an attribute of `node` gives, none beyond [`FURTHEST`].
 pub(crate) fn number(node: Node<'_, '_>, name: &str) -> Option<f64> {
-    node.attribute(name)?.parse().ok()
+    length(node.attribute(name)?)
+}
+
+/// `text` as a place, size, angle or time: none beyond [`FURTHEST`].
+pub(crate) fn length(text: &str) -> Option<f64> {
+    Some(sound(text)?.clamp(-FURTHEST, FURTHEST))
 }
 
 pub(crate) fn flag(node: Node<'_, '_>, name: &str) -> bool {
@@ -1062,8 +1093,8 @@ fn frame(transform: Node<'_, '_>) -> Option<Frame> {
     Some(Frame {
         x: number(off, "x")?,
         y: number(off, "y")?,
-        width: number(ext, "cx")?,
-        height: number(ext, "cy")?,
+        width: number(ext, "cx")?.max(0.0),
+        height: number(ext, "cy")?.max(0.0),
         // Sixty-thousandths of a degree.
         rotation: number(transform, "rot").unwrap_or(0.0) / 60_000.0,
         flip_h: flag(transform, "flipH"),
@@ -1278,7 +1309,7 @@ fn picture(
         .and_then(|outline| {
             Some(Line {
                 colour: palette.colour(child(outline, "solidFill")?)?,
-                width: number(outline, "w").unwrap_or(HAIRLINE),
+                width: line_width(outline).unwrap_or(HAIRLINE),
                 dash: Dash::read(outline),
                 ends: [None; 2],
             })
@@ -1364,7 +1395,7 @@ fn shape(
             .or_else(|| styled("lnRef"))
             .map(|colour| Line {
                 colour,
-                width: number(outline, "w").unwrap_or(HAIRLINE),
+                width: line_width(outline).unwrap_or(HAIRLINE),
                 dash: Dash::read(outline),
                 ends: [
                     LineEnd::read(outline, "headEnd"),
@@ -1427,7 +1458,7 @@ fn outlines(
             .filter(|guide| guide.has_tag_name("gd"))
             .filter_map(|guide| {
                 let value = guide.attribute("fmla")?.strip_prefix("val ")?;
-                Some((guide.attribute("name")?.to_owned(), value.parse().ok()?))
+                Some((guide.attribute("name")?.to_owned(), sound(value)?))
             })
             .collect();
         geometry::preset(name, width, height, &adjust).ok_or_else(|| format!("shape: {name}"))
@@ -1444,6 +1475,22 @@ mod tests {
     use std::io::{Cursor, Write as _};
 
     use super::*;
+
+    #[test]
+    fn a_number_from_a_file_is_one_a_drawing_can_use() {
+        // Not a number, or not a finite one.
+        for text in ["", "abc", "NaN", "inf", "-inf", "1e999"] {
+            assert_eq!(sound(text), None, "{text:?}");
+        }
+        assert_eq!(sound(" 12.5 "), Some(12.5));
+        // Far too large either way is held to the largest there is.
+        assert_eq!(sound("1e308"), Some(MOST));
+        assert_eq!(length("99999999999999999999"), Some(FURTHEST));
+        assert_eq!(length("-99999999999999999999"), Some(-FURTHEST));
+        let doc = roxmltree::Document::parse(r#"<ln w="99999999999999999999" h="-5"/>"#).unwrap();
+        assert_eq!(line_width(doc.root_element()), Some(WIDEST));
+        assert_eq!(number(doc.root_element(), "h"), Some(-5.0));
+    }
     use crate::text::{Align, Anchor, Bullet};
 
     const NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;

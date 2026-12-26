@@ -420,3 +420,40 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
         font("Opal Nowhere Sans", 1, FontSource::Added)
     );
 }
+
+#[test]
+fn a_damaged_presentation_is_drawn_as_far_as_it_can_be() {
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    // Its places, sizes, angles and text sizes are far too large, too
+    // small, or not numbers at all.
+    let deck = opal_pptx_draw::deck(&file("damaged"), 1, &FontChoices::default())
+        .expect("the test file reads");
+    assert_eq!(deck.slides.len(), 1);
+    // As a thumbnail, and as large as an output.
+    for (width, height) in [SIZE, (1920, 1080)] {
+        let image = renderer
+            .render_slide(&deck.slides[0], width, height)
+            .unwrap();
+        assert_eq!((image.width, image.height), (width, height));
+        // Its sound parts are there: the slide isn't one flat colour.
+        let first = &image.pixels[..4];
+        assert!(
+            image
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel != first)
+        );
+        if (width, height) == SIZE {
+            check("damaged-1", &image).unwrap();
+        }
+    }
+}

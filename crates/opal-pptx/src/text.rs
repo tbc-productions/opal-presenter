@@ -188,11 +188,11 @@ impl Space {
         // Hundredths of a point, or a percentage in thousandths.
         child(space, "spcPts")
             .and_then(|points| number(points, "val"))
-            .map(|points| Self::Points(points / 100.0))
+            .map(|points| Self::Points((points / 100.0).clamp(0.0, LARGEST)))
             .or_else(|| {
                 child(space, "spcPct")
                     .and_then(|share| number(share, "val"))
-                    .map(|share| Self::Lines(share / 100_000.0))
+                    .map(|share| Self::Lines((share / 100_000.0).clamp(0.0, MOST_LINES)))
             })
     }
 
@@ -207,6 +207,14 @@ impl Space {
 
 /// The text size when nothing sets one.
 const DEFAULT_SIZE: f64 = 18.0;
+
+/// The largest text PowerPoint sets, in points. Spacing between letters
+/// and lines is held to it too.
+const LARGEST: f64 = 4_000.0;
+
+/// The most lines apart a paragraph's lines, or the space around it, can
+/// be set as a share of a line.
+const MOST_LINES: f64 = 100.0;
 
 /// What a place that lists a run's effects says it casts.
 #[derive(Clone, Copy)]
@@ -256,7 +264,7 @@ impl Look {
         };
         Self {
             // Hundredths of a point.
-            size: number(node, "sz").map(|size| size / 100.0),
+            size: number(node, "sz").map(|size| (size / 100.0).clamp(1.0, LARGEST)),
             bold: flag("b"),
             italic: flag("i"),
             underline: node.attribute("u").map(|line| line != "none"),
@@ -269,7 +277,8 @@ impl Look {
                 _ => Capitals::None,
             }),
             // Hundredths of a point.
-            letter_spacing: number(node, "spc").map(|space| space / 100.0),
+            letter_spacing: number(node, "spc")
+                .map(|space| (space / 100.0).clamp(-LARGEST, LARGEST)),
             highlight: child(node, "highlight").and_then(|fill| palette.colour(fill)),
             shadow: child(node, "effectLst")
                 .map(|effects| shadow(effects, palette).map_or(Cast::Nothing, Cast::Shadow)),
@@ -280,7 +289,7 @@ impl Look {
                 let colour = child(line, "solidFill").and_then(|fill| palette.colour(fill))?;
                 // The file's units to points; a line with no width is the
                 // thinnest.
-                let width = number(line, "w").unwrap_or(9_525.0) / 12_700.0;
+                let width = crate::drawing::line_width(line).unwrap_or(9_525.0) / 12_700.0;
                 Some((colour, width))
             }),
             colour: child(node, "solidFill")
@@ -389,11 +398,11 @@ impl Setting {
             // A percentage in thousandths.
             line_spacing: path(node, &["lnSpc", "spcPct"])
                 .and_then(|spacing| number(spacing, "val"))
-                .map(|spacing| spacing / 100_000.0),
+                .map(|spacing| (spacing / 100_000.0).clamp(0.0, MOST_LINES)),
             // Hundredths of a point.
             line_height: path(node, &["lnSpc", "spcPts"])
                 .and_then(|spacing| number(spacing, "val"))
-                .map(|spacing| spacing / 100.0),
+                .map(|spacing| (spacing / 100.0).clamp(0.0, LARGEST)),
             space_before: Space::read(node, "spcBef"),
             space_after: Space::read(node, "spcAft"),
         }
@@ -548,7 +557,7 @@ pub(crate) fn body_with(
     let inset = |name: &str, usual: f64| {
         chain
             .body(name)
-            .and_then(|inset| inset.parse().ok())
+            .and_then(crate::drawing::length)
             .unwrap_or(usual)
     };
     let mut counts: Vec<(u8, u32)> = Vec::new();

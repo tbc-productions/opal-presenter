@@ -556,6 +556,29 @@ def missing():
     return [(one, 2, [("rId2", "image", "../media/image1.emf")]), (two, 2, [])]
 
 
+def damaged():
+    """Numbers no presentation should hold: Opal draws what it can and never stops."""
+    far, none, word = "99999999999999999999", "NaN", "abc"
+    dash = lambda width: f'<a:ln w="{width}">{solid("tx2")}<a:prstDash val="dash"/></a:ln>'
+    odd = (shape(10, "Tall line", "line", xfrm(838200, 1825625, 4572000, far), line=dash(38100))
+           + shape(11, "Far away", "rect", xfrm(838200, "1e308", "-0", 0), solid("accent1"), dash(word))
+           + shape(12, "Inside out", "roundRect", xfrm(838200, 1825625, -2286000, -914400), solid("accent2"), dash(far),
+                   adjust=f'<a:gd name="adj" fmla="val {far}"/>')
+           + shape(13, "No size", "star5", xfrm(none, "inf", none, "-inf", rot="inf"), solid("accent3"), dash("-1"),
+                   adjust=f'<a:gd name="adj" fmla="val {none}"/>')
+           + shape(14, "Wide", "ellipse", xfrm("-" + far, 3429000, far, 914400, rot=far), solid("accent4"), dash(100000))
+           + shape(15, "Thin", "cloud", xfrm(6096000, 1825625, "0.5", "1e-300"), solid("accent5"), ln("tx2"),
+                   adjust='<a:gd name="adj" fmla="val -1e308"/>'))
+    words = (para("Words of no size", props=f' sz="{none}" spc="inf" baseline="{far}"')
+             + para("Words of every size", '<a:pPr marL="' + far + '" indent="-' + far + '"><a:lnSpc><a:spcPts val="' + far + '"/></a:lnSpc></a:pPr>',
+                    f' sz="{far}" spc="-{far}">' + f'<a:ln w="{far}">{solid("tx2")}</a:ln>')
+             + para("Words as usual"))
+    one = slide(title("Numbers that make no sense") + odd
+                + box(20, xfrm(6096000, 3429000, 4572000, 1828800), words, f'wrap="square" lIns="{far}" tIns="-{far}" numCol="{far}"'),
+                after=f'<p:transition spd="{word}" advTm="{far}"><p:fade/></p:transition>')
+    return [(one, 2, [])]
+
+
 class Parts(zipfile.ZipFile):
     """A zip whose parts all carry one date, so the same input writes the same file."""
 
@@ -863,4 +886,5 @@ write(f"{out}/builds.pptx", builds())
 write(f"{out}/morph.pptx", morph(), {"image1.png": png(240, 210)})
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
 write(f"{out}/linked.pptx", linked(), {"image1.png": png(240, 210)})
+write(f"{out}/damaged.pptx", damaged())
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})
