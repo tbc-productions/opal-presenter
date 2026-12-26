@@ -105,6 +105,14 @@ pub enum WarpKind {
     CurveUp,
     /// Falling to the right in a curve.
     CurveDown,
+    /// Climbing to the right, a little smaller as it goes.
+    CascadeUp,
+    /// Falling to the right, a little larger as it goes.
+    CascadeDown,
+    /// Pinched in the middle above and swollen there below.
+    DeflateInflate,
+    /// Pinched in the middle above and below, and swollen between.
+    DeflateInflateDeflate,
     /// Along the top of a ring, at the size the words have.
     ArchUp,
     /// Along the bottom of a ring, at the size the words have.
@@ -167,6 +175,10 @@ impl Warp {
             "textWave4" => (Kind::DoubleWaveInverted, 6_250.0, 0.125),
             "textCurveUp" => (Kind::CurveUp, 45_977.0, 0.9),
             "textCurveDown" => (Kind::CurveDown, 45_977.0, 0.9),
+            "textCascadeUp" => (Kind::CascadeUp, 44_444.0, 1.0),
+            "textCascadeDown" => (Kind::CascadeDown, 44_444.0, 1.0),
+            "textDeflateInflate" => (Kind::DeflateInflate, 35_000.0, 0.5),
+            "textDeflateInflateDeflate" => (Kind::DeflateInflateDeflate, 25_000.0, 0.33),
             "textArchUp" => (Kind::ArchUp, 10_800_000.0, 0.0),
             "textArchDown" => (Kind::ArchDown, 0.0, 0.0),
             "textCircle" => (Kind::Circle, 10_800_000.0, 0.0),
@@ -317,6 +329,19 @@ impl Warp {
                 let eased = 1.0 - across.powi(2);
                 between(by * (1.0 - eased), 1.0 - by * eased)
             }
+            WarpKind::CascadeUp => between(by * (1.0 - across), 1.0 - (1.0 - by) * across),
+            WarpKind::CascadeDown => between(by * across, by + (1.0 - by) * across),
+            // The line between the two halves rises in the middle.
+            WarpKind::DeflateInflate => {
+                let line = 0.5 - (0.5 - by).max(0.0) * bulge;
+                (across, banded(down, &[line]))
+            }
+            // The lines between the three bands part in the middle.
+            WarpKind::DeflateInflateDeflate => {
+                let third = 1.0 / 3.0;
+                let part = (third - by).max(0.0) * bulge;
+                (across, banded(down, &[third - part, 2.0 * third + part]))
+            }
             // Those round a ring are placed above.
             WarpKind::ArchUp
             | WarpKind::ArchDown
@@ -326,6 +351,19 @@ impl Warp {
             | WarpKind::CirclePour => self.round(across, down),
         }
     }
+}
+
+/// How far down a box the point `down` words in even bands is drawn, when
+/// the lines between the bands are drawn at `lines` instead.
+fn banded(down: f64, lines: &[f64]) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    let bands = (lines.len() + 1) as f64;
+    let place = (down.clamp(0.0, 1.0) * bands).min(bands - 1e-12);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let band = place.floor() as usize;
+    let top = band.checked_sub(1).map_or(0.0, |above| lines[above]);
+    let bottom = lines.get(band).copied().unwrap_or(1.0);
+    top + (bottom - top) * (place - place.floor())
 }
 
 /// Which way text is turned in its shape.
@@ -1144,6 +1182,35 @@ mod tests {
         assert!((long.span - 1.0).abs() < 1e-9 && long.deep < 0.05);
         // A warp that isn't along a ring is fitted as it is.
         assert_eq!(swollen.fitted(50.0, 10.0, 200.0, 200.0), swollen);
+        // A cascade climbs to the right, a little smaller as it goes.
+        let cascade = read(
+            r#"<a:prstTxWarp prst="textCascadeUp"><a:avLst><a:gd name="adj" fmla="val 40000"/></a:avLst></a:prstTxWarp>"#,
+        );
+        near(cascade.bent(0.0, 0.0), (0.0, 0.4));
+        near(cascade.bent(0.0, 1.0), (0.0, 1.0));
+        near(cascade.bent(1.0, 0.0), (1.0, 0.0));
+        near(cascade.bent(1.0, 1.0), (1.0, 0.4));
+        let falling = read(
+            r#"<a:prstTxWarp prst="textCascadeDown"><a:avLst><a:gd name="adj" fmla="val 40000"/></a:avLst></a:prstTxWarp>"#,
+        );
+        near(falling.bent(0.0, 1.0), (0.0, 0.4));
+        near(falling.bent(1.0, 0.0), (1.0, 0.4));
+        near(falling.bent(1.0, 1.0), (1.0, 1.0));
+        // Pinched above and swollen below: the line between the halves
+        // rises in the middle, and the edges stay where they are.
+        let both = read(r#"<a:prstTxWarp prst="textDeflateInflate"/>"#);
+        near(both.bent(0.0, 0.5), (0.0, 0.5));
+        near(both.bent(0.5, 0.5), (0.5, 0.35));
+        near(both.bent(0.5, 0.25), (0.5, 0.175));
+        near(both.bent(0.5, 0.0), (0.5, 0.0));
+        near(both.bent(0.5, 1.0), (0.5, 1.0));
+        // In three bands, the lines between them part in the middle.
+        let three = read(r#"<a:prstTxWarp prst="textDeflateInflateDeflate"/>"#);
+        near(three.bent(0.5, 1.0 / 3.0), (0.5, 0.25));
+        near(three.bent(0.5, 2.0 / 3.0), (0.5, 0.75));
+        near(three.bent(0.0, 2.0 / 3.0), (0.0, 2.0 / 3.0));
+        near(three.bent(0.5, 0.5), (0.5, 0.5));
+        near(three.bent(0.5, 1.0), (0.5, 1.0));
     }
 
     #[test]
