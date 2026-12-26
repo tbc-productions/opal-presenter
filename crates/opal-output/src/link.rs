@@ -65,6 +65,9 @@ struct Live {
     /// what starts with the slide, 1 its first click), and when it
     /// started: a moment still to come while the slide's transition runs.
     playing: Option<(usize, std::time::Instant)>,
+    /// Whether the live slide's own video is playing behind it, so the
+    /// slide is drawn with a window for it.
+    windowed: bool,
 }
 
 impl Live {
@@ -107,6 +110,7 @@ impl Live {
             build: state.build,
             built: false,
             playing: None,
+            windowed: false,
         }
     }
 }
@@ -443,20 +447,10 @@ fn picture_deck(
 const FRAME: Duration = Duration::from_millis(16);
 
 /// How long step `step` of slide `index`'s animations plays: 0 is what
-/// starts with the slide, 1 its first click. `None` when nothing moves:
-/// there are none, or the slide plays a video, which a moving slide has
-/// no window for.
+/// starts with the slide, 1 its first click. `None` when nothing moves.
 fn build_length(item: &ItemSlides, index: usize, step: usize) -> Option<Duration> {
     let (own, at) = item.own_slide(index);
     let deck = crate::drawn::read_deck(&own.pictures.as_ref()?.root)?;
-    if deck
-        .media
-        .get(at)?
-        .as_ref()
-        .is_some_and(|media| media.video)
-    {
-        return None;
-    }
     let seconds = match step.checked_sub(1) {
         Some(click) => *deck.lengths.get(at)?.get(click)?,
         None => *deck.openings.get(at)?,
@@ -485,10 +479,7 @@ fn before_click(slide: &mut Option<Arc<Slide>>, item: &ItemSlides, index: usize,
     let moving = playing.and_then(|(step, since)| {
         // Nothing has passed of a step that is yet to start.
         let millis = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
-        match step.checked_sub(1) {
-            Some(click) => deck.moving(at, click, millis),
-            None => deck.opening(at, millis),
-        }
+        deck.playing(at, step, millis, live.windowed)
     });
     let page = moving.or_else(|| deck.builds.get(at)?.get(live.build).cloned());
     if let (Some(whole), Some(page), Some(shown)) = (whole, page, slide.as_ref())
@@ -2508,6 +2499,11 @@ impl OutputLink {
                 }
             }
         }
+        // The live slide's animations play around its own video.
+        state.live.windowed = state.playing.as_ref().is_some_and(|playing| {
+            playing.frames.is_some()
+                && matches!(&playing.source, Source::Slide(_, index) if Some(*index) == at)
+        });
         let playing = state.playing.as_ref();
         let frames = playing.and_then(|p| p.frames.clone());
         let background = playing.is_some_and(|p| {
@@ -2681,6 +2677,7 @@ mod media_slide_tests {
             looped: false,
             volume: 1.0,
             click,
+            shape: 0,
             playing: None,
             playing_builds: Vec::new(),
         }

@@ -33,6 +33,7 @@ use vello::peniko::{
 };
 
 mod chart;
+mod recolour;
 
 use opal_render::text::TextLayout;
 use opal_render::{DrawnSlide, FontScope, Slide};
@@ -146,6 +147,8 @@ pub struct SlideMedia {
     /// Which click of the slide's animations starts it: 0 when it starts
     /// with the slide.
     pub click: usize,
+    /// Which of the slide's shapes it is, counting from 0.
+    pub shape: usize,
     /// The slide to show while a video plays behind it: the same, with a
     /// hole where the video is. `None` for a sound.
     pub playing: Option<Slide>,
@@ -322,8 +325,7 @@ impl DrawnDeck {
     /// has no such click.
     #[must_use]
     pub fn moving(&self, index: usize, clicks: usize, millis: u32) -> Option<Slide> {
-        self.lengths.get(index)?.get(clicks)?;
-        self.at(index, clicks + 1, millis)
+        self.playing(index, clicks + 1, millis, false)
     }
 
     /// Slide `index` as it looks `millis` thousandths of a second after
@@ -331,19 +333,38 @@ impl DrawnDeck {
     /// when it has none that take any time.
     #[must_use]
     pub fn opening(&self, index: usize, millis: u32) -> Option<Slide> {
-        (*self.openings.get(index)? > 0.0).then(|| self.at(index, 0, millis))?
+        self.playing(index, 0, millis, false)
     }
 
-    /// Slide `index`, `millis` into step `step` of its animations.
-    fn at(&self, index: usize, step: usize, millis: u32) -> Option<Slide> {
+    /// Slide `index`, `millis` thousandths of a second into step `step`
+    /// of its animations: 0 is what starts with the slide, 1 its first
+    /// click. `windowed` leaves a hole where the slide's video is, for it
+    /// to play behind. `None` when the slide has no such step, or nothing
+    /// that takes any time starts with it.
+    #[must_use]
+    pub fn playing(&self, index: usize, step: usize, millis: u32, windowed: bool) -> Option<Slide> {
+        match step.checked_sub(1) {
+            Some(click) => {
+                self.lengths.get(index)?.get(click)?;
+            }
+            None if *self.openings.get(index)? > 0.0 => {}
+            None => return None,
+        }
         let page = self.pages.get(index)?;
+        let hole = self
+            .media
+            .get(index)
+            .and_then(Option::as_ref)
+            .filter(|media| windowed && media.video)
+            .map(|media| media.shape);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (page.key, step, millis).hash(&mut hasher);
+        (page.key, step, millis, hole).hash(&mut hasher);
         Some(Slide {
             drawn: Some(DrawnSlide::new(Arc::new(Page {
                 key: hasher.finish(),
                 step: Some(step),
                 into: Some(millis),
+                hole,
                 ..page.clone()
             }))),
             ..Slide::default()
@@ -450,13 +471,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
             *used.entry(font).or_default() += 1;
         }
     }
-    let mut wanted: Vec<String> = deck.slides.iter().flat_map(picture_parts).collect();
-    wanted.sort_unstable();
-    wanted.dedup();
-    let pictures: HashMap<String, ImageData> = opal_pptx::parts(path, &wanted)
-        .into_iter()
-        .filter_map(|(part, bytes)| Some((part, opal_render::theme::decode_image(&bytes)?)))
-        .collect();
+    let pictures = decoded(path, &deck);
     let pictures = Arc::new(pictures);
     let mut out = DrawnDeck {
         aspect: aspect(deck.size),
@@ -580,10 +595,26 @@ fn slide_media(
                 .timeline
                 .started(&drawing.shapes[at].ids)
                 .unwrap_or(0),
+            shape: at,
             playing: None,
             playing_builds: Vec::new(),
         },
     ))
+}
+
+/// The pictures the slides of `deck` use, decoded, by part name; one whose
+/// colours the file changes is there again, changed.
+fn decoded(path: &std::path::Path, deck: &opal_pptx::Deck) -> HashMap<String, ImageData> {
+    let mut wanted: Vec<String> = deck.slides.iter().flat_map(picture_parts).collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let mut pictures: HashMap<String, ImageData> = opal_pptx::parts(path, &wanted)
+        .into_iter()
+        .filter_map(|(part, bytes)| Some((part, opal_render::theme::decode_image(&bytes)?)))
+        .collect();
+    let shapes = deck.slides.iter().flat_map(|drawing| &drawing.shapes);
+    recolour::keep(&mut pictures, shapes);
+    pictures
 }
 
 /// The parts holding the pictures `drawing` uses.
@@ -1332,6 +1363,9 @@ fn look(state: &PartState, around: Rect, page: Rect) -> Look {
     look
 }
 
+/// How many lines rub out a soft edge.
+const SOFT_STEPS: u8 = 16;
+
 impl Painter<'_> {
     /// Draws one shape part-way through a click's effects: its parts that
     /// look alike together, each lot where its effect has it.
@@ -1409,11 +1443,84 @@ impl Painter<'_> {
     /// `scale` is how many pixels a point is.
     fn shape(&mut self, shape: &opal_pptx::Shape, frame: Frame, onto: Affine, scale: f64) {
         let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+        if let Some(reflection) = &shape.reflection {
+            // Itself upside down beneath it, fading away as it goes.
+            let around = placed(frame, true).transform_rect_bbox(own);
+            let from = around.y1 + reflection.gap / POINT;
+            let reach = around.height() * reflection.reach;
+            if reach > 0.0 {
+                let spread = around.width();
+                let shown = Rect::new(around.x0 - spread, from, around.x1 + spread, from + reach);
+                let flipped = Affine::translate((0.0, around.y1 + from)) * Affine::FLIP_Y;
+                let plain = opal_pptx::Shape {
+                    reflection: None,
+                    shadow: None,
+                    glow: None,
+                    ..shape.clone()
+                };
+                self.scene
+                    .push_layer(Fill::NonZero, Mix::Normal, 1.0, onto, &shown);
+                self.shape(&plain, frame, onto * flipped, scale);
+                let fade = BlendMode::new(Mix::Normal, Compose::DestIn);
+                self.scene
+                    .push_layer(Fill::NonZero, fade, 1.0, onto, &shown);
+                #[allow(clippy::cast_possible_truncation)]
+                let solid = |much: f64| Color::BLACK.with_alpha(much as f32);
+                let fading = Gradient::new_linear((0.0, from), (0.0, from + reach))
+                    .with_stops([solid(reflection.start), solid(reflection.end)]);
+                self.scene.fill(Fill::NonZero, onto, &fading, None, &shown);
+                self.scene.pop_layer();
+                self.scene.pop_layer();
+            }
+        }
+        let soft = shape.soft / POINT;
+        if soft > 0.0 {
+            // Drawn by itself, then rubbed out towards its edge: its
+            // outline in ever narrower lines, each taking a little more.
+            let at = onto * placed(frame, true);
+            let outlines = match &shape.kind {
+                ShapeKind::Picture { outlines, .. } | ShapeKind::Geometry { outlines, .. } => {
+                    paths(outlines).0
+                }
+                ShapeKind::Chart(_) => BezPath::new(),
+            };
+            let edge = if outlines.is_empty() {
+                own.to_path(0.1)
+            } else {
+                outlines
+            };
+            let room = own.inflate(own.width(), own.height());
+            self.scene
+                .push_layer(Fill::NonZero, Mix::Normal, 1.0, at, &room);
+            self.whole(shape, frame, onto, scale);
+            let rub = BlendMode::new(Mix::Normal, Compose::DestOut);
+            self.scene.push_layer(Fill::NonZero, rub, 1.0, at, &room);
+            for step in (1..=SOFT_STEPS).rev() {
+                let (step, steps) = (f64::from(step), f64::from(SOFT_STEPS));
+                // What is left after this line and the wider ones.
+                let left = |step: f64| ((step - 0.5) / steps).min(1.0);
+                let take = 1.0 - left(step) / left(step + 1.0);
+                #[allow(clippy::cast_possible_truncation)]
+                let brush = Color::BLACK.with_alpha(take as f32);
+                let line = Stroke::new(2.0 * soft * step / steps).with_join(Join::Round);
+                self.scene.stroke(&line, at, brush, None, &edge);
+            }
+            self.scene.pop_layer();
+            self.scene.pop_layer();
+            return;
+        }
+        self.whole(shape, frame, onto, scale);
+    }
+
+    /// Draws `shape` with a sharp edge and no reflection.
+    fn whole(&mut self, shape: &opal_pptx::Shape, frame: Frame, onto: Affine, scale: f64) {
+        let own = Rect::new(0.0, 0.0, frame.width, frame.height);
         let body = self.seen.as_ref().is_none_or(|seen| seen.body);
         match &shape.kind {
             ShapeKind::Picture { .. } | ShapeKind::Chart(_) if !body => {}
             ShapeKind::Picture {
                 part,
+                recolour,
                 crop,
                 outlines,
                 line,
@@ -1430,7 +1537,8 @@ impl Painter<'_> {
                     let places = (onto, placed(frame, true));
                     cast_shadow(self.scene, shadow, places, &within, None, scale);
                 }
-                self.picture(part, *crop, at, own, Some(&within), *opacity);
+                let part = recolour::name(part, recolour.as_ref());
+                self.picture(&part, *crop, at, own, Some(&within), *opacity);
                 if let Some(line) = line.filter(|line| line.width > 0.0) {
                     draw_line(self.scene, &line, at, edge);
                 }

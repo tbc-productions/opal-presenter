@@ -99,13 +99,21 @@ impl Palette {
     /// The colour inside `node` (a fill, an outline's fill or a style
     /// reference), with its changes applied.
     pub(crate) fn colour(&self, node: Node<'_, '_>) -> Option<Rgba> {
-        node.children().filter(Node::is_element).find_map(|colour| {
-            let base = match colour.tag_name().name() {
-                "schemeClr" => self.named(colour.attribute("val")?),
-                _ => plain(colour),
-            }?;
-            Some(changed(base, colour))
-        })
+        self.colours(node).next()
+    }
+
+    /// Every colour inside `node`, in the file's order, each with its
+    /// changes applied.
+    pub(crate) fn colours<'a>(&'a self, node: Node<'a, 'a>) -> impl Iterator<Item = Rgba> + 'a {
+        node.children()
+            .filter(Node::is_element)
+            .filter_map(|colour| {
+                let base = match colour.tag_name().name() {
+                    "schemeClr" => self.named(colour.attribute("val")?),
+                    _ => plain(colour),
+                }?;
+                Some(changed(base, colour))
+            })
     }
 
     /// The theme's colour for the series or slice at `place` of a graph:

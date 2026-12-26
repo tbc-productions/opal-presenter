@@ -11,12 +11,12 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | In the file | Opal | PowerPoint | Pictures |
 |---|---|---|---|
 | Text, fonts and layout | Yes. See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
-| Pictures and tables | Yes, with their frames, edges and transparency. Recoloured pictures show in their own colours | Yes | Yes |
+| Pictures and tables | Yes, with their frames, edges and transparency. Pictures recoloured in greys, two colours or black and white, made brighter or washed out, or with a colour made clear show that way; artistic effects don’t | Yes | Yes |
 | Shapes | Most of them, with solid, gradient, picture and most pattern fills, dashed lines and arrowheads | Yes | Yes |
 | Graphs | Column, bar, line, area, pie, doughnut and scatter graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. Other kinds: not yet | Yes | Yes |
 | Diagrams | Yes, as PowerPoint last drew them, when the file keeps that drawing (PowerPoint’s own files do) | Yes | Yes |
-| Shadows and glows | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
-| Reflections, soft edges and other effects | Not yet | Yes | Yes |
+| Shadows, glows, soft edges and reflections | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
+| Bevels, 3D and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | A click at a time: **Next** brings in or takes out what each click does, then moves on, and **Previous** undoes them. Most effects play as they do in PowerPoint; the rest come in at once. See [Animations](#animations) | Yes, a click at a time | No: each slide shows as it ends up |
 | Videos and sound | Yes. See [Videos and sound](#videos-and-sound) | Yes | No |
@@ -86,8 +86,7 @@ Not yet:
 
 - Emphasis effects that change a colour. Their shapes stay as they are.
 - A motion path that turns its shape to follow it, or runs backwards. The shape moves along it without turning.
-- Animations that start with the slide, on a slide that plays a video. They show as played.
-- Movement on a slide that plays a video, and when going back with **Previous**: each click shows at once.
+- Movement when going back with **Previous**: each click shows at once.
 - Animations started by clicking a shape. Their shapes show from the start.
 - An output with a safe area, and a stage display showing notes: they show the slide as it ends up.
 

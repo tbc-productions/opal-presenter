@@ -374,7 +374,24 @@ def pictures():
         + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "snip2DiagRect", soft) + label(15, 6172200, "Corners cut")
         + shape(18, "Behind", "rect", xfrm(8686800, 2362200, 2743200, 762000), solid("accent2"))
         + framed(16, xfrm(8839200, 1981200, 2438400, 2133600), "rect", "", '<a:alphaModFix amt="50000"/>') + label(17, 8839200, "Half see-through"))
-    return [(one, 2, image), (two, 2, image), (three, 2, image)]
+    edged = '<a:effectLst><a:softEdge rad="254000"/></a:effectLst>'
+    mirrored = ('<a:effectLst><a:reflection blurRad="6350" stA="52000" endA="300" endPos="35000" dir="5400000" sy="-100000" '
+                'algn="bl" rotWithShape="0"/></a:effectLst>')
+    small = lambda pid, x, y, blip: framed(pid, xfrm(x, y, 1143000, 990600), "rect", "", blip)
+    two_colours = '<a:duotone><a:srgbClr val="1F3864"/><a:srgbClr val="FFF2CC"/></a:duotone>'
+    clear_green = '<a:clrChange><a:clrFrom><a:srgbClr val="26A65B"/></a:clrFrom><a:clrTo><a:srgbClr val="26A65B"><a:alpha val="0"/></a:srgbClr></a:clrTo></a:clrChange>'
+    four = slide(
+        title("Soft edges, reflections and colours")
+        + framed(10, xfrm(838200, 1981200, 2438400, 2133600), "rect", edged) + label(11, 838200, "Soft edge")
+        + framed(12, xfrm(3505200, 1981200, 2438400, 2133600), "ellipse", edged) + label(13, 3505200, "Soft, in an ellipse")
+        + framed(14, xfrm(6172200, 1981200, 2438400, 1676400), "roundRect", mirrored)
+        + shape(18, "Mirrored", "rect", xfrm(8839200, 1981200, 990600, 990600), solid("accent2"), "", "", "", None).replace("</p:spPr>", mirrored + "</p:spPr>")
+        + small(20, 838200, 5029200, "<a:grayscl/>") + small(21, 2133600, 5029200, two_colours)
+        + small(22, 3429000, 5029200, '<a:biLevel thresh="50000"/>') + small(23, 4724400, 5029200, '<a:lum bright="70000" contrast="-70000"/>')
+        + shape(25, "Behind", "rect", xfrm(5943600, 5257800, 1295400, 533400), solid("accent2"))
+        + small(24, 6019800, 5029200, clear_green)
+        + box(26, xfrm(7391400, 5257800, 3962400, 533400), f'<a:p>{run("Grey, two colours, black and white, washed out, green cleared", " sz=\"1400\"")}</a:p>'))
+    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image)]
 
 
 def video():
