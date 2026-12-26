@@ -143,6 +143,9 @@ pub struct SlideMedia {
     pub looped: bool,
     /// How loud it plays, from 0 to 1.
     pub volume: f64,
+    /// Which click of the slide's animations starts it: 0 when it starts
+    /// with the slide.
+    pub click: usize,
     /// The slide to show while a video plays behind it: the same, with a
     /// hole where the video is. `None` for a sound.
     pub playing: Option<Slide>,
@@ -290,8 +293,9 @@ pub struct DrawnDeck {
     /// For each slide, what it has that Opal doesn't draw, such as
     /// "chart"; empty for a slide drawn in full.
     pub missing: Vec<Vec<String>>,
-    /// For each slide, the video or sound it plays: its first video, or
-    /// else its first sound.
+    /// For each slide, the video or sound it plays: one the slide starts
+    /// itself before one that waits for a click on it, and a video before
+    /// a sound.
     pub media: Vec<Option<SlideMedia>>,
     /// For each slide, how it looks before each click of its animations:
     /// first as it comes up, then after one click, and so on. After the
@@ -531,9 +535,8 @@ fn has_media(drawing: &Drawing) -> bool {
         .any(|shape| matches!(shape.kind, ShapeKind::Picture { media: Some(_), .. }))
 }
 
-/// The video or sound `drawing` plays, with which of its shapes it is: the
-/// first video, or else the first sound. One the file only links to
-/// counts when its link is among `links`.
+/// The video or sound `drawing` plays, with which of its shapes it is.
+/// One the file only links to counts when its link is among `links`.
 fn slide_media(
     drawing: &Drawing,
     size: (f64, f64),
@@ -551,9 +554,9 @@ fn slide_media(
             here.then_some((at, shape.frame, media))
         })
     };
-    let (at, frame, media) = all()
-        .find(|(.., media)| media.video)
-        .or_else(|| all().next())?;
+    // One the slide starts itself comes before one that waits for a click
+    // on it, and a video before a sound.
+    let (at, frame, media) = all().min_by_key(|(.., media)| (media.waits, !media.video))?;
     if size.0 <= 0.0 || size.1 <= 0.0 {
         return None;
     }
@@ -573,6 +576,10 @@ fn slide_media(
             trim: (media.trim_start, media.trim_end),
             looped: media.looped,
             volume: media.volume,
+            click: drawing
+                .timeline
+                .started(&drawing.shapes[at].ids)
+                .unwrap_or(0),
             playing: None,
             playing_builds: Vec::new(),
         },

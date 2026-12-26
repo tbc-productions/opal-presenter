@@ -221,6 +221,27 @@ pub struct Media {
     pub looped: bool,
     /// How loud it plays, from 0 to 1.
     pub volume: f64,
+    /// Whether it waits to be clicked itself, where the slide's own
+    /// animations never start it.
+    pub waits: bool,
+}
+
+/// Whether the shape with this `id` is only ever started by a click on a
+/// shape: something starts it, and nothing in the slide's main sequence.
+fn waits(document: &roxmltree::Document<'_>, id: &str) -> bool {
+    let starts = |within: Node<'_, '_>| {
+        within.descendants().any(|node| {
+            node.has_tag_name("cmd")
+                && node.descendants().any(|target| {
+                    target.has_tag_name("spTgt") && target.attribute("spid") == Some(id)
+                })
+        })
+    };
+    let root = document.root_element();
+    let main = root
+        .descendants()
+        .find(|node| node.has_tag_name("cTn") && node.attribute("nodeType") == Some("mainSeq"));
+    starts(root) && !main.is_some_and(starts)
 }
 
 /// The video or sound a picture stands for: kept in the file, or linked
@@ -289,6 +310,7 @@ fn media(node: Node<'_, '_>, links: &Links) -> Option<Media> {
                 .and_then(|playing| number(playing, "vol"))
                 .map_or(1.0, |volume| (volume / 100_000.0).clamp(0.0, 1.0))
         },
+        waits: id.is_some_and(|id| waits(node.document(), id)),
     })
 }
 
@@ -1417,6 +1439,26 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_only_its_own_click_starts_waits() {
+        let call = |id: u32| {
+            format!(
+                r#"<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cBhvr></p:cmd>"#
+            )
+        };
+        let timing = format!(
+            r#"<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:seq><p:cTn nodeType="mainSeq">{}</p:cTn></p:seq><p:seq><p:cTn nodeType="interactiveSeq">{}</p:cTn></p:seq></p:timing>"#,
+            call(4),
+            call(5),
+        );
+        let document = roxmltree::Document::parse(&timing).unwrap();
+        // The slide starts one; the other waits for a click on it; and
+        // nothing says how the last starts.
+        assert!(!waits(&document, "4"));
+        assert!(waits(&document, "5"));
+        assert!(!waits(&document, "6"));
+    }
+
+    #[test]
     fn a_video_kept_in_the_file_comes_with_its_poster() {
         let video = format!(
             r#"<p:pic><p:nvPicPr><p:cNvPr id="4" name="clip"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rId9"/><p:extLst><p:ext uri="x"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="rId3"><p14:trim st="1500" end="250"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr>{}</p:spPr></p:pic><p:video><p:cMediaNode vol="80000"><p:cTn id="7" repeatCount="indefinite"/><p:tgtEl><p:spTgt spid="4"/></p:tgtEl></p:cMediaNode></p:video>"#,
@@ -1448,6 +1490,7 @@ mod tests {
                 trim_end: 0.25,
                 looped: true,
                 volume: 0.8,
+                waits: false,
             })
         );
         assert_eq!(media(pictures[1]), None);

@@ -93,16 +93,14 @@ Not yet:
 
 ## Videos and sound
 
-Shown in Opal, a video or sound plays when its slide goes live, and stops when the slide changes or the outputs are blanked. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own.
+Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. Go straight to a slide in the middle of its run and it plays from its start.
 
 A video or sound the file only links to is copied into the library when you add the presentation, so it plays on any computer. Opal looks where the link says, then beside the presentation. If it finds nothing, the slide has a yellow warning; put the file beside the presentation and add it again. A video plays in its place on the slide, under anything the slide has on top of it. It starts where the file trims it, loops if the file says so, and plays as loud as the file says.
 
 Not yet:
 
-- More than one on a slide: the first video plays, or else the first sound.
-- A video on a slide while a sound from an earlier slide is still playing. It shows as its picture.
-- Starting on a click, pausing, and trimming the end. It always starts with the slide and plays to its end.
-- A sound that carries on across slides, when you go straight to a slide in the middle of its run. It starts when you reach the slide it is on.
+- More than one on a slide: one plays. Opal picks one the slide starts by itself before one that waits to be clicked, and a video before a sound.
+- Pausing, and trimming the end. It plays to its end.
 - MIDI files, and links to the web.
 - Video in Preview, on stage displays, and on an output with a safe area. They show the video’s picture; the sound still plays.
 

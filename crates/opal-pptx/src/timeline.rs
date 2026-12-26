@@ -186,6 +186,8 @@ pub enum EffectKind {
     Path(Arc<[(f64, f64)]>),
     /// Emphasis with nothing Opal draws: the target stays as it is.
     Nothing,
+    /// Starting the video or sound its target stands for.
+    Play,
 }
 
 /// A time in the file: thousandths of a second.
@@ -439,6 +441,26 @@ fn along(points: &[(f64, f64)], played: f64) -> (f64, f64) {
 /// its build. `None` for what is no effect on a shape: a video's own
 /// controls, a motion path with no path, or a target that isn't a shape.
 fn effect(node: Node<'_, '_>, offset: f64) -> Option<Effect> {
+    if node.attribute("presetClass") == Some("mediacall") {
+        // Only what starts it: pausing and stopping are left alone.
+        let call = node.descendants().find(|found| {
+            found.has_tag_name("cmd")
+                && found
+                    .attribute("cmd")
+                    .is_some_and(|cmd| cmd.starts_with("playFrom"))
+        })?;
+        let target = call
+            .descendants()
+            .find(|found| found.has_tag_name("spTgt"))?;
+        return Some(Effect {
+            shape: target.attribute("spid")?.parse().ok()?,
+            part: Part::Whole,
+            class: EffectClass::Emphasis,
+            kind: EffectKind::Play,
+            start: (offset + delay(node)).min(MOST_SECONDS),
+            duration: 0.0,
+        });
+    }
     let (class, moves) = match node.attribute("presetClass")? {
         "entr" => (EffectClass::Entrance, false),
         "exit" => (EffectClass::Exit, false),
@@ -643,7 +665,7 @@ impl Effect {
     /// Whether it changes what is seen once it has played: it brings its
     /// target in or takes it out.
     fn shows_or_hides(&self) -> bool {
-        self.class != EffectClass::Emphasis
+        self.class != EffectClass::Emphasis || self.kind == EffectKind::Play
     }
 
     /// Whether it plays on the body of its shape, and on the paragraph
@@ -683,6 +705,17 @@ impl Timeline {
             after += build.length();
         }
         steps
+    }
+
+    /// The step that starts the video or sound the shape known by `ids`
+    /// stands for: 0 with the slide, 1 on its first click. `None` when
+    /// none of them does.
+    #[must_use]
+    pub fn started(&self, ids: &[u32]) -> Option<usize> {
+        self.steps().iter().position(|step| {
+            step.iter()
+                .any(|effect| effect.kind == EffectKind::Play && ids.contains(&effect.shape))
+        })
     }
 
     /// How many clicks the slide takes before it is all shown.
@@ -841,6 +874,30 @@ mod tests {
         format!(
             r#"<p:par><p:cTn {preset} fill="hold"><p:stCondLst><p:cond delay="{delay}"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="4">{target}</p:spTgt></p:tgtEl></p:cBhvr></p:set>{behaviours}</p:childTnLst></p:cTn></p:par>"#
         )
+    }
+
+    #[test]
+    fn a_video_starts_on_the_click_that_calls_it() {
+        let call = |cmd: &str, id: u32| {
+            format!(
+                r#"<p:par><p:cTn presetID="1" presetClass="mediacall" fill="hold" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="{cmd}"><p:cBhvr><p:cTn dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>"#
+            )
+        };
+        let begins = r#"<p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"/>"#;
+        let waits = r#"<p:cond delay="indefinite"/>"#;
+        // A sound with the slide, a video on the first click, and a click
+        // that only pauses it.
+        let timeline = read(&format!(
+            "{}{}{}",
+            click(begins, &[(0, &call("playFrom(0.0)", 7))]),
+            click(waits, &[(0, &call("playFrom(0.0)", 8))]),
+            click(waits, &[(0, &call("togglePause", 8))]),
+        ));
+        assert_eq!(timeline.started(&[7]), Some(0));
+        assert_eq!(timeline.started(&[8]), Some(1));
+        assert_eq!(timeline.started(&[9]), None);
+        // Pausing is no click of Opal's.
+        assert_eq!(timeline.clicks(), 1);
     }
 
     fn click(conditions: &str, groups: &[(u32, &str)]) -> String {
