@@ -56,6 +56,8 @@ struct Ink {
     /// The shadow it casts: its colour, how far it is softened, and how
     /// far across and down it falls, in points.
     shadow: Option<(Color, f64, Vec2)>,
+    /// The line round its letters: its colour, and its width in points.
+    outline: Option<(Color, f64)>,
 }
 
 impl Ink {
@@ -72,6 +74,9 @@ impl Ink {
                     Vec2::new(shadow.x / POINT, shadow.y / POINT),
                 )
             }),
+            outline: run
+                .outline
+                .map(|(line, width)| (colour(line), width * scale)),
         }
     }
 
@@ -81,6 +86,7 @@ impl Ink {
             rise: 0.0,
             behind: None,
             shadow: None,
+            outline: None,
         }
     }
 }
@@ -2099,6 +2105,9 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
                 opal_render::text::draw_run(scene, &run, at * Affine::translate(fall), middle);
             }
             opal_render::text::draw_run(scene, &run, at, ink.colour);
+            if let Some((line, width)) = ink.outline {
+                opal_render::text::outline_run(scene, &run, at, line, width);
+            }
         }
     }
 }

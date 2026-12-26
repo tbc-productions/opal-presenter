@@ -1490,6 +1490,30 @@ pub fn draw_run(
     transform: Affine,
     colour: Color,
 ) {
+    inked_run(scene, glyph_run, transform, colour, None);
+}
+
+/// Draws a line `width` wide in `colour` round the letters of one glyph
+/// run, and round its underline and strikethrough.
+pub fn outline_run(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    width: f64,
+) {
+    let line = Stroke::new(width).with_join(Join::Round);
+    inked_run(scene, glyph_run, transform, colour, Some(&line));
+}
+
+/// Draws one glyph run in `colour`: filled, or as `line` round it.
+fn inked_run(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    line: Option<&Stroke>,
+) {
     let run = glyph_run.run();
     let font_size = f64::from(run.font_size());
     let coords: Vec<i16> = run
@@ -1506,7 +1530,7 @@ pub fn draw_run(
     } else {
         vello::FontEmbolden::default()
     };
-    scene
+    let glyphs_drawn = scene
         .draw_glyphs(run.font())
         .font_size(run.font_size())
         .normalized_coords(&coords)
@@ -1514,10 +1538,17 @@ pub fn draw_run(
         .glyph_transform(skew)
         .font_embolden(embolden)
         .brush(colour)
-        .hint(false)
-        .draw(Fill::NonZero, positioned_glyphs(glyph_run).into_iter());
+        .hint(false);
+    let glyphs = positioned_glyphs(glyph_run).into_iter();
+    match line {
+        Some(line) => glyphs_drawn.draw(line, glyphs),
+        None => glyphs_drawn.draw(Fill::NonZero, glyphs),
+    }
     for rect in decorations(glyph_run) {
-        scene.fill(Fill::NonZero, transform, colour, None, &rect);
+        match line {
+            Some(line) => scene.stroke(line, transform, colour, None, &rect),
+            None => scene.fill(Fill::NonZero, transform, colour, None, &rect),
+        }
     }
 }
 

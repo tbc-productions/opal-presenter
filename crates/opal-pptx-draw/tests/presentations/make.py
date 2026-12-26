@@ -226,7 +226,14 @@ def text():
               + f'<a:p>{run("Letters spaced out, ", ' spc="600"')}{run("letters drawn tighter, ", ' spc="-150"')}{run("and as usual")}</a:p>'
               + f'<a:p>{run("Some words ")}{run("highlighted in yellow", yellow)}{run(" in a line of text")}</a:p>')
     six = slide(title("Spacing, capitals and highlight") + box(10, xfrm(838200, 1825625, 10515600, 3657600), spaced, 'wrap="square"', line=edge))
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, [])]
+    lined = lambda colour, width: f'<a:ln w="{width}">{solid(colour)}</a:ln>'
+    blend = ('<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="D7263D"/></a:gs><a:gs pos="100000"><a:srgbClr val="F2B134"/></a:gs></a:gsLst>'
+             '<a:lin ang="5400000" scaled="0"/></a:gradFill>')
+    outlined = (f'<a:p>{run("White with a dark line", ' sz="5400" b="1">' + lined("1F2A44", 19050) + solid("FFFFFF"))}</a:p>'
+                + f'<a:p>{run("Hollow letters", ' sz="5400" b="1">' + lined("D7263D", 25400) + "<a:noFill/>")}</a:p>'
+                + f'<a:p>{run("A blend takes its first colour, ", ' sz="2800">' + blend)}{run("and a line can be underlined", ' sz="2800" u="sng">' + lined("2E6FDE", 9525) + solid("F2B134"))}</a:p>')
+    seven = slide(title("Outlined letters") + box(10, xfrm(838200, 1825625, 10515600, 3657600), outlined, 'wrap="square"', fill=solid("bg2")))
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, [])]
 
 
 def shapes():

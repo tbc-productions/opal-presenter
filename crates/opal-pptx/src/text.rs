@@ -157,6 +157,9 @@ pub struct Run {
     pub highlight: Option<Rgba>,
     /// The shadow it casts, if any.
     pub shadow: Option<Shadow>,
+    /// The line round its letters, if any: its colour, and its width in
+    /// points.
+    pub outline: Option<(Rgba, f64)>,
 }
 
 /// How text is shown in capitals whatever was typed.
@@ -235,6 +238,9 @@ pub(crate) struct Look {
     pub(crate) highlight: Option<Rgba>,
     /// Set when the place lists its effects, even as none.
     pub(crate) shadow: Option<Cast>,
+    /// Set when the place says what line its letters have: its colour
+    /// and width, which is 0 for none.
+    pub(crate) outline: Option<(Rgba, f64)>,
     pub(crate) colour: Option<Rgba>,
     pub(crate) font: Option<String>,
 }
@@ -267,7 +273,25 @@ impl Look {
             highlight: child(node, "highlight").and_then(|fill| palette.colour(fill)),
             shadow: child(node, "effectLst")
                 .map(|effects| shadow(effects, palette).map_or(Cast::Nothing, Cast::Shadow)),
-            colour: child(node, "solidFill").and_then(|fill| palette.colour(fill)),
+            outline: child(node, "ln").and_then(|line| {
+                if child(line, "noFill").is_some() {
+                    return Some(([0; 4], 0.0));
+                }
+                let colour = child(line, "solidFill").and_then(|fill| palette.colour(fill))?;
+                // The file's units to points; a line with no width is the
+                // thinnest.
+                let width = number(line, "w").unwrap_or(9_525.0) / 12_700.0;
+                Some((colour, width))
+            }),
+            colour: child(node, "solidFill")
+                .and_then(|fill| palette.colour(fill))
+                // Letters filled with a blend take its first colour, and
+                // hollow ones are clear.
+                .or_else(|| {
+                    let stops = child(child(node, "gradFill")?, "gsLst")?;
+                    palette.colour(stops.children().find(Node::is_element)?)
+                })
+                .or_else(|| child(node, "noFill").map(|_| [0, 0, 0, 0])),
             font: child(node, "latin")
                 .and_then(|face| face.attribute("typeface"))
                 .and_then(|name| palette.font(name)),
@@ -287,6 +311,7 @@ impl Look {
             letter_spacing: self.letter_spacing.or(other.letter_spacing),
             highlight: self.highlight.or(other.highlight),
             shadow: self.shadow.or(other.shadow),
+            outline: self.outline.or(other.outline),
             colour: self.colour.or(other.colour),
             font: self.font.or(other.font),
         }
@@ -621,6 +646,7 @@ fn paragraph(
                     letter_spacing: look.letter_spacing.unwrap_or(0.0),
                     highlight: look.highlight,
                     shadow: look.shadow.and_then(Cast::shadow),
+                    outline: look.outline.filter(|(_, width)| *width > 0.0),
                 })
             })
             .collect();

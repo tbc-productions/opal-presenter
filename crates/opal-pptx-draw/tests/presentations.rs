@@ -95,7 +95,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
     };
     let mut failures = Vec::new();
     for (name, slides) in [
-        ("text", 6),
+        ("text", 7),
         ("shapes", 9),
         ("pictures", 4),
         ("tables", 1),
@@ -404,7 +404,7 @@ fn a_presentation_says_where_each_of_its_fonts_comes_from() {
     };
     let deck = opal_pptx_draw::deck(&file("text"), 1, &added).unwrap();
     assert!(
-        deck.fonts().contains(&font("Inter", 6, FontSource::Added)),
+        deck.fonts().contains(&font("Inter", 7, FontSource::Added)),
         "{:?}",
         deck.fonts()
     );
