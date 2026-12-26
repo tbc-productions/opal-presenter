@@ -1105,6 +1105,9 @@ pub struct Side<'a> {
     pub layer: Option<&'a Layer>,
     /// What is behind it.
     pub background: Option<BackgroundRef<'a>>,
+    /// The safe area its slide keeps to, when it draws itself inside
+    /// one: a video on its page goes inside the same.
+    pub room: Option<opal_model::theme::SafeArea>,
 }
 
 /// What to draw in one frame.
@@ -1477,6 +1480,7 @@ impl Compositor {
                         &placement,
                         ring.width as f32 / ring.height as f32,
                         target_aspect,
+                        side.room.filter(|_| placement.within.is_some()),
                     );
                     uniform.crop = [scale[0], scale[1], offset[0], offset[1]];
                     let colour = placement.background.unwrap_or([0, 0, 0, 255]);
@@ -1549,8 +1553,26 @@ fn crop(
     placement: &opal_model::media::VideoPlacement,
     video_aspect: f32,
     target_aspect: f32,
+    room: Option<opal_model::theme::SafeArea>,
 ) -> ([f32; 2], [f32; 2]) {
-    let (scale, offset) = placement.rect(f64::from(video_aspect), f64::from(target_aspect));
+    // Inside a safe area, the page sits whole in the middle of that.
+    let room = room
+        .map(|room| room.rect(opal_model::theme::Size::new(1.0, 1.0)))
+        .filter(|room| room.width > 0.0 && room.height > 0.0);
+    let (scale, offset) = match room {
+        Some(room) => {
+            let aspect = f64::from(target_aspect) * room.width / room.height;
+            let (scale, offset) = placement.rect(f64::from(video_aspect), aspect);
+            (
+                [scale[0] * room.width, scale[1] * room.height],
+                [
+                    room.x + offset[0] * room.width,
+                    room.y + offset[1] * room.height,
+                ],
+            )
+        }
+        None => placement.rect(f64::from(video_aspect), f64::from(target_aspect)),
+    };
     let axis = |scale: f64, offset: f64| {
         let scale = scale.max(1e-6);
         ((1.0 / scale) as f32, (-offset / scale) as f32)
@@ -1567,7 +1589,47 @@ mod tests {
     use opal_model::media::{VideoFit, VideoPlacement};
 
     fn cover(video_aspect: f32, target_aspect: f32) -> ([f32; 2], [f32; 2]) {
-        crop(&VideoPlacement::default(), video_aspect, target_aspect)
+        crop(
+            &VideoPlacement::default(),
+            video_aspect,
+            target_aspect,
+            None,
+        )
+    }
+
+    #[test]
+    fn a_video_on_a_page_goes_inside_the_safe_area_the_page_keeps_to() {
+        use opal_model::media::PageBox;
+        use opal_model::theme::SafeArea;
+        // The right half of a page as wide as the screen.
+        let placement = VideoPlacement {
+            within: Some(PageBox {
+                x: 0.5,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+                aspect: 16.0 / 9.0,
+            }),
+            ..VideoPlacement::default()
+        };
+        // Where the video's left and top edges, and its size, are on the
+        // screen.
+        let placed = |room| {
+            let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0, room);
+            [
+                -offset[0] / scale[0],
+                -offset[1] / scale[1],
+                1.0 / scale[0],
+                1.0 / scale[1],
+            ]
+        };
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        assert!(near(placed(None), [0.5, 0.0, 0.5, 1.0]));
+        // A tenth in from every edge, the page is four fifths the size.
+        assert!(near(
+            placed(Some(SafeArea::uniform(0.1))),
+            [0.5, 0.1, 0.4, 0.8]
+        ));
     }
 
     #[test]
@@ -1578,7 +1640,7 @@ mod tests {
         };
         // 4:3 on 16:9: the video's x runs 0 to 1 across the middle three
         // quarters of the screen.
-        let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0);
+        let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0, None);
         assert!((scale[0] - 4.0 / 3.0).abs() < 1e-6);
         assert!((offset[0] + 1.0 / 6.0).abs() < 1e-6);
         assert!((scale[1] - 1.0).abs() < 1e-6 && offset[1].abs() < 1e-6);

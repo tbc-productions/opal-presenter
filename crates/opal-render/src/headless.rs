@@ -290,6 +290,7 @@ impl HeadlessRenderer {
                         .or(from_gradient)
                         .or(from_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(fallback),
+                    room: None,
                 },
                 to: Side {
                     layer: to.as_deref(),
@@ -297,6 +298,7 @@ impl HeadlessRenderer {
                         .or(to_gradient)
                         .or(to_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(fallback),
+                    room: None,
                 },
                 footer: footer.as_deref(),
                 from_footer: from_footer.as_deref(),

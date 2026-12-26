@@ -718,6 +718,7 @@ impl Thread {
                         .or(from_gradient)
                         .or(from_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(from_video),
+                    room: room_of(picture.from.as_ref()),
                 },
                 to: Side {
                     layer: to.as_deref(),
@@ -726,6 +727,7 @@ impl Thread {
                         .or(to_gradient)
                         .or(to_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(to_video),
+                    room: room_of(picture.to.as_ref()),
                 },
                 footer: footer.as_deref(),
                 from_footer: from_footer.as_deref(),
@@ -788,6 +790,12 @@ impl Thread {
 /// behind a slide. Black and the desktop show nothing, never the video.
 fn shows_video(slide: Option<&Arc<Slide>>) -> bool {
     slide.is_some()
+}
+
+/// The safe area a slide that draws itself keeps to, for placing the
+/// video on its page.
+fn room_of(slide: Option<&Arc<Slide>>) -> Option<opal_model::theme::SafeArea> {
+    slide?.drawn.as_ref()?.room()
 }
 
 /// A slide's moving gradient, drawn behind it in place of a still backdrop.
