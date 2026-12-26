@@ -37,7 +37,7 @@ Aim for what most presentations in a church use, done properly, before anything 
 | Part | Drawn | Left out or later |
 |---|---|---|
 | Layout | Slide size, the theme → master → layout → slide chain, placeholders, groups, rotation and flips, hidden slides skipped | |
-| Text | Runs, fonts, sizes, colours (theme colours and their tints), bold, italic, underline, strike, super and subscript, spacing, alignment, indents, bullets and numbering, tabs, columns, insets, vertical anchoring, shrink-to-fit, fields (slide number, date, footer), right-to-left text, outlined, hollow and gradient-filled letters, WordArt bent into most shapes (fade, slant, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch, circle) | WordArt's button, cascade, ring and double-arch shapes, 3D text |
+| Text | Runs, fonts, sizes, colours (theme colours and their tints), bold, italic, underline, strike, super and subscript, spacing, alignment, indents, bullets and numbering, tabs, columns, insets, vertical anchoring, shrink-to-fit, fields (slide number, date, footer), right-to-left text, outlined, hollow and gradient-filled letters, WordArt bent into most shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch, circle) | WordArt's button and ring shapes, 3D text |
 | Shapes | The preset shapes with their adjustments, custom paths, lines and connectors with arrowheads and dashes; solid, gradient, picture and pattern fills | 3D bevels and rotation |
 | Pictures | Cropping, transparency, recolouring, rounded and shaped frames; SVG, EMF where it converts cleanly | Artistic filters |
 | Tables | Cell fills, borders, merged cells, margins, table styles | |

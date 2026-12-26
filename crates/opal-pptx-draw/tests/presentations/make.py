@@ -265,7 +265,12 @@ def text():
               + art(20, xfrm(6172200, 4267200, 2133600, 2133600), "textCircle", ["All the way round a ring, once "], filled("D7263D"))
               + art(21, xfrm(8839200, 4267200, 2133600, 2133600), "textArchUpPour", ["Filling the top"], filled("7B2CBF")))
     nine = slide(title("Curved words") + curved)
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, [])]
+    banded = (art(10, xfrm(838200, 1752600, 4800600, 1371600), "textCascadeUp", ["Climbing, a little smaller"], filled("2E6FDE"))
+              + art(11, xfrm(6400800, 1752600, 4800600, 1371600), "textCascadeDown", ["Falling, a little larger"], filled("D7263D"))
+              + art(12, xfrm(838200, 3505200, 4800600, 2286000), "textDeflateInflate", ["Pinched above", "and swollen below"], filled("1F2A44"))
+              + art(13, xfrm(6400800, 3505200, 4800600, 2286000), "textDeflateInflateDeflate", ["Pinched above,", "swollen between", "and pinched below"], hollow))
+    ten = slide(title("Words in bands") + banded)
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, []), (ten, 2, [])]
 
 
 def shapes():
