@@ -1214,6 +1214,23 @@ impl opal_core::ports::DrawPort for FakeDrawer {
             })
         })
     }
+
+    fn fonts_missing(&self, files: &[(String, opal_core::ports::DrawFonts)]) -> Vec<Vec<String>> {
+        // Known for the files it has drawn, as it drew them.
+        let asked = self.asked.lock().unwrap();
+        files
+            .iter()
+            .map(|(hash, fonts)| {
+                let chosen = fonts.files.iter().any(|(name, _)| name == "Gotham")
+                    || fonts.replacements.contains_key("Gotham");
+                if chosen || !asked.contains(hash) {
+                    Vec::new()
+                } else {
+                    vec!["Gotham".to_owned()]
+                }
+            })
+            .collect()
+    }
 }
 
 /// Why slide `index` of item `id` has no thumbnail, if it has none.
@@ -1500,8 +1517,18 @@ async fn a_drawn_presentations_fonts_are_listed_and_dealt_with_in_its_item() {
             file: file.map(|file| file.to_string_lossy().into_owned()),
         })
     };
-    // Nothing here has its font, and the item on air says so.
+    let missing = || async {
+        let ids = vec![talk.clone(), "not an item".to_owned()];
+        let ask = opal_api::GetMissingFonts { items: ids };
+        setup.core.ask(ask).await.unwrap().presentations
+    };
+    // Nothing here has its font, and the item on air says so. A list can
+    // ask without drawing it, for what was last found.
     assert_eq!(fonts().await, ("missing".to_owned(), None));
+    assert_eq!(
+        missing().await,
+        [(talk.clone(), vec!["Gotham".to_owned()])].into()
+    );
     let path = setup.library.join(setup.item(&talk).await.info.path);
     let load = opal_api::LoadItem {
         path: path.to_string_lossy().into_owned(),
@@ -1526,6 +1553,7 @@ async fn a_drawn_presentations_fonts_are_listed_and_dealt_with_in_its_item() {
     setup.core.dispatch(load).await.unwrap();
     let live = setup.core.live_item().borrow().clone().unwrap();
     assert_eq!(live.info.fonts_missing, [] as [&str; 0]);
+    assert_eq!(missing().await, [(talk.clone(), Vec::new())].into());
 
     // The font's own file goes into the library and is listed by the
     // item, in place of the other font.

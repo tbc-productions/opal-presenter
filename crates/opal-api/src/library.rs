@@ -462,6 +462,16 @@ pub struct PresentationFont {
     pub other: Option<String>,
 }
 
+/// The answer to `library.missing_fonts`: the presentations asked about
+/// that Opal draws.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MissingFonts {
+    /// Each one, by id, with the fonts it names that nothing here has:
+    /// none when it has them all, or while it hasn't been drawn on this
+    /// computer.
+    pub presentations: BTreeMap<String, Vec<String>>,
+}
+
 /// The answer to `library.theme_usage`: where a theme is used.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ThemeUsage {

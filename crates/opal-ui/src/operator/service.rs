@@ -367,6 +367,7 @@ impl Operator {
         model.set_remove_text(t("service-panel-remove"));
         model.set_notes_label(t("service-panel-notes"));
         model.set_properties_text(t("service-panel-properties"));
+        model.set_fonts_text(t("library-panel-fonts"));
         model.set_properties_tooltip(t("service-panel-properties-tooltip"));
         model.set_properties_heading(t("service-properties-heading"));
         model.set_general_heading(t("service-properties-general"));
@@ -699,6 +700,23 @@ impl Operator {
             let with = with.clone();
             model.on_properties(move |index| {
                 opal_crash::guard(|| with(&|o| o.open_properties(index)));
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_show_fonts(move |index| {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        let item = o.service_row(index).and_then(|(entry, _)| {
+                            let view = o.service.borrow();
+                            let entries = &view.service.as_ref()?.entries;
+                            entries.iter().find(|e| e.id == entry)?.item.clone()
+                        });
+                        if let Some(id) = item {
+                            o.show_presentation_fonts(id);
+                        }
+                    });
+                });
             });
         }
         {
@@ -1325,6 +1343,7 @@ impl Operator {
                 }
                 self.refresh_service_choices().await;
                 self.show_service();
+                self.check_listed_fonts();
                 self.refresh_entry_theme().await;
             }
             Err(error) => self.show_error(&error),
@@ -1462,6 +1481,13 @@ impl Operator {
                 detail.push(original.clone());
             }
             let loop_kind = super::service_loops::loop_kind(entry);
+            // A presentation Opal draws: its fonts, and a mark while any
+            // are missing.
+            let fonts = entry
+                .item
+                .as_deref()
+                .filter(|_| entry.item_kind.as_deref() == Some("presentation"))
+                .and_then(|id| self.listed_fonts(id));
             if own_words(entry) {
                 detail.push(self.text.text(if loop_kind == 0 {
                     "service-panel-own-words"
@@ -1514,11 +1540,15 @@ impl Operator {
                 background: takes_background(entry),
                 loop_kind,
                 can_loop: super::service_loops::can_loop(entry),
-                problem: entry
-                    .problem
-                    .as_ref()
-                    .map_or_default(|p| crate::text::problem(&self.text, &p.problem))
-                    .into(),
+                problem: super::presentation_fonts::with_problem(
+                    &entry
+                        .problem
+                        .as_ref()
+                        .map_or_default(|p| crate::text::problem(&self.text, &p.problem)),
+                    fonts.as_deref().unwrap_or_default(),
+                )
+                .into(),
+                fonts: fonts.is_some(),
                 problem_error: entry
                     .problem
                     .as_ref()

@@ -795,6 +795,9 @@ A presentation is shown one of three ways (`show` in the item):
   They are scoped to the presentation, so they never leak into themes.
   `library.presentation_fonts` says where each font comes from, and
   `library.set_presentation_font` changes the item's choice.
+  `library.missing_fonts` answers for a whole list at once, from what
+  was found the last time each presentation was drawn (it draws nothing),
+  for the warning mark in the library and the service.
 
 **Pictures** (`opal-present/src/pictures.rs`):
 

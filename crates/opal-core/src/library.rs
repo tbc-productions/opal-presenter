@@ -117,6 +117,13 @@ pub(crate) enum Job {
         library: Option<String>,
         reply: oneshot::Sender<Result<crate::thumbnails::ThumbnailPlan, ApiError>>,
     },
+    /// Which of the items `ids` are presentations Opal draws
+    /// (`library.missing_fonts`): each one's id, its file's hash and what
+    /// its item says about its fonts.
+    DrawnFiles {
+        ids: Vec<String>,
+        reply: oneshot::Sender<Vec<(String, String, crate::ports::DrawFonts)>>,
+    },
     /// The theme a library item is shown with on its own, at `level`
     /// (`library.theme_for`).
     ItemTheme {
@@ -626,6 +633,12 @@ impl Lane {
                     Self::thumbnail_plan_of(library, &id, index)
                 });
                 let _ = reply.send(plan);
+            }
+            Job::DrawnFiles { ids, reply } => {
+                let files = self
+                    .library()
+                    .map_or_default(|library| Self::drawn_files_of(library, &ids));
+                let _ = reply.send(files);
             }
             Job::KeepPictures {
                 id,
@@ -3318,6 +3331,29 @@ impl Lane {
     /// What item `id`'s thumbnail pictures: a picture, a frame of a
     /// video, or slide `index` of a presentation (a PDF's page, or the
     /// picture kept for another kind of file).
+    /// The presentations Opal draws among `ids`: each with its file's hash
+    /// and what its item says about its fonts. Anything else, and
+    /// anything that can't be read, is left out.
+    fn drawn_files_of(
+        library: &Library,
+        ids: &[String],
+    ) -> Vec<(String, String, crate::ports::DrawFonts)> {
+        use opal_model::presentation::{PresentationShow, PresentationType};
+        let root = library.root();
+        ids.iter()
+            .filter_map(|id| {
+                let read = library.read_item(&query_id(id).ok()?).ok()?;
+                let opal_model::Body::Presentation { content, .. } = &read.item.body else {
+                    return None;
+                };
+                let drawn = content.presentation_type != PresentationType::Pdf
+                    && content.shown() == PresentationShow::Drawn;
+                let hash = content.asset.hash().filter(|_| drawn)?.to_owned();
+                Some((id.clone(), hash, crate::ports::DrawFonts::of(root, content)))
+            })
+            .collect()
+    }
+
     fn thumbnail_plan_of(
         library: &Library,
         id: &str,

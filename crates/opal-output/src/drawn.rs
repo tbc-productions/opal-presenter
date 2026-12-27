@@ -204,6 +204,60 @@ impl DrawPort for SlideDrawer {
             })?
         })
     }
+
+    fn fonts_missing(&self, files: &[(String, DrawFonts)]) -> Vec<Vec<String>> {
+        // This computer's fonts are read once, and only if something was
+        // drawn without one.
+        let mut installed = None;
+        files
+            .iter()
+            .map(|(hash, fonts)| {
+                let kept = kept_folder(self.cache.as_deref(), hash)
+                    .map(|kept| kept.join(folder(hash, &choices(fonts), true)))
+                    .and_then(|root| read_index(&root));
+                let mut missing: Vec<String> = kept
+                    .into_iter()
+                    .flat_map(|kept| kept.fonts)
+                    .filter(|font| font.source == "missing")
+                    .map(|font| font.name)
+                    .collect();
+                if !missing.is_empty() {
+                    // One installed since shows the next time it is drawn.
+                    let here = installed.get_or_insert_with(opal_render::fonts::installed_families);
+                    missing.retain(|name| !here.iter().any(|font| font.eq_ignore_ascii_case(name)));
+                }
+                missing
+            })
+            .collect()
+    }
+}
+
+/// Where pictures of the file whose contents hash to `hash` are kept under
+/// `cache`: nowhere without a cache, or for anything but a hash.
+fn kept_folder(cache: Option<&Path>, hash: &str) -> Option<PathBuf> {
+    let safe = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+    cache
+        .filter(|_| safe)
+        .map(|cache| cache.join("presentations").join(format!("drawn-{ROUND}")))
+}
+
+/// The item's font choices, with its font files read: one that is gone or
+/// unreadable is as if it were never added.
+fn choices(fonts: &DrawFonts) -> FontChoices {
+    FontChoices {
+        replacements: fonts.replacements.clone(),
+        files: fonts
+            .files
+            .iter()
+            .filter_map(|(name, file)| Some((name.clone(), std::fs::read(file).ok()?)))
+            .collect(),
+        links: fonts
+            .linked
+            .iter()
+            .filter(|(_, file)| file.is_file())
+            .map(|(link, _)| link.clone())
+            .collect(),
+    }
 }
 
 fn failed(problem: impl std::fmt::Display) -> ApiError {
@@ -226,26 +280,8 @@ pub(crate) fn draw(
             .map_or_default(|name| name.to_string_lossy().into_owned()),
         reason: reason.to_owned(),
     };
-    let safe = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
-    // The item's font files, read: one that is gone or unreadable is as
-    // if it were never added.
-    let choices = FontChoices {
-        replacements: fonts.replacements.clone(),
-        files: fonts
-            .files
-            .iter()
-            .filter_map(|(name, file)| Some((name.clone(), std::fs::read(file).ok()?)))
-            .collect(),
-        links: fonts
-            .linked
-            .iter()
-            .filter(|(_, file)| file.is_file())
-            .map(|(link, _)| link.clone())
-            .collect(),
-    };
-    let kept = cache
-        .filter(|_| safe)
-        .map(|cache| cache.join("presentations").join(format!("drawn-{ROUND}")));
+    let choices = choices(fonts);
+    let kept = kept_folder(cache, hash);
     // The same slides, drawn before the item had its linked files.
     let unlinked = kept
         .as_ref()
@@ -664,6 +700,47 @@ mod tests {
         let read: Vec<PresentationFont> = text.lines().filter_map(font_line).collect();
         assert_eq!(read, fonts);
         assert_eq!(font_line("no slides"), None);
+    }
+
+    #[test]
+    fn missing_fonts_are_known_without_drawing() {
+        let cache = std::env::temp_dir().join(format!("opal-fonts-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let drawer = SlideDrawer {
+            cache: Some(cache.clone()),
+        };
+        let (drawn, never) = ("d".repeat(64), "e".repeat(64));
+        let ask = |hash: &str| vec![(hash.to_owned(), DrawFonts::default())];
+        // Nothing is known of a presentation not drawn here.
+        assert_eq!(drawer.fonts_missing(&ask(&drawn)), [Vec::<String>::new()]);
+
+        let root = kept_folder(Some(&cache), &drawn).unwrap().join(&drawn);
+        let page = "a".repeat(64);
+        let file = picture(&root, &page);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"png").unwrap();
+        // One font nothing has, one this computer has had installed since,
+        // and one the presentation carries.
+        let here = opal_render::fonts::installed_families().remove(0);
+        let fonts =
+            format!("No Such Font 4096\t2\tmissing\t\n{here}\t1\tmissing\t\nCarried\t1\tin_file\t");
+        std::fs::write(root.join("fonts.txt"), fonts).unwrap();
+        std::fs::write(root.join("pages.txt"), &page).unwrap();
+        let asked = [ask(&drawn), ask(&never), ask("not a hash")].concat();
+        assert_eq!(
+            drawer.fonts_missing(&asked),
+            [vec!["No Such Font 4096".to_owned()], vec![], vec![]]
+        );
+        // Another font in its place is another drawing, not made yet.
+        let replaced = DrawFonts {
+            replacements: [("No Such Font 4096".to_owned(), here)].into(),
+            ..DrawFonts::default()
+        };
+        assert_eq!(
+            drawer.fonts_missing(&[(drawn, replaced)]),
+            [Vec::<String>::new()]
+        );
+        let _ = std::fs::remove_dir_all(&cache);
     }
 
     #[test]

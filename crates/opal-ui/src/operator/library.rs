@@ -486,6 +486,7 @@ impl Operator {
         );
         model.set_convert_pdf_text(set("library-panel-convert-pdf"));
         model.set_set_up_show_text(set("library-panel-set-up-show"));
+        model.set_fonts_text(set("library-panel-fonts"));
         model.set_actions_label(set("library-panel-actions"));
         model.set_ascending_label(set("library-panel-sorted-up"));
         model.set_descending_label(set("library-panel-sorted-down"));
@@ -786,6 +787,18 @@ impl Operator {
             let with = with.clone();
             model.on_convert_to_pdf(move |tab| {
                 opal_crash::guard(|| with(&|o| o.convert_to_pdf(tab)));
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_show_fonts(move |tab| {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        if let Some(id) = o.selected_id(tab) {
+                            o.show_presentation_fonts(id);
+                        }
+                    });
+                });
             });
         }
         {
@@ -1226,6 +1239,14 @@ impl Operator {
         // Loops showing their items read them again: they may have
         // changed.
         self.refresh_loop_items(tab);
+        // So are the fonts its presentations are missing.
+        let presentations = self.library.borrow().tabs[tab]
+            .hits
+            .iter()
+            .any(|hit| hit.item.kind == "presentation");
+        if presentations {
+            self.check_listed_fonts();
+        }
     }
 
     /// The items tab `tab` shows.
@@ -1259,7 +1280,18 @@ impl Operator {
         }
     }
 
-    fn show_library_tabs(&self) {
+    /// The presentations the tabs list, by id.
+    pub(super) fn listed_presentations(&self) -> Vec<String> {
+        let view = self.library.borrow();
+        view.tabs
+            .iter()
+            .flat_map(|tab| &tab.hits)
+            .filter(|hit| hit.item.kind == "presentation")
+            .map(|hit| hit.item.id.clone())
+            .collect()
+    }
+
+    pub(super) fn show_library_tabs(&self) {
         for tab in 0..LibraryTab::ALL.len() {
             self.show_tab(tab);
         }
@@ -1480,6 +1512,14 @@ impl Operator {
         let tab_view = view.tabs.get(tab)?;
         let hit = tab_view.hits.get(index)?;
         let mut row = row(text, hit, &tab_view.columns);
+        // A presentation Opal draws: its fonts, and a mark while any are
+        // missing.
+        if hit.item.kind == "presentation"
+            && let Some(missing) = self.listed_fonts(&hit.item.id)
+        {
+            row.fonts = true;
+            row.problem = super::presentation_fonts::with_problem(&row.problem, &missing).into();
+        }
         // A loop showing its items, under it.
         if tab_view.tab == LibraryTab::Loops {
             row.expandable = true;
@@ -2758,6 +2798,7 @@ fn row(text: &opal_i18n::Localiser, hit: &SearchHit, columns: &[String]) -> Libr
             .into(),
         problem: problem.into(),
         problem_error,
+        fonts: false,
         live: shows(&item.kind, &hit.item_type) && item.problem.is_none(),
         file_type: if item.kind == "presentation" {
             hit.item_type.as_str().into()

@@ -1488,6 +1488,11 @@ impl CoreHandle {
                     .await
                     .map(QueryResponse::GetPresentationFonts)
             }
+            Query::GetMissingFonts(opal_api::GetMissingFonts { items: ids }) => {
+                boxed(|| self.missing_fonts(ids))
+                    .await
+                    .map(QueryResponse::GetMissingFonts)
+            }
             Query::PreviewServiceOrder(opal_api::PreviewServiceOrder { options, longest }) => {
                 boxed(|| self.preview_order(options, longest))
                     .await
@@ -2435,6 +2440,40 @@ impl CoreHandle {
         Ok(opal_api::PresentationFonts {
             fonts: drawn.map_or_default(|drawn| drawn.fonts),
         })
+    }
+
+    /// The presentations Opal draws among `ids`, with the fonts each
+    /// names that nothing here has (`library.missing_fonts`): what the
+    /// draw port knows without drawing.
+    async fn missing_fonts(&self, ids: Vec<String>) -> Result<opal_api::MissingFonts, ApiError> {
+        let (reply, answer) = oneshot::channel();
+        self.library
+            .send(Job::DrawnFiles { ids, reply })
+            .map_err(|_| ApiError::CoreStopped)?;
+        let files = answer.await.map_err(|_| ApiError::CoreStopped)?;
+        if files.is_empty() {
+            return Ok(opal_api::MissingFonts::default());
+        }
+        let drawings = Arc::clone(&self.ports.drawings);
+        let presentations = self
+            .runtime
+            .spawn_blocking(move || {
+                let asked: Vec<_> = files
+                    .iter()
+                    .map(|(_, hash, fonts)| (hash.clone(), fonts.clone()))
+                    .collect();
+                let missing = drawings.fonts_missing(&asked);
+                files
+                    .into_iter()
+                    .zip(missing)
+                    .map(|((id, ..), fonts)| (id, fonts))
+                    .collect()
+            })
+            .await
+            .map_err(|error| ApiError::Internal {
+                problem: format!("the fonts task failed: {error}"),
+            })?;
+        Ok(opal_api::MissingFonts { presentations })
     }
 
     /// As [`Self::drawn`], for a file whose contents are known to hash to
