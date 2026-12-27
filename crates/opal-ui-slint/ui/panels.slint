@@ -223,8 +223,8 @@ export global LiveModel {
     // Seconds before the live slide moves on by its timing, counted down
     // here between the core's reports; 0 when it won't.
     in-out property <int> timing-left;
-    // That as the live slide's mark says it: "0:04".
-    out property <string> timing-count: Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
+    // That as the live slide's mark says it: "4s", or "1:05" from a minute up.
+    out property <string> timing-count: self.timing-left < 60 ? self.timing-left + "s" : Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
     in property <string> timings-text;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
