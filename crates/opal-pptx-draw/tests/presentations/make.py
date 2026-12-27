@@ -481,7 +481,14 @@ def pictures():
         + shape(25, "Behind", "rect", xfrm(5943600, 5257800, 1295400, 533400), solid("accent2"))
         + small(24, 6019800, 5029200, clear_green)
         + box(26, xfrm(7391400, 5257800, 3962400, 533400), f'<a:p>{run("Grey, two colours, black and white, washed out, green cleared", " sz=\"1400\"")}</a:p>'))
-    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image)]
+    blurred = '<a:effectLst><a:blur rad="254000" grow="1"/></a:effectLst>'
+    hazy = lambda pid, preset, x, colour: shape(pid, "Blurred", preset, xfrm(x, 1981200, 2438400, 2133600), solid(colour), "", "", "", None).replace("</p:spPr>", blurred + "</p:spPr>")
+    five = slide(
+        title("Blur")
+        + hazy(10, "ellipse", 838200, "accent1") + label(11, 838200, "A blurred ellipse")
+        + hazy(12, "rect", 3505200, "accent2") + label(13, 3505200, "A blurred box")
+        + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "rect", blurred) + label(15, 6172200, "A picture: its edge only"))
+    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image)]
 
 
 def morph():

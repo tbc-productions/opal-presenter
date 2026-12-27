@@ -1881,11 +1881,34 @@ impl Painter<'_> {
                 self.scene.pop_layer();
             }
         }
-        let soft = shape.soft / POINT;
+        // A blur is a soft edge that leaves half at the edge itself;
+        // one colour also spreads as far outside.
+        let blur = shape.blur / POINT;
+        let (soft, kept) = if blur > 0.0 {
+            (blur, 0.5)
+        } else {
+            (shape.soft / POINT, 0.0)
+        };
         if soft > 0.0 {
             // Drawn by itself, then rubbed out towards its edge: its
             // outline in ever narrower lines, each taking a little more.
             let at = onto * placed(frame, true);
+            if let ShapeKind::Geometry {
+                outlines,
+                fill: Some(opal_pptx::Fill::Solid(fill)),
+                ..
+            } = &shape.kind
+                && blur > 0.0
+            {
+                let edge = paths(outlines).0;
+                let tint = colour(*fill);
+                let tint = tint.with_alpha(tint.components[3] * 0.5);
+                let mut outside = Rect::new(-1e5, -1e5, 1e5, 1e5).to_path(0.1);
+                outside.extend(edge.iter());
+                self.scene.push_clip_layer(Fill::EvenOdd, at, &outside);
+                soften(self.scene, at, tint, (blur, 0.0), &edge, scale);
+                self.scene.pop_layer();
+            }
             let outlines = match &shape.kind {
                 ShapeKind::Picture { outlines, .. } | ShapeKind::Geometry { outlines, .. } => {
                     paths(outlines).0
@@ -1906,7 +1929,7 @@ impl Painter<'_> {
             for step in (1..=SOFT_STEPS).rev() {
                 let (step, steps) = (f64::from(step), f64::from(SOFT_STEPS));
                 // What is left after this line and the wider ones.
-                let left = |step: f64| ((step - 0.5) / steps).min(1.0);
+                let left = |step: f64| kept + (1.0 - kept) * ((step - 0.5) / steps).min(1.0);
                 let take = 1.0 - left(step) / left(step + 1.0);
                 #[allow(clippy::cast_possible_truncation)]
                 let brush = Color::BLACK.with_alpha(take as f32);
