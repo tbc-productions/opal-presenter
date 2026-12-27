@@ -181,6 +181,9 @@ impl Operator {
             state.index,
             state.item.as_ref(),
         );
+        if state.timings_on {
+            super::slide_timings(&self.text, &mut rows, &state.timings);
+        }
         self.picture_rows(
             super::thumbs::SlideList::Preview,
             &mut rows,

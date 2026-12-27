@@ -455,6 +455,8 @@ impl Operator {
         model.set_apps_hint(t("settings-presentation-apps-hint"));
         model.set_powerpoint_label(t("settings-powerpoint"));
         model.set_timings_text(t("settings-powerpoint-timings"));
+        model.set_drawn_timings_text(t("settings-presentation-timings"));
+        model.set_drawn_timings_detail(t("settings-presentation-timings-detail"));
         model.set_presenter_text(t("settings-powerpoint-presenter"));
         model.set_builds_text(t("settings-powerpoint-builds"));
         model.set_audience_screen_text(t("settings-powerpoint-screen"));
@@ -1437,6 +1439,7 @@ impl Operator {
                     keynote: app(PresentationApp::Keynote),
                     libreoffice: app(PresentationApp::Libreoffice),
                     slide_timings: changed(now.slide_timings, was.slide_timings),
+                    timings_off: changed(now.timings_off, was.timings_off),
                     presenter_view: changed(now.presenter_view, was.presenter_view),
                     click_plays_builds: changed(now.click_plays_builds, was.click_plays_builds),
                     app_chooses_screen: changed(now.app_chooses_screen, was.app_chooses_screen),
@@ -1538,6 +1541,7 @@ fn show_draft(model: &SettingsModel<'_>, draft: &Draft) {
     model.set_use_keynote(presentations.uses(PresentationApp::Keynote));
     model.set_use_libreoffice(presentations.uses(PresentationApp::Libreoffice));
     model.set_slide_timings(presentations.slide_timings);
+    model.set_drawn_timings(!presentations.timings_off);
     model.set_presenter_view(presentations.presenter_view);
     model.set_click_builds(presentations.click_plays_builds);
     model.set_audience_screen(!presentations.app_chooses_screen);
@@ -1766,6 +1770,7 @@ fn read_draft(model: &SettingsModel<'_>) -> Draft {
             opal_api::PresentationSettings {
                 apps_off,
                 slide_timings: model.get_slide_timings(),
+                timings_off: !model.get_drawn_timings(),
                 presenter_view: model.get_presenter_view(),
                 click_plays_builds: model.get_click_builds(),
                 app_chooses_screen: !model.get_audience_screen(),

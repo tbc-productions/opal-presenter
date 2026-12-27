@@ -346,6 +346,17 @@ impl Draft {
         });
     }
 
+    /// Says whether a presentation's slides move on after the times its
+    /// file sets: on, off, or as the computer's setting says. Does nothing
+    /// for other kinds.
+    pub fn set_presentation_timings(&mut self, timings: Option<bool>) {
+        self.change(|item| {
+            if let Body::Presentation { content, .. } = &mut item.body {
+                content.timings = timings;
+            }
+        });
+    }
+
     /// Marks the item as a favourite, or not.
     pub fn set_favourite(&mut self, favourite: bool) {
         self.change(|item| item.favourite = favourite);

@@ -675,6 +675,8 @@ settings-presentation-app = { $installed ->
    *[no] { $app } (not installed)
 }
 settings-presentation-apps-hint = LibreOffice Impress is used only to convert presentations.
+settings-presentation-timings = Advance on slide timings
+settings-presentation-timings-detail = Slides move on after the time set in the presentation.
 settings-powerpoint = Microsoft PowerPoint
 settings-powerpoint-timings = Use each slide’s own timings
 settings-powerpoint-presenter = Show Presenter View

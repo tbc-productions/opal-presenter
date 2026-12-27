@@ -229,6 +229,9 @@ pub struct ItemSlides {
     /// When each slide moves on by itself, as a presentation's file says;
     /// empty when none does. See [`Self::advance_after`].
     pub advance_after: Vec<Option<f64>>,
+    /// Whether those times are kept, where the presentation says for
+    /// itself; `None` leaves it to the computer's setting.
+    pub timings: Option<bool>,
     /// How many clicks each slide's animations take, for a presentation
     /// Opal draws; empty when none takes any. See [`Self::builds`].
     pub builds: Vec<usize>,
@@ -472,6 +475,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            timings: None,
             builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
@@ -652,6 +656,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            timings: None,
             builds: Vec::new(),
             members,
             transition: file.transition.clone(),
@@ -1035,6 +1040,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            timings: None,
             builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
@@ -1107,6 +1113,10 @@ impl ItemSlides {
             notes_marks: notes_for(&pictures.notes_marks, count),
             slide_transitions: notes_for(&pictures.transitions, count),
             advance_after: notes_for(&pictures.advance_after, count),
+            timings: match &item.body {
+                opal_model::Body::Presentation { content, .. } => content.timings,
+                _ => None,
+            },
             builds: notes_for(&pictures.builds, count),
             members: Vec::new(),
             transition: file.transition.clone(),
@@ -1182,6 +1192,7 @@ impl ItemSlides {
             notes_marks: notes_for(&show.notes_marks, count as usize),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            timings: None,
             builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),
@@ -1248,6 +1259,7 @@ impl ItemSlides {
             notes_marks: Vec::new(),
             slide_transitions: Vec::new(),
             advance_after: Vec::new(),
+            timings: None,
             builds: Vec::new(),
             members: Vec::new(),
             transition: file.transition.clone(),

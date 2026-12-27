@@ -129,3 +129,6 @@ slides-count = { $count } slides
 # The name of the main audience output, used in its window title.
 output-name-main = Audience screen
 live-section-cover = Title slide
+slide-timing-tip = moves on after { $time }
+live-timings-on = Slide timings: on
+live-timings-off = Slide timings: off

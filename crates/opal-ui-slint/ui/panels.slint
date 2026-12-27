@@ -58,6 +58,11 @@ export struct SlideRow {
     // How many of its clicks are still to play, where that is known: all
     // of them, or for the live slide the ones left. 0 shows no number.
     clicks: int,
+    // A presentation's slide that moves on by itself, while its timings
+    // run: how long it stays ("8s", "1:05"), and that in words for a
+    // screen reader. Empty for a slide that waits.
+    timing: string,
+    timing-tip: string,
     // In a loop: how long the slide shows ("8 sec", "Until it ends").
     // Empty for anything else.
     time: string,
@@ -211,6 +216,16 @@ export global LiveModel {
     in property <string> loading-label;
     // Which slide the item is on of how many, beside its title.
     in property <string> position;
+    // The live presentation times its slides: whether they move on by
+    // themselves, and what the button that says so is called.
+    in property <bool> timed;
+    in property <bool> timings-on;
+    // Seconds before the live slide moves on by its timing, counted down
+    // here between the core's reports; 0 when it won't.
+    in-out property <int> timing-left;
+    // That as the live slide's mark says it: "0:04".
+    out property <string> timing-count: Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
+    in property <string> timings-text;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
 
@@ -225,6 +240,9 @@ export global LiveModel {
 
     callback previous();
     callback next();
+    // Starts or stops the live presentation's slides moving on by
+    // themselves.
+    callback toggle-timings();
     callback toggle-blank();
     // Blanks to mode `mode` straight away (or switches to it).
     callback blank-to(mode: int);
@@ -1050,8 +1068,9 @@ component SlideItem inherits Rectangle {
         waits: true;
         animated: slide.animated;
         clicks: slide.clicks;
+        timing: slide.live && root.tally && slide.timing != "" && LiveModel.timing-left > 0 ? LiveModel.timing-count : slide.timing;
         mark: slide.mark;
-        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.timing-tip != "" ? ", " + slide.timing-tip : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
 
     // In a loop, how long the slide shows, at the row's end.
@@ -1182,8 +1201,9 @@ component SlideTile inherits Rectangle {
         waits: true;
         animated: slide.animated;
         clicks: slide.clicks;
+        timing: slide.live && root.tally && slide.timing != "" && LiveModel.timing-left > 0 ? LiveModel.timing-count : slide.timing;
         mark: slide.mark;
-        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.timing-tip != "" ? ", " + slide.timing-tip : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
 
     // The current slide, ringed outside its picture.
@@ -1768,6 +1788,16 @@ component LiveTools inherits VerticalLayout {
             }
         }
 
+        if LiveModel.timed: IconButton {
+            icon: Icons.clock;
+            text: LiveModel.timings-text;
+            checked: LiveModel.timings-on;
+            clicked => {
+                LiveModel.take-keys(false);
+                LiveModel.toggle-timings();
+            }
+        }
+
         if !root.two-rows: ToolbarSeparator { }
 
         if !root.two-rows: BlankModes { }
@@ -1882,6 +1912,15 @@ export component LivePanel inherits Rectangle {
     }
     init => {
         root.place-alerts();
+    }
+
+    // The live slide's time runs down a second at a time.
+    Timer {
+        interval: 1s;
+        running: LiveModel.timing-left > 0;
+        triggered => {
+            LiveModel.timing-left -= 1;
+        }
     }
 
     // A click anywhere in the panel makes the slide keys move Live.

@@ -55,6 +55,13 @@ impl Operator {
         model.set_countdown_finished_label(t("editor-countdown-finished"));
         model.set_countdown_finished_help(t("editor-countdown-finished-help"));
         model.set_show_in_label(t("item-details-show-in"));
+        model.set_timings_label(t("item-details-timings"));
+        model.set_timings_help(t("item-details-timings-help"));
+        model.set_timings_ways(super::strings(vec![
+            text.text("item-details-timings-default"),
+            text.text("item-details-timings-on"),
+            text.text("item-details-timings-off"),
+        ]));
         model.set_fonts_text(t("item-details-fonts"));
         model.set_show_in_folder_text(
             text.text_with("library-panel-show-in-folder", &[("system", SYSTEM)])
@@ -80,6 +87,27 @@ impl Operator {
                     o.item_details_model().invoke_cancelled();
                     o.show_presentation_fonts(id);
                 }
+            });
+        });
+    }
+
+    /// Connects the choice of whether a presentation keeps its slides'
+    /// timings.
+    fn connect_item_timings(&self) {
+        let weak = self.this.clone();
+        self.item_details_model().on_timings_chosen(move |way| {
+            opal_crash::guard(|| {
+                let Some(operator) = weak.upgrade() else {
+                    return;
+                };
+                let timings = match way {
+                    1 => Some(true),
+                    2 => Some(false),
+                    _ => None,
+                };
+                operator.edit(Shown::Details, |draft| {
+                    draft.set_presentation_timings(timings);
+                });
             });
         });
     }
@@ -174,6 +202,7 @@ impl Operator {
                 });
             });
         }
+        self.connect_item_timings();
         model.on_saved(move || {
             opal_crash::guard(|| {
                 with(&|o| o.item_details_save());
@@ -289,6 +318,21 @@ impl Operator {
     fn show_presentation_ways(&self, body: &Body) {
         let (text, model) = (&self.text, self.item_details_model());
         let ways = show_in_ways(body);
+        // Slide timings are Opal's to keep only for a file it draws.
+        let timings = match body {
+            Body::Presentation { content, .. }
+                if content.shown() == opal_model::presentation::PresentationShow::Drawn =>
+            {
+                Some(content.timings)
+            }
+            _ => None,
+        };
+        model.set_has_timings(timings.is_some());
+        model.set_timings(match timings.flatten() {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        });
         if let Body::Presentation { content, .. } = body {
             let app = text.text(&format!(
                 "library-type-{}",
