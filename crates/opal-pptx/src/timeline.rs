@@ -716,6 +716,9 @@ pub struct PartState {
     /// For a paragraph coming in a piece at a time: how many of its
     /// letters are seen so far, or of its words when the flag is set.
     pub typed: Option<(usize, bool)>,
+    /// With `typed`, for a paragraph going out a piece at a time: that
+    /// many have gone, and the rest are seen.
+    pub leaving: bool,
 }
 
 /// How effects have changed a part of a shape from how the slide has it.
@@ -901,18 +904,19 @@ impl Effect {
         })
     }
 
-    /// Whether it brings words in a piece at a time, their number known.
+    /// Whether it brings words in or takes them out a piece at a time,
+    /// their number known.
     fn types(&self) -> bool {
-        self.class == EffectClass::Entrance
+        self.class != EffectClass::Emphasis
             && self
                 .each
                 .as_ref()
                 .is_some_and(|each| !each.units.is_empty())
     }
 
-    /// For one that brings words in a piece at a time: how many pieces
-    /// of the paragraph at `place` have started `passed` seconds in,
-    /// while not all of them have.
+    /// For one that brings words in or takes them out a piece at a time:
+    /// how many pieces of the paragraph at `place` have started `passed`
+    /// seconds in, while not all of them have.
     fn typed(&self, place: Option<usize>, passed: f64) -> Option<usize> {
         let each = self.each.as_ref().filter(|_| self.types())?;
         let first = match self.part {
@@ -1110,16 +1114,22 @@ impl Timeline {
                         continue;
                     }
                     if effect.types() {
-                        // Its pieces come one at a time, each at once.
+                        // Its pieces come or go one at a time, each at
+                        // once.
+                        let leaving = effect.class == EffectClass::Exit;
                         match effect.typed(place, now - effect.start) {
                             Some(0) => {}
-                            Some(shown) => {
+                            // Nothing is there to go.
+                            Some(_) if leaving && !state.seen => {}
+                            Some(pieces) => {
                                 state.seen = true;
                                 state.coming = None;
-                                state.typed = effect.each.as_ref().map(|each| (shown, each.words));
+                                state.typed = effect.each.as_ref().map(|each| (pieces, each.words));
+                                state.leaving = leaving;
                             }
                             None => {
                                 state.typed = None;
+                                state.leaving = false;
                                 state.take(effect, 1.0);
                             }
                         }
@@ -1128,6 +1138,7 @@ impl Timeline {
                     if let Some(played) = effect.played(now - effect.start) {
                         if effect.shows_or_hides() {
                             state.typed = None;
+                            state.leaving = false;
                         }
                         state.take(effect, played);
                     }
@@ -1297,6 +1308,39 @@ mod tests {
         assert_eq!(at(1.45), (true, [(true, None), (true, None)]));
         assert_eq!(at(f64::INFINITY), (true, [(true, None), (true, None)]));
         assert!((timeline.settles() - 1.45).abs() < 1e-9);
+    }
+
+    #[test]
+    fn words_go_out_a_letter_at_a_time() {
+        // A paragraph of three letters and one of two, a letter going
+        // every tenth of a second.
+        let leaving = Effect {
+            each: Some(Each {
+                words: false,
+                gap: 0.1,
+                units: Arc::from([3, 2]),
+            }),
+            ..effect(EffectClass::Exit, EffectKind::Fade, 1.0, 0.05)
+        };
+        let timeline = Timeline {
+            builds: vec![Build {
+                automatic: true,
+                effects: vec![leaving],
+            }],
+        };
+        let at = |seconds: f64| {
+            let moving = timeline.at(Some(0), seconds, &[4], 2);
+            [&moving.paragraphs[0], &moving.paragraphs[1]]
+                .map(|part| (part.seen, part.typed.map(|(gone, _)| gone), part.leaving))
+        };
+        // All there before it starts; then a letter gone at a time.
+        assert_eq!(at(0.5), [(true, None, false), (true, None, false)]);
+        assert_eq!(at(1.0), [(true, Some(1), true), (true, None, false)]);
+        assert_eq!(at(1.15), [(true, Some(2), true), (true, None, false)]);
+        // The first paragraph has gone, and the second is going.
+        assert_eq!(at(1.25), [(false, None, false), (true, None, false)]);
+        assert_eq!(at(1.35), [(false, None, false), (true, Some(1), true)]);
+        assert_eq!(at(1.45), [(false, None, false), (false, None, false)]);
     }
 
     #[test]
