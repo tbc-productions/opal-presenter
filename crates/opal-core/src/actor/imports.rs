@@ -26,6 +26,8 @@ pub(crate) struct Imports {
     running: Mutex<BTreeMap<u64, Progress>>,
     /// Held by the import whose turn it is.
     turn: tokio::sync::Mutex<()>,
+    /// Held by the added presentation whose slides are being drawn.
+    drawing: tokio::sync::Mutex<()>,
 }
 
 impl Imports {
@@ -243,47 +245,90 @@ impl CoreHandle {
                     problem: error.to_string(),
                 }),
             })?;
-        // Opal draws the files it can read itself, with no app. Only one
-        // it can't read after all is converted like the rest.
-        let drawn = if opal_model::presentation::is_drawable(&name) {
-            self.drawn_from(
-                path.clone(),
-                &from,
-                &name,
-                crate::ports::DrawFonts::default(),
-                Self::reporting(import),
-            )
-            .await
-        } else {
-            None
+        // Opal draws the files it can read itself, with no app, so one
+        // is added at once: its slides are drawn afterwards, out of the
+        // way. Only a file it can't read is converted first, like the
+        // rest.
+        let drawable = opal_model::presentation::is_drawable(&name) && {
+            let read = path.clone();
+            self.runtime
+                .spawn_blocking(move || opal_pptx::Presentation::open(&read).is_some())
+                .await
+                .unwrap_or(false)
         };
         if import.progress.stopped() {
             return Err(Stop::Cancelled);
         }
-        let pictures = match drawn {
-            // A slide with something Opal doesn't draw shows the picture
-            // an app makes of it, where there is an app to make one.
-            Some(drawn) if drawn.wants_pictures() => {
-                match self.converted(import, &path, kind).await {
-                    Ok(pictures) => pictures.filter(|made| made.pages.len() == drawn.pages.len()),
-                    Err(Stop::Cancelled) => return Err(Stop::Cancelled),
-                    Err(Stop::Failed(_)) => None,
-                }
-            }
-            Some(_) => None,
-            None => self.converted(import, &path, kind).await?,
+        let pictures = if drawable {
+            None
+        } else {
+            self.converted(import, &path, kind.clone()).await?
         };
         let (reply, response) = oneshot::channel();
         self.library
             .send(Job::AddPresentationFile {
-                path,
-                from,
+                path: path.clone(),
+                from: from.clone(),
                 pictures,
                 reply,
             })
             .map_err(|_| ApiError::CoreStopped)?;
         let receipt = response.await.map_err(|_| ApiError::CoreStopped)??;
+        let added = receipt.events.iter().find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => opal_model::ItemId::parse(id).ok(),
+            _ => None,
+        });
+        if let (true, Some(id)) = (drawable, added) {
+            self.draw_later(path, from, name, kind, id);
+        }
         Ok(receipt)
+    }
+
+    /// Draws the slides of the presentation just added as item `id` from
+    /// the file at `path`, out of the way, so they are ready when it is
+    /// first shown. A slide with something Opal doesn't draw then gets
+    /// the picture an app makes of it, where there is an app to make one,
+    /// kept with the item; so does a file Opal can't draw after all.
+    fn draw_later(
+        &self,
+        path: PathBuf,
+        from: opal_model::AssetRef,
+        title: String,
+        kind: PresentationType,
+        id: opal_model::ItemId,
+    ) {
+        let core = self.clone();
+        self.runtime.spawn(async move {
+            // One presentation at a time.
+            let _turn = core.imports.drawing.lock().await;
+            let fonts = crate::ports::DrawFonts::default();
+            let drawn = core
+                .drawn_from(path.clone(), &from, &title, fonts, Progress::default())
+                .await;
+            if drawn.as_ref().is_some_and(|drawn| !drawn.wants_pictures()) {
+                return;
+            }
+            let Ok(options) = core.show_options(false).await else {
+                return;
+            };
+            let made = core
+                .ports
+                .shows
+                .pictures(path, kind, options, Progress::default())
+                .await;
+            let Ok(pictures) = made else {
+                return;
+            };
+            let fits = drawn.is_none_or(|drawn| drawn.pages.len() == pictures.pages.len());
+            if fits && !pictures.pages.is_empty() {
+                let _ = core.library.send(Job::KeepPictures {
+                    id,
+                    from,
+                    pictures,
+                    reply: None,
+                });
+            }
+        });
     }
 
     /// The pictures an app makes of the file at `path`, to keep with its

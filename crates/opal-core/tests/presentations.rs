@@ -1233,6 +1233,17 @@ impl opal_core::ports::DrawPort for FakeDrawer {
     }
 }
 
+/// Waits until `done` says so, for a couple of seconds at most: for work
+/// that goes on after a command has answered.
+async fn soon(mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..200 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 /// Why slide `index` of item `id` has no thumbnail, if it has none.
 async fn thumbnail_missing(
     setup: &Setup,
@@ -1273,6 +1284,9 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     let item = setup.item(&talk).await.item;
     assert_eq!(item["content"].get("images"), None);
     assert_eq!(item["content"].get("show"), None);
+    // It was added without waiting for its slides: they are drawn
+    // afterwards, out of the way.
+    soon(async || !drawer.asked.lock().unwrap().is_empty()).await;
     assert_eq!(
         drawer.asked.lock().unwrap().as_slice(),
         [hash_of(&file).trim_start_matches("blake3:")]
@@ -1323,10 +1337,25 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     assert_eq!(preview.slides.len(), 2);
 
     // Nothing stood in for the slide with a chart, with no app to make
-    // its picture. Added where there is one, that slide shows the app's
-    // picture of it, kept with the item, and the other is still Opal's.
+    // its picture.
     assert_eq!(pictures.stand_ins, Vec::<usize>::new());
+    an_apps_picture_stands_in_for_a_chart(&setup, &talk).await;
+}
+
+/// Added where there is an app, a slide with a chart shows the app's
+/// picture of it, kept with the item, and the other is still Opal's.
+async fn an_apps_picture_stands_in_for_a_chart(setup: &Setup, talk: &str) {
+    setup.apps.installed.store(true, Ordering::Relaxed);
     let charts = setup.add("charts.pptx", &pptx(&[None, None], &[])).await;
+    setup.apps.installed.store(true, Ordering::Relaxed);
+    // That picture is made once the item is in the library.
+    soon(async || {
+        let item = setup.item(&charts).await.item;
+        item["content"].get("images").is_some()
+    })
+    .await;
+    setup.apps.installed.store(false, Ordering::Relaxed);
+    setup.apps.log.lock().unwrap().clear();
     let kept = setup.item(&charts).await.item["content"]["images"].clone();
     let kept: Vec<String> = serde_json::from_value(kept).unwrap();
     assert_eq!(kept.len(), 2);
@@ -1353,18 +1382,18 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     // How it is shown can be chosen, and put back to the usual way.
     let choose = |show: Option<&str>| {
         setup.core.dispatch(opal_api::SetPresentationShow {
-            id: talk.clone(),
+            id: talk.to_owned(),
             show: show.map(str::to_owned),
         })
     };
     choose(Some("live")).await.unwrap();
-    assert_eq!(setup.item(&talk).await.item["content"]["show"], "live");
+    assert_eq!(setup.item(talk).await.item["content"]["show"], "live");
     assert!(matches!(
         choose(Some("sideways")).await,
         Err(ApiError::InvalidArguments { .. })
     ));
     choose(None).await.unwrap();
-    assert_eq!(setup.item(&talk).await.item["content"].get("show"), None);
+    assert_eq!(setup.item(talk).await.item["content"].get("show"), None);
 }
 
 #[tokio::test]

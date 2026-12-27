@@ -290,6 +290,12 @@ pub(crate) fn draw(
     let Some(root) = kept.map(|kept| kept.join(folder(hash, &choices, true))) else {
         return Err(failed("there is nowhere to keep the pictures"));
     };
+    // One at a time for the same pictures: whoever else asks waits, and
+    // then finds them made.
+    let turn = turn_for(&root);
+    let _turn = turn
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(kept) = read_index(&root) {
         // Drawn while a font was missing: drawn again once it is here.
         let found = kept.fonts.iter().any(|font| font.source == "missing") && {
@@ -350,6 +356,23 @@ pub(crate) fn draw(
             Err(error)
         }
     }
+}
+
+/// The turn taken by whoever draws the pictures under `root`.
+fn turn_for(root: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    type Turns = Vec<(PathBuf, std::sync::Arc<std::sync::Mutex<()>>)>;
+    static TURNS: std::sync::Mutex<Turns> = std::sync::Mutex::new(Vec::new());
+    let mut turns = TURNS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Turns nobody holds or waits for are forgotten.
+    turns.retain(|(kept, turn)| kept == root || std::sync::Arc::strong_count(turn) > 1);
+    if let Some((_, turn)) = turns.iter().find(|(kept, _)| kept == root) {
+        return std::sync::Arc::clone(turn);
+    }
+    let turn = std::sync::Arc::default();
+    turns.push((root.to_owned(), std::sync::Arc::clone(&turn)));
+    turn
 }
 
 /// Draws each slide of `deck` and keeps its picture under `root`, saying
