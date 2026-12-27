@@ -5786,6 +5786,9 @@ fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Tran
         TransitionKind::Glitter => TransitionType::Glitter,
         TransitionKind::Shred => TransitionType::Shred,
         TransitionKind::Window => TransitionType::Window,
+        TransitionKind::Cube => TransitionType::Cube,
+        TransitionKind::Flip => TransitionType::Flip,
+        TransitionKind::Doors => TransitionType::Doors,
     };
     let seconds = if from.seconds.is_finite() {
         (from.seconds.clamp(0.0, 10.0) * 10.0).round() / 10.0
@@ -5866,6 +5869,14 @@ mod presentation_tests {
         assert_eq!(
             mapped(TransitionKind::Strips, Some(Towards::UpLeft), 0.5),
             (TransitionType::Strips, Some(Direction::UpLeft), Some(0.5))
+        );
+        assert_eq!(
+            mapped(TransitionKind::Cube, Some(Towards::Right), 1.2),
+            (TransitionType::Cube, Some(Direction::Right), Some(1.2))
+        );
+        assert_eq!(
+            mapped(TransitionKind::Doors, Some(Towards::Vertical), 1.4),
+            (TransitionType::Doors, Some(Direction::Vertical), Some(1.4))
         );
         // One Opal has no like of fades.
         assert_eq!(

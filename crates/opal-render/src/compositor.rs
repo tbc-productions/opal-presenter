@@ -715,6 +715,158 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 }
 ";
 
+/// What the transitions that turn pictures in space share: the screen is
+/// a square two across at depth 0, seen from `EYE` in front of its
+/// middle, and a picture is a sheet standing in that space.
+const SPACE: &str = r"
+const EYE: f32 = 3.0;
+
+// Where the ray through the screen at `s` (-1 to 1 each way) meets the
+// sheet through `o` whose width runs along `w` (a unit vector lying
+// flat): how far along its width and up its height from `o`, and how far
+// along the ray. A ray that misses, or meets it behind the eye, gives a
+// distance of -1.
+fn sheet(s: vec2<f32>, o: vec3<f32>, w: vec3<f32>) -> vec3<f32> {
+    let eye = vec3<f32>(0.0, 0.0, -EYE);
+    let ray = vec3<f32>(s, EYE);
+    let normal = vec3<f32>(-w.z, 0.0, w.x);
+    let facing = dot(ray, normal);
+    if abs(facing) < 1e-5 {
+        return vec3<f32>(0.0, 0.0, -1.0);
+    }
+    let t = dot(o - eye, normal) / facing;
+    if t <= 0.0 {
+        return vec3<f32>(0.0, 0.0, -1.0);
+    }
+    let at = eye + ray * t - o;
+    return vec3<f32>(dot(at, w), at.y, t);
+}
+
+// The screen at `uv` with the way in u.params.xy made to run leftwards:
+// -1 to 1 each way.
+fn turned(uv: vec2<f32>) -> vec2<f32> {
+    var s = uv * 2.0 - vec2<f32>(1.0);
+    if abs(u.params.y) > 0.5 {
+        s = s.yx;
+    }
+    if u.params.x + u.params.y > 0.0 {
+        s.x = -s.x;
+    }
+    return s;
+}
+
+// A place on a picture (-1 to 1 each way), as `turned` gave the screen,
+// back as the picture has it.
+fn unturned(at: vec2<f32>) -> vec2<f32> {
+    var s = at;
+    if u.params.x + u.params.y > 0.0 {
+        s.x = -s.x;
+    }
+    if abs(u.params.y) > 0.5 {
+        s = s.yx;
+    }
+    return s * 0.5 + vec2<f32>(0.5);
+}
+
+// What shows round a picture turned away: black, or nothing where the
+// two pictures share a background, which stays still behind them.
+fn dark() -> vec4<f32> {
+    if u.state.z > 0.5 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+// `colour` in less light, from 0 (none) to 1 (as it is).
+fn lit(colour: vec4<f32>, light: f32) -> vec4<f32> {
+    return vec4<f32>(colour.rgb * light, colour.a);
+}
+";
+
+const CUBE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture is the front of a cube and the new one its side:
+    // the cube turns a quarter of the way round, set back a little while
+    // it turns so its corner stays on the screen.
+    let s = turned(uv);
+    let angle = p * 1.5707963;
+    let c = cos(angle);
+    let n = sin(angle);
+    let middle = vec3<f32>(0.0, 0.0, 1.0 + 0.9 * sin(p * 3.1415927));
+    // The front's width runs to the right, and the side's away.
+    let front_w = vec3<f32>(c, 0.0, -n);
+    let side_w = vec3<f32>(n, 0.0, c);
+    let front = sheet(s, middle - side_w, front_w);
+    let side = sheet(s, middle + front_w, side_w);
+    let on_front = front.z > 0.0 && abs(front.x) <= 1.0 && abs(front.y) <= 1.0;
+    let on_side = side.z > 0.0 && abs(side.x) <= 1.0 && abs(side.y) <= 1.0;
+    if on_side && (!on_front || side.z < front.z) {
+        return lit(to_at(inside(unturned(side.xy))), mix(0.45, 1.0, n));
+    }
+    if on_front {
+        return lit(from_at(inside(unturned(front.xy))), mix(0.45, 1.0, c));
+    }
+    return dark();
+}
+";
+
+const FLIP: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // A card turns half-way round on its middle, set back a little while
+    // it turns: the old picture is its face and the new one its back.
+    let s = turned(uv);
+    let angle = p * 3.1415927;
+    let w = vec3<f32>(cos(angle), 0.0, -sin(angle));
+    let card = sheet(s, vec3<f32>(0.0, 0.0, 0.9 * sin(angle)), w);
+    if card.z <= 0.0 || abs(card.x) > 1.0 || abs(card.y) > 1.0 {
+        return dark();
+    }
+    let light = mix(1.0, 0.45, sin(angle));
+    if p < 0.5 {
+        return lit(from_at(inside(unturned(card.xy))), light);
+    }
+    return lit(to_at(inside(unturned(vec2<f32>(-card.x, card.y)))), light);
+}
+";
+
+const DOORS: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture's halves are doors hung on the screen's edges,
+    // side by side or (u.params.x of 1) one above the other. They swing
+    // away, past square to the screen until they are out of sight, and
+    // the new picture comes forward between them.
+    var s = uv * 2.0 - vec2<f32>(1.0);
+    let stacked = u.params.x > 0.5;
+    if stacked {
+        s = s.yx;
+    }
+    let angle = p * 1.92;
+    let c = cos(angle);
+    let n = sin(angle);
+    // The nearer door for this side of the screen: its width runs from
+    // its hinge towards the middle.
+    let side = select(-1.0, 1.0, s.x >= 0.0);
+    let door = sheet(s, vec3<f32>(side, 0.0, 0.0), vec3<f32>(-side * c, 0.0, n));
+    if door.z > 0.0 && door.x >= 0.0 && door.x <= 1.0 && abs(door.y) <= 1.0 {
+        var at = vec2<f32>(side * (1.0 - door.x), door.y);
+        if stacked {
+            at = at.yx;
+        }
+        return lit(from_at(inside(at * 0.5 + vec2<f32>(0.5))), mix(1.0, 0.5, min(p * 1.4, 1.0)));
+    }
+    // The new picture, from a little way back.
+    let back = (1.0 - p) * 0.6;
+    var at = s * (EYE + back) / EYE;
+    if abs(at.x) > 1.0 || abs(at.y) > 1.0 {
+        return dark();
+    }
+    if stacked {
+        at = at.yx;
+    }
+    return lit(to_at(inside(at * 0.5 + vec2<f32>(0.5))), mix(0.4, 1.0, p));
+}
+";
+
 const WINDOW: &str = r"
 fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     // The old picture's halves move apart from the middle: across, or
@@ -1022,6 +1174,9 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
         TransitionKind::Ripple => plain("ripple", RIPPLE),
         TransitionKind::Shred { leaving } => with("shred", SHRED, f32::from(u8::from(leaving))),
         TransitionKind::Window(a) => with("window", WINDOW, 1.0 - upright(a)),
+        TransitionKind::Cube(d) => directed("cube", CUBE, d, 0.0),
+        TransitionKind::Flip(d) => directed("flip", FLIP, d, 0.0),
+        TransitionKind::Doors(a) => with("doors", DOORS, 1.0 - upright(a)),
     }
 }
 
@@ -1285,7 +1440,11 @@ impl Compositor {
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some(shader.name),
                     source: wgpu::ShaderSource::Wgsl(
-                        format!("{PRELUDE}\n{VIGNETTE_WGSL}\n{}\n{ENDING}", shader.wgsl).into(),
+                        format!(
+                            "{PRELUDE}\n{VIGNETTE_WGSL}\n{SPACE}\n{}\n{ENDING}",
+                            shader.wgsl
+                        )
+                        .into(),
                     ),
                 });
             self.modules.push((shader.name, module.clone()));

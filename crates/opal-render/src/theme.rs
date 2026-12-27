@@ -673,6 +673,9 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
             leaving: t.direction == Direction::Out,
         },
         TransitionType::Window => K::Window(axis),
+        TransitionType::Cube => K::Cube(direction),
+        TransitionType::Flip => K::Flip(direction),
+        TransitionType::Doors => K::Doors(axis),
         _ => K::Fade,
     };
     if kind == K::Cut {

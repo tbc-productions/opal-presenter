@@ -564,10 +564,7 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if played.is_none() && has_media(&drawing) {
             missing.push("linked media".to_owned());
         }
-        let (played, sound) = match played {
-            Some((main, sound)) => (Some(main), sound),
-            None => (None, None),
-        };
+        let (played, sound) = played.map_or((None, None), |(main, sound)| (Some(main), sound));
         out.sounds.push(sound);
         out.media.push(played.map(|(at, mut media)| {
             if media.video {

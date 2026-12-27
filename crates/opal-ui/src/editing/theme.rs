@@ -49,7 +49,7 @@ pub const MIN_POINTS: f64 = 4.0;
 pub const MAX_POINTS: f64 = 405.0;
 
 /// The transitions offered, in order.
-pub const TRANSITIONS: [TransitionType; 34] = [
+pub const TRANSITIONS: [TransitionType; 37] = [
     TransitionType::Cut,
     TransitionType::Fade,
     TransitionType::ThroughBlack,
@@ -84,6 +84,9 @@ pub const TRANSITIONS: [TransitionType; 34] = [
     TransitionType::Glitter,
     TransitionType::Shred,
     TransitionType::Window,
+    TransitionType::Cube,
+    TransitionType::Flip,
+    TransitionType::Doors,
 ];
 
 /// The directions a slide or wipe can take, as they are written; the theme
@@ -97,6 +100,9 @@ pub const SPLITS: [&str; 2] = ["out", "in"];
 /// Whether slats, squares, bars and strips lie or move across or up and
 /// down.
 pub const LYING: [&str; 2] = ["horizontal", "vertical"];
+/// Whether doors meet along an upright line or one lying flat: the
+/// default first.
+pub const STANDING: [&str; 2] = ["vertical", "horizontal"];
 /// The corners a stepped edge can cross to.
 pub const CORNERS: [&str; 4] = ["down-right", "down-left", "up-right", "up-left"];
 
@@ -1037,7 +1043,9 @@ pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
         | TransitionType::Wipe
         | TransitionType::Cover
         | TransitionType::Uncover
-        | TransitionType::Glitter => &DIRECTIONS,
+        | TransitionType::Glitter
+        | TransitionType::Cube
+        | TransitionType::Flip => &DIRECTIONS,
         TransitionType::Zoom | TransitionType::Shred => &ZOOMS,
         TransitionType::Split
         | TransitionType::Circle
@@ -1049,6 +1057,7 @@ pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
         | TransitionType::Bars
         | TransitionType::Comb
         | TransitionType::Window => &LYING,
+        TransitionType::Doors => &STANDING,
         TransitionType::Strips => &CORNERS,
         _ => &[],
     }

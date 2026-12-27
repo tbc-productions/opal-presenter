@@ -9099,7 +9099,7 @@
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip` or `doors`.",
                 "type": "string"
               },
               "seconds": {
@@ -16600,7 +16600,7 @@
           },
           "transition": {
             "default": null,
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`,\n`cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,\n`box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,\n`checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,\n`shred` or `window`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`,\n`cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,\n`box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,\n`checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,\n`shred`, `window`, `cube`, `flip` or `doors`.",
             "type": [
               "string",
               "null"
@@ -24067,7 +24067,7 @@
           },
           "transition": {
             "default": null,
-            "description": "The transition between this entry's slides, in place of its\ntheme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,\n`circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,\n`wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,\n`newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,\n`glitter`, `shred` or `window`; empty for the theme's own.",
+            "description": "The transition between this entry's slides, in place of its\ntheme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,\n`circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,\n`wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,\n`newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,\n`glitter`, `shred`, `window`, `cube`, `flip` or `doors`; empty\nfor the theme's own.",
             "type": [
               "string",
               "null"
@@ -24667,7 +24667,7 @@
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip` or `doors`.",
                 "type": "string"
               },
               "seconds": {
@@ -25522,7 +25522,7 @@
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip` or `doors`.",
                 "type": "string"
               },
               "seconds": {
@@ -27853,7 +27853,7 @@
           },
           "item_transition": {
             "default": null,
-            "description": "The transition when one item replaces another live, unless a\nservice entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,\n`plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,\n`bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,\n`ripple`, `honeycomb`, `glitter`, `shred` or `window`; empty\nfor the new item's theme's own.",
+            "description": "The transition when one item replaces another live, unless a\nservice entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,\n`plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,\n`bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,\n`ripple`, `honeycomb`, `glitter`, `shred`, `window`, `cube`,\n`flip` or `doors`; empty\nfor the new item's theme's own.",
             "type": [
               "string",
               "null"
@@ -35830,7 +35830,7 @@
             ]
           },
           "kind": {
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or\n`window`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip` or `doors`.",
             "type": "string"
           },
           "seconds": {

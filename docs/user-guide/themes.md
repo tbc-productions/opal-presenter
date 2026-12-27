@@ -300,6 +300,9 @@ does.
 | **Glitter** | Small diamonds turn to the new slide in a wave across the screen |
 | **Shred** | The new slide’s strips come in from above and below (**In**), or the old one’s leave (**Out**) |
 | **Window** | The old slide parts in the middle and its halves move away |
+| **Cube** | The two slides are faces of a cube that turns |
+| **Flip** | The old slide turns over like a card, with the new one on its back |
+| **Doors** | The old slide’s halves swing away like doors and the new one comes forward between them |
 
 The footer (the copyright line) stays still while the slide changes: when
 the next slide’s footer is different, it fades in over the old one as the
