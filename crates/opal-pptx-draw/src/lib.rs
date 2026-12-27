@@ -160,6 +160,9 @@ pub struct SlideMedia {
     /// Which click of the slide's animations starts it: 0 when it starts
     /// with the slide.
     pub click: usize,
+    /// The clicks that pause it and carry on with it, in turn: the first
+    /// pauses, the next carries on.
+    pub pauses: Vec<usize>,
     /// Which of the slide's shapes it is, counting from 0.
     pub shape: usize,
     /// The slide to show while a video plays behind it: the same, with a
@@ -642,6 +645,7 @@ fn slide_media(
                 .timeline
                 .started(&drawing.shapes[at].ids)
                 .unwrap_or(0),
+            pauses: drawing.timeline.pauses(&drawing.shapes[at].ids),
             shape: at,
             playing: None,
             playing_builds: Vec::new(),
