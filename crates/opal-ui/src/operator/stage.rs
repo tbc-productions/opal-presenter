@@ -34,6 +34,7 @@ impl Operator {
         model.set_go_live_text(t("preview-go-live"));
         model.set_slides_label(t("preview-slides"));
         model.set_empty_label(t("preview-panel-empty"));
+        model.set_loading_label(t("slides-loading"));
         model.set_picture_label(t("preview-picture"));
         model.set_edit_text(t("preview-edit"));
         model.set_add_text(t("preview-add-to-service"));

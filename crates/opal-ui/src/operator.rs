@@ -271,6 +271,9 @@ pub struct Operator {
     crash: RefCell<crash::CrashView>,
     /// The user guide's window, while it is open.
     guide: RefCell<Option<guide::GuideWindowView>>,
+    /// How many items are on their way to Preview, and to Live, whose
+    /// slides aren't ready yet.
+    opening: [std::cell::Cell<u32>; 2],
     this: Weak<Operator>,
 }
 
@@ -432,6 +435,7 @@ impl Operator {
             songselect: RefCell::new(None),
             crash: RefCell::default(),
             guide: RefCell::new(None),
+            opening: Default::default(),
             this: this.clone(),
         });
         operator.host_user_guide();
@@ -1544,6 +1548,45 @@ impl Operator {
         self.saved.borrow_mut().save_now();
     }
 
+    /// Notes that an item has set off for Preview (or Live, when `live`),
+    /// or has arrived there (`on` false). One that takes a while, as a
+    /// presentation whose slides are still being drawn does, shows the
+    /// panel's slides as loading until it arrives.
+    pub(crate) fn opening(&self, live: bool, on: bool) {
+        /// How long an item may take before the panel says so.
+        const PATIENCE: std::time::Duration = std::time::Duration::from_millis(400);
+        let count = &self.opening[usize::from(live)];
+        let show = move |operator: &Self, loading: bool| {
+            if live {
+                operator
+                    .window
+                    .global::<LiveModel<'_>>()
+                    .set_loading(loading);
+            } else {
+                operator
+                    .window
+                    .global::<opal_ui_slint::PreviewModel<'_>>()
+                    .set_loading(loading);
+            }
+        };
+        if on {
+            count.set(count.get() + 1);
+            let this = self.this.clone();
+            slint::Timer::single_shot(PATIENCE, move || {
+                if let Some(operator) = this.upgrade()
+                    && operator.opening[usize::from(live)].get() > 0
+                {
+                    show(&operator, true);
+                }
+            });
+        } else {
+            count.set(count.get().saturating_sub(1));
+            if count.get() == 0 {
+                show(self, false);
+            }
+        }
+    }
+
     fn rc(&self) -> Rc<Self> {
         self.this
             .upgrade()
@@ -1683,6 +1726,7 @@ impl Operator {
         live.set_monitors_label(text.text("live-monitors-label").into());
         live.set_slides_label(text.text("preview-slides").into());
         live.set_empty_label(text.text("live-panel-empty").into());
+        live.set_loading_label(text.text("slides-loading").into());
         live.set_screens(strings(vec![text.text("live-screen-window")]));
 
         let model = self.window.global::<OperatorModel<'_>>();
@@ -2264,7 +2308,19 @@ impl Operator {
                 _ => 0,
             };
             let retry = Box::new(command.clone());
-            match core.dispatch(command).await {
+            let opening = match &command {
+                Command::PreviewItem(_) => Some(false),
+                Command::LoadItem(_) | Command::GoLive(_) => Some(true),
+                _ => None,
+            };
+            if let Some(live) = opening {
+                operator.opening(live, true);
+            }
+            let answer = core.dispatch(command).await;
+            if let Some(live) = opening {
+                operator.opening(live, false);
+            }
+            match answer {
                 // Reaching either end, or there being nothing to move
                 // through, is not a problem for the operator.
                 Err(ApiError::SlideOutOfRange { .. } | ApiError::NoSlides) if moving => {}

@@ -6,7 +6,7 @@
 // bus.
 
 import { ComboBox } from "@opal-fluent/fields.slint";
-import { Button, LineEdit, ScrollView, Slider } from "std-widgets.slint";
+import { Button, LineEdit, ProgressIndicator, ScrollView, Slider } from "std-widgets.slint";
 import { ClockText, EmptyState, IconButton, Link, ProgressBar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { OpalColours, SectionColours } from "theme.slint";
@@ -205,6 +205,10 @@ export global LiveModel {
     in property <string> unblank-text;
     in property <string> screen-label;
     in property <string> slides-label;
+    // An item is on its way here and its slides aren't ready yet; and
+    // what to call that.
+    in property <bool> loading;
+    in property <string> loading-label;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
 
@@ -255,6 +259,10 @@ export global PreviewModel {
     in property <float> picture-aspect: 16 / 9;
     in property <string> go-live-text;
     in property <string> slides-label;
+    // An item is on its way here and its slides aren't ready yet; and
+    // what to call that.
+    in property <bool> loading;
+    in property <string> loading-label;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
     in property <string> picture-label;
@@ -1298,6 +1306,10 @@ component SlideList inherits Rectangle {
     // With no slides: the panel's icon alone, and its accessible name.
     in property <image> empty-icon;
     in property <string> empty-label;
+    // An item's slides are on their way: a moving bar along the top says
+    // so, over whatever is listed.
+    in property <bool> loading;
+    in property <string> loading-label;
     // The item's title, for its slides' thumbnails.
     in property <string> item-title;
     // Live's list: the current slide in the tally colours.
@@ -1633,6 +1645,15 @@ component SlideList inherits Rectangle {
         icon-only: true;
     }
 
+    if root.loading: ProgressIndicator {
+        x: FluentTheme.control-radius;
+        y: 1px;
+        width: parent.width - 2 * FluentTheme.control-radius;
+        height: 3px;
+        indeterminate: true;
+        accessible-label: root.loading-label;
+    }
+
     // Over the rows: a hairline. Which list the slide keys move shows in
     // the panel's tab, not here.
     Rectangle {
@@ -1900,6 +1921,8 @@ export component LivePanel inherits Rectangle {
                 label: LiveModel.slides-label;
                 empty-icon: Icons.live;
                 empty-label: LiveModel.empty-label;
+                loading: LiveModel.loading;
+                loading-label: LiveModel.loading-label;
                 item-title: LiveModel.title;
                 current: LiveModel.current;
                 follow: LiveModel.follow;
@@ -2080,6 +2103,8 @@ export component PreviewPanel inherits Rectangle {
                 label: PreviewModel.slides-label;
                 empty-icon: Icons.preview;
                 empty-label: PreviewModel.empty-text == "" ? PreviewModel.empty-label : "";
+                loading: PreviewModel.loading;
+                loading-label: PreviewModel.loading-label;
                 item-title: PreviewModel.title;
                 current: PreviewModel.current;
                 follow: LiveModel.follow;
