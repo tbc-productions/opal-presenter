@@ -100,10 +100,11 @@ A slide with animations has a pointer in the top right corner of its thumbnail, 
 
 A stage display showing notes shows the slide as it is after each click, without the movement.
 
+Animations the file starts when a shape is clicked play on further clicks, after the slide’s own, in the file’s order: nothing can be clicked on an output. Clicking a video to pause it is left out.
+
 Not yet:
 
 - A motion path that turns its shape to follow it. The shape moves along it without turning.
-- Animations started by clicking a shape. Their shapes show from the start.
 
 ## Videos and sound
 
