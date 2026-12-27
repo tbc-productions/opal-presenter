@@ -106,14 +106,13 @@ Not yet:
 
 ## Videos and sound
 
-Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. Go straight to a slide in the middle of its run and it plays from its start.
+Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A click the file sets to stop it does that too, and the slide shows the video’s picture again. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. A slide with a video and a sound plays both. Go straight to a slide in the middle of its run and it plays from its start.
 
 A video or sound the file only links to is copied into the library when you add the presentation, so it plays on any computer. Opal looks where the link says, then beside the presentation. If it finds nothing, the slide has a yellow warning; put the file beside the presentation and add it again. A video plays in its place on the slide, under anything the slide has on top of it. It starts where the file trims it, loops if the file says so, and plays as loud as the file says.
 
 Not yet:
 
-- More than one on a slide: one plays. Opal picks one the slide starts by itself before one that waits to be clicked, and a video before a sound.
-- Stopping it part way on a click. A click the file sets to stop it does nothing.
+- Two videos on a slide, or two sounds: one of each plays. Opal picks one the slide starts by itself before one that waits to be clicked.
 - MIDI files, and links to the web.
 - Video in Preview and on stage displays. They show the video’s picture; the sound still plays.
 

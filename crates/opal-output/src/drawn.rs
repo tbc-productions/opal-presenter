@@ -87,6 +87,7 @@ fn keep_lengths(root: &Path, deck: &opal_pptx_draw::DrawnDeck) {
     let trimmed = deck
         .media
         .iter()
+        .chain(&deck.sounds)
         .flatten()
         .filter(|media| media.trim.1 > 0.0)
         .filter_map(|media| media_file(root, &media.part, media.link.as_deref()));
@@ -135,6 +136,7 @@ fn keep_media(
     let mut wanted: Vec<(String, Option<String>)> = deck
         .media
         .iter()
+        .chain(&deck.sounds)
         .flatten()
         .map(|media| (media.part.clone(), media.link.clone()))
         .filter(|(part, link)| {

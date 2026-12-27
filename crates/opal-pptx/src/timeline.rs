@@ -212,6 +212,8 @@ pub enum EffectKind {
     /// Pausing the video or sound its target stands for, or carrying on
     /// with one that is paused.
     Pause,
+    /// Stopping the video or sound its target stands for.
+    Stop,
 }
 
 /// The colours an emphasis changes a shape to: each only when it changes
@@ -534,7 +536,7 @@ fn along(points: &[(f64, f64)], played: f64) -> (f64, f64) {
 /// controls, a motion path with no path, or a target that isn't a shape.
 fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<Effect> {
     if node.attribute("presetClass") == Some("mediacall") {
-        // What starts it and what pauses it: stopping is left alone.
+        // What starts it, what pauses it and what stops it.
         let (call, kind) = node.descendants().find_map(|found| {
             let cmd = found
                 .attribute("cmd")
@@ -543,6 +545,8 @@ fn effect(node: Node<'_, '_>, offset: f64, palette: Option<&Palette>) -> Option<
                 Some((found, EffectKind::Play))
             } else if cmd == "togglePause" {
                 Some((found, EffectKind::Pause))
+            } else if cmd == "stop" {
+                Some((found, EffectKind::Stop))
             } else {
                 None
             }
@@ -936,7 +940,10 @@ impl Effect {
     /// target in or takes it out.
     fn shows_or_hides(&self) -> bool {
         self.class != EffectClass::Emphasis
-            || matches!(self.kind, EffectKind::Play | EffectKind::Pause)
+            || matches!(
+                self.kind,
+                EffectKind::Play | EffectKind::Pause | EffectKind::Stop
+            )
     }
 
     /// Whether it plays on the body of its shape, and on the paragraph
@@ -987,6 +994,21 @@ impl Timeline {
             step.iter()
                 .any(|effect| effect.kind == EffectKind::Play && ids.contains(&effect.shape))
         })
+    }
+
+    /// The step that stops the video or sound the shape known by `ids`
+    /// stands for: the first after the step that starts it. `None` when
+    /// nothing starts it or nothing stops it.
+    #[must_use]
+    pub fn stopped(&self, ids: &[u32]) -> Option<usize> {
+        let started = self.started(ids)?;
+        let stops =
+            |effect: &Effect| effect.kind == EffectKind::Stop && ids.contains(&effect.shape);
+        self.steps()
+            .iter()
+            .enumerate()
+            .skip(started + 1)
+            .find_map(|(step, effects)| effects.iter().any(stops).then_some(step))
     }
 
     /// The steps that pause the video or sound the shape known by `ids`
@@ -1464,6 +1486,26 @@ mod tests {
         // Nothing pauses the sound, or a video nothing starts.
         assert_eq!(timeline.pauses(&[7]), [] as [usize; 0]);
         assert_eq!(timeline.pauses(&[9]), [] as [usize; 0]);
+    }
+
+    #[test]
+    fn a_click_that_stops_a_video_is_read() {
+        let waits = r#"<p:cond delay="indefinite"/>"#;
+        let call = |cmd: &str, id: u32| {
+            format!(
+                r#"<p:par><p:cTn presetClass="mediacall"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="{cmd}"><p:cBhvr><p:cTn dur="1"/><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>"#
+            )
+        };
+        let timeline = read(&format!(
+            "{}{}",
+            click(waits, &[(0, &call("playFrom(0.0)", 8))]),
+            click(waits, &[(0, &call("stop", 8))]),
+        ));
+        assert_eq!(timeline.started(&[8]), Some(1));
+        assert_eq!(timeline.clicks(), 2);
+        assert_eq!(timeline.stopped(&[8]), Some(2));
+        // Nothing stops one nothing starts.
+        assert_eq!(timeline.stopped(&[9]), None);
     }
 
     fn click(conditions: &str, groups: &[(u32, &str)]) -> String {
