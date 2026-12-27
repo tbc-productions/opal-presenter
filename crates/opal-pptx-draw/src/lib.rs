@@ -322,6 +322,9 @@ pub struct DrawnDeck {
     /// For each slide whose `media` is a video, the sound it plays as
     /// well, if it has one.
     pub sounds: Vec<Option<SlideMedia>>,
+    /// For each slide, the other videos and sounds it has, in the file's
+    /// order.
+    pub others: Vec<Vec<SlideMedia>>,
     /// For each slide, how it looks before each click of its animations:
     /// first as it comes up, then after one click, and so on. After the
     /// last click it is the slide in `slides`. Empty for a slide with
@@ -350,7 +353,7 @@ impl DrawnDeck {
     /// has no such click.
     #[must_use]
     pub fn moving(&self, index: usize, clicks: usize, millis: u32) -> Option<Slide> {
-        self.playing(index, clicks + 1, millis, false)
+        self.playing(index, clicks + 1, millis, None)
     }
 
     /// Slide `index` as it looks `millis` thousandths of a second after
@@ -358,7 +361,7 @@ impl DrawnDeck {
     /// when it has none that take any time.
     #[must_use]
     pub fn opening(&self, index: usize, millis: u32) -> Option<Slide> {
-        self.playing(index, 0, millis, false)
+        self.playing(index, 0, millis, None)
     }
 
     /// Slide `index` as it looks `millis` thousandths of a second into
@@ -391,11 +394,17 @@ impl DrawnDeck {
 
     /// Slide `index`, `millis` thousandths of a second into step `step`
     /// of its animations: 0 is what starts with the slide, 1 its first
-    /// click. `windowed` leaves a hole where the slide's video is, for it
-    /// to play behind. `None` when the slide has no such step, or nothing
+    /// click. `hole` leaves a hole where that one of the slide's shapes
+    /// is, for its video to play behind. `None` when the slide has no such step, or nothing
     /// that takes any time starts with it.
     #[must_use]
-    pub fn playing(&self, index: usize, step: usize, millis: u32, windowed: bool) -> Option<Slide> {
+    pub fn playing(
+        &self,
+        index: usize,
+        step: usize,
+        millis: u32,
+        hole: Option<usize>,
+    ) -> Option<Slide> {
         match step.checked_sub(1) {
             Some(click) => {
                 self.lengths.get(index)?.get(click)?;
@@ -404,12 +413,6 @@ impl DrawnDeck {
             None => return None,
         }
         let page = self.pages.get(index)?;
-        let hole = self
-            .media
-            .get(index)
-            .and_then(Option::as_ref)
-            .filter(|media| windowed && media.video)
-            .map(|media| media.shape);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (page.key, step, millis, hole).hash(&mut hasher);
         Some(Slide {
@@ -518,17 +521,12 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         added_for,
         replacements,
     });
-    let mut used: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    for drawing in &deck.slides {
-        for font in drawing.fonts() {
-            *used.entry(font).or_default() += 1;
-        }
-    }
+    let used = used_fonts(&deck);
     let pictures = decoded(path, &deck);
     let pictures = Arc::new(pictures);
     let mut out = DrawnDeck {
         aspect: aspect(deck.size),
-        used: used.into_iter().collect(),
+        used,
         fonts: Arc::clone(&fonts),
         ..DrawnDeck::default()
     };
@@ -564,17 +562,22 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if played.is_none() && has_media(&drawing) {
             missing.push("linked media".to_owned());
         }
-        let (played, sound) = played.map_or((None, None), |(main, sound)| (Some(main), sound));
-        out.sounds.push(sound);
-        out.media.push(played.map(|(at, mut media)| {
+        let found = played.map(|found| (Some(found.main), found.sound, found.others));
+        let (played, sound, others) = found.unwrap_or_default();
+        // A video has the slide with a hole where it is, to play behind.
+        let holed = |mut media: SlideMedia| {
             if media.video {
-                media.playing = Some(page(Some(at), None, &drawing));
+                let at = Some(media.shape);
+                media.playing = Some(page(at, None, &drawing));
                 media.playing_builds = (0..clicks)
-                    .map(|played| page(Some(at), Some(played), &drawing))
+                    .map(|played| page(at, Some(played), &drawing))
                     .collect();
             }
             media
-        }));
+        };
+        out.sounds.push(sound);
+        out.others.push(others.into_iter().map(holed).collect());
+        out.media.push(played.map(|(_, media)| holed(media)));
         out.builds.push(
             (0..clicks)
                 .map(|played| page(None, Some(played), &drawing))
@@ -588,6 +591,17 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         out.missing.push(missing);
     }
     Some(out)
+}
+
+/// The fonts the slides of `deck` use, with how many slides use each.
+fn used_fonts<T: FromIterator<(String, usize)>>(deck: &opal_pptx::Deck) -> T {
+    let mut used: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for drawing in &deck.slides {
+        for font in drawing.fonts() {
+            *used.entry(font).or_default() += 1;
+        }
+    }
+    used.into_iter().collect()
 }
 
 /// The width of slides of `size` over their height.
@@ -607,6 +621,27 @@ fn has_media(drawing: &Drawing) -> bool {
         .any(|shape| matches!(shape.kind, ShapeKind::Picture { media: Some(_), .. }))
 }
 
+impl DrawnDeck {
+    /// Every video and sound of every slide.
+    pub fn all_media(&self) -> impl Iterator<Item = &SlideMedia> {
+        self.media
+            .iter()
+            .chain(&self.sounds)
+            .flatten()
+            .chain(self.others.iter().flatten())
+    }
+}
+
+/// The videos and sounds of one slide.
+struct Found {
+    /// The one it plays, with which of its shapes it is.
+    main: (usize, SlideMedia),
+    /// The sound it plays beside a video.
+    sound: Option<SlideMedia>,
+    /// The rest, in the file's order.
+    others: Vec<SlideMedia>,
+}
+
 impl SlideMedia {
     /// Whether it plays once `build` of its slide's clicks have played:
     /// its own click has come, and the click that stops it has not.
@@ -617,13 +652,9 @@ impl SlideMedia {
 }
 
 /// The video or sound `drawing` plays, with which of its shapes it is,
-/// and the sound it plays beside a video. One the file only links to
-/// counts when its link is among `links`.
-fn slide_media(
-    drawing: &Drawing,
-    size: (f64, f64),
-    links: &[String],
-) -> Option<((usize, SlideMedia), Option<SlideMedia>)> {
+/// the sound it plays beside a video, and its others. One the file only
+/// links to counts when its link is among `links`.
+fn slide_media(drawing: &Drawing, size: (f64, f64), links: &[String]) -> Option<Found> {
     if size.0 <= 0.0 || size.1 <= 0.0 {
         return None;
     }
@@ -672,7 +703,18 @@ fn slide_media(
             .filter(|(.., media)| !media.video)
             .min_by_key(|(.., media)| media.waits)
     });
-    Some(((main.0, played(main)), sound.map(played)))
+    // Another that waits for a click on itself never gets one.
+    let others = all()
+        .filter(|(at, .., media)| {
+            *at != main.0 && sound.is_none_or(|sound| sound.0 != *at) && !media.waits
+        })
+        .map(played)
+        .collect();
+    Some(Found {
+        main: (main.0, played(main)),
+        sound: sound.map(played),
+        others,
+    })
 }
 
 /// The pictures the slides of `deck` use, decoded, by part name; one whose
