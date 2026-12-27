@@ -46,7 +46,9 @@ When you add a presentation that uses a font this computer doesn’t have, **Mis
 - **Locate…** chooses the font’s file. Opal keeps a copy with the presentation, so it shows the same on every computer.
 - **Replace with** chooses another font to use instead, with the closest listed first.
 
-You can close **Missing fonts** without choosing. Opal then uses its closest font, and marks the presentation beside its title in Preview and Live until the fonts are dealt with. To change a choice later, open **Item details** and choose **Fonts…**. **Reset** takes a choice back.
+You can close **Missing fonts** without choosing. Opal then uses its closest font, and marks the presentation with a warning after its title in the library and the service, and beside its title in Preview and Live, until the fonts are dealt with. Point at the mark to see which fonts are missing. The presentation can still go live.
+
+To deal with them or change a choice later, choose **Fonts…** from the presentation’s menu in the library or the service, or from **Item details**. **Reset** takes a choice back.
 
 Shown as pictures, the pictures are made on the computer that adds the file, so a font has to be installed there to look right. Once made, they look the same on every computer. Shown in PowerPoint, the fonts have to be on the computer running the service.
 

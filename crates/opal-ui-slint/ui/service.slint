@@ -116,6 +116,9 @@ export struct ServiceRow {
     // than changing how it shows (a warning). Empty for nothing wrong.
     problem: string,
     problem-error: bool,
+    // A presentation Opal draws itself, so its fonts can be seen and
+    // changed (Fonts…).
+    fonts: bool,
 }
 
 // A kind of library item in the + menu: its words ("Song…"), the kind
@@ -283,6 +286,7 @@ export global ServiceModel {
     // The Service item properties dialog: its menu entry ("Properties…"),
     // its toolbar button's tooltip, title, sections and button.
     in property <string> properties-text;
+    in property <string> fonts-text;
     in property <string> properties-tooltip;
     in property <string> properties-heading;
     in property <string> general-heading;
@@ -368,6 +372,8 @@ export global ServiceModel {
     // Opens the Service item properties dialog for the entry at row
     // `index`; closing it applies anything typed and not yet applied.
     callback properties(index: int);
+    // Opens the fonts of the presentation at row `index`.
+    callback show-fonts(index: int);
     callback properties-closed();
     // Cancel: the changes made since the flyout opened are undone.
     callback properties-cancelled();
@@ -1053,6 +1059,7 @@ export component ServicePanel inherits Rectangle {
                 { separator: true },
                 { id: "remove", text: ServiceModel.chosen-count > 1 && root.menu-entry.chosen ? ServiceModel.remove-chosen-text : ServiceModel.remove-text, icon: MenuIcons.delete },
                 { separator: true },
+                { id: "fonts", text: ServiceModel.fonts-text, hidden: !root.menu-entry.fonts },
                 { id: "properties", text: ServiceModel.properties-text, icon: MenuIcons.properties },
             ],
         ]);
@@ -1077,6 +1084,8 @@ export component ServicePanel inherits Rectangle {
                 ServiceModel.save-loop(root.menu-row);
             } else if id == "remove" {
                 ServiceModel.remove();
+            } else if id == "fonts" {
+                ServiceModel.show-fonts(root.menu-row);
             } else if id == "properties" {
                 ServiceModel.properties(root.menu-row);
             }

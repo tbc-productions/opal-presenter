@@ -103,6 +103,11 @@ impl Operator {
                     for then in waiting {
                         then(&operator);
                     }
+                    // A presentation's first picture is when it is drawn,
+                    // which is when its missing fonts are found.
+                    if key.1 == 0 && operator.listed_fonts(&key.0).is_some() {
+                        operator.check_listed_fonts();
+                    }
                 });
             });
         });

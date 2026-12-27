@@ -20,8 +20,8 @@ use crate::{
     EntrySlides, FieldFilter, FolderList, FolderTab, ItemDetails, ItemFromFile, ItemPreview,
     ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
     LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
-    MediaAction, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment, ObsState,
-    OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
+    MediaAction, MissingFonts, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment,
+    ObsState, OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
     PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PresentationFonts,
     PreviewState, PrintOptions, ReferenceSeparators, Scope, Screenshot, SearchResults, SearchSort,
     ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges, SharedField, SharedValues,
@@ -5345,6 +5345,24 @@ define_api! {
             args: {
                 /// The presentation's id.
                 id: String,
+            },
+        }
+
+        /// Says which of some presentations Opal draws, and the fonts each
+        /// names that this computer doesn't have: the ones its item
+        /// neither added nor replaced. It reads what was found the last
+        /// time each was drawn here, and draws nothing itself, so it is
+        /// quick enough to ask for a whole list.
+        GetMissingFonts {
+            id: "library.missing_fonts",
+            fluent: "command-library-missing-fonts",
+            scope: Read,
+            shortcuts: [],
+            output: MissingFonts,
+            args: {
+                /// The items' ids. Anything but a presentation Opal draws
+                /// is left out of the answer.
+                items: Vec<String>,
             },
         }
 

@@ -533,6 +533,13 @@ pub trait DrawPort: Send + Sync {
         fonts: DrawFonts,
         progress: Progress,
     ) -> BoxFuture<'_, Result<SlidePictures, ApiError>>;
+
+    /// The fonts nothing here has, for each of `files` (a presentation's
+    /// hash, and what its item says about its fonts), as far as that is
+    /// known without drawing anything: none for one not drawn here yet.
+    fn fonts_missing(&self, files: &[(String, DrawFonts)]) -> Vec<Vec<String>> {
+        files.iter().map(|_| Vec::new()).collect()
+    }
 }
 
 /// The draw port used until a real one is plugged in: nothing is drawn.

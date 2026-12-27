@@ -9560,6 +9560,55 @@
       "title_key": "command-library-match-songs",
       "undoable": false
     },
+    "library.missing_fonts": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says which of some presentations Opal draws, and the fonts each\nnames that this computer doesn't have: the ones its item\nneither added nor replaced. It reads what was found the last\ntime each was drawn here, and draws nothing itself, so it is\nquick enough to ask for a whole list.\n\nQuery id: `library.missing_fonts`.",
+        "properties": {
+          "items": {
+            "description": "The items' ids. Anything but a presentation Opal draws\nis left out of the answer.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GetMissingFonts",
+        "type": "object"
+      },
+      "description_key": "command-library-missing-fonts.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.missing_fonts`: the presentations asked about\nthat Opal draws.",
+        "properties": {
+          "presentations": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Each one, by id, with the fonts it names that nothing here has:\nnone when it has them all, or while it hasn't been drawn on this\ncomputer.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "presentations"
+        ],
+        "title": "MissingFonts",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-missing-fonts",
+      "undoable": false
+    },
     "library.move": {
       "area": "library",
       "args_schema": {

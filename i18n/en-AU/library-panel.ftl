@@ -137,6 +137,13 @@ library-panel-problem-warnings = { $count ->
     [one] 1 warning. Open the item to see it.
    *[other] { $count } warnings. Open the item to see them.
 }
+# A presentation naming fonts this computer doesn't have: the mark after
+# its title in the library and the service. Fonts is the item's menu line.
+library-panel-problem-fonts = { $count ->
+    [one] Missing font: { $fonts }. Locate or replace it in Fonts.
+   *[other] Missing fonts: { $fonts }. Locate or replace them in Fonts.
+}
+library-panel-problem-fonts-more = Missing fonts: { $fonts } and { $more } more. Locate or replace them in Fonts.
 
 ## No library open
 
@@ -255,6 +262,7 @@ library-panel-show-in-folder = { $system ->
 }
 library-panel-convert-pdf = Convert to PDF
 library-panel-set-up-show = Set up slide show…
+library-panel-fonts = Fonts…
 # Shown while an app makes the PDF, and once it is in the library.
 library-panel-converting-pdf = Converting “{ $title }” to PDF…
 library-panel-converted-pdf = “{ $title }” PDF added

@@ -3,9 +3,15 @@
 //! does about each: a font file added for it, or another font in its
 //! place (`library.set_presentation_font`). The dialog opens by itself
 //! when a presentation with missing fonts is added, and from an item's
-//! details.
+//! details or its menu in the library and the service, where a
+//! presentation with fonts still missing has a warning mark after its
+//! title (`library.missing_fonts`).
 
-use opal_api::{Event, GetItem, GetPresentationFonts, PresentationFont, SetPresentationFont};
+use std::collections::BTreeMap;
+
+use opal_api::{
+    Event, GetItem, GetMissingFonts, GetPresentationFonts, PresentationFont, SetPresentationFont,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{Operator, spawn};
@@ -27,6 +33,46 @@ pub(super) struct PresentationFontsView {
     missing_only: bool,
     /// Presentations just added that are still to be looked at.
     waiting: Vec<String>,
+    /// What the library and the service show of their presentations:
+    /// each one Opal draws, by id, with the fonts nothing here has.
+    listed: BTreeMap<String, Vec<String>>,
+}
+
+/// A row's problems with `more` said after them, on a line of its own.
+pub(super) fn with_problem(problems: &str, more: &str) -> String {
+    match (problems.is_empty(), more.is_empty()) {
+        (_, true) => problems.to_owned(),
+        (true, false) => more.to_owned(),
+        (false, false) => format!("{problems}\n{more}"),
+    }
+}
+
+/// How many missing fonts a mark names before it counts the rest.
+const NAMED: usize = 3;
+
+/// What the mark after a presentation's title says when nothing here has
+/// `fonts`: the first few by name, how many more, and where to deal with
+/// them. Nothing for none.
+pub(super) fn fonts_problem(text: &opal_i18n::Localiser, fonts: &[String]) -> String {
+    if fonts.is_empty() {
+        return String::new();
+    }
+    let named = fonts
+        .iter()
+        .take(NAMED)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    match fonts.len().checked_sub(NAMED) {
+        Some(more) if more > 0 => text.text_with(
+            "library-panel-problem-fonts-more",
+            &[("fonts", &named), ("more", &more.to_string())],
+        ),
+        _ => text.text_with(
+            "library-panel-problem-fonts",
+            &[("count", &fonts.len().to_string()), ("fonts", &named)],
+        ),
+    }
 }
 
 impl Operator {
@@ -73,6 +119,7 @@ impl Operator {
                     // The next presentation just added, if it has any.
                     let waiting = std::mem::take(&mut o.presentation_fonts.borrow_mut().waiting);
                     o.check_presentation_fonts(waiting);
+                    o.check_listed_fonts();
                 });
             });
         });
@@ -108,6 +155,48 @@ impl Operator {
                     return;
                 }
             }
+        });
+    }
+
+    /// Whether the item `id` is a presentation Opal draws, and what its
+    /// mark says of fonts nothing here has (nothing when it has them
+    /// all), as far as the lists have found out.
+    pub(super) fn listed_fonts(&self, id: &str) -> Option<String> {
+        let view = self.presentation_fonts.try_borrow().ok()?;
+        let missing = view.listed.get(id)?;
+        Some(fonts_problem(&self.text, missing))
+    }
+
+    /// Finds out which presentations in the library tabs and the service
+    /// have fonts missing, and shows both again when that has changed.
+    pub(super) fn check_listed_fonts(&self) {
+        let mut ids: Vec<String> = {
+            let listed = self.listed_presentations().into_iter();
+            let service = self.service.borrow();
+            let planned = service
+                .service
+                .iter()
+                .flat_map(|service| &service.entries)
+                .filter(|entry| entry.item_kind.as_deref() == Some("presentation"))
+                .filter_map(|entry| entry.item.clone());
+            listed.chain(planned).collect()
+        };
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() && self.presentation_fonts.borrow().listed.is_empty() {
+            return;
+        }
+        let operator = self.rc();
+        spawn(async move {
+            let Ok(found) = operator.core.ask(GetMissingFonts { items: ids }).await else {
+                return;
+            };
+            if operator.presentation_fonts.borrow().listed == found.presentations {
+                return;
+            }
+            operator.presentation_fonts.borrow_mut().listed = found.presentations;
+            operator.show_library_tabs();
+            operator.show_service();
         });
     }
 
@@ -260,6 +349,7 @@ impl Operator {
                 operator.presentation_fonts.borrow_mut().fonts = fonts;
                 operator.fill_presentation_fonts();
             }
+            operator.check_listed_fonts();
             operator
                 .window
                 .global::<PresentationFontsModel<'_>>()
@@ -359,5 +449,37 @@ mod tests {
         assert_eq!(closest("Courier Prime", &installed), "Menlo");
         // Nothing fixed-width here: Opal's own.
         assert_eq!(closest("Consolas", &["Inter".to_owned()]), "Inter");
+    }
+
+    #[test]
+    fn the_mark_names_a_few_missing_fonts_and_counts_the_rest() {
+        let text = crate::text::localiser();
+        let fonts = |names: &[&str]| {
+            names
+                .iter()
+                .map(|&name| name.to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(fonts_problem(&text, &[]), "");
+        assert_eq!(
+            fonts_problem(&text, &fonts(&["Aptos"])),
+            "Missing font: Aptos. Locate or replace it in Fonts."
+        );
+        assert_eq!(
+            fonts_problem(&text, &fonts(&["Gotham Rounded", "Bebas Neue", "Aptos"])),
+            "Missing fonts: Gotham Rounded, Bebas Neue, Aptos. Locate or replace them in Fonts."
+        );
+        assert_eq!(
+            fonts_problem(&text, &fonts(&["A", "B", "C", "D", "E"])),
+            "Missing fonts: A, B, C and 2 more. Locate or replace them in Fonts."
+        );
+        // It follows a row's other problems, on a line of its own.
+        assert_eq!(with_problem("", ""), "");
+        assert_eq!(with_problem("Unreadable.", ""), "Unreadable.");
+        assert_eq!(with_problem("", "Missing."), "Missing.");
+        assert_eq!(
+            with_problem("Unreadable.", "Missing."),
+            "Unreadable.\nMissing."
+        );
     }
 }

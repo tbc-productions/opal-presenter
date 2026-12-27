@@ -100,6 +100,9 @@ export struct LibraryRow {
     // For a presentation, its file: "pdf", "powerpoint", "keynote" or
     // "impress". Empty for anything else.
     file-type: string,
+    // A presentation Opal draws itself, so its fonts can be seen and
+    // changed (Fonts…).
+    fonts: bool,
     // Media and Presentations: a picture, video or presentation file,
     // whose thumbnail (in `thumbnail`) shows at the start of its row.
     // Empty until it arrives; `no-picture` when there is none (a missing
@@ -321,6 +324,7 @@ export global LibraryModel {
     // presentations.
     in property <string> convert-pdf-text;
     in property <string> set-up-show-text;
+    in property <string> fonts-text;
     // Whether PowerPoint is here to open its slide show settings.
     in property <bool> powerpoint-here;
     in property <string> actions-label;
@@ -438,6 +442,8 @@ export global LibraryModel {
     callback use-theme(tab: int, use: int);
     callback convert-to-pdf(tab: int);
     callback set-up-show(tab: int);
+    // Opens the selected presentation's fonts.
+    callback show-fonts(tab: int);
     // Goes up by one to open the item menu of tab `menu-tab`'s selected
     // row, as from the keyboard (for checking it by screenshot).
     in property <int> menu-requests;
@@ -2390,6 +2396,7 @@ export component LibraryPanel inherits Rectangle {
                 { id: "export-slides", text: LibraryModel.export-slides-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },
                 { id: "convert", text: LibraryModel.convert-pdf-text, icon: MenuIcons.pdf, disabled: item-menu.several, hidden: !item-menu.convertible },
                 { id: "set-up-show", text: LibraryModel.set-up-show-text, icon: MenuIcons.settings, disabled: item-menu.several, hidden: !item-menu.powerpoint },
+                { id: "fonts", text: LibraryModel.fonts-text, disabled: item-menu.several, hidden: !item-menu.picked.fonts },
                 { id: "show-in-folder", text: LibraryModel.show-in-folder-text, icon: MenuIcons.open, hidden: !item-menu.has-file && !item-menu.several },
                 { id: "favourite", text: LibraryModel.favourite-text, checkable: true, checked: item-menu.picked.favourite },
             ],
@@ -2435,6 +2442,8 @@ export component LibraryPanel inherits Rectangle {
                 LibraryModel.convert-to-pdf(tab);
             } else if id == "set-up-show" {
                 LibraryModel.set-up-show(tab);
+            } else if id == "fonts" {
+                LibraryModel.show-fonts(tab);
             } else if id == "show-in-folder" {
                 LibraryModel.show-in-folder(tab);
             } else if id == "favourite" {
