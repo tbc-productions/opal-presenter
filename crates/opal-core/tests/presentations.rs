@@ -1236,6 +1236,114 @@ async fn a_timed_slide_waits_while_its_timings_are_off() {
     assert_eq!(index, Some(1));
 }
 
+/// A files port that remembers what it was asked to open.
+#[derive(Default)]
+struct Opened(Mutex<Vec<PathBuf>>);
+
+impl opal_core::ports::FilesPort for Opened {
+    fn reveal(&self, _path: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn open(&self, path: &std::path::Path) -> Result<(), String> {
+        self.0.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_presentation_opens_to_be_edited_and_follows_its_file_once_saved() {
+    let dir = TempDir::new("edit-file");
+    let cache = TempDir::new("edit-file-cache");
+    let opened = Arc::new(Opened::default());
+    let core = CoreBuilder::new()
+        .library_cache_dir(&cache.0)
+        .library_watching(false, opal_library::watch::DEBOUNCE)
+        .files_port(opened.clone())
+        .spawn();
+    let library = dir.0.join("Library");
+    core.dispatch(CreateLibrary {
+        path: library.to_string_lossy().into_owned(),
+        name: "Church".into(),
+    })
+    .await
+    .unwrap();
+    let source = dir.0.join("talk.pptx");
+    let first = pptx(&[None], &[]);
+    std::fs::write(&source, &first).unwrap();
+    let receipt = core
+        .dispatch(AddPresentation {
+            paths: vec![source.to_string_lossy().into_owned()],
+        })
+        .await
+        .unwrap();
+    let talk = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let item = || async {
+        core.ask(opal_api::GetItem { id: talk.clone() })
+            .await
+            .unwrap()
+            .item
+    };
+    assert_eq!(item().await["content"]["asset"], hash_of(&first));
+
+    // It is the library's own copy that opens, not the file it came from.
+    core.dispatch(opal_api::EditPresentationFile { id: talk.clone() })
+        .await
+        .unwrap();
+    let file = opened.0.lock().unwrap().pop().unwrap();
+    assert!(file.starts_with(&library), "{file:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), first);
+
+    // Saved again in its app: the item follows what the file holds now,
+    // and says so as a change from outside.
+    let second = pptx(&[None, None], &[]);
+    std::fs::write(&file, &second).unwrap();
+    let receipt = core.dispatch(opal_api::Rescan {}).await.unwrap();
+    assert!(
+        receipt.events.iter().any(|event| matches!(
+            event,
+            Event::LibraryItemChanged { id, external: true, .. } if *id == talk
+        )),
+        "{:?}",
+        receipt.events
+    );
+    let now = item().await;
+    assert_eq!(now["content"]["asset"], hash_of(&second));
+    assert_eq!(
+        now["assets"][0]["blake3"],
+        hash_of(&second).trim_start_matches("blake3:")
+    );
+    assert_eq!(
+        now["assets"].as_array().unwrap().len(),
+        1,
+        "still the one file: {now}"
+    );
+    // Nothing more to follow.
+    let receipt = core.dispatch(opal_api::Rescan {}).await.unwrap();
+    assert!(
+        !receipt
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::LibraryItemChanged { .. }))
+    );
+
+    // Only a presentation has a file to edit this way.
+    assert!(
+        core.dispatch(opal_api::EditPresentationFile {
+            id: "01a2b70b-5a41-7182-b0ef-16a8c83d9224".into()
+        })
+        .await
+        .is_err()
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
     let setup = Setup::new("notes", true).await;

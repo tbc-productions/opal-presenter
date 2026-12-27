@@ -2933,6 +2933,26 @@ impl CoreHandle {
                 boxed(|| self.show_library_files(paths)).await?;
                 Ok(None)
             }
+            // The file opens in its app; the library sees it when it is
+            // saved.
+            Command::EditPresentationFile(opal_api::EditPresentationFile { id }) => {
+                let (path, _, _) =
+                    boxed(|| self.presentation_source(id, "library.edit_presentation_file"))
+                        .await?;
+                let port = Arc::clone(&self.ports.files);
+                self.runtime
+                    .spawn_blocking(move || {
+                        port.open(&path).map_err(|problem| ApiError::FileError {
+                            path: path.to_string_lossy().into_owned(),
+                            problem,
+                        })
+                    })
+                    .await
+                    .map_err(|error| ApiError::Internal {
+                        problem: format!("the task that opens the file failed: {error}"),
+                    })??;
+                Ok(None)
+            }
             // The app opens its own settings; nothing in the state changes.
             Command::SetUpSlideShow(opal_api::SetUpSlideShow { id }) => {
                 let (path, kind, _) =

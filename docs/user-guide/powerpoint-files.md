@@ -127,6 +127,12 @@ A slide marked with a sparkle has animations that wait for a click, so it takes 
 
 On a stage display, a presentation with notes shows the live slide with the next slide under it, and the live slide’s notes beside them. Long notes shrink to fit. A presentation without notes fills the stage display with the slide.
 
+## Editing a presentation
+
+Right-click a presentation in the library and choose **Edit in PowerPoint** (**Open to edit** where another app opens it). The library’s own copy opens in the app. The file you added it from is not changed.
+
+When you save, Opal reads the file again: the presentation’s thumbnails are drawn afresh, and Preview shows the new slides if the presentation is in it. A presentation that is live stays as it was until you put it live again.
+
 ## Other presentation files
 
 PDFs always show as pictures, one page a slide. Keynote and Impress files show as pictures or in their own app; Opal doesn’t draw them itself or read their notes.

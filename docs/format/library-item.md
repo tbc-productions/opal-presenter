@@ -543,7 +543,7 @@ there, even without the app. Before using kept pictures Opal hashes the file:
 if it no longer matches `imagesFrom` (it was changed in place, for example
 saved again in PowerPoint), the pictures are made again where an app can, and
 the old ones, no longer used, go to the trash with other unused files. Where
-no app can make them, the out-of-date pictures still show. Without
+no app can make them, the out-of-date pictures still show. The item itself follows a file changed in place: `asset` and the file's entry in `assets` are set to the hash the file has now, as soon as Opal notices the change (or when the library next opens), so the file stays the item's. Without
 `imagesFrom`, `images` are used as they are. A PDF's pages are not kept:
 Opal draws PDFs itself on every computer.
 
