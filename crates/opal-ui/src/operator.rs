@@ -2915,6 +2915,20 @@ impl Operator {
                     self.forget_thumbs(&std::iter::once(id.clone()).collect());
                     self.theme_changed(id);
                 }
+                // A presentation in Preview whose file was saved again in
+                // its app shows the file as it is now. What is live stays
+                // until it is put live again.
+                if let Event::LibraryItemChanged {
+                    id,
+                    kind,
+                    path,
+                    external: true,
+                    ..
+                } = &event
+                    && kind == "presentation"
+                {
+                    self.preview_saved_again(id, path);
+                }
                 self.library_event(&event);
                 self.history_event(&event);
                 self.dialog_event(&event);

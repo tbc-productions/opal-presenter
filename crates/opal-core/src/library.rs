@@ -426,6 +426,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::MoveLibrary(_)
         | Command::ConvertToPdf(_)
         | Command::SetUpSlideShow(_)
+        | Command::EditPresentationFile(_)
         | Command::DeleteUsage(_)
         | Command::SetLibraryColumns(_)
         | Command::SetLibraryView(_)
@@ -717,13 +718,18 @@ impl Lane {
         let Some(open) = current else {
             return; // From a library that has since been closed.
         };
+        // Presentations whose files were saved again in their apps.
+        let saved;
         let (changes, folders) = match batch {
             Batch::Paths(paths) => {
                 let folders = folder_tabs(open.root(), &paths);
-                (open.refresh(&paths), folders)
+                let changes = open.refresh(&paths);
+                saved = open.follow_saved_files(Some(&paths));
+                (changes, folders)
             }
             Batch::Rescan => {
                 let (report, changes) = open.rescan();
+                saved = open.follow_saved_files(None);
                 self.report = report;
                 (
                     changes,
@@ -735,6 +741,7 @@ impl Lane {
             }
         };
         let mut events = events(changes);
+        events.extend(saved_events(saved));
         events.extend(folders.into_iter().map(|tab| Event::LibraryFoldersChanged {
             tab,
             external: true,
@@ -1598,9 +1605,13 @@ impl Lane {
                 self.commit(id, outcome)
             }
             Command::Rescan(_) => {
-                let (report, changes) = self.library_mut()?.rescan();
+                let library = self.library_mut()?;
+                let (report, changes) = library.rescan();
+                let saved = library.follow_saved_files(None);
                 self.report = report;
-                self.send(None, events(changes), None)
+                let mut events = events(changes);
+                events.extend(saved_events(saved));
+                self.send(None, events, None)
             }
             Command::ExportSongList(opal_api::ExportSongList { path }) => {
                 let csv = self.song_list()?;
@@ -4406,6 +4417,19 @@ fn skip(skipped: &opal_import::Skipped) -> opal_api::ImportSkip {
             message: skipped.reason.to_string(),
         },
     }
+}
+
+/// The events for presentations that followed their files, saved again in
+/// their apps ([`opal_library::Library::follow_saved_files`]): Opal wrote
+/// those items, but for a change made outside it.
+fn saved_events(changes: Vec<opal_library::Change>) -> Vec<Event> {
+    let mut events = events(changes);
+    for event in &mut events {
+        if let Event::LibraryItemChanged { external, .. } = event {
+            *external = true;
+        }
+    }
+    events
 }
 
 /// An imported item or Bible the library would not take.

@@ -7195,6 +7195,67 @@
       "title_key": "command-library-duplicate-item",
       "undoable": true
     },
+    "library.edit_presentation_file": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Opens a presentation's file, the library's own copy, in the app\nthe computer uses for it, to be edited there. When the file is\nsaved, Opal reads it again: the item follows its file, and its\nslides are drawn afresh. The file the presentation was added\nfrom is not changed.\n\nCommand id: `library.edit_presentation_file`.",
+        "properties": {
+          "id": {
+            "description": "The presentation item's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "EditPresentationFile",
+        "type": "object"
+      },
+      "description_key": "command-library-edit-presentation-file.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-library-edit-presentation-file",
+      "undoable": false
+    },
     "library.export_openlyrics": {
       "area": "library",
       "args_schema": {

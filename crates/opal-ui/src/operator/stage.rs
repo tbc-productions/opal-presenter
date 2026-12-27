@@ -109,6 +109,27 @@ impl Operator {
         model.on_go_live(move || opal_crash::guard(|| with(&|o| o.preview_go_live(None))));
     }
 
+    /// The presentation `id`, whose file was saved again in its app, is
+    /// read again into Preview if it is what Preview shows from the
+    /// library. `path` is its item file, from the library folder.
+    pub(super) fn preview_saved_again(&self, id: &str, path: &str) {
+        let showing = {
+            let view = self.preview_view.borrow();
+            view.from_library && view.library_item.as_deref() == Some(id)
+        };
+        let root = self.library.borrow().info().map(|info| info.root.clone());
+        if let (true, Some(root)) = (showing, root) {
+            self.dispatch(Command::PreviewItem(opal_api::PreviewItem {
+                path: std::path::Path::new(&root)
+                    .join(path)
+                    .to_string_lossy()
+                    .into_owned(),
+                variation: None,
+                languages: None,
+            }));
+        }
+    }
+
     /// The library item in Preview, if it is one.
     fn previewed_item(&self) -> Option<String> {
         self.preview_view.borrow().library_item.clone()

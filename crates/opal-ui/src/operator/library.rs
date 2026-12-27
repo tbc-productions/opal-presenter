@@ -486,6 +486,8 @@ impl Operator {
         );
         model.set_convert_pdf_text(set("library-panel-convert-pdf"));
         model.set_set_up_show_text(set("library-panel-set-up-show"));
+        model.set_edit_in_powerpoint_text(set("library-panel-edit-in-powerpoint"));
+        model.set_edit_file_text(set("library-panel-edit-file"));
         model.set_fonts_text(set("library-panel-fonts"));
         model.set_actions_label(set("library-panel-actions"));
         model.set_ascending_label(set("library-panel-sorted-up"));
@@ -808,6 +810,18 @@ impl Operator {
                     with(&|o| {
                         if let Some(id) = o.selected_id(tab) {
                             o.dispatch(opal_api::SetUpSlideShow { id }.into());
+                        }
+                    });
+                });
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_edit_file(move |tab| {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        if let Some(id) = o.selected_id(tab) {
+                            o.dispatch(opal_api::EditPresentationFile { id }.into());
                         }
                     });
                 });

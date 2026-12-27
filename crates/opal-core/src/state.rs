@@ -1991,6 +1991,7 @@ impl State {
             | Command::ShowLibraryFiles(_)
             | Command::ShowLibraryFolder(_)
             | Command::SetUpSlideShow(_)
+            | Command::EditPresentationFile(_)
             | Command::OpenUserGuide(_)
             | Command::OpenDownloadPage(_)
             | Command::ShowCrashReport(_)

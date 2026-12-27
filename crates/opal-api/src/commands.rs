@@ -3888,6 +3888,23 @@ define_api! {
             },
         }
 
+        /// Opens a presentation's file, the library's own copy, in the app
+        /// the computer uses for it, to be edited there. When the file is
+        /// saved, Opal reads it again: the item follows its file, and its
+        /// slides are drawn afresh. The file the presentation was added
+        /// from is not changed.
+        EditPresentationFile {
+            id: "library.edit_presentation_file",
+            fluent: "command-library-edit-presentation-file",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// The presentation item's id.
+                id: String,
+            },
+        }
+
         /// Opens a PowerPoint presentation from the library in PowerPoint,
         /// with its Set Up Show window, for choosing how its slide show runs
         /// there (the screen, Presenter View, timings and so on). Changes

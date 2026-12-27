@@ -136,6 +136,7 @@ pub fn for_command(id: &str) -> &'static str {
         "library.open"
         | "service.open"
         | "library.show_in_folder"
+        | "library.edit_presentation_file"
         | "library.show_folder"
         | "library.move_to_folder"
         | "library.folders" => "open",
