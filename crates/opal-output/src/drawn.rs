@@ -1,18 +1,19 @@
-//! Presentations Opal draws itself: a picture of each slide of a
-//! `PowerPoint` (`.pptx`) file, made with Opal's own renderer and no other
-//! app.
+//! Presentations Opal draws itself: the slides of a `PowerPoint` (`.pptx`)
+//! file, drawn with Opal's own renderer and no other app.
 //!
-//! A file is drawn once. Its pictures are kept in the cache under the hash
-//! of the file's contents, so a changed file is drawn again and the same
-//! file added twice is drawn once. Beside them is what each slide has that
-//! Opal doesn't draw.
+//! A file is read, not drawn, to be opened: its slides are drawn as they
+//! are shown, at the size they are shown at. What is kept in the cache,
+//! under the hash of the file's contents, is what reading it found: a
+//! name for each slide, what each has that Opal doesn't draw, and its
+//! fonts. A slide's picture is made, and kept there too, only when
+//! something asks for the picture itself.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use opal_api::{ApiError, PresentationFont};
 use opal_core::ports::{BoxFuture, DrawFonts, DrawPort, Progress, SlidePictures};
-use opal_pptx_draw::FontChoices;
-use opal_render::HeadlessRenderer;
+use opal_pptx_draw::{DrawnDeck, FontChoices};
 
 /// How tall pictures are drawn, in pixels: enough for a 1080p output.
 const HEIGHT: u32 = 1080;
@@ -20,18 +21,35 @@ const HEIGHT: u32 = 1080;
 /// The widest a picture is drawn, for a very wide slide.
 const MAX_WIDTH: u32 = 7680;
 
-/// Which round of drawing the kept pictures are from. Raise it when slides
-/// come out differently, so they are drawn again.
-const ROUND: u32 = 2;
+/// Which round of drawing what is kept is from. Raise it when slides come
+/// out differently, so they are read again.
+const ROUND: u32 = 3;
 
 /// How many presentations stay read, ready to draw: the ones in Preview
 /// and Live, and a couple just left.
 const DECKS: usize = 4;
 
-/// The presentations read lately, by the folder of their pictures, the
-/// latest last.
-static READ: std::sync::Mutex<Vec<(PathBuf, std::sync::Arc<opal_pptx_draw::DrawnDeck>)>> =
-    std::sync::Mutex::new(Vec::new());
+/// How many presentations' files are remembered, to read one again that
+/// is no longer read.
+const SOURCES: usize = 64;
+
+/// A presentation that is read, by the folder of what is kept of it.
+type Read = (PathBuf, Arc<DrawnDeck>);
+
+/// The presentations read lately to be shown, the latest used last.
+static READ: Mutex<Vec<Read>> = Mutex::new(Vec::new());
+
+/// The presentation read last for its thumbnails alone: looking through
+/// a library never puts aside one that is being shown.
+static BROWSED: Mutex<Option<Read>> = Mutex::new(None);
+
+/// Where a presentation was read from: its file, the hash of its
+/// contents and what its item says of its fonts.
+type Source = (PathBuf, String, DrawFonts);
+
+/// Where each presentation opened lately was read from, by the folder of
+/// what is kept of it.
+static FROM: Mutex<Vec<(PathBuf, Source)>> = Mutex::new(Vec::new());
 
 /// How long each video or sound with its end left off plays for, by
 /// where it is kept: read once, as a presentation is made ready, since
@@ -154,31 +172,87 @@ fn keep_media(
     keep_lengths(root, deck);
 }
 
-/// Keeps `deck` ready to draw, for the pictures under `root`.
-fn remember(root: &Path, deck: opal_pptx_draw::DrawnDeck) {
-    let mut read = READ
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+/// Keeps `deck` ready to draw, for what is kept under `root`: among the
+/// ones being shown, or, when it is `browsed`, as the one last looked
+/// through.
+fn remember(root: &Path, deck: &Arc<DrawnDeck>, browsed: bool) {
+    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut last = BROWSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if browsed {
+        if !read.iter().any(|(kept, _)| kept == root) {
+            *last = Some((root.to_owned(), Arc::clone(deck)));
+        }
+        return;
+    }
+    if last.as_ref().is_some_and(|(kept, _)| kept == root) {
+        *last = None;
+    }
     read.retain(|(kept, _)| kept != root);
-    read.push((root.to_owned(), std::sync::Arc::new(deck)));
+    read.push((root.to_owned(), Arc::clone(deck)));
     let extra = read.len().saturating_sub(DECKS);
     read.drain(..extra);
 }
 
-/// The presentation whose pictures are under `root`, when it is still
-/// read: its slides draw at any size, where a picture has only its own.
-pub(crate) fn read_deck(root: &Path) -> Option<std::sync::Arc<opal_pptx_draw::DrawnDeck>> {
-    let read = READ
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    read.iter()
-        .rev()
-        .find(|(kept, _)| kept == root)
-        .map(|(_, deck)| std::sync::Arc::clone(deck))
+/// The presentation kept under `root`, if it is still read. One being
+/// shown stays read longest when it was used latest.
+fn held(root: &Path) -> Option<Arc<DrawnDeck>> {
+    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(at) = read.iter().position(|(kept, _)| kept == root) {
+        let found = read.remove(at);
+        let deck = Arc::clone(&found.1);
+        read.push(found);
+        return Some(deck);
+    }
+    drop(read);
+    let last = BROWSED.lock().unwrap_or_else(PoisonError::into_inner);
+    last.as_ref()
+        .filter(|(kept, _)| kept == root)
+        .map(|(_, deck)| Arc::clone(deck))
 }
 
-/// Draws presentations with Opal's renderer, keeping the pictures under
-/// `cache` (nowhere, and so drawing nothing, without one).
+/// Forgets the presentation kept under `root`.
+fn forget(root: &Path) {
+    READ.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|(kept, _)| kept != root);
+    let mut last = BROWSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.as_ref().is_some_and(|(kept, _)| kept == root) {
+        *last = None;
+    }
+}
+
+/// The presentation kept under `root`, to draw its slides at any size.
+/// It is read again from its file when it has been put aside since it
+/// was opened, which takes a moment.
+pub(crate) fn read_deck(root: &Path) -> Option<Arc<DrawnDeck>> {
+    if let Some(deck) = held(root) {
+        return Some(deck);
+    }
+    let (path, hash, fonts) = FROM
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(kept, _)| kept == root)
+        .map(|(_, from)| from.clone())?;
+    let cache = root.parent()?.parent()?.parent()?;
+    let (pictures, deck) = open(Some(cache), &path, &hash, &fonts, false).ok()?;
+    (pictures.root == root).then_some(deck)
+}
+
+/// Notes where the presentation kept under `root` was read from.
+fn note_source(root: &Path, path: &Path, hash: &str, fonts: &DrawFonts) {
+    let mut from = FROM.lock().unwrap_or_else(PoisonError::into_inner);
+    from.retain(|(kept, _)| kept != root);
+    from.push((
+        root.to_owned(),
+        (path.to_owned(), hash.to_owned(), fonts.clone()),
+    ));
+    let extra = from.len().saturating_sub(SOURCES);
+    from.drain(..extra);
+}
+
+/// Reads presentations for Opal's renderer to draw, keeping what it
+/// finds under `cache` (nowhere, and so reading nothing, without one).
 #[derive(Debug, Default, Clone)]
 pub struct SlideDrawer {
     /// The cache folder.
@@ -266,7 +340,8 @@ fn failed(problem: impl std::fmt::Display) -> ApiError {
     }
 }
 
-/// The pictures of the file at `path`, from the cache or drawn now.
+/// The slides of the file at `path`, read now if they aren't still. None
+/// of them is drawn.
 pub(crate) fn draw(
     cache: Option<&Path>,
     path: &Path,
@@ -274,6 +349,22 @@ pub(crate) fn draw(
     fonts: &DrawFonts,
     progress: &Progress,
 ) -> Result<SlidePictures, ApiError> {
+    if progress.stopped() {
+        return Err(failed("it was stopped"));
+    }
+    open(cache, path, hash, fonts, false).map(|(pictures, _)| pictures)
+}
+
+/// The slides of the file at `path` and the presentation itself, ready
+/// to draw: read now if it isn't still. `browsed` is for a look at its
+/// thumbnails, which leaves the presentations being shown as they are.
+pub(crate) fn open(
+    cache: Option<&Path>,
+    path: &Path,
+    hash: &str,
+    fonts: &DrawFonts,
+    browsed: bool,
+) -> Result<(SlidePictures, Arc<DrawnDeck>), ApiError> {
     let not_imported = |reason: &str| ApiError::PresentationNotImported {
         file: path
             .file_name()
@@ -281,81 +372,153 @@ pub(crate) fn draw(
         reason: reason.to_owned(),
     };
     let choices = choices(fonts);
-    let kept = kept_folder(cache, hash);
-    // The same slides, drawn before the item had its linked files.
-    let unlinked = kept
-        .as_ref()
-        .filter(|_| !choices.links.is_empty())
-        .map(|kept| kept.join(folder(hash, &choices, false)));
-    let Some(root) = kept.map(|kept| kept.join(folder(hash, &choices, true))) else {
-        return Err(failed("there is nowhere to keep the pictures"));
+    let Some(kept) = kept_folder(cache, hash) else {
+        return Err(failed("there is nowhere to keep the slides"));
     };
-    // One at a time for the same pictures: whoever else asks waits, and
-    // then finds them made.
+    clear_old_rounds(&kept);
+    let root = kept.join(folder(hash, &choices, true));
+    // One at a time for the same presentation: whoever else asks waits,
+    // and then finds it read.
     let turn = turn_for(&root);
-    let _turn = turn
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(kept) = read_index(&root) {
-        // Drawn while a font was missing: drawn again once it is here.
-        let found = kept.fonts.iter().any(|font| font.source == "missing") && {
-            let installed = opal_render::fonts::installed_families();
-            kept.fonts
+    let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = read_index(&root);
+    // Read while a font was missing: read again once it is here.
+    let found = kept.as_ref().is_some_and(|kept| {
+        let mut missing = kept.fonts.iter().filter(|font| font.source == "missing");
+        let installed = missing
+            .clone()
+            .next()
+            .map(|_| opal_render::fonts::installed_families());
+        missing.any(|font| {
+            installed
                 .iter()
-                .filter(|font| font.source == "missing")
-                .any(|font| {
-                    installed
-                        .iter()
-                        .any(|name| name.eq_ignore_ascii_case(&font.name))
-                })
-        };
-        if !found {
-            // Read again for the outputs to draw from, if it isn't still.
-            if read_deck(&root).is_none() {
-                let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
-                if let Some(deck) = opal_pptx_draw::deck(path, key, &choices) {
-                    keep_media(path, &root, &deck, &fonts.linked);
-                    remember(&root, deck);
-                }
-            }
-            return Ok(kept);
-        }
+                .flatten()
+                .any(|name| name.eq_ignore_ascii_case(&font.name))
+        })
+    });
+    if found {
+        forget(&root);
         let _ = std::fs::remove_dir_all(&root);
+        kept = None;
     }
-    let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
-    let deck =
-        opal_pptx_draw::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
+    let deck = if let Some(deck) = held(&root) {
+        deck
+    } else {
+        let key = u64::from_str_radix(&hash[..16], 16).unwrap_or_default();
+        let deck =
+            opal_pptx_draw::deck(path, key, &choices).ok_or_else(|| not_imported("unreadable"))?;
+        keep_media(path, &root, &deck, &fonts.linked);
+        Arc::new(deck)
+    };
     if deck.slides.is_empty() {
         return Err(not_imported("no_slides"));
     }
-    let used = fonts_of(&deck);
-    let made = (|| {
-        // Linked files change what plays, not what is drawn.
-        let reused = unlinked
-            .as_deref()
-            .and_then(|from| reuse(from, &root, deck.slides.len()));
-        if let Some(pages) = reused {
-            return index(&root, &deck, &used, pages);
-        }
-        let pages = render(&root, &deck, progress)?;
-        index(&root, &deck, &used, pages)
-    })();
-    match made {
-        Ok(pages) => {
-            let missing = deck.missing.clone();
-            keep_media(path, &root, &deck, &fonts.linked);
-            remember(&root, deck);
-            Ok(SlidePictures {
-                fonts: used,
-                ..pictures(root, pages, missing)
-            })
-        }
-        Err(error) => {
+    let kept = kept.filter(|kept| kept.pages.len() == deck.slides.len());
+    let pictures = if let Some(kept) = kept {
+        kept
+    } else {
+        let used = fonts_of(&deck);
+        let pages = (0..deck.slides.len())
+            .map(|slide| page_name(&root, slide))
+            .collect();
+        let pages = index(&root, &deck, &used, pages).inspect_err(|_| {
             // Nothing half made is left behind.
             let _ = std::fs::remove_dir_all(&root);
-            Err(error)
+        })?;
+        SlidePictures {
+            fonts: used,
+            ..pictures(root.clone(), pages, deck.missing.clone())
         }
+    };
+    note_source(&root, path, hash, fonts);
+    remember(&root, &deck, browsed);
+    Ok((pictures, deck))
+}
+
+/// The name of slide `slide` of the presentation kept under `root`: its
+/// own, whatever else is kept anywhere, and the same each time.
+fn page_name(root: &Path, slide: usize) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"opal drawn slide");
+    hasher.update(&ROUND.to_le_bytes());
+    if let Some(name) = root.file_name() {
+        hasher.update(name.as_encoded_bytes());
     }
+    hasher.update(&(slide as u64).to_le_bytes());
+    hasher.finalize().to_hex().to_string()
+}
+
+/// For each of `pages`, which slide of the presentation kept under
+/// `root` it names, of its `count`: `None` for a page that is another
+/// picture, standing in for a slide.
+pub(crate) fn places(root: &Path, count: usize, pages: &[String]) -> Vec<Option<usize>> {
+    let names: Vec<String> = (0..count).map(|slide| page_name(root, slide)).collect();
+    pages
+        .iter()
+        .enumerate()
+        .map(|(at, page)| {
+            // Mostly a page is the slide in its own place.
+            if names.get(at) == Some(page) {
+                return Some(at);
+            }
+            names.iter().position(|name| name == page)
+        })
+        .collect()
+}
+
+/// The picture named `name` of a slide of the presentation kept under
+/// `root`, as a PNG file's contents: drawn now, and kept, when it hasn't
+/// been. `None` when `name` is no slide of it or it can't be drawn.
+pub(crate) fn slide_picture(root: &Path, name: &str) -> Option<Arc<Vec<u8>>> {
+    if name.len() != 64 || !name.is_ascii() {
+        return None;
+    }
+    let file = picture(root, name);
+    if let Ok(kept) = std::fs::read(&file) {
+        return Some(Arc::new(kept));
+    }
+    let deck = read_deck(root)?;
+    let at = (0..deck.slides.len()).find(|slide| page_name(root, *slide) == name)?;
+    let slide = deck.slides.get(at)?;
+    let png = crate::media::with_slide_renderer(|renderer| {
+        renderer
+            .render_slide(slide, size(deck.aspect), HEIGHT)
+            .map_err(|error| error.to_string())?
+            .to_png_fast()
+            .map_err(|error| error.to_string())
+    })
+    .inspect_err(|error| eprintln!("[opal-output] {}: {error}", file.display()))
+    .ok()?;
+    // Kept for the next time; it is drawn again if it can't be.
+    let partial = file.with_extension("partial");
+    let _ = file
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&partial, &png))
+        .and_then(|()| std::fs::rename(&partial, &file));
+    Some(Arc::new(png))
+}
+
+/// Removes what earlier rounds of drawing kept beside `kept`, this
+/// round's folder: once each time Opal runs.
+fn clear_old_rounds(kept: &Path) {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let Some(beside) = kept.parent().and_then(|all| std::fs::read_dir(all).ok()) else {
+            return;
+        };
+        for entry in beside.flatten() {
+            let name = entry.file_name();
+            let old = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("drawn-"))
+                .and_then(|round| round.parse::<u32>().ok())
+                .is_some_and(|round| round < ROUND);
+            if old {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    });
 }
 
 /// The turn taken by whoever draws the pictures under `root`.
@@ -375,40 +538,7 @@ fn turn_for(root: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
     turn
 }
 
-/// Draws each slide of `deck` and keeps its picture under `root`, saying
-/// how far it has got through `progress` and giving up between slides once
-/// that is stopped. Gives the pictures' names, in order.
-fn render(
-    root: &Path,
-    deck: &opal_pptx_draw::DrawnDeck,
-    progress: &Progress,
-) -> Result<Vec<String>, ApiError> {
-    let width = size(deck.aspect);
-    let mut renderer = HeadlessRenderer::new().map_err(failed)?;
-    let mut pages = Vec::with_capacity(deck.slides.len());
-    let total = u64::try_from(deck.slides.len()).ok();
-    for slide in &deck.slides {
-        if progress.stopped() {
-            return Err(failed("it was stopped"));
-        }
-        let png = renderer
-            .render_slide(slide, width, HEIGHT)
-            .map_err(failed)?
-            .to_png_fast()
-            .map_err(failed)?;
-        let name = blake3::hash(&png).to_hex().to_string();
-        let file = picture(root, &name);
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(failed)?;
-        }
-        std::fs::write(&file, png).map_err(failed)?;
-        pages.push(name);
-        progress.report(u64::try_from(pages.len()).unwrap_or(u64::MAX), total);
-    }
-    Ok(pages)
-}
-
-/// Writes what was drawn of `deck` under `root`: what each slide is
+/// Writes what was read of `deck` under `root`/// Writes what was drawn of `deck` under `root`: what each slide is
 /// missing, its fonts, and last its `pages`, so drawing cut short is done
 /// again.
 fn index(
@@ -427,25 +557,7 @@ fn index(
     Ok(pages)
 }
 
-/// Puts the pictures kept under `from` under `root` as well, when they
-/// are of as many slides as `count`: the same files under two names where
-/// the disk allows, else copies. Gives the pictures' names, in order.
-fn reuse(from: &Path, root: &Path, count: usize) -> Option<Vec<String>> {
-    let kept = read_index(from).filter(|kept| kept.pages.len() == count)?;
-    for name in &kept.pages {
-        let (old, new) = (picture(from, name), picture(root, name));
-        if new.is_file() {
-            continue;
-        }
-        std::fs::create_dir_all(new.parent()?).ok()?;
-        std::fs::hard_link(&old, &new)
-            .or_else(|_| std::fs::copy(&old, &new).map(|_| ()))
-            .ok()?;
-    }
-    Some(kept.pages)
-}
-
-/// The folder for a file with this hash drawn with these font choices:
+/// The folder for a file with this hash drawn with these font choices:/// The folder for a file with this hash drawn with these font choices:
 /// the hash alone when its item made none. `linked` counts the linked
 /// files the item keeps among them.
 fn folder(hash: &str, choices: &FontChoices, linked: bool) -> String {
@@ -560,14 +672,11 @@ fn pictures(root: PathBuf, pages: Vec<String>, mut missing: Vec<Vec<String>>) ->
     }
 }
 
-/// What was kept under `root`, when all of it is still there.
+/// What was kept under `root` of a presentation read before.
 fn read_index(root: &Path) -> Option<SlidePictures> {
     let text = std::fs::read_to_string(root.join("pages.txt")).ok()?;
     let pages: Vec<String> = text.lines().map(str::to_owned).collect();
-    let whole = !pages.is_empty()
-        && pages
-            .iter()
-            .all(|name| name.len() == 64 && name.is_ascii() && picture(root, name).is_file());
+    let whole = !pages.is_empty() && pages.iter().all(|name| name.len() == 64 && name.is_ascii());
     if !whole {
         return None;
     }
@@ -602,15 +711,11 @@ mod tests {
     }
 
     #[test]
-    fn what_was_kept_is_read_back_and_anything_lost_means_drawing_again() {
+    fn what_was_kept_is_read_back_with_no_picture_drawn() {
         let root = std::env::temp_dir().join(format!("opal-drawn-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let names = ["a".repeat(64), "b".repeat(64)];
-        for name in &names {
-            let file = picture(&root, name);
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, b"png").unwrap();
-        }
+        std::fs::create_dir_all(&root).unwrap();
+        let names = [page_name(&root, 0), page_name(&root, 1)];
         assert_eq!(read_index(&root), None);
         std::fs::write(root.join("pages.txt"), names.join("\n")).unwrap();
         std::fs::write(root.join("missing.txt"), "\nchart\ttable").unwrap();
@@ -626,33 +731,29 @@ mod tests {
             read_index(&root).unwrap().missing,
             Vec::<Vec<String>>::new()
         );
-        std::fs::remove_file(picture(&root, &names[1])).unwrap();
+        // Anything that is no slide's name means reading it again.
+        std::fs::write(root.join("pages.txt"), "1\n2").unwrap();
         assert_eq!(read_index(&root), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
-    fn pictures_drawn_before_are_used_again_under_another_folder() {
-        let dir = std::env::temp_dir().join(format!("opal-drawn-reuse-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let (from, root) = (dir.join("from"), dir.join("to"));
-        let names = ["a".repeat(64), "b".repeat(64)];
-        for name in &names {
-            let file = picture(&from, name);
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, name).unwrap();
-        }
-        std::fs::write(from.join("pages.txt"), names.join("\n")).unwrap();
-        // Only for as many slides as were drawn.
-        assert_eq!(reuse(&from, &root, 3), None);
-        assert_eq!(reuse(&from, &root, 2), Some(names.to_vec()));
-        for name in &names {
-            assert_eq!(
-                std::fs::read_to_string(picture(&root, name)).unwrap(),
-                *name
-            );
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn each_slide_has_a_name_of_its_own_that_says_where_it_is() {
+        let (one, other) = (Path::new("/cache/drawn/aa"), Path::new("/cache/drawn/bb"));
+        let names: Vec<String> = (0..3).map(|slide| page_name(one, slide)).collect();
+        assert!(names.iter().all(|name| name.len() == 64));
+        assert_ne!(names[0], names[1]);
+        // The same slide of another presentation is another picture.
+        assert_ne!(names[0], page_name(other, 0));
+        assert_eq!(names[0], page_name(one, 0));
+        assert_eq!(places(one, 3, &names), [Some(0), Some(1), Some(2)]);
+        // Some of its slides, in another order, and one that is another
+        // picture standing in.
+        let chosen = [names[2].clone(), "f".repeat(64), names[0].clone()];
+        assert_eq!(places(one, 3, &chosen), [Some(2), None, Some(0)]);
+        // No picture is kept, and nothing is read, for what isn't one.
+        assert_eq!(slide_picture(one, "not a name"), None);
+        assert_eq!(slide_picture(one, &names[0]), None);
     }
 
     #[test]
@@ -739,9 +840,7 @@ mod tests {
 
         let root = kept_folder(Some(&cache), &drawn).unwrap().join(&drawn);
         let page = "a".repeat(64);
-        let file = picture(&root, &page);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, b"png").unwrap();
+        std::fs::create_dir_all(&root).unwrap();
         // One font nothing has, one this computer has had installed since,
         // and one the presentation carries.
         let here = opal_render::fonts::installed_families().remove(0);
@@ -785,14 +884,28 @@ mod tests {
     #[test]
     fn a_few_presentations_stay_read_for_drawing() {
         let root = |n: usize| PathBuf::from(format!("/kept-for-drawing/{n}"));
+        let deck = || Arc::new(DrawnDeck::default());
         for n in 0..=DECKS {
-            remember(&root(n), opal_pptx_draw::DrawnDeck::default());
+            remember(&root(n), &deck(), false);
         }
         // The oldest has made way; one read again is kept once.
         assert!(read_deck(&root(0)).is_none());
         assert!(read_deck(&root(1)).is_some());
-        remember(&root(1), opal_pptx_draw::DrawnDeck::default());
+        remember(&root(1), &deck(), false);
         assert!(read_deck(&root(2)).is_some());
         assert!(read_deck(&root(DECKS)).is_some());
+        // One looked through for its thumbnails puts none of them aside,
+        // and makes way for the next one looked through.
+        let browsed = |n: usize| PathBuf::from(format!("/kept-for-thumbnails/{n}"));
+        remember(&browsed(0), &deck(), true);
+        assert!(read_deck(&browsed(0)).is_some());
+        assert!(read_deck(&root(1)).is_some());
+        remember(&browsed(1), &deck(), true);
+        assert!(read_deck(&browsed(0)).is_none());
+        // The one used latest stays longest.
+        assert!(read_deck(&root(2)).is_some());
+        remember(&root(DECKS + 1), &deck(), false);
+        assert!(read_deck(&root(2)).is_some());
+        assert!(read_deck(&root(3)).is_none());
     }
 }

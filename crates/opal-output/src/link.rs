@@ -370,6 +370,23 @@ pub fn main_output_deck(item: &ItemSlides) -> Vec<Arc<Slide>> {
     )
 }
 
+/// The pictures of a presentation's slides: the files kept in its
+/// folder, and, for a slide Opal draws that has none yet, its picture
+/// drawn now.
+#[derive(Debug)]
+struct SlidePictureFiles {
+    folder: FolderAssets,
+    root: std::path::PathBuf,
+}
+
+impl AssetSource for SlidePictureFiles {
+    fn read(&self, asset: &opal_model::AssetRef) -> Option<Arc<Vec<u8>>> {
+        self.folder
+            .read(asset)
+            .or_else(|| crate::drawn::slide_picture(&self.root, asset.hash()?))
+    }
+}
+
 /// A presentation shown as pictures: each slide its picture, the whole of
 /// it on black, inside the output's safe area. On a stage display, a
 /// presentation with speaker notes shows each slide smaller with its notes
@@ -384,7 +401,10 @@ fn picture_deck(
     let notes = if stage { item.notes() } else { &[] };
     let marks = item.notes_marks();
     let count = item.slides.len().min(pictures.pages.len());
-    let assets: Arc<dyn AssetSource> = Arc::new(FolderAssets::new(&pictures.root));
+    let assets: Arc<dyn AssetSource> = Arc::new(SlidePictureFiles {
+        folder: FolderAssets::new(&pictures.root),
+        root: pictures.root.clone(),
+    });
     let safe = item
         .outputs
         .get(output)
@@ -393,14 +413,22 @@ fn picture_deck(
     // A presentation Opal read itself is drawn from its shapes, sharp at
     // the output's own size and inside its safe area; its pictures are
     // for the slides an app's picture stands in for.
-    let read = crate::drawn::read_deck(&pictures.root)
-        .filter(|read| read.slides.len() == pictures.pages.len());
+    // Each page says which slide it is: a loop shows some of them, in an
+    // order of its own.
+    let read = crate::drawn::read_deck(&pictures.root);
+    let places = read.as_ref().map_or_default(|read| {
+        crate::drawn::places(&pictures.root, read.slides.len(), &pictures.pages)
+    });
     item.slides
         .iter()
         .zip(&pictures.pages)
         .enumerate()
         .filter_map(|(index, (slide, page))| {
-            if let Some(drawn) = read.as_ref().and_then(|read| read.slides.get(index))
+            let place = places.get(index).copied().flatten();
+            if let Some(drawn) = read
+                .as_ref()
+                .zip(place)
+                .and_then(|(read, place)| read.slides.get(place))
                 && notes.get(index).is_none()
                 && !pictures.stand_ins.contains(&index)
             {

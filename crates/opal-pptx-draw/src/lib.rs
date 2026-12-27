@@ -659,10 +659,28 @@ fn decoded(path: &std::path::Path, deck: &opal_pptx::Deck) -> HashMap<String, Im
     let mut wanted: Vec<String> = deck.slides.iter().flat_map(picture_parts).collect();
     wanted.sort_unstable();
     wanted.dedup();
-    let mut pictures: HashMap<String, ImageData> = opal_pptx::parts(path, &wanted)
-        .into_iter()
-        .filter_map(|(part, bytes)| Some((part, opal_render::theme::decode_image(&bytes)?)))
-        .collect();
+    // Decoding is most of reading a presentation full of photos, so it is
+    // shared among this computer's processors.
+    let parts = opal_pptx::parts(path, &wanted);
+    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let share = parts.len().div_ceil(workers.min(8)).max(1);
+    let mut pictures: HashMap<String, ImageData> = std::thread::scope(|scope| {
+        let decoding: Vec<_> = parts
+            .chunks(share)
+            .map(|some| {
+                scope.spawn(move || {
+                    let decode = |(part, bytes): &(String, Vec<u8>)| {
+                        Some((part.clone(), opal_render::theme::decode_image(bytes)?))
+                    };
+                    some.iter().filter_map(decode).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        decoding
+            .into_iter()
+            .flat_map(|some| some.join().unwrap_or_default())
+            .collect()
+    });
     let shapes = deck.slides.iter().flat_map(|drawing| &drawing.shapes);
     recolour::keep(&mut pictures, shapes);
     pictures

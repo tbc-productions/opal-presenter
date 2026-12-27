@@ -3232,6 +3232,7 @@ impl Operator {
                 .as_ref()
                 .map_or_else(SharedString::new, |item| item.title.as_str().into()),
         );
+        model.set_position(slide_position(&self.text, live.index, live.slides.len()).into());
         model.set_warning(fonts_warning(&self.text, live.item.as_ref()).into());
         model.set_blanked(live.blank.is_some());
         self.show_output_shown(live.blank);
@@ -4488,6 +4489,23 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
             operator.send_edit_key("a", false);
         });
     });
+}
+
+/// Which slide an item is on of how many, for beside its title: "4 of
+/// 166", or "166 slides" before one is chosen. Nothing for an item of one
+/// slide, where it says nothing its list doesn't.
+fn slide_position(text: &opal_i18n::Localiser, index: Option<usize>, slides: usize) -> String {
+    if slides < 2 {
+        return String::new();
+    }
+    let count = slides.to_string();
+    match index.filter(|index| *index < slides) {
+        Some(index) => text.text_with(
+            "slides-position",
+            &[("slide", &(index + 1).to_string()), ("slides", &count)],
+        ),
+        None => text.text_with("slides-count", &[("count", &count)]),
+    }
 }
 
 /// What to say of an item with fonts nothing here has; nothing for any
