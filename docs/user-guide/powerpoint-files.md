@@ -117,11 +117,13 @@ Shown in Opal, a video or sound plays when its slide goes live, or on its click 
 
 A video or sound the file only links to is copied into the library when you add the presentation, so it plays on any computer. Opal looks where the link says, then beside the presentation. If it finds nothing, the slide has a yellow warning; put the file beside the presentation and add it again. A video plays in its place on the slide, under anything the slide has on top of it. It starts where the file trims it, loops if the file says so, and plays as loud as the file says.
 
+In Preview, choose a slide with a video or sound and its bar appears under the slides, as for a video from the library: it waits at its start until you play it, and is heard through the preview sound output. A video plays in its place on the slide, over anything the slide has on top of it. It stops when you choose another slide or the presentation goes live.
+
 Not yet:
 
 - Two videos on a slide, or two sounds: one of each plays. Opal picks one the slide starts by itself before one that waits to be clicked.
 - MIDI files, and links to the web.
-- Video in Preview and on stage displays. They show the video’s picture; the sound still plays.
+- Video on stage displays. They show the video’s picture; the sound still plays.
 
 ## Speaker notes
 

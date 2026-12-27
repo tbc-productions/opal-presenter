@@ -358,6 +358,9 @@ pub struct LatestPicture {
     /// height), as an output would show it; `None` keeps pictures as they
     /// come.
     placement: std::sync::Mutex<Option<(opal_model::media::VideoPlacement, f64)>>,
+    /// What shows around a placed picture in place of its colour: the
+    /// slide a video sits on.
+    backdrop: std::sync::Mutex<Option<Arc<crate::RgbaImage>>>,
     /// Whether the player gave up: the device or stream couldn't be
     /// opened, or stopped with an error.
     failed: std::sync::atomic::AtomicBool,
@@ -383,6 +386,12 @@ impl LatestPicture {
             .unwrap_or_else(PoisonError::into_inner) = placement;
     }
 
+    /// Shows `backdrop` around each placed picture from now on, stretched
+    /// over the whole screen, or (with `None`) the placement's colour.
+    pub fn set_backdrop(&self, backdrop: Option<crate::RgbaImage>) {
+        *self.backdrop.lock().unwrap_or_else(PoisonError::into_inner) = backdrop.map(Arc::new);
+    }
+
     /// Keeps `image` as the latest picture.
     pub fn put(&self, image: crate::RgbaImage) {
         let placement = *self
@@ -390,7 +399,14 @@ impl LatestPicture {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let image = match placement {
-            Some((placement, aspect)) => place(&image, &placement, aspect),
+            Some((placement, aspect)) => {
+                let backdrop = self
+                    .backdrop
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                place(&image, &placement, aspect, backdrop.as_deref())
+            }
             None => image,
         };
         let mut latest = self.latest.lock().unwrap_or_else(PoisonError::into_inner);
@@ -438,7 +454,8 @@ impl LatestPicture {
 }
 
 /// `image` on a screen of shape `aspect`, [`LatestPicture::WIDTH`] wide,
-/// placed as `placement` says, with its colour (or black) around it.
+/// placed as `placement` says, with `backdrop` around it, or else its
+/// colour (or black).
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -449,6 +466,7 @@ fn place(
     image: &crate::RgbaImage,
     placement: &opal_model::media::VideoPlacement,
     aspect: f64,
+    backdrop: Option<&crate::RgbaImage>,
 ) -> crate::RgbaImage {
     if image.width == 0 || image.height == 0 || !(aspect.is_finite() && aspect > 0.0) {
         return image.clone();
@@ -460,6 +478,7 @@ fn place(
         f64::from(width) / f64::from(height),
     );
     let colour = placement.background.unwrap_or([0, 0, 0, 255]);
+    let backdrop = backdrop.filter(|around| around.width > 0 && around.height > 0);
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         let v = ((f64::from(y) + 0.5) / f64::from(height) - offset[1]) / scale[1];
@@ -470,6 +489,11 @@ fn place(
                 let sy = ((v * f64::from(image.height)) as u32).min(image.height - 1);
                 let at = ((sy * image.width + sx) * 4) as usize;
                 pixels.extend_from_slice(&image.pixels[at..at + 4]);
+            } else if let Some(around) = backdrop {
+                let sx = (u64::from(x) * u64::from(around.width) / u64::from(width)) as u32;
+                let sy = (u64::from(y) * u64::from(around.height) / u64::from(height)) as u32;
+                let at = ((sy * around.width + sx) * 4) as usize;
+                pixels.extend_from_slice(&around.pixels[at..at + 4]);
             } else {
                 pixels.extend_from_slice(&colour);
             }
@@ -514,6 +538,52 @@ mod tests {
         assert_eq!(at(5, 180), [10, 20, 30, 255]);
         assert_eq!(at(320, 180), [255, 255, 255, 255]);
         assert_eq!(at(634, 180), [10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn a_preview_picture_sits_in_its_box_on_its_slide() {
+        use opal_model::media::{PageBox, VideoPlacement};
+        let slot = super::LatestPicture::new();
+        // A video in the right half of a 16:9 slide that is all red.
+        slot.set_placement(Some((
+            VideoPlacement {
+                within: Some(PageBox {
+                    x: 0.5,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                    aspect: 16.0 / 9.0,
+                }),
+                ..VideoPlacement::default()
+            },
+            16.0 / 9.0,
+        )));
+        slot.set_backdrop(Some(crate::RgbaImage {
+            width: 2,
+            height: 2,
+            pixels: [255, 0, 0, 255].repeat(4),
+        }));
+        slot.put(crate::RgbaImage {
+            width: 4,
+            height: 3,
+            pixels: vec![255; 4 * 3 * 4],
+        });
+        let picture = slot.since(0).unwrap().1.unwrap();
+        let at = |x: u32, y: u32| {
+            let i = ((y * picture.width + x) * 4) as usize;
+            picture.pixels[i..i + 4].to_vec()
+        };
+        assert_eq!(at(100, 180), [255, 0, 0, 255]);
+        assert_eq!(at(500, 180), [255, 255, 255, 255]);
+        // Without the slide, its colour is around it again.
+        slot.set_backdrop(None);
+        slot.put(crate::RgbaImage {
+            width: 4,
+            height: 3,
+            pixels: vec![255; 4 * 3 * 4],
+        });
+        let picture = slot.since(0).unwrap().1.unwrap();
+        assert_eq!(picture.pixels[..4], [0, 0, 0, 255]);
     }
 
     #[test]

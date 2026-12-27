@@ -226,7 +226,14 @@ impl Operator {
     /// Shows the video or sound in Preview: its bar, and where it is heard.
     pub(super) fn show_preview_media(&self, preview: &PreviewState) {
         let model = self.window.global::<PreviewModel<'_>>();
-        let plays = preview.item.as_ref().is_some_and(|item| item.plays);
+        // A presentation's slide may have a video or sound of its own:
+        // its bar shows while the player has it.
+        let slides = preview
+            .item
+            .as_ref()
+            .is_some_and(|item| !item.plays && item.pictured.is_some() && item.shown_in.is_none());
+        let plays = preview.item.as_ref().is_some_and(|item| item.plays)
+            || (slides && preview.media.is_some());
         let feed = preview.item.as_ref().and_then(|item| item.feed.clone());
         model.set_plays(plays);
         show_progress(
@@ -259,7 +266,8 @@ impl Operator {
         };
         model.set_media_title(title.into());
         model.set_sound_index(self.preview_sound_choice());
-        let follows = plays || (feed.is_some() && !went_live);
+        // Slides are asked about again, as another may be chosen.
+        let follows = plays || slides || (feed.is_some() && !went_live);
         {
             let mut media = self.media.borrow_mut();
             media.on.preview = follows;
