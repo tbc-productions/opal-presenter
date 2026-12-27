@@ -470,7 +470,21 @@ impl Paragraph {
     /// `words`) to be seen: the rest keep their room, in no colour.
     #[must_use]
     pub fn typed(&self, shown: usize, words: bool) -> Self {
-        // How many letters are seen.
+        self.cut(shown, words, true)
+    }
+
+    /// The paragraph with its first `gone` letters (or words, when
+    /// `words`) no longer seen: they keep their room, in no colour.
+    #[must_use]
+    pub fn untyped(&self, gone: usize, words: bool) -> Self {
+        self.cut(gone, words, false)
+    }
+
+    /// The paragraph with its first `shown` letters (or words, when
+    /// `words`) seen and the rest not when `first`, or the other way
+    /// about.
+    fn cut(&self, shown: usize, words: bool, first: bool) -> Self {
+        // How many letters are in the first part.
         let mut letters = shown;
         if words {
             let (mut inside, mut begun) = (false, 0);
@@ -500,21 +514,29 @@ impl Paragraph {
         let mut runs = Vec::with_capacity(self.runs.len() + 1);
         for run in &self.runs {
             let own = run.text.chars().count();
-            if letters >= own {
-                runs.push(run.clone());
-            } else if letters == 0 {
-                runs.push(hidden(run, &run.text));
+            if letters >= own || letters == 0 {
+                // All in one part.
+                if (letters >= own) == first {
+                    runs.push(run.clone());
+                } else {
+                    runs.push(hidden(run, &run.text));
+                }
             } else {
                 let cut = run
                     .text
                     .char_indices()
                     .nth(letters)
                     .map_or(run.text.len(), |(at, _)| at);
-                runs.push(Run {
-                    text: run.text[..cut].to_owned(),
+                let seen = |text: &str| Run {
+                    text: text.to_owned(),
                     ..run.clone()
-                });
-                runs.push(hidden(run, &run.text[cut..]));
+                };
+                let (start, end) = (&run.text[..cut], &run.text[cut..]);
+                if first {
+                    runs.extend([seen(start), hidden(run, end)]);
+                } else {
+                    runs.extend([hidden(run, start), seen(end)]);
+                }
             }
             letters = letters.saturating_sub(own);
         }
@@ -1346,6 +1368,24 @@ mod tests {
                 own("good", 0, false)
             ]
         );
+        // Going out, the same letters are the ones gone.
+        assert_eq!(
+            words(&paragraph.untyped(2, false)),
+            [
+                own("So", 0, false),
+                own(" far", 255, false),
+                own(" so good", 255, true)
+            ]
+        );
+        assert_eq!(
+            words(&paragraph.untyped(3, true)),
+            [
+                own("So far", 0, false),
+                own(" so ", 0, false),
+                own("good", 255, true)
+            ]
+        );
+        assert_eq!(paragraph.untyped(0, false), paragraph);
         // All of them, and more, is the paragraph itself.
         assert_eq!(paragraph.typed(14, false), paragraph);
         assert_eq!(paragraph.typed(9, true), paragraph);

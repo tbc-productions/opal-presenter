@@ -1696,12 +1696,13 @@ fn look(state: &PartState, around: Rect, page: Rect) -> Look {
 
 /// `shape` with those of its paragraphs that `which` marks showing only
 /// their first `shown` letters, or words when `words`: the rest of each
-/// is still to come.
+/// is still to come. When they are `leaving`, those first ones have gone
+/// and the rest show.
 fn typed(
     shape: &opal_pptx::Shape,
     which: &[bool],
-    shown: usize,
-    words: bool,
+    (shown, words): (usize, bool),
+    leaving: bool,
 ) -> Option<opal_pptx::Shape> {
     let mut typed = shape.clone();
     let ShapeKind::Geometry {
@@ -1716,7 +1717,11 @@ fn typed(
         .zip(which)
         .filter(|(_, marked)| **marked)
     {
-        *paragraph = paragraph.typed(shown, words);
+        *paragraph = if leaving {
+            paragraph.untyped(shown, words)
+        } else {
+            paragraph.typed(shown, words)
+        };
     }
     Some(typed)
 }
@@ -1770,7 +1775,7 @@ impl Painter<'_> {
             let shape = tinted.as_ref().unwrap_or(shape);
             let typed = state
                 .typed
-                .and_then(|(shown, words)| typed(shape, &alike[1..], shown, words));
+                .and_then(|pieces| typed(shape, &alike[1..], pieces, state.leaving));
             painter.shape(typed.as_ref().unwrap_or(shape), frame, onto, scale);
             // Paragraphs by themselves play across their own lines; with
             // the shape, across its box and the room a shadow or glow
