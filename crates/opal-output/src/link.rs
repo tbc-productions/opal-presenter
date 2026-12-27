@@ -1158,6 +1158,10 @@ struct Playing {
     /// and the one shown in its place while the video plays behind it;
     /// then the same for the slide before each click of its builds.
     behind: Vec<(opal_render::DrawnSlide, Arc<Slide>)>,
+    /// For a video or sound on a presentation's slide: whether the
+    /// slide's clicks have left it paused. The operator's own pause is
+    /// the player's, and isn't undone until a click says otherwise.
+    clicks_paused: bool,
 }
 
 impl Playing {
@@ -1328,11 +1332,37 @@ fn sync_beneath(
                     frames: None,
                     player,
                     behind: Vec::new(),
+                    clicks_paused: false,
                 });
             }
             Err(error) => eprintln!("[opal-output] {error}"),
         }
     }
+}
+
+/// Pauses the slide's video or sound that is playing, or carries on with
+/// it, when a click of the slide's has just said to (`wanted` is what the
+/// slide plays now).
+fn follow_clicks(playing: Option<&mut Playing>, wanted: Option<&(Source, Feed, Playback, bool)>) {
+    if let Some(playing) = playing
+        && let Some((source @ Source::Slide(..), _, playback, _)) = wanted
+        && playing.source.same(source)
+        && playing.clicks_paused != playback.paused
+    {
+        playing.clicks_paused = playback.paused;
+        if playback.paused {
+            playing.player.pause();
+        } else {
+            playing.player.resume();
+        }
+    }
+}
+
+/// Whether a video or sound is left paused once `build` of its slide's
+/// clicks have played, given the clicks that pause it and carry on with it
+/// in turn.
+fn paused_by_clicks(pauses: &[usize], build: usize) -> bool {
+    pauses.iter().filter(|click| **click <= build).count() % 2 == 1
 }
 
 /// What the live slide of a presentation plays with `build` of its clicks
@@ -1346,13 +1376,16 @@ fn slide_playback(
 ) -> Option<(Source, Feed, Playback, bool)> {
     let (deck, at, file) = slide_media(item, index, build, pick)?;
     let media = deck.media.get(at)?.as_ref()?;
+    // Its own slide's clicks pause it; carried on to a later slide, it
+    // plays.
+    let own = item.own_slide(index).1 == at;
     let playback = Playback {
         looped: media.looped,
         start: Some(media.trim.0).filter(|start| *start > 0.0),
         end: crate::drawn::media_end(&file, media.trim.0, media.trim.1),
         volume: media.volume,
         device: device.cloned(),
-        paused: false,
+        paused: own && paused_by_clicks(&media.pauses, build),
         to_streams: false,
     };
     // A sound carried on from an earlier slide is still that slide's.
@@ -2600,6 +2633,7 @@ impl OutputLink {
             (None, None) => true,
             _ => false,
         };
+        follow_clicks(state.playing.as_mut(), wanted.as_ref());
         if !unchanged {
             // Dropping the player stops it.
             state.playing = None;
@@ -2629,6 +2663,7 @@ impl OutputLink {
                             frames,
                             player,
                             behind,
+                            clicks_paused: playback.paused,
                         });
                     }
                     Err(error) => eprintln!("[opal-output] {error}"),
@@ -2820,10 +2855,25 @@ mod media_slide_tests {
             looped: false,
             volume: 1.0,
             click,
+            pauses: Vec::new(),
             shape: 0,
             playing: None,
             playing_builds: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_slides_clicks_pause_its_video_and_carry_on_with_it() {
+        // Started on the first click, paused on the third, carrying on
+        // from the fourth.
+        let clicks = [3, 4];
+        let paused: Vec<bool> = (0..6)
+            .map(|build| super::paused_by_clicks(&clicks, build))
+            .collect();
+        assert_eq!(paused, [false, false, false, true, false, false]);
+        // Every click played, as when a slide is shown as it ends up.
+        assert!(super::paused_by_clicks(&[2], usize::MAX));
+        assert!(!super::paused_by_clicks(&[], 9));
     }
 
     #[test]
