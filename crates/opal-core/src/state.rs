@@ -39,6 +39,10 @@ pub(crate) struct State {
     /// Moving on by itself, and when the live slide was last shown (or
     /// unblanked), which the next move counts from.
     advance: Option<opal_api::AutoAdvance>,
+    /// What `live.set_timings` last said for the item that is live:
+    /// whether its slides keep their file's times. `None` until it is
+    /// used, and again when another item goes live.
+    live_timings: Option<bool>,
     shown_at: std::time::Instant,
     /// How many clicks of a slide's builds have played, with the slide
     /// and the item (by when it was loaded) they count for. See
@@ -147,6 +151,7 @@ impl State {
             },
             blank: None,
             advance: None,
+            live_timings: None,
             shown_at: std::time::Instant::now(),
             build: None,
             live_loop: None,
@@ -1481,6 +1486,30 @@ impl State {
                 self.set_editing(id, entry, &mut events);
                 None
             }
+            Command::SetLiveTimings(opal_api::SetLiveTimings { on }) => {
+                let timed = self
+                    .deck
+                    .item
+                    .as_ref()
+                    .is_some_and(|item| item.advance_after.iter().any(Option::is_some));
+                if !timed {
+                    return Err(ApiError::InvalidArguments {
+                        command: meta.id.into(),
+                        problem: "what is live has no timed slides".into(),
+                    });
+                }
+                let was = self.live_timings_on();
+                let on = on.unwrap_or(!was);
+                if on != was {
+                    self.live_timings = Some(on);
+                    // The live slide has its whole time again.
+                    self.shown_at = std::time::Instant::now();
+                    events.push(Event::AdvanceChanged {
+                        advance: self.advance,
+                    });
+                }
+                None
+            }
             Command::ControlLoop(opal_api::ControlLoop { action, on }) => {
                 let control = loop_control(meta.id, action, on)?;
                 self.control_loop(meta.id, false, control, &mut events)?;
@@ -2205,6 +2234,7 @@ impl State {
             | Command::DuplicateItem(_)
             | Command::RenameItem(_)
             | Command::SetPresentationShow(_)
+            | Command::SetPresentationTimings(_)
             | Command::SetPresentationFont(_)
             | Command::NewTheme(_)
             | Command::SetFavourite(_)
@@ -2542,6 +2572,16 @@ impl State {
                 })
                 .map(|item| item.item.id.to_string()),
             media: None,
+            timings: self
+                .preview
+                .item
+                .as_ref()
+                .map_or_default(|item| item.advance_after.clone()),
+            timings_on: self
+                .preview
+                .item
+                .as_ref()
+                .is_some_and(|item| self.timings_on(item)),
             looping: self.loop_status(true, std::time::Instant::now()),
         }
     }
@@ -3674,6 +3714,19 @@ impl State {
             blank: self.blank,
             item: self.deck.item.as_ref().map(|item| item.info.clone()),
             advance: self.advance,
+            timings: self
+                .deck
+                .item
+                .as_ref()
+                .map_or_default(|item| item.advance_after.clone()),
+            timings_on: self.live_timings_on(),
+            timing_left: (self.advance.is_none() && self.live_loop.is_none())
+                .then(|| self.advance_due())
+                .flatten()
+                .map(|due| {
+                    due.saturating_duration_since(std::time::Instant::now())
+                        .as_secs_f64()
+                }),
             alert: self.alerts.shown().map(|shown| shown.text.clone()),
             alert_shown: self.alerts.shown().cloned(),
             alerts_waiting: self.alerts.waiting(),
@@ -4209,6 +4262,24 @@ impl State {
         })
     }
 
+    /// Whether `item`'s slides keep the times its file sets: as it says
+    /// for itself, else as the computer's setting does.
+    fn timings_on(&self, item: &ItemSlides) -> bool {
+        item.timings
+            .unwrap_or(!self.settings.presentations.timings_off)
+    }
+
+    /// Whether the live item's slides keep the times its file sets: as
+    /// `live.set_timings` last said for it, else as [`Self::timings_on`].
+    fn live_timings_on(&self) -> bool {
+        self.live_timings.unwrap_or_else(|| {
+            self.deck
+                .item
+                .as_ref()
+                .is_some_and(|item| self.timings_on(item))
+        })
+    }
+
     /// When the live slide should move on by itself, if it should: as a
     /// loop says, or as the entry's `advance` does. Never while blanked.
     pub fn advance_due(&self) -> Option<std::time::Instant> {
@@ -4224,8 +4295,10 @@ impl State {
             // and no further than the last.
             // It counts from the slide's last build.
             let seconds = self.deck.item.as_ref()?.advance_after(index)?;
-            return (index + 1 < self.deck.slides.len() && self.build() >= self.builds())
-                .then(|| self.shown_at + std::time::Duration::from_secs_f64(seconds));
+            return (self.live_timings_on()
+                && index + 1 < self.deck.slides.len()
+                && self.build() >= self.builds())
+            .then(|| self.shown_at + std::time::Duration::from_secs_f64(seconds));
         };
         // A video in a loop plays to its end first.
         let seconds = self
@@ -4902,6 +4975,7 @@ impl State {
         presentations.apps_off.sort();
         let flags = [
             (change.slide_timings, &mut presentations.slide_timings),
+            (change.timings_off, &mut presentations.timings_off),
             (change.presenter_view, &mut presentations.presenter_view),
             (
                 change.click_plays_builds,
@@ -4927,8 +5001,16 @@ impl State {
                 problem: format!("could not save settings to {}: {error}", file.display()),
             })?;
         }
+        let timings = settings.presentations.timings_off != self.settings.presentations.timings_off;
         self.settings = settings;
         events.push(Event::PresentationSettingsChanged { presentations });
+        if timings {
+            // What is live starts or stops keeping its slides' times.
+            self.shown_at = std::time::Instant::now();
+            events.push(Event::AdvanceChanged {
+                advance: self.advance,
+            });
+        }
         Ok(())
     }
 
@@ -5062,6 +5144,7 @@ impl State {
     /// stops: it belonged to the slides before.
     fn replace_deck(&mut self, deck: Deck, events: &mut Vec<Event>) -> Deck {
         self.set_advance(None, events);
+        self.live_timings = None;
         // A new item plays from its start, and a song's track stops.
         self.media_paused = false;
         if self.track.take().is_some() {

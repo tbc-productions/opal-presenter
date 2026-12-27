@@ -83,6 +83,11 @@ pub struct PresentationContent {
     /// controlled live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<PresentationShow>,
+    /// Whether its slides move on by themselves after the times the file
+    /// sets, when Opal draws it: `true` or `false` for this presentation,
+    /// whatever the computer's setting. Without it, the setting decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<bool>,
     /// The slides as pictures, once converted, in order. Each must also be
     /// in the item's `assets`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -128,6 +128,24 @@ define_api! {
             },
         }
 
+        /// Starts or stops the live presentation's slides moving on by
+        /// themselves after the times its file sets, until another item
+        /// goes live. Without `on`, it changes to the other. Turning it
+        /// on gives the live slide its whole time again. Refused when what
+        /// is live has no timed slides.
+        SetLiveTimings {
+            id: "live.set_timings",
+            fluent: "command-live-set-timings",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// On or off; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
         /// Controls the loop in Preview, as `live.control_loop` does the
         /// live one. A loop in Preview waits until it is played.
         PreviewControlLoop {
@@ -2313,6 +2331,11 @@ define_api! {
                 /// timings say.
                 #[serde(default)]
                 slide_timings: Option<bool>,
+                /// The slides of presentations Opal draws wait for the
+                /// operator, rather than moving on after the times their
+                /// files set.
+                #[serde(default)]
+                timings_off: Option<bool>,
                 /// PowerPoint shows its Presenter View on the operator's
                 /// screen.
                 #[serde(default)]
@@ -3365,6 +3388,25 @@ define_api! {
                 /// `drawn`, `live` or `images`; null for the usual way.
                 #[serde(default)]
                 show: Option<String>,
+            },
+        }
+
+        /// Says whether a presentation's slides move on by themselves
+        /// after the times its file sets, when Opal draws it: on or off
+        /// for this presentation, or, without `timings`, as the
+        /// computer's setting says (`settings.set_presentations`).
+        SetPresentationTimings {
+            id: "library.set_presentation_timings",
+            fluent: "command-library-set-presentation-timings",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// On or off; null to follow the computer's setting.
+                #[serde(default)]
+                timings: Option<bool>,
             },
         }
 

@@ -265,6 +265,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::DuplicateItem(_)
         | Command::RenameItem(_)
         | Command::SetPresentationShow(_)
+        | Command::SetPresentationTimings(_)
         | Command::SetPresentationFont(_)
         | Command::NewTheme(_)
         | Command::SetFavourite(_)
@@ -461,6 +462,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::SaveLoopToLibrary(_)
         | Command::SetServiceDetails(_)
         | Command::ControlLoop(_)
+        | Command::SetLiveTimings(_)
         | Command::PreviewControlLoop(_)
         | Command::AddLoopItems(_)
         | Command::RemoveLoopItems(_)
@@ -1113,6 +1115,28 @@ impl Lane {
                     return Err(invalid("the item isn't a presentation"));
                 };
                 content.choose_show(show.as_deref()).map_err(invalid)?;
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationTimings(opal_api::SetPresentationTimings {
+                id: item,
+                timings,
+            }) => {
+                let item = parse_id(&item, id)?;
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                let opal_model::Body::Presentation { content, .. } = &mut read.body else {
+                    return Err(ApiError::InvalidArguments {
+                        command: id.into(),
+                        problem: "the item isn't a presentation".into(),
+                    });
+                };
+                content.timings = timings;
                 let outcome = library
                     .save_item(read)
                     .map_err(|error| api_error(error, id))?;

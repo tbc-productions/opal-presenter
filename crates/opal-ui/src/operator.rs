@@ -1908,6 +1908,14 @@ impl Operator {
         }
         {
             let with = with.clone();
+            live.on_toggle_timings(move || {
+                opal_crash::guard(|| {
+                    with(&|o| o.dispatch(opal_api::SetLiveTimings { on: None }.into()));
+                });
+            });
+        }
+        {
+            let with = with.clone();
             live.on_next(move || {
                 opal_crash::guard(|| with(&|o| o.dispatch(opal_api::NextSlide {}.into())));
             });
@@ -3176,6 +3184,8 @@ impl Operator {
                     clicks: item
                         .and_then(|item| item.builds.get(index))
                         .map_or(0, |clicks| i32::try_from(*clicks).unwrap_or(i32::MAX)),
+                    timing: SharedString::new(),
+                    timing_tip: SharedString::new(),
                     time: times.get(index).map_or_else(SharedString::new, |time| {
                         service_loops::slide_time(&self.text, time).into()
                     }),
@@ -3204,6 +3214,35 @@ impl Operator {
             .collect()
     }
 
+    /// Marks Live's timed slides, and says whether their timings run and
+    /// how long the live slide has left.
+    fn show_live_timings(&self, live: &LiveState, rows: &mut [SlideRow]) {
+        let model = self.window.global::<LiveModel<'_>>();
+        if live.timings_on {
+            slide_timings(&self.text, rows, &live.timings);
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "seconds left on a slide: far below what fits"
+        )]
+        model.set_timing_left(
+            live.timing_left
+                .map_or(0, |left| left.ceil().min(1e6) as i32),
+        );
+        let timed = live.timings.iter().any(Option::is_some);
+        model.set_timed(timed);
+        model.set_timings_on(timed && live.timings_on);
+        model.set_timings_text(
+            self.text
+                .text(if live.timings_on {
+                    "live-timings-on"
+                } else {
+                    "live-timings-off"
+                })
+                .into(),
+        );
+    }
+
     fn show_live(&self, live: LiveState) {
         let model = self.window.global::<LiveModel<'_>>();
         let mut rows = self.deck_rows(
@@ -3219,6 +3258,7 @@ impl Operator {
             let left = live.builds.saturating_sub(live.build);
             row.clicks = i32::try_from(left).unwrap_or(i32::MAX);
         }
+        self.show_live_timings(&live, &mut rows);
         self.picture_rows(
             thumbs::SlideList::Live,
             &mut rows,
@@ -4494,6 +4534,44 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
 /// Which slide an item is on of how many, for beside its title: "4 of
 /// 166", or "166 slides" before one is chosen. Nothing for an item of one
 /// slide, where it says nothing its list doesn't.
+/// Marks the rows of slides that move on by themselves with how long each
+/// stays: "8s" under a minute (a part of a second as "4.5s"), "1:05" from
+/// one.
+pub(crate) fn slide_timings(
+    text: &opal_i18n::Localiser,
+    rows: &mut [SlideRow],
+    timings: &[Option<f64>],
+) {
+    for (row, seconds) in rows.iter_mut().zip(timings) {
+        let Some(seconds) = seconds.filter(|seconds| seconds.is_finite() && *seconds >= 0.0) else {
+            continue;
+        };
+        let stays = slide_timing(seconds);
+        row.timing_tip = text
+            .text_with("slide-timing-tip", &[("time", &stays)])
+            .into();
+        row.timing = stays.into();
+    }
+}
+
+/// How long a timed slide stays, as its mark says it.
+fn slide_timing(seconds: f64) -> String {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a slide's time: not negative, and far below what fits"
+    )]
+    let tenths = (seconds * 10.0).round().min(1e9) as u64;
+    if tenths >= 600 {
+        let whole = (tenths + 5) / 10;
+        format!("{}:{:02}", whole / 60, whole % 60)
+    } else if tenths.is_multiple_of(10) {
+        format!("{}s", tenths / 10)
+    } else {
+        format!("{}.{}s", tenths / 10, tenths % 10)
+    }
+}
+
 fn slide_position(text: &opal_i18n::Localiser, index: Option<usize>, slides: usize) -> String {
     if slides < 2 {
         return String::new();

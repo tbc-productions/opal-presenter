@@ -257,7 +257,9 @@ pub enum Event {
         /// everything.
         scope: Option<String>,
     },
-    /// Moving on by itself started, changed or stopped.
+    /// Moving on by itself started, changed or stopped. Also sent, with
+    /// `advance` as it was, when a presentation's own slide timings are
+    /// started or stopped (`live.set_timings`, or the setting).
     AdvanceChanged {
         /// How it moves on now, or null when it has stopped.
         advance: Option<crate::AutoAdvance>,

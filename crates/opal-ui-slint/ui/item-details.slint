@@ -83,6 +83,15 @@ export global ItemDetailsModel {
     in property <[string]> show-in-ways;
     in property <int> show-in;
     callback show-in-chosen(way: int);
+    // A presentation Opal draws: whether its slides move on after the
+    // times its file sets. The choices are the settings' way, on and off;
+    // `timings` is the one chosen.
+    in property <bool> has-timings;
+    in property <string> timings-label;
+    in property <string> timings-help;
+    in property <[string]> timings-ways;
+    in property <int> timings;
+    callback timings-chosen(way: int);
 
     callback title-edited(text: string);
     callback show-in-folder();
@@ -339,6 +348,32 @@ export component ItemDetailsDialog inherits DialogFrame {
                     label: ItemDetailsModel.show-in-label;
                     chosen(way) => {
                         ItemDetailsModel.show-in-chosen(way);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.has-timings: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: ItemDetailsModel.timings-label;
+                    }
+
+                    HelpButton {
+                        text: ItemDetailsModel.timings-help;
+                    }
+
+                    Rectangle { }
+                }
+
+                Segmented {
+                    items: ItemDetailsModel.timings-ways;
+                    current: ItemDetailsModel.timings;
+                    enabled: !ItemDetailsModel.read-only;
+                    label: ItemDetailsModel.timings-label;
+                    chosen(way) => {
+                        ItemDetailsModel.timings-chosen(way);
                     }
                 }
             }

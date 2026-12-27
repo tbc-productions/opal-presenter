@@ -782,7 +782,10 @@ A presentation is shown one of three ways (`show` in the item):
   transitions, and kept beside the slides (`ItemSlides::slide_transition`,
   `advance_after`). An output uses the entry's transition, then the
   slide's own, then the theme's; a slide Opal draws with none cuts. With
-  no `advance` set, the core moves on from a timed slide (`advance_due`).
+  no `advance` set, the core moves on from a timed slide (`advance_due`),
+  unless its timings are off: for what is live (`live.set_timings`), else
+  for the presentation (its `timings`), else for the computer (the
+  `timings_off` setting).
 - A video or sound kept in the file is read with its picture (`opal-pptx`'s
   `Media`) and copied out beside the slides' pictures when the file is
   read. While its slide is live the output link plays it as it plays a

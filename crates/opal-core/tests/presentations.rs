@@ -1088,6 +1088,155 @@ async fn a_slide_its_file_times_moves_on_by_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn slide_timings_can_be_turned_off_for_what_is_live_a_presentation_or_the_computer() {
+    let setup = Setup::new("timings-off", true).await;
+    // Nothing live is timed yet, so there is nothing to turn off.
+    assert!(matches!(
+        setup
+            .core
+            .dispatch(opal_api::SetLiveTimings { on: None })
+            .await,
+        Err(ApiError::InvalidArguments { .. })
+    ));
+    // The first slide moves on after a minute; the second waits.
+    let file = pptx_timed(&[None, None], &[], &[r#"<p:transition advTm="60000"/>"#]);
+    let talk = setup.add("timed.pptx", &file).await;
+    setup.as_pictures(&talk).await;
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let load = || {
+        setup.core.dispatch(opal_api::LoadItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+    };
+    let live = || async { setup.core.ask(opal_api::GetLiveState {}).await.unwrap() };
+    load().await.unwrap();
+    let now = live().await;
+    assert_eq!(now.timings, [Some(60.0), None]);
+    assert!(now.timings_on);
+    assert!(
+        now.timing_left
+            .is_some_and(|left| left > 50.0 && left <= 60.0)
+    );
+
+    // Off for what is live: nothing is left to count, and it says so.
+    let receipt = setup
+        .core
+        .dispatch(opal_api::SetLiveTimings { on: None })
+        .await
+        .unwrap();
+    assert!(
+        receipt
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::AdvanceChanged { .. }))
+    );
+    let now = live().await;
+    assert!(!now.timings_on);
+    assert_eq!(now.timing_left, None);
+    assert_eq!(now.timings, [Some(60.0), None], "the times are still known");
+    // The next item to go live keeps its times again.
+    load().await.unwrap();
+    assert!(live().await.timings_on);
+
+    // Off for the computer: it waits, in Preview too.
+    setup
+        .core
+        .dispatch(opal_api::SetPresentations {
+            powerpoint: None,
+            keynote: None,
+            libreoffice: None,
+            slide_timings: None,
+            timings_off: Some(true),
+            presenter_view: None,
+            click_plays_builds: None,
+            app_chooses_screen: None,
+        })
+        .await
+        .unwrap();
+    let now = live().await;
+    assert!(!now.timings_on);
+    assert_eq!(now.timing_left, None);
+    // It can still be turned on for what is live.
+    setup
+        .core
+        .dispatch(opal_api::SetLiveTimings { on: Some(true) })
+        .await
+        .unwrap();
+    assert!(live().await.timing_left.is_some());
+
+    // The presentation's own choice wins over the computer's.
+    let choose = |timings: Option<bool>| {
+        setup.core.dispatch(opal_api::SetPresentationTimings {
+            id: talk.clone(),
+            timings,
+        })
+    };
+    choose(Some(true)).await.unwrap();
+    assert_eq!(setup.item(&talk).await.item["content"]["timings"], true);
+    load().await.unwrap();
+    assert!(live().await.timings_on);
+    setup.preview(&talk).await.unwrap();
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.timings, [Some(60.0), None]);
+    assert!(preview.timings_on);
+    choose(None).await.unwrap();
+    assert_eq!(setup.item(&talk).await.item["content"].get("timings"), None);
+    load().await.unwrap();
+    assert!(!live().await.timings_on);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timed_slide_waits_while_its_timings_are_off() {
+    let setup = Setup::new("timings-wait", true).await;
+    let file = pptx_timed(&[None, None], &[], &[r#"<p:transition advTm="50"/>"#]);
+    let talk = setup.add("timed.pptx", &file).await;
+    setup.as_pictures(&talk).await;
+    setup
+        .core
+        .dispatch(opal_api::SetPresentationTimings {
+            id: talk.clone(),
+            timings: Some(false),
+        })
+        .await
+        .unwrap();
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    setup
+        .core
+        .dispatch(opal_api::LoadItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.index, Some(0), "it waited");
+    // Turned on, it has its whole time again and then moves on.
+    setup
+        .core
+        .dispatch(opal_api::SetLiveTimings { on: Some(true) })
+        .await
+        .unwrap();
+    let mut index = None;
+    for _ in 0..100 {
+        index = setup
+            .core
+            .ask(opal_api::GetLiveState {})
+            .await
+            .unwrap()
+            .index;
+        if index == Some(1) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(index, Some(1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn speaker_notes_go_with_the_slides_in_preview_and_live() {
     let setup = Setup::new("notes", true).await;
     // Three slides, the second hidden: the show (and the pretend app's

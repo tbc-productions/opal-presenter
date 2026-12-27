@@ -281,6 +281,7 @@ when every field is at its default.
 |---|---|---|
 | `apps_off` | list of `"powerpoint"`, `"keynote"`, `"libreoffice"` | Apps Opal doesn't use, even when installed: not to show presentations live, nor to convert them to pictures or PDFs. Default: none (every installed app is used). |
 | `slide_timings` | boolean | PowerPoint moves on by itself as each slide's own timings say. Default false: it waits for the operator. |
+| `timings_off` | boolean | The slides of presentations Opal draws wait for the operator, rather than moving on after the times their files set. Default false. A presentation can say otherwise for itself. |
 | `presenter_view` | boolean | PowerPoint shows its Presenter View on the operator's screen while its slide show runs. Default false. On macOS with more than one display, PowerPoint always runs with Presenter View so that its slides go on the other display; when this is false, Opal comes back in front of the Presenter View once the show has started. |
 | `click_plays_builds` | boolean | Choosing the slide already showing plays its next animation, if one is left (PowerPoint on Windows). Default false. |
 | `app_chooses_screen` | boolean | PowerPoint keeps its own choice of screen for its slide show. Default false: Opal puts it on the main audience output's screen (PowerPoint on Windows). |

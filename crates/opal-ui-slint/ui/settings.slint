@@ -249,6 +249,10 @@ export global SettingsModel {
     in property <bool> keynote-installed: true;
     in property <bool> libreoffice-installed: true;
     in-out property <bool> slide-timings;
+    // Presentations Opal draws move on after their slides' own times.
+    in-out property <bool> drawn-timings;
+    in property <string> drawn-timings-text;
+    in property <string> drawn-timings-detail;
     in-out property <bool> presenter-view;
     in-out property <bool> click-builds;
     in-out property <bool> audience-screen;
@@ -1869,6 +1873,18 @@ export component SettingsDialog inherits DialogFrame {
 
                         if SettingsModel.page == 5 && SettingsModel.shows(21): Card {
                             heading: SettingsModel.presentations-heading;
+                            ActionCard {
+                                ToggleRow {
+                                    icon: Icons.clock;
+                                    title: SettingsModel.drawn-timings-text;
+                                    detail: SettingsModel.drawn-timings-detail;
+                                    checked: SettingsModel.drawn-timings;
+                                    toggled(on) => {
+                                        SettingsModel.drawn-timings = on;
+                                    }
+                                }
+                            }
+
                             Subheading {
                                 text: SettingsModel.apps-label;
                                 help: SettingsModel.apps-hint;

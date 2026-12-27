@@ -11901,6 +11901,75 @@
       "title_key": "command-library-set-presentation-show",
       "undoable": true
     },
+    "library.set_presentation_timings": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says whether a presentation's slides move on by themselves\nafter the times its file sets, when Opal draws it: on or off\nfor this presentation, or, without `timings`, as the\ncomputer's setting says (`settings.set_presentations`).\n\nCommand id: `library.set_presentation_timings`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "timings": {
+            "default": null,
+            "description": "On or off; null to follow the computer's setting.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SetPresentationTimings",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-timings.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-timings",
+      "undoable": true
+    },
     "library.set_tags": {
       "area": "library",
       "args_schema": {
@@ -14744,6 +14813,68 @@
       "title_key": "command-live-set-theme",
       "undoable": false
     },
+    "live.set_timings": {
+      "area": "live",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Starts or stops the live presentation's slides moving on by\nthemselves after the times its file sets, until another item\ngoes live. Without `on`, it changes to the other. Turning it\non gives the live slide its whole time again. Refused when what\nis live has no timed slides.\n\nCommand id: `live.set_timings`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "On or off; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "SetLiveTimings",
+        "type": "object"
+      },
+      "description_key": "command-live-set-timings.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-live-set-timings",
+      "undoable": false
+    },
     "live.show_alert": {
       "area": "live",
       "args_schema": {
@@ -15729,6 +15860,29 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "timing_left": {
+            "description": "How many seconds are left before the live slide moves on by its\ntiming, as this snapshot was taken; null when it won't (it waits,\nits timings are off, it has clicks left to play, it is the last\nslide or the output is blanked).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "timings": {
+            "description": "For a presentation Opal draws whose file times its slides: how\nmany seconds each slide stays before it moves on by itself, null\nfor a slide that waits. Empty when no slide is timed.",
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "timings_on": {
+            "description": "Whether those timings run: the presentation's own choice, else\nthe computer's setting, else what `live.set_timings` last said for what is live.",
+            "type": "boolean"
           },
           "track": {
             "default": null,
@@ -21271,6 +21425,21 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "timings": {
+            "description": "For a presentation Opal draws whose file times its slides: how\nmany seconds each slide stays before it moves on by itself, null\nfor a slide that waits. Empty when no slide is timed.",
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "timings_on": {
+            "description": "Whether those timings run: the presentation's own choice, else\nthe computer's setting.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -26029,6 +26198,10 @@
               "slide_timings": {
                 "description": "PowerPoint moves on by itself as each slide's own timings say, rather\nthan waiting for the operator.",
                 "type": "boolean"
+              },
+              "timings_off": {
+                "description": "The slides of a presentation Opal draws wait for the operator,\nrather than moving on after the times its file sets. A\npresentation can say otherwise for itself\n(`library.set_presentation_timings`).",
+                "type": "boolean"
               }
             },
             "type": "object"
@@ -28787,6 +28960,14 @@
           "slide_timings": {
             "default": null,
             "description": "PowerPoint moves on by itself as each slide's own\ntimings say.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "timings_off": {
+            "default": null,
+            "description": "The slides of presentations Opal draws wait for the\noperator, rather than moving on after the times their\nfiles set.",
             "type": [
               "boolean",
               "null"
@@ -36676,6 +36857,10 @@
           "slide_timings": {
             "description": "PowerPoint moves on by itself as each slide's own timings say, rather\nthan waiting for the operator.",
             "type": "boolean"
+          },
+          "timings_off": {
+            "description": "The slides of a presentation Opal draws wait for the operator,\nrather than moving on after the times its file sets. A\npresentation can say otherwise for itself\n(`library.set_presentation_timings`).",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -38132,7 +38317,7 @@
         "type": "object"
       },
       {
-        "description": "Moving on by itself started, changed or stopped.",
+        "description": "Moving on by itself started, changed or stopped. Also sent, with\n`advance` as it was, when a presentation's own slide timings are\nstarted or stopped (`live.set_timings`, or the setting).",
         "properties": {
           "advance": {
             "anyOf": [

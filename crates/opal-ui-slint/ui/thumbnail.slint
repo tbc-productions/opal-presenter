@@ -38,6 +38,10 @@ export component Thumbnail inherits Rectangle {
     // known (`clicks` above 0).
     in property <bool> animated;
     in property <int> clicks;
+    // A slide that moves on by itself: a clock in its top right corner
+    // (left of the pointer, when it has both) with how long it stays.
+    // Empty for a slide that waits.
+    in property <string> timing;
     // A presentation's slide with something Opal doesn't draw, marked in
     // its top left corner: 1 when an app's picture of the slide shows
     // instead, 2 when the slide shows without it.
@@ -97,6 +101,38 @@ export component Thumbnail inherits Rectangle {
 
     // On a scrim, so it reads over any slide, light or dark; it grows a
     // little with larger thumbnails.
+    if root.timing != "": Rectangle {
+        property <length> size: clamp(root.height * 0.36, 13px, 20px);
+        // The pointer mark's room, which is 3px wider with a count.
+        property <length> pointer: !root.animated ? 0 : self.size + 2px + (root.clicks > 0 ? self.size * 0.5 + 3px : 0);
+        x: parent.width - self.width - 2px - self.pointer;
+        y: 2px;
+        width: self.size + stays.width + 3px;
+        height: self.size;
+        border-radius: 3px;
+        background: #000000a6;
+        accessible-role: none;
+        Image {
+            x: 1.5px;
+            width: parent.size - 3px;
+            height: self.width;
+            source: Icons.clock;
+            colorize: #ffffff;
+            accessible-role: none;
+        }
+
+        stays := Text {
+            x: parent.size - 1px;
+            height: parent.height;
+            text: root.timing;
+            color: #ffffff;
+            font-size: parent.size * 0.62;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
     if root.animated: Rectangle {
         property <length> size: clamp(root.height * 0.36, 13px, 20px);
         x: parent.width - self.width - 2px;

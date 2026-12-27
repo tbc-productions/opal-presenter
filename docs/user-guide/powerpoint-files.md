@@ -60,7 +60,15 @@ Shown in Opal, a slide with the Morph transition morphs from the slide before it
 
 A transition chosen for the service entry replaces the file’s, for every slide.
 
-A slide the file times moves on by itself after that time, and the last slide stays. While **Auto-advance** is on in Live, its time is used instead of the file’s.
+A slide the file times moves on by itself after that time, and the last slide stays. Its thumbnail has a clock with the time in its top right corner, and on the live slide the clock counts down. While **Auto-advance** is on in Live, its time is used instead of the file’s.
+
+Timings can be turned off in three places, and the most specific wins:
+
+- **Settings › Presentations › Advance on slide timings** is for every presentation. It starts on.
+- **Slide timings** in a presentation’s properties says **On** or **Off** for that presentation, or **Default** to follow Settings.
+- The clock button in Live, beside **Previous** and **Next**, starts or stops them for what is live, until the next item goes live. Turning them on gives the live slide its whole time again.
+
+While timings are off the slides wait for you and the clocks are hidden.
 
 ## Animations
 

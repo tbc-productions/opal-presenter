@@ -163,6 +163,21 @@ pub struct LiveState {
     /// moves between slides.
     #[serde(default)]
     pub advance: Option<AutoAdvance>,
+    /// For a presentation Opal draws whose file times its slides: how
+    /// many seconds each slide stays before it moves on by itself, null
+    /// for a slide that waits. Empty when no slide is timed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timings: Vec<Option<f64>>,
+    /// Whether those timings run: the presentation's own choice, else
+    /// the computer's setting, else what `live.set_timings` last said for what is live.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timings_on: bool,
+    /// How many seconds are left before the live slide moves on by its
+    /// timing, as this snapshot was taken; null when it won't (it waits,
+    /// its timings are off, it has clicks left to play, it is the last
+    /// slide or the output is blanked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing_left: Option<f64>,
     /// The alert shown over the slide on audience outputs
     /// (`live.show_alert`), or null.
     #[serde(default)]
@@ -232,6 +247,15 @@ pub struct PreviewState {
     /// is playing (it stops when it goes live).
     #[serde(default)]
     pub media: Option<MediaProgress>,
+    /// For a presentation Opal draws whose file times its slides: how
+    /// many seconds each slide stays before it moves on by itself, null
+    /// for a slide that waits. Empty when no slide is timed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timings: Vec<Option<f64>>,
+    /// Whether those timings run: the presentation's own choice, else
+    /// the computer's setting.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timings_on: bool,
     /// Where the loop in Preview is (`preview.control_loop`), or null when
     /// no loop is in Preview.
     #[serde(default)]
@@ -1499,6 +1523,12 @@ pub struct PresentationSettings {
     /// than waiting for the operator.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub slide_timings: bool,
+    /// The slides of a presentation Opal draws wait for the operator,
+    /// rather than moving on after the times its file sets. A
+    /// presentation can say otherwise for itself
+    /// (`library.set_presentation_timings`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub timings_off: bool,
     /// PowerPoint shows its Presenter View (notes and the next slide) on the
     /// operator's screen while the slide show runs.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
