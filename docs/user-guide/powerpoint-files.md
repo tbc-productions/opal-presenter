@@ -48,7 +48,9 @@ When you add a presentation that uses a font this computer doesn’t have, **Mis
 
 You can close **Missing fonts** without choosing. Opal then uses its closest font, and marks the presentation with a warning after its title in the library and the service, and beside its title in Preview and Live, until the fonts are dealt with. Point at the mark to see which fonts are missing. The presentation can still go live.
 
-To deal with them or change a choice later, choose **Presentation › Fonts…** from the presentation’s menu in the library, **Fonts…** from its menu in the service, or from **Item details**. **Reset** takes a choice back.
+To deal with them or change a choice later, choose **Presentation › Fonts…** from the presentation’s menu in the library, **Fonts…** from its menu in the service, or from **Item properties**. **Reset** takes a choice back.
+
+Some fonts’ makers don’t allow their files to be embedded. When you save a presentation as an Opal file and a font you located for it is one of those, Opal names it and asks before saving, so you can check its licence first.
 
 Shown as pictures, the pictures are made on the computer that adds the file, so a font has to be installed there to look right. Once made, they look the same on every computer. Shown in PowerPoint, the fonts have to be on the computer running the service.
 
@@ -69,6 +71,8 @@ Timings can be turned off in three places, and the most specific wins:
 - The clock button in Live, beside **Previous** and **Next**, starts or stops them for what is live, until the next item goes live. Turning them on gives the live slide its whole time again.
 
 While timings are off the slides wait for you and the clocks are hidden.
+
+To try a presentation’s timings before it goes live, choose the clock button in Preview’s toolbar. Preview then moves through the slides at the file’s times, counting down on the chosen slide, and stops on the last. Choose the button again to stop. Nothing goes live, and it works whether or not timings are turned on.
 
 ## Animations
 
@@ -132,7 +136,7 @@ On a stage display, a presentation with notes shows the live slide with the next
 
 Right-click a presentation in the library or the service and choose **Edit in PowerPoint** (**Open to edit** where another app opens it). The library’s own copy opens in the app. The file you added it from is not changed.
 
-When you save, Opal reads the file again: the presentation’s thumbnails are drawn afresh, and Preview shows the new slides if the presentation is in it. A presentation that is live stays as it was until you put it live again.
+When you save, Opal reads the file again: the presentation’s thumbnails are drawn afresh (each keeps its old picture, dimmed under a ring, until its new one is ready), and Preview shows the new slides if the presentation is in it. A presentation that is live stays as it was until you put it live again.
 
 ## Other presentation files
 

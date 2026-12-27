@@ -1088,6 +1088,110 @@ async fn a_slide_its_file_times_moves_on_by_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_font_that_may_not_be_embedded_is_listed_before_its_item_is_sent() {
+    let setup = Setup::new("restricted-font", false).await;
+    let talk = setup.add("talk.pptx", &pptx(&[None, None], &[])).await;
+    let restricted = || async {
+        let ask = opal_api::ListRestrictedFonts {
+            items: vec![talk.clone()],
+        };
+        setup.core.ask(ask).await.unwrap().fonts
+    };
+    let add = |name: &str, kind: u16| {
+        // A font file with only the table that says who may embed it.
+        let mut font = vec![0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+        font.extend_from_slice(b"OS/2");
+        font.extend_from_slice(&[0; 4]);
+        font.extend_from_slice(&28_u32.to_be_bytes());
+        font.extend_from_slice(&10_u32.to_be_bytes());
+        font.extend_from_slice(&[0; 8]);
+        font.extend_from_slice(&kind.to_be_bytes());
+        let file = setup.dir.0.join(format!("{name}.ttf"));
+        std::fs::write(&file, font).unwrap();
+        setup.core.dispatch(opal_api::SetPresentationFont {
+            id: talk.clone(),
+            font: name.to_owned(),
+            replacement: None,
+            file: Some(file.to_string_lossy().into_owned()),
+        })
+    };
+    assert_eq!(restricted().await, [] as [&str; 0]);
+    // One anyone may embed, and one its maker keeps to its buyers.
+    add("Open", 0).await.unwrap();
+    assert_eq!(restricted().await, [] as [&str; 0]);
+    add("Closed", 0x0002).await.unwrap();
+    assert_eq!(restricted().await, ["Closed"]);
+    let fonts = setup.item(&talk).await.item["content"]["fonts"].clone();
+    assert_eq!(fonts[0]["faces"][0]["embeddable"], true);
+    assert_eq!(fonts[1]["faces"][0]["embeddable"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timed_presentation_plays_through_in_preview_when_asked() {
+    let setup = Setup::new("timed-preview", true).await;
+    let play = |on| setup.core.dispatch(opal_api::PlayPreviewTimings { on });
+    // Nothing in Preview is timed yet.
+    assert!(matches!(
+        play(None).await,
+        Err(ApiError::InvalidArguments { .. })
+    ));
+    // The first slide moves on after a twentieth of a second; the second
+    // waits.
+    let file = pptx_timed(&[None, None], &[], &[r#"<p:transition advTm="50"/>"#]);
+    let talk = setup.add("timed.pptx", &file).await;
+    setup.as_pictures(&talk).await;
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let preview = || async {
+        setup
+            .core
+            .dispatch(PreviewItem {
+                path: path.to_string_lossy().into_owned(),
+                variation: None,
+                languages: None,
+            })
+            .await
+            .unwrap();
+    };
+    let state = || async { setup.core.ask(opal_api::GetPreviewState {}).await.unwrap() };
+    preview().await;
+    // It waits in Preview until its timings are played.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let now = state().await;
+    assert_eq!((now.index, now.timings_playing), (Some(0), false));
+    assert_eq!(now.timing_left, None);
+
+    let receipt = play(None).await.unwrap();
+    assert!(
+        receipt
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::PreviewChanged { .. }))
+    );
+    let mut now = state().await;
+    assert!(now.timings_playing);
+    for _ in 0..100 {
+        if now.index == Some(1) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        now = state().await;
+    }
+    assert_eq!(now.index, Some(1), "the first slide moved on");
+    // The last slide stays, with nothing left to count. Nothing went live.
+    assert_eq!(now.timing_left, None);
+    let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+    assert_eq!(live.index, None);
+
+    // Stopped, and stopped again by another item coming to Preview.
+    play(Some(false)).await.unwrap();
+    assert!(!state().await.timings_playing);
+    play(Some(true)).await.unwrap();
+    preview().await;
+    let now = state().await;
+    assert_eq!((now.index, now.timings_playing), (Some(0), false));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn slide_timings_can_be_turned_off_for_what_is_live_a_presentation_or_the_computer() {
     let setup = Setup::new("timings-off", true).await;
     // Nothing live is timed yet, so there is nothing to turn off.

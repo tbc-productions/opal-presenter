@@ -52,6 +52,8 @@ export struct SlideRow {
     pictured: bool,
     thumbnail: image,
     no-picture: bool,
+    // The picture is an old one, shown while it is drawn again.
+    redrawing: bool,
     // A presentation's slide that plays animations on a click, so it takes
     // more than one press: its thumbnail is marked.
     animated: bool,
@@ -319,8 +321,21 @@ export global PreviewModel {
     in property <string> media-title;
     in property <int> sound-index;
 
+    // The presentation in Preview has slides its file times; whether
+    // Preview is playing through them; and what the button that starts
+    // and stops that is called.
+    in property <bool> timed;
+    in property <bool> timings-playing;
+    in property <string> timings-text;
+    // Seconds before Preview's slide moves on by its file's time, or 0. It
+    // counts down here between the core's updates.
+    in-out property <int> timing-left;
+    out property <string> timing-count: self.timing-left < 60 ? self.timing-left + "s" : Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
+
     // Chooses the slide going live starts at.
     callback select(index: int);
+    // Starts or stops playing the presentation's timings in Preview.
+    callback toggle-timings();
     // As Live's.
     callback thumbnail-wanted(index: int);
     // A double click on slide `index`: goes live from it, or adds the
@@ -1065,10 +1080,11 @@ component SlideItem inherits Rectangle {
         height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
+        redrawing: slide.redrawing;
         waits: true;
         animated: slide.animated;
         clicks: slide.clicks;
-        timing: slide.live && root.tally && slide.timing != "" && LiveModel.timing-left > 0 ? LiveModel.timing-count : slide.timing;
+        timing: !slide.live || slide.timing == "" ? slide.timing : root.tally && LiveModel.timing-left > 0 ? LiveModel.timing-count : !root.tally && PreviewModel.timing-left > 0 ? PreviewModel.timing-count : slide.timing;
         mark: slide.mark;
         label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.timing-tip != "" ? ", " + slide.timing-tip : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
@@ -1198,10 +1214,11 @@ component SlideTile inherits Rectangle {
         height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
+        redrawing: slide.redrawing;
         waits: true;
         animated: slide.animated;
         clicks: slide.clicks;
-        timing: slide.live && root.tally && slide.timing != "" && LiveModel.timing-left > 0 ? LiveModel.timing-count : slide.timing;
+        timing: !slide.live || slide.timing == "" ? slide.timing : root.tally && LiveModel.timing-left > 0 ? LiveModel.timing-count : !root.tally && PreviewModel.timing-left > 0 ? PreviewModel.timing-count : slide.timing;
         mark: slide.mark;
         label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.timing-tip != "" ? ", " + slide.timing-tip : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
@@ -1914,6 +1931,15 @@ export component LivePanel inherits Rectangle {
         root.place-alerts();
     }
 
+    // Preview's slide's time runs down too, while its timings play.
+    Timer {
+        interval: 1s;
+        running: PreviewModel.timing-left > 0;
+        triggered => {
+            PreviewModel.timing-left -= 1;
+        }
+    }
+
     // The live slide's time runs down a second at a time.
     Timer {
         interval: 1s;
@@ -2266,6 +2292,15 @@ export component PreviewPanel inherits Rectangle {
                 enabled: PreviewModel.can-add;
                 clicked => {
                     PreviewModel.add-to-service();
+                }
+            }
+
+            if PreviewModel.timed: IconButton {
+                icon: PreviewModel.timings-playing ? Icons.stop : Icons.clock;
+                text: PreviewModel.timings-text;
+                checked: PreviewModel.timings-playing;
+                clicked => {
+                    PreviewModel.toggle-timings();
                 }
             }
 

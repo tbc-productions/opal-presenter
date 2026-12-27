@@ -1570,6 +1570,7 @@ impl Operator {
             if let Some(thumb) = self.thumb_held(&hit.item.id, 0) {
                 row.thumbnail = thumb.image();
                 row.no_picture = thumb.none();
+                row.redrawing = thumb.redrawing();
             }
         }
         Some(row)
@@ -2316,10 +2317,41 @@ impl Operator {
         self.export_packed(vec![id], None);
     }
 
+    /// Saves items `ids` as one pack (see [`Self::export_packed_now`]),
+    /// asking first when they carry fonts that don't allow embedding.
+    fn export_packed(&self, ids: Vec<String>, name: Option<String>) {
+        let operator = self.rc();
+        spawn(async move {
+            let ask = opal_api::ListRestrictedFonts { items: ids.clone() };
+            let fonts = operator
+                .core
+                .ask(ask)
+                .await
+                .map_or_default(|listed| listed.fonts);
+            if fonts.is_empty() {
+                operator.export_packed_now(ids, name);
+                return;
+            }
+            let text = &operator.text;
+            let count = fonts.len().to_string();
+            let named = fonts.join(", ");
+            operator.ask_question(
+                super::app::Question::ExportWithFonts(ids, name),
+                &text.text_with("library-panel-export-fonts-heading", &[("count", &count)]),
+                &text.text_with(
+                    "library-panel-export-fonts-body",
+                    &[("count", &count), ("fonts", &named)],
+                ),
+                &text.text("library-panel-export-fonts-confirm"),
+                &text.text("library-panel-cancel"),
+            );
+        });
+    }
+
     /// Asks where to save, then writes items `ids` (with the styles and
     /// files they use) as one pack, suggesting a file named after `name`,
     /// or after the first item.
-    fn export_packed(&self, ids: Vec<String>, name: Option<String>) {
+    pub(super) fn export_packed_now(&self, ids: Vec<String>, name: Option<String>) {
         let operator = self.rc();
         let core = self.core.clone();
         spawn(async move {
@@ -2831,6 +2863,7 @@ fn row(text: &opal_i18n::Localiser, hit: &SearchHit, columns: &[String]) -> Libr
         thumbnail: slint::Image::default(),
         pictured: false,
         no_picture: false,
+        redrawing: false,
         chosen: false,
         badge: SharedString::new(),
         for_songs: false,

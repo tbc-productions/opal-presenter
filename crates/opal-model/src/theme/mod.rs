@@ -23,6 +23,7 @@
 mod builtin;
 pub mod choice;
 pub mod edit;
+mod embedding;
 pub mod footer;
 pub mod format;
 pub mod geometry;
@@ -51,6 +52,7 @@ use crate::style::MarkSet;
 use crate::text::Marks;
 
 pub use choice::{LibraryThemes, ThemeChoice, ThemeLevel, ThemeRule, ThemeSource};
+pub use embedding::font_embeddable;
 pub use footer::{CLOCK_FLUENT, Footer, FooterText, LOOP_PLACE_FLUENT, SLIDE_NUMBER_FLUENT};
 pub use format::{Align, FitMode, Fitting, Outline, Shadow, TextFormat, VerticalAlign};
 pub use geometry::{Colour, Point, Rect, SafeArea, Size};

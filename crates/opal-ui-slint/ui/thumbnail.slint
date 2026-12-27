@@ -5,7 +5,8 @@
 // shows until the picture arrives, so nothing moves when it does, and
 // the picture fades in over it. Where pictures are drawn one at a time,
 // as a presentation's slides are, a ring turns in the placeholder once
-// the wait has been more than a moment.
+// the wait has been more than a moment. A picture being drawn again,
+// because its file changed, stays under a ring until the new one is here.
 
 import { FluentTheme, Motion } from "@opal-fluent/theme.slint";
 import { ProgressRing } from "@opal-fluent/widgets.slint";
@@ -33,6 +34,9 @@ export component Thumbnail inherits Rectangle {
     // Its picture is drawn when it is asked for, which can take a while:
     // a ring says it is on its way.
     in property <bool> waits;
+    // Its picture is an old one, being drawn again since its file
+    // changed: it shows dimmed under a ring until the new one arrives.
+    in property <bool> redrawing;
     // A slide that plays animations on a click: a pointer in its top
     // right corner, with how many clicks are still to play when that is
     // known (`clicks` above 0).
@@ -88,6 +92,27 @@ export component Thumbnail inherits Rectangle {
         ProgressRing {
             size: clamp(root.height * 0.4, 12px, 24px);
             visible: animation-tick() - parent.started > 400ms;
+            accessible-role: none;
+        }
+    }
+
+    // After a moment too, so a picture drawn again quickly just swaps.
+    if root.redrawing && root.source.width > 0: Rectangle {
+        property <duration> started;
+        property <bool> late: animation-tick() - self.started > 400ms;
+        init => {
+            self.started = animation-tick();
+        }
+        background: #00000080;
+        opacity: self.late ? 1 : 0;
+        animate opacity {
+            duration: Motion.fade;
+            easing: ease-out;
+        }
+        accessible-role: none;
+        ProgressRing {
+            size: clamp(root.height * 0.4, 12px, 24px);
+            visible: parent.late;
             accessible-role: none;
         }
     }

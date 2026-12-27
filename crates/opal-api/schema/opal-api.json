@@ -8963,6 +8963,50 @@
       "title_key": "command-library-list-conflicts",
       "undoable": false
     },
+    "library.list_restricted_fonts": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Lists the fonts items carry whose files say they may not be\nembedded, to warn before the items are sent to someone else\n(`library.export_pack`): the fonts added for a presentation,\nand a theme's.\n\nQuery id: `library.list_restricted_fonts`.",
+        "properties": {
+          "items": {
+            "default": [],
+            "description": "The ids of the items to look in.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "title": "ListRestrictedFonts",
+        "type": "object"
+      },
+      "description_key": "command-library-list-restricted-fonts.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.list_restricted_fonts`.",
+        "properties": {
+          "fonts": {
+            "description": "The fonts' names, in order, each once.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fonts"
+        ],
+        "title": "RestrictedFonts",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-list-restricted-fonts",
+      "undoable": false
+    },
     "library.list_shared_values": {
       "area": "library",
       "args_schema": {
@@ -20697,6 +20741,68 @@
       "title_key": "command-preview-load-item",
       "undoable": false
     },
+    "preview.play_timings": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Starts or stops the presentation in Preview moving through its\nslides after the times its file sets, to try them out. Without\n`on`, it changes to the other. It stops by itself when another\nitem comes to Preview. Refused when what is in Preview has no\ntimed slides.\n\nCommand id: `preview.play_timings`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "On or off; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "PlayPreviewTimings",
+        "type": "object"
+      },
+      "description_key": "command-preview-play-timings.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-play-timings",
+      "undoable": false
+    },
     "preview.set_background": {
       "area": "preview",
       "args_schema": {
@@ -21487,6 +21593,14 @@
             },
             "type": "array"
           },
+          "timing_left": {
+            "description": "While it is, the seconds before Preview's slide moves on, or null\nfor a slide that waits and for the last.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "timings": {
             "description": "For a presentation Opal draws whose file times its slides: how\nmany seconds each slide stays before it moves on by itself, null\nfor a slide that waits. Empty when no slide is timed.",
             "items": {
@@ -21500,6 +21614,10 @@
           },
           "timings_on": {
             "description": "Whether those timings run: the presentation's own choice, else\nthe computer's setting.",
+            "type": "boolean"
+          },
+          "timings_playing": {
+            "description": "Whether Preview is moving through the slides by those timings\n(`preview.play_timings`).",
             "type": "boolean"
           }
         },

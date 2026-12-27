@@ -162,7 +162,7 @@ for everything you can do with it. Right-clicking selects the item first:
 It is in the same order for every kind of item:
 
 - **Preview**, **Go live**, **Add to service**, and **Add to loop** for what a loop can show
-- **Edit** opens a song, slides, a theme or a loop in its editor. Anything else has **Details…** instead, which opens its details in a small window
+- **Edit** opens a song, slides, a theme or a loop in its editor. Anything else has **Properties…** instead, which opens its properties in a small window
 - **Edit in PowerPoint** (presentations) opens the file in its app (see [Editing a presentation](powerpoint-files.md#editing-a-presentation))
 - **Rename**
 - **Move to folder** and **Tags…**, in the Media and Presentations tabs (see

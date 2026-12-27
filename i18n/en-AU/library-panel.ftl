@@ -243,6 +243,16 @@ library-panel-add-to-service = Add to service
 library-panel-import-pack = Import Opal file…
 library-panel-export-pack = Opal file…
 library-panel-export-title = Save as an Opal file
+# Asked before saving items whose added fonts say they may not be embedded.
+library-panel-export-fonts-heading = { $count ->
+    [one] This font doesn’t allow embedding
+   *[other] These fonts don’t allow embedding
+}
+library-panel-export-fonts-body = { $count ->
+    [one] { $fonts } goes in the Opal file with its item. Check its licence before sharing.
+   *[other] { $fonts } go in the Opal file with their items. Check their licences before sharing.
+}
+library-panel-export-fonts-confirm = Save
 library-panel-pack-files = Opal files
 library-panel-exported = { $file } saved
 library-panel-export-openlyrics = OpenLyrics…
@@ -266,7 +276,7 @@ library-panel-edit-in-powerpoint = Edit in PowerPoint
 library-panel-edit-file = Open to edit
 # In an item's menu: opens the details of an item with no editor (a
 # presentation, picture, video, countdown and so on), where a song has Edit.
-library-panel-details = Details…
+library-panel-details = Properties…
 # In a presentation's menu: opens what only a presentation has.
 library-panel-presentation = Presentation
 library-panel-fonts = Fonts…

@@ -14,10 +14,10 @@ While a video or sound is live, the Live panel shows how far it has got and
 how long is left, with a bar to move through it and a volume control. See
 [Preview and Live](preview-and-live.md#videos-and-sound).
 
-### A picture’s, video’s or sound’s details
+### A picture’s, video’s or sound’s properties
 
 Double-click a picture, video or sound (or right-click it and choose
-**Details…**) to open its details in a small window, with its picture, its
+**Properties…**) to open its properties in a small window, with its picture, its
 **Title**, what Opal read from the file (its size, length and file name)
 and **Show in Finder** (**Show in File Explorer** on Windows):
 
@@ -105,7 +105,7 @@ PowerPoint to the front if it is waiting for you.
 - **Keynote and Impress** files, and older `.ppt` files, open in their own
   app, and Opal’s next and previous move through them, animations included.
   The app must be installed on this computer. A PowerPoint file can be shown
-  this way too: set **Show in** in its **Item details**.
+  this way too: set **Show in** in its **Item properties**.
 
 The first time Opal controls PowerPoint or Keynote on a Mac, the Mac asks
 whether to allow it. Choose **OK**. If you chose otherwise, see
