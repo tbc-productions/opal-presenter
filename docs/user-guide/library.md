@@ -159,11 +159,16 @@ them all: **Add to service**, **Delete…**, **Move to folder**, **Tags…**,
 Right-click an item (or press the menu key, or <kbd>Shift</kbd>+<kbd>F10</kbd>)
 for everything you can do with it. Right-clicking selects the item first:
 
-- **Edit**
-- **Preview**, **Go live**, **Add to service**
-- **Delete…** asks first, then moves the item to the library’s trash
+It is in the same order for every kind of item:
+
+- **Preview**, **Go live**, **Add to service**, and **Add to loop** for what a loop can show
+- **Edit** opens a song, slides, a theme or a loop in its editor. Anything else has **Details…** instead, which opens its details in a small window
+- **Edit in PowerPoint** (presentations) opens the file in its app (see [Editing a presentation](powerpoint-files.md#editing-a-presentation))
+- **Rename**
 - **Move to folder** and **Tags…**, in the Media and Presentations tabs (see
   [Folders, tags and saved filters](#folders-tags-and-saved-filters))
+- **Favourite** marks or unmarks the item as a favourite
+- **Presentation** (presentations) holds what only a presentation has: **Set up slide show…**, **Fonts…**, **Convert to PDF** and **Show in Finder**
 - **Duplicate** makes a copy you can change separately, named with “– Copy”
   after the original’s title (not for pictures, videos, sound or
   presentations)
@@ -176,9 +181,10 @@ for everything you can do with it. Right-clicking selects the item first:
 - **Export › Presentation…** (songs and custom slides) saves its slides as a
   PowerPoint or OpenDocument file, looking as they do on screen (see
   [Saving the service as a presentation](services.md#saving-the-service-as-a-presentation))
+- **History…** shows the item’s earlier versions
 - **Show in Finder** (on a Mac), **Show in File Explorer** (on Windows) or
   **Show in folder** shows the picture, video, sound or presentation file
-- **Favourite** marks or unmarks the item as a favourite
+- **Delete…** asks first, then moves the item to the library’s trash
 
 ### Deleting
 

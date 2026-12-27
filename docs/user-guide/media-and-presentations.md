@@ -17,7 +17,7 @@ how long is left, with a bar to move through it and a volume control. See
 ### A picture’s, video’s or sound’s details
 
 Double-click a picture, video or sound (or right-click it and choose
-**Edit**) to open its details in a small window, with its picture, its
+**Details…**) to open its details in a small window, with its picture, its
 **Title**, what Opal read from the file (its size, length and file name)
 and **Show in Finder** (**Show in File Explorer** on Windows):
 
