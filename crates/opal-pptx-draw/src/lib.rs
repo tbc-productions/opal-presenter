@@ -163,6 +163,8 @@ pub struct SlideMedia {
     /// The clicks that pause it and carry on with it, in turn: the first
     /// pauses, the next carries on.
     pub pauses: Vec<usize>,
+    /// The click that stops it, when one does.
+    pub stop: Option<usize>,
     /// Which of the slide's shapes it is, counting from 0.
     pub shape: usize,
     /// The slide to show while a video plays behind it: the same, with a
@@ -317,6 +319,9 @@ pub struct DrawnDeck {
     /// itself before one that waits for a click on it, and a video before
     /// a sound.
     pub media: Vec<Option<SlideMedia>>,
+    /// For each slide whose `media` is a video, the sound it plays as
+    /// well, if it has one.
+    pub sounds: Vec<Option<SlideMedia>>,
     /// For each slide, how it looks before each click of its animations:
     /// first as it comes up, then after one click, and so on. After the
     /// last click it is the slide in `slides`. Empty for a slide with
@@ -559,6 +564,8 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if played.is_none() && has_media(&drawing) {
             missing.push("linked media".to_owned());
         }
+        let (played, sound) = played.map_or((None, None), |(main, sound)| (Some(main), sound));
+        out.sounds.push(sound);
         out.media.push(played.map(|(at, mut media)| {
             if media.video {
                 media.playing = Some(page(Some(at), None, &drawing));
@@ -600,13 +607,26 @@ fn has_media(drawing: &Drawing) -> bool {
         .any(|shape| matches!(shape.kind, ShapeKind::Picture { media: Some(_), .. }))
 }
 
-/// The video or sound `drawing` plays, with which of its shapes it is.
-/// One the file only links to counts when its link is among `links`.
+impl SlideMedia {
+    /// Whether it plays once `build` of its slide's clicks have played:
+    /// its own click has come, and the click that stops it has not.
+    #[must_use]
+    pub fn plays_at(&self, build: usize) -> bool {
+        self.click <= build && self.stop.is_none_or(|stop| build < stop)
+    }
+}
+
+/// The video or sound `drawing` plays, with which of its shapes it is,
+/// and the sound it plays beside a video. One the file only links to
+/// counts when its link is among `links`.
 fn slide_media(
     drawing: &Drawing,
     size: (f64, f64),
     links: &[String],
-) -> Option<(usize, SlideMedia)> {
+) -> Option<((usize, SlideMedia), Option<SlideMedia>)> {
+    if size.0 <= 0.0 || size.1 <= 0.0 {
+        return None;
+    }
     let all = || {
         drawing.shapes.iter().enumerate().filter_map(|(at, shape)| {
             let ShapeKind::Picture {
@@ -619,38 +639,40 @@ fn slide_media(
             here.then_some((at, shape.frame, media))
         })
     };
+    let played = |(at, frame, media): (usize, opal_pptx::Frame, &opal_pptx::Media)| SlideMedia {
+        part: media.part.clone(),
+        link: media.link.clone(),
+        slides: media.slides,
+        video: media.video,
+        place: [
+            frame.x / size.0,
+            frame.y / size.1,
+            frame.width / size.0,
+            frame.height / size.1,
+        ],
+        trim: (media.trim_start, media.trim_end),
+        looped: media.looped,
+        volume: media.volume,
+        click: drawing
+            .timeline
+            .started(&drawing.shapes[at].ids)
+            .unwrap_or(0),
+        pauses: drawing.timeline.pauses(&drawing.shapes[at].ids),
+        stop: drawing.timeline.stopped(&drawing.shapes[at].ids),
+        shape: at,
+        playing: None,
+        playing_builds: Vec::new(),
+    };
     // One the slide starts itself comes before one that waits for a click
     // on it, and a video before a sound.
-    let (at, frame, media) = all().min_by_key(|(.., media)| (media.waits, !media.video))?;
-    if size.0 <= 0.0 || size.1 <= 0.0 {
-        return None;
-    }
-    Some((
-        at,
-        SlideMedia {
-            part: media.part.clone(),
-            link: media.link.clone(),
-            slides: media.slides,
-            video: media.video,
-            place: [
-                frame.x / size.0,
-                frame.y / size.1,
-                frame.width / size.0,
-                frame.height / size.1,
-            ],
-            trim: (media.trim_start, media.trim_end),
-            looped: media.looped,
-            volume: media.volume,
-            click: drawing
-                .timeline
-                .started(&drawing.shapes[at].ids)
-                .unwrap_or(0),
-            pauses: drawing.timeline.pauses(&drawing.shapes[at].ids),
-            shape: at,
-            playing: None,
-            playing_builds: Vec::new(),
-        },
-    ))
+    let main = all().min_by_key(|(.., media)| (media.waits, !media.video))?;
+    // Beside a video, the first of the slide's sounds plays too.
+    let sound = Some(main.2).filter(|main| main.video).and_then(|_| {
+        all()
+            .filter(|(.., media)| !media.video)
+            .min_by_key(|(.., media)| media.waits)
+    });
+    Some(((main.0, played(main)), sound.map(played)))
 }
 
 /// The pictures the slides of `deck` use, decoded, by part name; one whose

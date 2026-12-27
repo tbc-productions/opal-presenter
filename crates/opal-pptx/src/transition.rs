@@ -63,6 +63,12 @@ pub enum TransitionKind {
     Shred,
     /// The slide before parts in the middle.
     Window,
+    /// The two slides are faces of a cube that turns.
+    Cube,
+    /// The slide before turns over, with this one on its back.
+    Flip,
+    /// The slide before's halves swing away like doors.
+    Doors,
     /// What the two slides share moves and changes from one to the
     /// other, and the rest fades.
     Morph,
@@ -205,7 +211,11 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
                 "honeycomb" => TransitionKind::Honeycomb,
                 "glitter" => TransitionKind::Glitter,
                 "shred" => TransitionKind::Shred,
-                "window" | "doors" => TransitionKind::Window,
+                "window" => TransitionKind::Window,
+                // Cube, Rotate, Box and Orbit are all a prism.
+                "prism" => TransitionKind::Cube,
+                "flip" | "switch" => TransitionKind::Flip,
+                "doors" => TransitionKind::Doors,
                 _ => TransitionKind::Other,
             };
             // Left to itself a stepped edge crosses to the top left.
@@ -282,6 +292,19 @@ mod tests {
             (read.kind, read.towards)
         };
         assert_eq!(kind("<p:circle/>"), (TransitionKind::Circle, None));
+        // The ones that turn the slide through space.
+        assert_eq!(
+            kind(r#"<p14:prism dir="r" isContent="1"/>"#),
+            (TransitionKind::Cube, Some(Towards::Right))
+        );
+        assert_eq!(
+            kind(r#"<p14:flip dir="l"/>"#),
+            (TransitionKind::Flip, Some(Towards::Left))
+        );
+        assert_eq!(
+            kind(r#"<p14:doors dir="vert"/>"#),
+            (TransitionKind::Doors, Some(Towards::Vertical))
+        );
         assert_eq!(
             kind(r#"<p:zoom dir="in"/>"#),
             (TransitionKind::Box, Some(Towards::In))
@@ -325,7 +348,7 @@ mod tests {
         assert_eq!(
             both.transition,
             Some(SlideTransition {
-                kind: TransitionKind::Other,
+                kind: TransitionKind::Cube,
                 towards: None,
                 seconds: 2.0,
             })

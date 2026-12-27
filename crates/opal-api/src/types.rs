@@ -604,8 +604,8 @@ pub struct EntryTransition {
     /// `rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,
     /// `zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,
     /// `blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
-    /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred` or
-    /// `window`.
+    /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,
+    /// `window`, `cube`, `flip` or `doors`.
     pub kind: String,
     /// How long it takes, in seconds, or null for the default (half a
     /// second).

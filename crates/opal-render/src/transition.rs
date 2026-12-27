@@ -185,6 +185,15 @@ pub enum TransitionKind {
     /// along a horizontal line, up and down, or along a vertical one,
     /// sideways.
     Window(Axis),
+    /// The two pictures are faces of a cube that turns the way it points.
+    Cube(Direction),
+    /// The old picture turns over like a card, the way it points, and the
+    /// new one is on its back.
+    Flip(Direction),
+    /// The old picture's halves swing away like doors, and the new one
+    /// comes forward between them: side by side, where they meet along a
+    /// vertical line, or one above the other, along a horizontal one.
+    Doors(Axis),
 }
 
 /// The shape a [`TransitionKind::Shape`] opens.
@@ -239,7 +248,7 @@ impl Corner {
 
 impl TransitionKind {
     /// Every kind, for tests, tools and pickers.
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 74] = [
         Self::Cut,
         Self::Fade,
         Self::ThroughBlack,
@@ -328,6 +337,16 @@ impl TransitionKind {
         Self::Shred { leaving: true },
         Self::Window(Axis::Horizontal),
         Self::Window(Axis::Vertical),
+        Self::Cube(Direction::Left),
+        Self::Cube(Direction::Right),
+        Self::Cube(Direction::Up),
+        Self::Cube(Direction::Down),
+        Self::Flip(Direction::Left),
+        Self::Flip(Direction::Right),
+        Self::Flip(Direction::Up),
+        Self::Flip(Direction::Down),
+        Self::Doors(Axis::Horizontal),
+        Self::Doors(Axis::Vertical),
     ];
 
     /// A short name such as `push-left`, for files and command lines.
@@ -395,6 +414,9 @@ impl TransitionKind {
                 format!("shred-{}", if leaving { "out" } else { "in" })
             }
             Self::Window(a) => format!("window-{}", axis(a)),
+            Self::Cube(d) => format!("cube-{}", direction(d)),
+            Self::Flip(d) => format!("flip-{}", direction(d)),
+            Self::Doors(a) => format!("doors-{}", axis(a)),
         }
     }
 

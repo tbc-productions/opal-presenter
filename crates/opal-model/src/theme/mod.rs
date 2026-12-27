@@ -356,6 +356,17 @@ named_enum! {
         /// along a `horizontal` line (the default), up and down; or
         /// along a `vertical` one, sideways.
         Window = "window",
+        /// The two slides are faces of a cube that turns the way it
+        /// points (`left` by default).
+        Cube = "cube",
+        /// The old slide turns over like a card, the way it points
+        /// (`left` by default), and the new one is on its back.
+        Flip = "flip",
+        /// The old slide's halves swing away like doors and the new one
+        /// comes forward between them: side by side, meeting along a
+        /// `vertical` line (the default), or one above the other, along a
+        /// `horizontal` one.
+        Doors = "doors",
     }
 }
 
@@ -399,12 +410,20 @@ impl TransitionType {
         const INWARDS: [D; 2] = [D::In, D::Out];
         const OUTWARDS: [D; 2] = [D::Out, D::In];
         const LYING: [D; 2] = [D::Horizontal, D::Vertical];
+        const STANDING: [D; 2] = [D::Vertical, D::Horizontal];
         const CORNERS: [D; 4] = [D::DownRight, D::DownLeft, D::UpRight, D::UpLeft];
         match self {
-            Self::Slide | Self::Wipe | Self::Cover | Self::Uncover | Self::Glitter => &ACROSS,
+            Self::Slide
+            | Self::Wipe
+            | Self::Cover
+            | Self::Uncover
+            | Self::Glitter
+            | Self::Cube
+            | Self::Flip => &ACROSS,
             Self::Zoom | Self::Shred => &INWARDS,
             Self::Split | Self::Circle | Self::Diamond | Self::Box | Self::Plus => &OUTWARDS,
             Self::Blinds | Self::Checkerboard | Self::Bars | Self::Comb | Self::Window => &LYING,
+            Self::Doors => &STANDING,
             Self::Strips => &CORNERS,
             _ => &[],
         }

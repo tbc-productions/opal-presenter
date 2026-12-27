@@ -100,6 +100,9 @@ pub(super) fn transition_drawing(kind: Option<&TransitionType>) -> &'static str 
         }
         Some(TransitionType::Shred) => "M3 6h18v12H3z M7 6v8 M11 10v8 M15 6v9 M18 9v9",
         Some(TransitionType::Window) => "M3 6h7v12H3z M14 6h7v12h-7z M9 12H6 M15 12h3",
+        Some(TransitionType::Cube) => "M4 8l8-4l8 4v8l-8 4l-8-4z M4 8l8 4l8-4 M12 12v8",
+        Some(TransitionType::Flip) => "M12 4v16 M9 7L4 9v6l5 2z M15 7l5 2v6l-5 2z",
+        Some(TransitionType::Doors) => "M3 6h18v12H3z M3 6l6 3v6l-6 3 M21 6l-6 3v6l6 3",
         Some(_) => "M3 6h18v12H3z",
     }
 }

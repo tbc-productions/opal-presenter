@@ -1732,7 +1732,8 @@ define_api! {
                 /// `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,
                 /// `wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,
                 /// `newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,
-                /// `glitter`, `shred` or `window`; empty for the theme's own.
+                /// `glitter`, `shred`, `window`, `cube`, `flip` or `doors`; empty
+                /// for the theme's own.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to
@@ -3209,7 +3210,8 @@ define_api! {
                 /// `uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,
                 /// `plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,
                 /// `bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,
-                /// `ripple`, `honeycomb`, `glitter`, `shred` or `window`; empty
+                /// `ripple`, `honeycomb`, `glitter`, `shred`, `window`, `cube`,
+                /// `flip` or `doors`; empty
                 /// for the new item's theme's own.
                 #[serde(default)]
                 item_transition: Option<String>,
@@ -4441,7 +4443,7 @@ define_api! {
                 /// `box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,
                 /// `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
                 /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,
-                /// `shred` or `window`.
+                /// `shred`, `window`, `cube`, `flip` or `doors`.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to

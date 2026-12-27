@@ -59,7 +59,7 @@ pub(super) struct ServiceView {
 /// The transitions a picker offers after its first choice (the theme's own,
 /// or the default), in order: each kind, its direction, and its Fluent
 /// message.
-pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 64] = [
+pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 74] = [
     ("cut", None, "transition-cut"),
     ("fade", None, "transition-fade"),
     ("through-black", None, "transition-through-black"),
@@ -132,6 +132,16 @@ pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 64] = [
     ("shred", Some("out"), "transition-shred-out"),
     ("window", Some("horizontal"), "transition-window-horizontal"),
     ("window", Some("vertical"), "transition-window-vertical"),
+    ("cube", Some("left"), "transition-cube-left"),
+    ("cube", Some("right"), "transition-cube-right"),
+    ("cube", Some("up"), "transition-cube-up"),
+    ("cube", Some("down"), "transition-cube-down"),
+    ("flip", Some("left"), "transition-flip-left"),
+    ("flip", Some("right"), "transition-flip-right"),
+    ("flip", Some("up"), "transition-flip-up"),
+    ("flip", Some("down"), "transition-flip-down"),
+    ("doors", Some("vertical"), "transition-doors-vertical"),
+    ("doors", Some("horizontal"), "transition-doors-horizontal"),
 ];
 
 /// A transition picker's choices: `first` (the theme's own, or the
