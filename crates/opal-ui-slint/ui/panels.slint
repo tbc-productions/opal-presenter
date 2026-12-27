@@ -209,6 +209,8 @@ export global LiveModel {
     // what to call that.
     in property <bool> loading;
     in property <string> loading-label;
+    // Which slide the item is on of how many, beside its title.
+    in property <string> position;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
 
@@ -263,6 +265,8 @@ export global PreviewModel {
     // what to call that.
     in property <bool> loading;
     in property <string> loading-label;
+    // Which slide the item is on of how many, beside its title.
+    in property <string> position;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
     in property <string> picture-label;
@@ -1043,6 +1047,7 @@ component SlideItem inherits Rectangle {
         height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
+        waits: true;
         animated: slide.animated;
         clicks: slide.clicks;
         mark: slide.mark;
@@ -1174,6 +1179,7 @@ component SlideTile inherits Rectangle {
         height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
+        waits: true;
         animated: slide.animated;
         clicks: slide.clicks;
         mark: slide.mark;
@@ -1801,6 +1807,8 @@ component TitleRow inherits HorizontalLayout {
     in property <bool> held;
     // Something to know about the item, such as fonts it is missing.
     in property <string> warning;
+    // Which slide it is on of how many, such as "4 of 166".
+    in property <string> position;
 
     height: 28px;
     spacing: 8px;
@@ -1813,6 +1821,15 @@ component TitleRow inherits HorizontalLayout {
         font-weight: 600;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    // Quieter than the title, and never the part that gives way to it.
+    if root.position != "": Text {
+        horizontal-stretch: 0;
+        text: root.position;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
     }
 
     if root.warning != "": Rectangle {
@@ -1902,6 +1919,7 @@ export component LivePanel inherits Rectangle {
 
         TitleRow {
             title: LiveModel.title;
+            position: LiveModel.position;
             warning: LiveModel.warning;
             status: LiveModel.status;
             held: LiveModel.blanked;
@@ -2087,6 +2105,7 @@ export component PreviewPanel inherits Rectangle {
 
         TitleRow {
             title: PreviewModel.title;
+            position: PreviewModel.position;
             warning: PreviewModel.warning;
         }
 

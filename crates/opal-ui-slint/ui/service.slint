@@ -854,6 +854,7 @@ component EntryRow inherits Rectangle {
             height: ServiceMetrics.thumbnail-height;
             source: entry.thumbnail;
             no-picture: entry.no-picture;
+            waits: true;
             label: entry.title;
         }
 

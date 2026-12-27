@@ -3,9 +3,12 @@
 // keeps its picture's shape inside a fixed frame (letterboxed), with the
 // interface's control corners; a neutral placeholder of the same size
 // shows until the picture arrives, so nothing moves when it does, and
-// the picture fades in over it.
+// the picture fades in over it. Where pictures are drawn one at a time,
+// as a presentation's slides are, a ring turns in the placeholder once
+// the wait has been more than a moment.
 
 import { FluentTheme, Motion } from "@opal-fluent/theme.slint";
+import { ProgressRing } from "@opal-fluent/widgets.slint";
 import { Icons } from "icons.slint";
 
 // Sizes thumbnails are shown at, 16:9.
@@ -27,6 +30,9 @@ export component Thumbnail inherits Rectangle {
     in property <image> icon;
     // What it shows, for screen readers.
     in property <string> label;
+    // Its picture is drawn when it is asked for, which can take a while:
+    // a ring says it is on its way.
+    in property <bool> waits;
     // A slide that plays animations on a click: a pointer in its top
     // right corner, with how many clicks are still to play when that is
     // known (`clicks` above 0).
@@ -66,6 +72,20 @@ export component Thumbnail inherits Rectangle {
         source: root.icon;
         colorize: FluentTheme.text-faint;
         accessible-role: none;
+    }
+
+    // Only after a moment, so pictures that are ready don't flash a ring
+    // as a list scrolls. The frame's label already names the slide.
+    if root.waits && !root.no-picture && root.source.width == 0: Rectangle {
+        property <duration> started;
+        init => {
+            self.started = animation-tick();
+        }
+        ProgressRing {
+            size: clamp(root.height * 0.4, 12px, 24px);
+            visible: animation-tick() - parent.started > 400ms;
+            accessible-role: none;
+        }
     }
 
     // A hairline edge, so a dark picture stays a shape on a dark panel.

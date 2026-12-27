@@ -205,6 +205,9 @@ impl Operator {
                 .map_or_else(String::new, |item| item.title.clone())
                 .into(),
         );
+        model.set_position(
+            super::slide_position(&self.text, state.index, state.slides.len()).into(),
+        );
         model.set_warning(super::fonts_warning(&self.text, state.item.as_ref()).into());
         let aspect = self.window.global::<LiveModel<'_>>().get_picture_aspect();
         let aspect = if aspect.is_finite() && aspect > 0.1 {

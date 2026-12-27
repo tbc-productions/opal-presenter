@@ -121,6 +121,10 @@ preview-slides = Slides
 preview-panel-empty = Preview is empty
 live-panel-empty = Live is empty
 slides-loading = Loading slides
+# Beside an item's title in Preview and Live: which slide it is on, or
+# how many it has before one is chosen.
+slides-position = { $slide } of { $slides }
+slides-count = { $count } slides
 
 # The name of the main audience output, used in its window title.
 output-name-main = Audience screen

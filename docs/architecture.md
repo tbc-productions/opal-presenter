@@ -760,20 +760,23 @@ A presentation is shown one of three ways (`show` in the item):
   `opal-pptx-draw` lays the text out with parley and paints each slide with
   vello, as a `Drawn` slide that `opal-render` shows like any other.
 - The core asks its `DrawPort` for the slides. `opal-output`'s
-  `SlideDrawer` draws each one to a picture 1080 pixels tall, in the cache
-  folder under the file's hash and the item's font choices, with what each
-  slide is missing and the fonts it uses beside them. From there a drawn
-  presentation travels as pictures do (`ItemSlides.pictures`), so every
-  thumbnail, stage display and transition works unchanged.
-- The outputs, Preview and Live don't show those pictures: `SlideDrawer`
-  keeps the last few presentations it read, and the output's deck takes
-  each slide from there, so it is drawn from its shapes at the output's
-  own size (sharp on a 4K screen, and ready for video and animation). On
-  an output with a safe area the slide is drawn whole inside it
-  (`DrawnSlide::inside`), and its video is placed inside the same. The
-  picture shows instead when the presentation is no longer read, on a
-  stage display's notes layout, and for a slide an app's picture stands
-  in for.
+  `SlideDrawer` reads the file and draws nothing: it keeps the
+  presentation in memory, and in the cache folder, under the file's hash
+  and the item's font choices, a name for each slide with what each is
+  missing and the fonts it uses. From there a drawn presentation travels
+  as pictures do (`ItemSlides.pictures`), each page naming a slide, so
+  every stage display and transition works unchanged.
+- The outputs, Preview and Live draw each slide from its shapes at the
+  output's own size (sharp on a 4K screen, and ready for video and
+  animation): `SlideDrawer` keeps the last few presentations it read, and
+  reads one again from its file if it has been put aside. On an output
+  with a safe area the slide is drawn whole inside it
+  (`DrawnSlide::inside`), and its video is placed inside the same.
+- A thumbnail is one slide drawn small, when it is asked for, so a slide
+  list fills in a picture at a time and a library row draws only the
+  first slide. A slide's full-size picture is made, and then kept in the
+  cache, only for what needs a picture file: a stage display's notes
+  layout. A slide an app's picture stands in for shows that picture.
 - Each slide's transition and the time after which it moves on by itself
   are read with the notes (`opal-pptx`'s `Timing`), turned into Opal's own
   transitions, and kept beside the slides (`ItemSlides::slide_transition`,
