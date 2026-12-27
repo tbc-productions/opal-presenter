@@ -92,6 +92,8 @@ pub struct Shape {
     pub name: String,
     /// How far in from its edge it fades away: 0 for a sharp edge.
     pub soft: f64,
+    /// How far it is blurred: 0 when it isn't.
+    pub blur: f64,
     /// Its reflection beneath it, if it has one.
     pub reflection: Option<Reflection>,
 }
@@ -193,15 +195,18 @@ fn cast_by(cast: Node<'_, '_>, palette: &Palette) -> Shadow {
     }
 }
 
-/// How far in a shape's edge fades and its reflection, from its
-/// properties.
-fn edges(properties: Option<Node<'_, '_>>) -> (f64, Option<Reflection>) {
+/// How far in a shape's edge fades, how far it is blurred, and its
+/// reflection, from its properties.
+fn edges(properties: Option<Node<'_, '_>>) -> (f64, f64, Option<Reflection>) {
     let Some(effects) = properties.and_then(|properties| child(properties, "effectLst")) else {
-        return (0.0, None);
+        return (0.0, 0.0, None);
     };
-    let soft = child(effects, "softEdge")
-        .and_then(|edge| number(edge, "rad"))
-        .map_or(0.0, |soft| soft.max(0.0));
+    let far = |name: &str| {
+        child(effects, name)
+            .and_then(|edge| number(edge, "rad"))
+            .map_or(0.0, |far| far.max(0.0))
+    };
+    let (soft, blur) = (far("softEdge"), far("blur"));
     let reflection = child(effects, "reflection").map(|mirrored| {
         let part = |name: &str, otherwise: f64| {
             number(mirrored, name).map_or(otherwise, |value| (value / 100_000.0).clamp(0.0, 1.0))
@@ -213,7 +218,7 @@ fn edges(properties: Option<Node<'_, '_>>) -> (f64, Option<Reflection>) {
             reach: part("endPos", 1.0),
         }
     });
-    (soft, reflection)
+    (soft, blur, reflection)
 }
 
 /// A shape's shadow and glow, from its properties; the other effects
@@ -229,7 +234,7 @@ fn effects(
     if effects.children().filter(Node::is_element).any(|effect| {
         !matches!(
             effect.tag_name().name(),
-            "outerShdw" | "prstShdw" | "innerShdw" | "glow" | "softEdge" | "reflection"
+            "outerShdw" | "prstShdw" | "innerShdw" | "glow" | "softEdge" | "reflection" | "blur"
         )
     }) {
         unknown.insert("effects".to_owned());
@@ -1362,6 +1367,7 @@ fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Opt
         ids: Vec::new(),
         name: String::new(),
         soft: 0.0,
+        blur: 0.0,
         reflection: None,
         kind: ShapeKind::Chart(Box::new(chart)),
     })
@@ -1395,7 +1401,7 @@ fn picture(
         .and_then(|solid| number(solid, "amt"))
         .map_or(1.0, |solid| (solid / 100_000.0).clamp(0.0, 1.0));
     let frame = placement.frame(frame);
-    let (soft, reflection) = edges(properties);
+    let (soft, blur, reflection) = edges(properties);
     Some(Shape {
         shadow,
         glow,
@@ -1404,6 +1410,7 @@ fn picture(
         ids: Vec::new(),
         name: String::new(),
         soft,
+        blur,
         reflection,
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
@@ -1491,7 +1498,7 @@ fn shape(
     let text = child(node, "txBody").map(|body| text::body(body, &chain, style, context));
     // A shape in a group is drawn at the size the group gives it.
     let frame = placement.frame(frame);
-    let (soft, reflection) = edges(properties);
+    let (soft, blur, reflection) = edges(properties);
     Some(Shape {
         frame,
         shadow,
@@ -1500,6 +1507,7 @@ fn shape(
         ids: Vec::new(),
         name: String::new(),
         soft,
+        blur,
         reflection,
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
@@ -1886,9 +1894,11 @@ mod tests {
         assert!((cast.x - 12_700.0).abs() < 1e-6 && cast.y.abs() < 1e-6 && cast.blur == 0.0);
         assert_eq!(shape.inner, None);
         assert!(unknown.is_empty());
-        // A blur is still not drawn, and the slide says so.
-        let (_, unknown) = shaped(r#"<a:blur rad="63500"/>"#);
-        assert!(unknown.contains("effects"));
+        // A blur is kept, and an effect Opal doesn't draw is noted.
+        let (shape, unknown) = shaped(r#"<a:blur rad="63500"/>"#);
+        assert!((shape.blur - 63_500.0).abs() < 1e-9 && unknown.is_empty());
+        let (shape, unknown) = shaped(r#"<a:fillOverlay blend="mult"/>"#);
+        assert!(shape.blur == 0.0 && unknown.contains("effects"));
     }
 
     #[test]
