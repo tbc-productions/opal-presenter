@@ -98,11 +98,12 @@ Thumbnails and Preview show a slide as it ends up, after every click.
 
 A slide with animations has a pointer in the top right corner of its thumbnail, with how many clicks it takes. On the live slide the number counts down as they play.
 
+A stage display showing notes shows the slide as it is after each click, without the movement.
+
 Not yet:
 
 - A motion path that turns its shape to follow it. The shape moves along it without turning.
 - Animations started by clicking a shape. Their shapes show from the start.
-- A stage display showing notes: it shows the slide as it ends up.
 
 ## Videos and sound
 

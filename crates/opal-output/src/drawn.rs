@@ -450,6 +450,28 @@ fn page_name(root: &Path, slide: usize) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
+/// What the picture of slide `slide` of the presentation kept under
+/// `root` is called when `build` of its clicks have played.
+pub(crate) fn build_name(root: &Path, slide: usize, build: usize) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"opal drawn build");
+    hasher.update(page_name(root, slide).as_bytes());
+    hasher.update(&(build as u64).to_le_bytes());
+    hasher.finalize().to_hex().to_string()
+}
+
+/// The slide of `deck` (kept under `root`) whose picture is called
+/// `name`: a whole slide, or one with only some of its clicks played.
+fn named<'a>(root: &Path, deck: &'a DrawnDeck, name: &str) -> Option<&'a opal_render::Slide> {
+    if let Some(at) = (0..deck.slides.len()).find(|slide| page_name(root, *slide) == name) {
+        return deck.slides.get(at);
+    }
+    deck.builds.iter().enumerate().find_map(|(slide, builds)| {
+        let at = (0..builds.len()).find(|build| build_name(root, slide, *build) == name)?;
+        builds.get(at)
+    })
+}
+
 /// For each of `pages`, which slide of the presentation kept under
 /// `root` it names, of its `count`: `None` for a page that is another
 /// picture, standing in for a slide.
@@ -469,8 +491,9 @@ pub(crate) fn places(root: &Path, count: usize, pages: &[String]) -> Vec<Option<
 }
 
 /// The picture named `name` of a slide of the presentation kept under
-/// `root`, as a PNG file's contents: drawn now, and kept, when it hasn't
-/// been. `None` when `name` is no slide of it or it can't be drawn.
+/// `root` (whole, or with only some of its clicks played), as a PNG
+/// file's contents: drawn now, and kept, when it hasn't been. `None`
+/// when `name` is no slide of it or it can't be drawn.
 pub(crate) fn slide_picture(root: &Path, name: &str) -> Option<Arc<Vec<u8>>> {
     if name.len() != 64 || !name.is_ascii() {
         return None;
@@ -480,8 +503,7 @@ pub(crate) fn slide_picture(root: &Path, name: &str) -> Option<Arc<Vec<u8>>> {
         return Some(Arc::new(kept));
     }
     let deck = read_deck(root)?;
-    let at = (0..deck.slides.len()).find(|slide| page_name(root, *slide) == name)?;
-    let slide = deck.slides.get(at)?;
+    let slide = named(root, &deck, name)?;
     let png = crate::media::with_slide_renderer(|renderer| {
         renderer
             .render_slide(slide, size(deck.aspect), HEIGHT)
@@ -756,6 +778,32 @@ mod tests {
         // No picture is kept, and nothing is read, for what isn't one.
         assert_eq!(slide_picture(one, "not a name"), None);
         assert_eq!(slide_picture(one, &names[0]), None);
+    }
+
+    #[test]
+    fn a_slide_part_way_through_its_clicks_has_a_picture_of_its_own() {
+        let root = Path::new("/cache/drawn/aa");
+        let slide = |words: &str| opal_render::Slide::from_text(words);
+        let mut deck = DrawnDeck::default();
+        deck.slides = vec![slide("one"), slide("two")];
+        deck.builds = vec![
+            Vec::new(),
+            vec![slide("two, bare"), slide("two, one click")],
+        ];
+        let stepped = build_name(root, 1, 1);
+        assert_eq!(stepped.len(), 64);
+        assert_ne!(stepped, page_name(root, 1));
+        assert_ne!(stepped, build_name(root, 1, 0));
+        assert_ne!(stepped, build_name(root, 0, 1));
+        assert_eq!(
+            named(root, &deck, &page_name(root, 1)),
+            Some(&deck.slides[1])
+        );
+        assert_eq!(named(root, &deck, &stepped), Some(&deck.builds[1][1]));
+        // Not a click the slide has, nor a slide the file has.
+        assert_eq!(named(root, &deck, &build_name(root, 1, 2)), None);
+        assert_eq!(named(root, &deck, &build_name(root, 0, 0)), None);
+        assert_eq!(named(root, &deck, &page_name(root, 2)), None);
     }
 
     #[test]

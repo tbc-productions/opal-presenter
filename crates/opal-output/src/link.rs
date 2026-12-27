@@ -148,6 +148,9 @@ struct Shown {
 #[derive(Default)]
 struct Decks {
     built: Mutex<Vec<Built>>,
+    /// The live slide part-way through its clicks, as the stage display
+    /// that last asked shows it beside its notes.
+    stepped: Mutex<Option<Stepped>>,
     /// The logo slide for each output (each has its own safe area), with
     /// the logo's hash.
     logos: Mutex<HashMap<api::OutputId, (String, Arc<Slide>)>>,
@@ -158,6 +161,16 @@ struct Decks {
 /// An item, an output, the clock and countdown time it was built with, and
 /// the item's slides for that output.
 type Built = (Arc<ItemSlides>, api::OutputId, Ticks, Vec<Arc<Slide>>);
+
+/// An item, an output, a slide of the item's, how many of its clicks have
+/// played and the clock's time, and the slide the output shows for them.
+type Stepped = (
+    Arc<ItemSlides>,
+    api::OutputId,
+    (usize, usize),
+    Option<String>,
+    Arc<Slide>,
+);
 
 /// What changes by itself on a slide: a stage display's clock, and a
 /// countdown's (or clock item's) time.
@@ -263,6 +276,15 @@ impl Decks {
             .as_ref()
             .and_then(|item| item.outputs.get(output))
             .is_some_and(|look| look.stage);
+        // Beside its notes the slide is a picture: the one of the clicks
+        // played so far.
+        if stage
+            && let Some((index, _)) = &live.at
+            && let Some(current) = item.borrow().clone()
+            && let Some(stepped) = self.stepped(&current, output, *index, live.build)
+        {
+            slide = Some(stepped);
+        }
         // Nothing under the black: a blank coming from the logo or the
         // theme fades to black, never through the hidden slide.
         let black = (None, true);
@@ -339,6 +361,41 @@ impl Decks {
         true
     }
 
+    /// Slide `index` of `item` on the stage display `output` when only
+    /// `build` of its clicks have played: `None` for a slide shown whole,
+    /// or one the display shows without notes (which plays its clicks
+    /// like any output).
+    fn stepped(
+        &self,
+        item: &Arc<ItemSlides>,
+        output: &api::OutputId,
+        index: usize,
+        build: usize,
+    ) -> Option<Arc<Slide>> {
+        if !item.members.is_empty() || build >= item.builds(index) {
+            return None;
+        }
+        let clock = Some(clock_now());
+        let mut stepped = self.stepped.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((kept, shown, at, time, slide)) = stepped.as_ref()
+            && Arc::ptr_eq(kept, item)
+            && shown == output
+            && *at == (index, build)
+            && *time == clock
+        {
+            return Some(slide.clone());
+        }
+        let slide = stepped_slide(item, output, index, build, clock.as_deref())?;
+        *stepped = Some((
+            item.clone(),
+            output.clone(),
+            (index, build),
+            clock,
+            slide.clone(),
+        ));
+        Some(slide)
+    }
+
     fn deck(&self, item: &Arc<ItemSlides>, output: &api::OutputId) -> Vec<Arc<Slide>> {
         let mut built = self.built.lock().unwrap_or_else(PoisonError::into_inner);
         // Only the current item's decks are kept.
@@ -399,7 +456,6 @@ fn picture_deck(
 ) -> Vec<Arc<Slide>> {
     let stage = item.outputs.get(output).is_some_and(|look| look.stage);
     let notes = if stage { item.notes() } else { &[] };
-    let marks = item.notes_marks();
     let count = item.slides.len().min(pictures.pages.len());
     let assets: Arc<dyn AssetSource> = Arc::new(SlidePictureFiles {
         folder: FolderAssets::new(&pictures.root),
@@ -409,7 +465,6 @@ fn picture_deck(
         .outputs
         .get(output)
         .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
-    let look = SlideLook::default();
     // A presentation Opal read itself is drawn from its shapes, sharp at
     // the output's own size and inside its safe area; its pictures are
     // for the slides an app's picture stands in for.
@@ -434,59 +489,146 @@ fn picture_deck(
             {
                 return Some(Arc::new(inside(drawn, safe)));
             }
-            let picture = opal_model::AssetRef::blake3(page);
-            let content = match notes.get(index) {
-                Some(notes) => opal_model::theme::ThemeContent::stage_notes(
-                    picture,
-                    pictures
-                        .pages
-                        .get(index + 1)
-                        .filter(|_| index + 1 < count)
-                        .map(|next| opal_model::AssetRef::blake3(next)),
-                    notes,
-                    &format!("{} / {count}", index + 1),
-                ),
-                None => opal_model::theme::ThemeContent::picture(
-                    picture,
-                    Some(opal_model::theme::MediaFit::Contain),
-                    None,
-                ),
+            let next = pictures
+                .pages
+                .get(index + 1)
+                .filter(|_| index + 1 < count)
+                .map(|next| opal_model::AssetRef::blake3(next));
+            let shared = Pictured {
+                item,
+                assets: &assets,
+                safe,
+                stage,
+                clock,
+                count,
             };
-            let theme = ThemeSpec::new(
-                None,
-                "Slide picture",
-                content,
-                opal_model::theme::ThemeSource::Output,
-                Arc::clone(&assets),
-            );
-            build_deck(
-                None,
-                &theme,
-                &DeckSource {
-                    item: &item.item,
-                    slides: std::slice::from_ref(slide),
-                    library: &item.library,
-                    licence: None,
-                    footer: None,
-                    look: &look,
-                    safe,
-                    clock,
-                },
-                &[],
-            )
-            .into_iter()
-            .next()
-            .map(|mut built| {
-                // The notes' own bold and italic words, where they have any.
-                if let (Some(notes), Some(marks)) = (notes.get(index), marks.get(index))
-                    && !marks.is_empty()
-                {
-                    built.notes = Some(marked_block(notes, marks));
-                }
-                Arc::new(built)
-            })
+            shared.slide(index, slide, opal_model::AssetRef::blake3(page), next)
         })
         .collect()
+}
+
+/// What a presentation's slides shown as pictures share: the item, where
+/// its pictures are read from, the output's safe area and clock, and how
+/// many slides there are.
+struct Pictured<'a> {
+    item: &'a ItemSlides,
+    assets: &'a Arc<dyn AssetSource>,
+    safe: SafeArea,
+    /// On a stage display, where a slide with notes shows them.
+    stage: bool,
+    clock: Option<&'a str>,
+    count: usize,
+}
+
+impl Pictured<'_> {
+    /// Slide `index` as `picture`: beside its notes, with the `next`
+    /// slide's picture, on a stage display (`clock` is its time) for a
+    /// slide that has notes; otherwise the whole of the picture.
+    fn slide(
+        &self,
+        index: usize,
+        slide: &opal_model::ResolvedSlide,
+        picture: opal_model::AssetRef,
+        next: Option<opal_model::AssetRef>,
+    ) -> Option<Arc<Slide>> {
+        let item = self.item;
+        let notes = if self.stage { item.notes() } else { &[] };
+        let marks = item.notes_marks();
+        let content = match notes.get(index) {
+            Some(notes) => opal_model::theme::ThemeContent::stage_notes(
+                picture,
+                next,
+                notes,
+                &format!("{} / {}", index + 1, self.count),
+            ),
+            None => opal_model::theme::ThemeContent::picture(
+                picture,
+                Some(opal_model::theme::MediaFit::Contain),
+                None,
+            ),
+        };
+        let theme = ThemeSpec::new(
+            None,
+            "Slide picture",
+            content,
+            opal_model::theme::ThemeSource::Output,
+            Arc::clone(self.assets),
+        );
+        let look = SlideLook::default();
+        build_deck(
+            None,
+            &theme,
+            &DeckSource {
+                item: &item.item,
+                slides: std::slice::from_ref(slide),
+                library: &item.library,
+                licence: None,
+                footer: None,
+                look: &look,
+                safe: self.safe,
+                clock: self.clock,
+            },
+            &[],
+        )
+        .into_iter()
+        .next()
+        .map(|mut built| {
+            // The notes' own bold and italic words, where they have any.
+            if let (Some(notes), Some(marks)) = (notes.get(index), marks.get(index))
+                && !marks.is_empty()
+            {
+                built.notes = Some(marked_block(notes, marks));
+            }
+            Arc::new(built)
+        })
+    }
+}
+
+/// Slide `index` of a presentation on the stage display `output`, beside
+/// its notes, as it is when only `build` of its clicks have played.
+/// `None` for a slide with no notes, or one Opal doesn't draw.
+fn stepped_slide(
+    item: &ItemSlides,
+    output: &api::OutputId,
+    index: usize,
+    build: usize,
+    clock: Option<&str>,
+) -> Option<Arc<Slide>> {
+    let pictures = item.pictures.as_ref()?;
+    item.notes().get(index)?;
+    let count = item.slides.len().min(pictures.pages.len());
+    let read = crate::drawn::read_deck(&pictures.root)?;
+    let places = crate::drawn::places(&pictures.root, read.slides.len(), &pictures.pages);
+    let place = places.get(index).copied().flatten()?;
+    read.builds.get(place)?.get(build)?;
+    let assets: Arc<dyn AssetSource> = Arc::new(SlidePictureFiles {
+        folder: FolderAssets::new(&pictures.root),
+        root: pictures.root.clone(),
+    });
+    let safe = item
+        .outputs
+        .get(output)
+        .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
+    let shared = Pictured {
+        item,
+        assets: &assets,
+        safe,
+        stage: true,
+        clock,
+        count,
+    };
+    let name = crate::drawn::build_name(&pictures.root, place, build);
+    let next = pictures
+        .pages
+        .get(index + 1)
+        .filter(|_| index + 1 < count)
+        .map(|next| opal_model::AssetRef::blake3(next));
+    shared.slide(
+        index,
+        item.slides.get(index)?,
+        opal_model::AssetRef::blake3(&name),
+        next,
+    )
 }
 
 /// A slide a presentation draws itself, kept inside `safe`.
