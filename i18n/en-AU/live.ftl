@@ -120,6 +120,7 @@ preview-picture = Preview slide
 preview-slides = Slides
 preview-panel-empty = Preview is empty
 live-panel-empty = Live is empty
+slides-loading = Loading slides
 
 # The name of the main audience output, used in its window title.
 output-name-main = Audience screen

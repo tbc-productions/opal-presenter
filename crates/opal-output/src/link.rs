@@ -1335,7 +1335,7 @@ fn sync_beneath(
                     clicks_paused: false,
                 });
             }
-            Err(error) => eprintln!("[opal-output] {error}"),
+            Err(error) => say_once(&error),
         }
     }
 }
@@ -1355,6 +1355,20 @@ fn follow_clicks(playing: Option<&mut Playing>, wanted: Option<&(Source, Feed, P
         } else {
             playing.player.resume();
         }
+    }
+}
+
+/// Reports that something couldn't be played, once for each thing that
+/// went wrong: a sound carried over many slides is started on each.
+fn say_once(error: &dyn std::fmt::Display) {
+    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let error = error.to_string();
+    let mut said = SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !said.contains(&error) {
+        eprintln!("[opal-output] {error}");
+        said.push(error);
     }
 }
 
@@ -2666,7 +2680,7 @@ impl OutputLink {
                             clicks_paused: playback.paused,
                         });
                     }
-                    Err(error) => eprintln!("[opal-output] {error}"),
+                    Err(error) => say_once(&error),
                 }
             }
         }

@@ -1658,6 +1658,7 @@ impl Operator {
         spawn(async move {
             let mut path = path;
             loop {
+                operator.opening(false, true);
                 let answer = operator
                     .core
                     .dispatch(Command::PreviewItem(opal_api::PreviewItem {
@@ -1666,6 +1667,7 @@ impl Operator {
                         languages: None,
                     }))
                     .await;
+                operator.opening(false, false);
                 if let Err(error) = answer {
                     operator.show_error(&error);
                 }
