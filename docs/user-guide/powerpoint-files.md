@@ -54,7 +54,7 @@ Shown as pictures, the pictures are made on the computer that adds the file, so 
 
 ## Transitions and timings
 
-Shown in Opal or as pictures, each slide comes in with the transition the file gives it, for as long as the file says. PowerPoint’s transitions play as Opal’s own transitions of those kinds, the same ones themes and the service offer: cut, fade, push, wipe, split, reveal (as a fade), cover, uncover, shape (circle, diamond, plus and box), clock, wedge, wheel, blinds, checkerboard, random bars, strips, comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, zoom, cube, flip and doors, each going the way the file says. Opal draws its own version of each, so the detail differs a little from PowerPoint’s: a wheel always has four spokes, glitter always uses diamonds, and shred always uses strips. Rotate, box and orbit play as a cube, and switch as a flip. Other transitions that turn the slide through space stand in with the nearest flat one: pan, ferris wheel, conveyor and gallery play as a push, and fly through as a zoom. Any other (such as vortex, curtains or page curl) plays as a fade. A slide with no transition comes in at once.
+Shown in Opal or as pictures, each slide comes in with the transition the file gives it, for as long as the file says. PowerPoint’s transitions play as Opal’s own transitions of those kinds, the same ones themes and the service offer: cut, fade, push, wipe, split, reveal (as a fade), cover, uncover, shape (circle, diamond, plus and box), clock, wedge, wheel, blinds, checkerboard, random bars, strips, comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, zoom, cube, flip and doors, each going the way the file says. Opal draws its own version of each, so the detail differs a little from PowerPoint’s: a wheel always has four spokes, glitter always uses diamonds, and shred always uses strips. Rotate, box and orbit play as a cube, and switch as a flip. Other transitions that turn the slide through space stand in with the nearest flat one: pan, ferris wheel, conveyor and gallery play as a push, and fly through as a zoom. Curtains and drape play as a window, wind as a wipe, peel off and page curl as an uncover, and fall over as a flip. Any other (such as vortex, origami or fracture) plays as a fade. A slide with no transition comes in at once.
 
 Shown in Opal, a slide with the Morph transition morphs from the slide before it: a shape or picture both slides have, under the same name, moves, turns and changes size from one to the other; what only the new slide has fades in, and what only the old one had fades out. A plain or gradient fill, a line, and the colour and size of a shape’s words blend from one slide’s to the other’s. Changes to the words themselves or to a picture fill show at once, as does a gradient with a different number of colours, and words and letters aren’t matched one by one. Shown as pictures, Morph plays as a fade.
 
@@ -98,11 +98,13 @@ Thumbnails and Preview show a slide as it ends up, after every click.
 
 A slide with animations has a pointer in the top right corner of its thumbnail, with how many clicks it takes. On the live slide the number counts down as they play.
 
+A stage display showing notes shows the slide as it is after each click, without the movement.
+
+Animations the file starts when a shape is clicked play on further clicks, after the slide’s own, in the file’s order: nothing can be clicked on an output. Clicking a video to pause it is left out.
+
 Not yet:
 
 - A motion path that turns its shape to follow it. The shape moves along it without turning.
-- Animations started by clicking a shape. Their shapes show from the start.
-- A stage display showing notes: it shows the slide as it ends up.
 
 ## Videos and sound
 

@@ -126,6 +126,37 @@ pub struct Timing {
     pub advance_after: Option<f64>,
 }
 
+/// The way a transition's `dir` says it goes.
+fn way(dir: &str) -> Option<Towards> {
+    match dir {
+        "l" => Some(Towards::Left),
+        "r" => Some(Towards::Right),
+        "u" => Some(Towards::Up),
+        "d" => Some(Towards::Down),
+        "in" => Some(Towards::In),
+        "out" => Some(Towards::Out),
+        "horz" => Some(Towards::Horizontal),
+        "vert" => Some(Towards::Vertical),
+        "lu" => Some(Towards::UpLeft),
+        "ru" => Some(Towards::UpRight),
+        "ld" => Some(Towards::DownLeft),
+        "rd" => Some(Towards::DownRight),
+        _ => None,
+    }
+}
+
+/// The newest transitions are named by an attribute. Those with a like
+/// among Opal's play as it.
+fn named(name: Option<&str>) -> TransitionKind {
+    match name {
+        Some("curtains" | "drape") => TransitionKind::Window,
+        Some("wind") => TransitionKind::Wipe,
+        Some("peelOff" | "pageCurlSingle" | "pageCurlDouble") => TransitionKind::Uncover,
+        Some("fallOver") => TransitionKind::Flip,
+        _ => TransitionKind::Other,
+    }
+}
+
 /// The timing of the slide whose XML is `slide`.
 pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
     // A newer transition comes as a choice with an older one to fall back
@@ -160,21 +191,7 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
         .children()
         .find(roxmltree::Node::is_element)
         .map(|effect| {
-            let towards = effect.attribute("dir").and_then(|dir| match dir {
-                "l" => Some(Towards::Left),
-                "r" => Some(Towards::Right),
-                "u" => Some(Towards::Up),
-                "d" => Some(Towards::Down),
-                "in" => Some(Towards::In),
-                "out" => Some(Towards::Out),
-                "horz" => Some(Towards::Horizontal),
-                "vert" => Some(Towards::Vertical),
-                "lu" => Some(Towards::UpLeft),
-                "ru" => Some(Towards::UpRight),
-                "ld" => Some(Towards::DownLeft),
-                "rd" => Some(Towards::DownRight),
-                _ => None,
-            });
+            let towards = effect.attribute("dir").and_then(way);
             let kind = match effect.tag_name().name() {
                 "cut" => TransitionKind::Cut,
                 "morph" => TransitionKind::Morph,
@@ -197,7 +214,7 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
                 "zoom" => TransitionKind::Box,
                 "plus" => TransitionKind::Plus,
                 "wheel" if effect.attribute("spokes") == Some("1") => TransitionKind::Clock,
-                "wheel" => TransitionKind::Wheel,
+                "wheel" | "wheelReverse" => TransitionKind::Wheel,
                 "wedge" => TransitionKind::Wedge,
                 "blinds" => TransitionKind::Blinds,
                 "checker" => TransitionKind::Checkerboard,
@@ -216,11 +233,16 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
                 "prism" => TransitionKind::Cube,
                 "flip" | "switch" => TransitionKind::Flip,
                 "doors" => TransitionKind::Doors,
+                "prstTrans" => named(effect.attribute("prst")),
                 _ => TransitionKind::Other,
             };
             // Left to itself a stepped edge crosses to the top left.
             let towards = match kind {
                 TransitionKind::Strips => towards.or(Some(Towards::UpLeft)),
+                // Curtains part sideways, along an upright line.
+                TransitionKind::Window if effect.has_tag_name("prstTrans") => {
+                    Some(Towards::Vertical)
+                }
                 _ => towards,
             };
             SlideTransition {
@@ -243,7 +265,7 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
 mod tests {
     use super::*;
 
-    const NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    const NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:p15="http://schemas.microsoft.com/office/powerpoint/2012/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
 
     fn timing(inner: &str) -> Timing {
         let xml = format!("<p:sld {NS}><p:cSld/>{inner}</p:sld>");
@@ -292,6 +314,19 @@ mod tests {
             (read.kind, read.towards)
         };
         assert_eq!(kind("<p:circle/>"), (TransitionKind::Circle, None));
+        // The newest, named by an attribute.
+        assert_eq!(
+            kind(r#"<p15:prstTrans prst="curtains"/>"#),
+            (TransitionKind::Window, Some(Towards::Vertical))
+        );
+        assert_eq!(
+            kind(r#"<p15:prstTrans prst="pageCurlDouble"/>"#),
+            (TransitionKind::Uncover, None)
+        );
+        assert_eq!(
+            kind(r#"<p15:prstTrans prst="origami"/>"#),
+            (TransitionKind::Other, None)
+        );
         // The ones that turn the slide through space.
         assert_eq!(
             kind(r#"<p14:prism dir="r" isContent="1"/>"#),

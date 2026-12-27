@@ -660,21 +660,12 @@ fn repeats(node: Node<'_, '_>) -> f64 {
 /// The longest an effect waits or plays: a file can ask for any time.
 const MOST_SECONDS: f64 = 600.0;
 
-/// Reads the animations of a slide from its `timing`. Its colours are
-/// read with `palette`; with none, an effect that changes a colour is
-/// taken to change nothing.
-pub(crate) fn timeline(timing: Option<Node<'_, '_>>, palette: Option<&Palette>) -> Timeline {
-    let Some(main) = timing.and_then(|timing| {
-        timing
-            .descendants()
-            .find(|node| node.has_tag_name("cTn") && node.attribute("nodeType") == Some("mainSeq"))
-    }) else {
-        return Timeline::default();
-    };
+/// The clicks of one sequence of a slide's animations: each click's node
+/// holds groups that start together, and each group the effects
+/// themselves.
+fn sequence(of: Node<'_, '_>, palette: Option<&Palette>) -> Vec<Build> {
     let mut builds: Vec<Build> = Vec::new();
-    // Each click's node holds groups that start together, and each group
-    // the effects themselves.
-    for click in nested(main) {
+    for click in nested(of) {
         let begins = child(click, "stCondLst")
             .into_iter()
             .flat_map(|list| list.children())
@@ -692,6 +683,47 @@ pub(crate) fn timeline(timing: Option<Node<'_, '_>>, palette: Option<&Palette>) 
             automatic: begins,
             effects,
         });
+    }
+    builds
+}
+
+/// Reads the animations of a slide from its `timing`. Its colours are
+/// read with `palette`; with none, an effect that changes a colour is
+/// taken to change nothing.
+///
+/// Effects the file starts when a shape is clicked follow the slide's own
+/// clicks, a click for each, in the file's order: nothing is clicked on
+/// an output. Those that only play or pause a video or sound (as clicking
+/// a video does) are left out.
+pub(crate) fn timeline(timing: Option<Node<'_, '_>>, palette: Option<&Palette>) -> Timeline {
+    let sequences = |kind: &'static str| {
+        timing
+            .into_iter()
+            .flat_map(|timing| timing.descendants())
+            .filter(move |node| {
+                node.has_tag_name("cTn") && node.attribute("nodeType") == Some(kind)
+            })
+    };
+    let mut builds: Vec<Build> = sequences("mainSeq")
+        .next()
+        .map_or_default(|main| sequence(main, palette));
+    for clicked in sequences("interactiveSeq") {
+        let mut more = sequence(clicked, palette);
+        let media = |effect: &Effect| {
+            matches!(
+                effect.kind,
+                EffectKind::Play | EffectKind::Pause | EffectKind::Stop | EffectKind::Nothing
+            )
+        };
+        if more.iter().all(|build| build.effects.iter().all(media)) {
+            continue;
+        }
+        // The click on its shape starts it, whatever the file says of
+        // its first effect.
+        if let Some(first) = more.first_mut() {
+            first.automatic = false;
+        }
+        builds.append(&mut more);
     }
     Timeline { builds }
 }
@@ -1506,6 +1538,65 @@ mod tests {
         assert_eq!(timeline.stopped(&[8]), Some(2));
         // Nothing stops one nothing starts.
         assert_eq!(timeline.stopped(&[9]), None);
+    }
+
+    #[test]
+    fn effects_started_by_clicking_a_shape_follow_the_slides_own_clicks() {
+        let fade = |shape: u32| {
+            node(
+                r#"presetID="10" presetClass="entr" nodeType="clickEffect""#,
+                0,
+                "",
+                r#"<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn dur="500"/></p:cBhvr></p:animEffect>"#,
+            )
+            .replace(r#"spid="4""#, &format!(r#"spid="{shape}""#))
+        };
+        let toggle = r#"<p:par><p:cTn presetClass="mediacall"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:cmd type="call" cmd="togglePause"><p:cBhvr><p:cTn dur="1"/><p:tgtEl><p:spTgt spid="8"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>"#;
+        // Clicking shape 6 brings in shape 5, twice over; clicking the
+        // video (shape 8) pauses it.
+        let clicked = |shape: u32, clicks: &str| {
+            format!(
+                r#"<p:seq concurrent="1" nextAc="seek"><p:cTn restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq"><p:stCondLst><p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="{shape}"/></p:tgtEl></p:cond></p:stCondLst><p:childTnLst>{clicks}</p:childTnLst></p:cTn></p:seq>"#
+            )
+        };
+        let own = click(WAITS, &[(0, &fade(4))]);
+        let shapes = format!(
+            "{}{}",
+            clicked(8, &click(WAITS, &[(0, toggle)])),
+            clicked(
+                6,
+                &format!(
+                    "{}{}",
+                    click(r#"<p:cond evt="onBegin" delay="0"/>"#, &[(0, &fade(5))]),
+                    click(WAITS, &[(0, &fade(7))]),
+                ),
+            ),
+        );
+        let text = format!(
+            r#"<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{own}</p:childTnLst></p:cTn></p:seq>{shapes}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#
+        );
+        let xml = roxmltree::Document::parse(&text).unwrap();
+        let timeline = timeline(Some(xml.root_element()), Some(&Palette::default()));
+        // The slide's own click, then the shape's two; the video's is left
+        // to the video.
+        assert_eq!(timeline.clicks(), 3);
+        let shapes: Vec<u32> = timeline
+            .builds
+            .iter()
+            .map(|build| build.effects[0].shape)
+            .collect();
+        assert_eq!(shapes, [4, 5, 7]);
+        assert!(timeline.builds.iter().all(|build| !build.automatic));
+        // What a shape's click brings in is out of sight until then.
+        assert!(!timeline.seen(Some(1), &[5], 0).body);
+        assert!(timeline.seen(Some(2), &[5], 0).body);
+        assert_eq!(timeline.pauses(&[8]), Vec::<usize>::new());
+
+        // With no clicks of the slide's own, the shapes' are all it has.
+        let text = text.replace(&own, "");
+        let xml = roxmltree::Document::parse(&text).unwrap();
+        let alone = super::timeline(Some(xml.root_element()), Some(&Palette::default()));
+        assert_eq!(alone.clicks(), 2);
     }
 
     fn click(conditions: &str, groups: &[(u32, &str)]) -> String {
