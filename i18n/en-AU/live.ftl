@@ -132,3 +132,5 @@ live-section-cover = Title slide
 slide-timing-tip = moves on after { $time }
 live-timings-on = Slide timings: on
 live-timings-off = Slide timings: off
+preview-timings-play = Play slide timings
+preview-timings-stop = Stop slide timings

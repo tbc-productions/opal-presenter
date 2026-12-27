@@ -23,11 +23,11 @@ use crate::{
     MediaAction, MissingFonts, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment,
     ObsState, OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
     PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PresentationFonts,
-    PreviewState, PrintOptions, ReferenceSeparators, Scope, Screenshot, SearchResults, SearchSort,
-    ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges, SharedField, SharedValues,
-    SlideFollow, SongDraft, SongMatches, SoundRole, SpellingLanguages, TagList, ThemeBackground,
-    ThemeLevel, ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets, VerseLayout,
-    VersionComparison,
+    PreviewState, PrintOptions, ReferenceSeparators, RestrictedFonts, Scope, Screenshot,
+    SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges,
+    SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole, SpellingLanguages,
+    TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets,
+    VerseLayout, VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -136,6 +136,24 @@ define_api! {
         SetLiveTimings {
             id: "live.set_timings",
             fluent: "command-live-set-timings",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// On or off; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
+        /// Starts or stops the presentation in Preview moving through its
+        /// slides after the times its file sets, to try them out. Without
+        /// `on`, it changes to the other. It stops by itself when another
+        /// item comes to Preview. Refused when what is in Preview has no
+        /// timed slides.
+        PlayPreviewTimings {
+            id: "preview.play_timings",
+            fluent: "command-preview-play-timings",
             scope: Control,
             undoable: false,
             shortcuts: [],
@@ -5662,6 +5680,23 @@ define_api! {
                 /// The most verses to return. Defaults to 100.
                 #[serde(default)]
                 limit: Option<u32>,
+            },
+        }
+
+        /// Lists the fonts items carry whose files say they may not be
+        /// embedded, to warn before the items are sent to someone else
+        /// (`library.export_pack`): the fonts added for a presentation,
+        /// and a theme's.
+        ListRestrictedFonts {
+            id: "library.list_restricted_fonts",
+            fluent: "command-library-list-restricted-fonts",
+            scope: Read,
+            shortcuts: [],
+            output: RestrictedFonts,
+            args: {
+                /// The ids of the items to look in.
+                #[serde(default)]
+                items: Vec<String>,
             },
         }
 

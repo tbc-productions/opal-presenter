@@ -464,6 +464,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::SetServiceDetails(_)
         | Command::ControlLoop(_)
         | Command::SetLiveTimings(_)
+        | Command::PlayPreviewTimings(_)
         | Command::PreviewControlLoop(_)
         | Command::AddLoopItems(_)
         | Command::RemoveLoopItems(_)
@@ -1156,6 +1157,12 @@ impl Lane {
                     .read_item(&item)
                     .map_err(|error| api_error(error, id))?
                     .item;
+                // Whether its maker lets it be sent on is kept with it.
+                let embeddable = change
+                    .file
+                    .as_deref()
+                    .and_then(|path| std::fs::read(path).ok())
+                    .and_then(|font| opal_model::theme::font_embeddable(&font));
                 // The font's file goes in the library first.
                 let file = match change.file.as_deref() {
                     Some(path) => Some(
@@ -1165,7 +1172,7 @@ impl Lane {
                     ),
                     None => None,
                 };
-                set_presentation_font(&mut read, &change, file).map_err(|problem| {
+                set_presentation_font(&mut read, &change, file, embeddable).map_err(|problem| {
                     ApiError::InvalidArguments {
                         command: id.into(),
                         problem: problem.into(),
@@ -1949,6 +1956,25 @@ impl Lane {
         }
     }
 
+    /// The fonts the items `items` carry that may not be embedded
+    /// (`library.list_restricted_fonts`), by name, each once.
+    fn restricted_fonts(&self, items: &[String]) -> Result<QueryResponse, ApiError> {
+        const ID: &str = "library.list_restricted_fonts";
+        let library = self.library()?;
+        let mut fonts = Vec::new();
+        for item in items {
+            let read = library
+                .read_item(&parse_id(item, ID)?)
+                .map_err(|error| api_error(error, ID))?;
+            fonts.extend(restricted_fonts(&read.item));
+        }
+        fonts.sort_unstable();
+        fonts.dedup();
+        Ok(QueryResponse::ListRestrictedFonts(
+            opal_api::RestrictedFonts { fonts },
+        ))
+    }
+
     fn query(&mut self, query: Query) -> Result<QueryResponse, ApiError> {
         match query {
             Query::GetLibraryState(_) => Ok(QueryResponse::GetLibraryState(LibraryState {
@@ -2038,6 +2064,7 @@ impl Lane {
                         .collect(),
                 }))
             }
+            Query::ListRestrictedFonts(ask) => self.restricted_fonts(&ask.items),
             Query::ListConflicts(_) => {
                 let library = self.library()?;
                 Ok(QueryResponse::ListConflicts(opal_api::ConflictList {
@@ -3912,6 +3939,26 @@ fn bible_themes(library: &Library) -> Vec<(opal_model::ItemId, String)> {
         .collect()
 }
 
+/// The fonts `item` carries (a presentation's added fonts, a theme's)
+/// whose files say they may not be embedded, by name.
+fn restricted_fonts(item: &Item) -> Vec<String> {
+    let fonts = match &item.body {
+        opal_model::Body::Presentation { content, .. } => &content.fonts,
+        opal_model::Body::Theme { content, .. } => &content.fonts,
+        _ => return Vec::new(),
+    };
+    fonts
+        .iter()
+        .filter(|family| {
+            family
+                .faces
+                .iter()
+                .any(|face| face.embeddable == Some(false))
+        })
+        .map(|family| family.family.clone())
+        .collect()
+}
+
 /// Changes what the presentation `item` does about one of its fonts, as
 /// `library.set_presentation_font` asks: `file` is the font file the
 /// command named, once it is in the library.
@@ -3919,6 +3966,7 @@ fn set_presentation_font(
     item: &mut Item,
     change: &opal_api::SetPresentationFont,
     file: Option<opal_library::StoredAsset>,
+    embeddable: Option<bool>,
 ) -> Result<(), &'static str> {
     let font = change.font.trim();
     if font.is_empty() {
@@ -3950,7 +3998,7 @@ fn set_presentation_font(
                 asset: stored.asset.clone(),
                 weight: None,
                 italic: None,
-                embeddable: None,
+                embeddable,
                 extra: opal_model::Extra::default(),
             }],
             ..opal_model::theme::FontFamily::default()

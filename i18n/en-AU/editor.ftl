@@ -779,7 +779,7 @@ slide-props-reset-place-tip = Reset box position
 # from the left, down from the top, its width and its height.
 box-readout = X { $x }% · Y { $y }% · W { $w }% · H { $h }%
 
-item-details-heading = Item details
+item-details-heading = Item properties
 
 # The details dialog of a picture, video, sound, presentation, web page or
 # live feed: how many slides a presentation has.

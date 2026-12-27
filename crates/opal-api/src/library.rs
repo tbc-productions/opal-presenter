@@ -1015,6 +1015,13 @@ pub struct ConflictInfo {
     pub files: Vec<ConflictFileInfo>,
 }
 
+/// The answer to `library.list_restricted_fonts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RestrictedFonts {
+    /// The fonts' names, in order, each once.
+    pub fonts: Vec<String>,
+}
+
 /// The answer to `library.list_conflicts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ConflictList {

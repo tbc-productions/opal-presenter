@@ -251,6 +251,7 @@ impl Operator {
         if let Some(mut row) = self.service_rows.row_data(index) {
             row.thumbnail = thumb.image();
             row.no_picture = thumb.none();
+            row.redrawing = thumb.redrawing();
             self.service_rows.set_row_data(index, row);
         }
     }
@@ -1621,6 +1622,7 @@ impl Operator {
                 if let Some(thumb) = self.thumb_held(&id, index) {
                     row.thumbnail = thumb.image();
                     row.no_picture = thumb.none();
+                    row.redrawing = thumb.redrawing();
                 }
             }
         }

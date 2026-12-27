@@ -256,6 +256,14 @@ pub struct PreviewState {
     /// the computer's setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timings_on: bool,
+    /// Whether Preview is moving through the slides by those timings
+    /// (`preview.play_timings`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timings_playing: bool,
+    /// While it is, the seconds before Preview's slide moves on, or null
+    /// for a slide that waits and for the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing_left: Option<f64>,
     /// Where the loop in Preview is (`preview.control_loop`), or null when
     /// no loop is in Preview.
     #[serde(default)]

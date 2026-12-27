@@ -1510,6 +1510,7 @@ impl CoreHandle {
             | Query::DifferingArrangements(_)
             | Query::GetItemPreview(_)
             | Query::ListConflicts(_)
+            | Query::ListRestrictedFonts(_)
             | Query::Search(_)
             | Query::MatchSongs(_)
             | Query::FindDuplicates(_)

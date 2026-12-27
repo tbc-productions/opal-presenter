@@ -109,6 +109,8 @@ export struct LibraryRow {
     // or unreadable file), when its icon shows instead.
     pictured: bool,
     no-picture: bool,
+    // The picture is an old one, shown while it is drawn again.
+    redrawing: bool,
     // One of several items chosen together (with Shift or Command/Ctrl).
     chosen: bool,
 }
@@ -796,6 +798,7 @@ component ItemRow inherits Rectangle {
                     width: LibraryMetrics.row-thumbnail-width;
                     height: LibraryMetrics.row-thumbnail-height;
                     source: item.thumbnail;
+                    redrawing: item.redrawing;
                     label: item.title;
                 }
                 if !item.pictured || item.no-picture: Image {
@@ -1138,6 +1141,7 @@ component GridTile inherits Rectangle {
         height: root.picture-width * 9 / 16;
         source: item.thumbnail;
         no-picture: !item.pictured || item.no-picture;
+        redrawing: item.redrawing;
         icon: KindIcons.of(item.kind);
         label: item.title;
     }

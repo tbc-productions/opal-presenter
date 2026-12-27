@@ -2912,7 +2912,9 @@ impl Operator {
                 if let Event::LibraryItemChanged { id, .. } | Event::LibraryItemRemoved { id, .. } =
                     &event
                 {
-                    self.forget_thumbs(&std::iter::once(id.clone()).collect());
+                    // Its old pictures show while the new ones are drawn.
+                    let keep = matches!(event, Event::LibraryItemChanged { .. });
+                    self.forget_thumbs(&std::iter::once(id.clone()).collect(), keep);
                     self.theme_changed(id);
                 }
                 // A presentation in Preview whose file was saved again in
@@ -3194,6 +3196,7 @@ impl Operator {
                     pictured: false,
                     thumbnail: slint::Image::default(),
                     no_picture: false,
+                    redrawing: false,
                     animated: item.is_some_and(|item| item.animated.contains(&index)),
                     clicks: item
                         .and_then(|item| item.builds.get(index))

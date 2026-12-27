@@ -96,6 +96,14 @@ impl Operator {
         }
         {
             let with = with.clone();
+            model.on_toggle_timings(move || {
+                opal_crash::guard(|| {
+                    with(&|o| o.dispatch(opal_api::PlayPreviewTimings { on: None }.into()));
+                });
+            });
+        }
+        {
+            let with = with.clone();
             model.on_add_to_service(move || {
                 opal_crash::guard(|| {
                     with(&|o| {
@@ -180,6 +188,32 @@ impl Operator {
         }
     }
 
+    /// Says whether Preview's presentation is timed, whether its timings
+    /// are playing there and how long its slide has left.
+    fn show_preview_timings(&self, state: &PreviewState) {
+        let model = self.window.global::<PreviewModel<'_>>();
+        model.set_timed(state.timings.iter().any(Option::is_some));
+        model.set_timings_playing(state.timings_playing);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "seconds left on a slide: far below what fits"
+        )]
+        model.set_timing_left(
+            state
+                .timing_left
+                .map_or(0, |left| left.ceil().min(1e6) as i32),
+        );
+        model.set_timings_text(
+            self.text
+                .text(if state.timings_playing {
+                    "preview-timings-stop"
+                } else {
+                    "preview-timings-play"
+                })
+                .into(),
+        );
+    }
+
     fn show_preview(&self, state: &PreviewState) {
         let model = self.window.global::<PreviewModel<'_>>();
         {
@@ -202,9 +236,12 @@ impl Operator {
             state.index,
             state.item.as_ref(),
         );
-        if state.timings_on {
+        // Its slides' times show while they are played here, even for a
+        // presentation whose timings are off.
+        if state.timings_on || state.timings_playing {
             super::slide_timings(&self.text, &mut rows, &state.timings);
         }
+        self.show_preview_timings(state);
         self.picture_rows(
             super::thumbs::SlideList::Preview,
             &mut rows,

@@ -111,6 +111,8 @@ export struct ServiceRow {
     pictured: bool,
     thumbnail: image,
     no-picture: bool,
+    // The picture is an old one, shown while it is drawn again.
+    redrawing: bool,
     // What is wrong with the entry and what to do, for the mark after its
     // title, and whether it keeps the entry from showing (an error) rather
     // than changing how it shows (a warning). Empty for nothing wrong.
@@ -678,6 +680,7 @@ component EntryRow inherits Rectangle {
                 width: ServiceMetrics.thumbnail-width;
                 height: ServiceMetrics.thumbnail-height;
                 source: entry.thumbnail;
+                redrawing: entry.redrawing;
                 label: entry.title;
             }
         }
@@ -772,6 +775,7 @@ component EntryRow inherits Rectangle {
                 width: ServiceMetrics.thumbnail-width;
                 height: ServiceMetrics.thumbnail-height;
                 source: entry.thumbnail;
+                redrawing: entry.redrawing;
                 label: entry.title;
             }
         }
@@ -862,6 +866,7 @@ component EntryRow inherits Rectangle {
             height: ServiceMetrics.thumbnail-height;
             source: entry.thumbnail;
             no-picture: entry.no-picture;
+            redrawing: entry.redrawing;
             waits: true;
             label: entry.title;
         }

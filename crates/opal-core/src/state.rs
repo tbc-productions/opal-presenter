@@ -43,6 +43,9 @@ pub(crate) struct State {
     /// whether its slides keep their file's times. `None` until it is
     /// used, and again when another item goes live.
     live_timings: Option<bool>,
+    /// While Preview plays its presentation's timings
+    /// (`preview.play_timings`): when its slide came up.
+    preview_timed: Option<std::time::Instant>,
     shown_at: std::time::Instant,
     /// How many clicks of a slide's builds have played, with the slide
     /// and the item (by when it was loaded) they count for. See
@@ -152,6 +155,7 @@ impl State {
             blank: None,
             advance: None,
             live_timings: None,
+            preview_timed: None,
             shown_at: std::time::Instant::now(),
             build: None,
             live_loop: None,
@@ -743,6 +747,10 @@ impl State {
                 }
                 if self.preview.index != Some(index) {
                     self.preview.index = Some(index);
+                    // Played by its timings, the slide has its whole time.
+                    if self.preview_timed.is_some() {
+                        self.preview_timed = Some(std::time::Instant::now());
+                    }
                     events.push(self.preview_event());
                     self.loop_shown(true, std::time::Instant::now(), &mut events);
                 }
@@ -1507,6 +1515,25 @@ impl State {
                     events.push(Event::AdvanceChanged {
                         advance: self.advance,
                     });
+                }
+                None
+            }
+            Command::PlayPreviewTimings(opal_api::PlayPreviewTimings { on }) => {
+                let timed = self
+                    .preview
+                    .item
+                    .as_ref()
+                    .is_some_and(|item| item.advance_after.iter().any(Option::is_some));
+                if !timed {
+                    return Err(ApiError::InvalidArguments {
+                        command: meta.id.into(),
+                        problem: "what is in Preview has no timed slides".into(),
+                    });
+                }
+                let was = self.preview_timed.is_some();
+                if on.unwrap_or(!was) != was {
+                    self.preview_timed = (!was).then(std::time::Instant::now);
+                    events.push(self.preview_event());
                 }
                 None
             }
@@ -2524,6 +2551,7 @@ impl State {
     /// Puts `deck` in Preview, from `entry` if it came from the service.
     fn set_preview(&mut self, deck: Deck, entry: Option<String>, events: &mut Vec<Event>) {
         self.preview = deck;
+        self.preview_timed = None;
         self.preview_from = entry.map_or(PreviewFrom::Item, PreviewFrom::Entry);
         self.preview_item.send_replace(self.preview.item.clone());
         events.push(self.preview_event());
@@ -2583,6 +2611,11 @@ impl State {
                 .item
                 .as_ref()
                 .is_some_and(|item| self.timings_on(item)),
+            timings_playing: self.preview_timed.is_some(),
+            timing_left: self.preview_timing_due().map(|due| {
+                due.saturating_duration_since(std::time::Instant::now())
+                    .as_secs_f64()
+            }),
             looping: self.loop_status(true, std::time::Instant::now()),
         }
     }
@@ -3745,6 +3778,7 @@ impl State {
         [
             self.advance_due(),
             self.preview_loop_due(),
+            self.preview_timing_due(),
             self.alerts.due(),
         ]
         .into_iter()
@@ -3767,6 +3801,13 @@ impl State {
         }
         if self.preview_loop_due().is_some_and(|due| due <= now) {
             self.loop_step(true, now, &mut events);
+        }
+        if self.preview_timing_due().is_some_and(|due| due <= now)
+            && let Some(index) = self.preview.index
+        {
+            self.preview.index = Some(index + 1);
+            self.preview_timed = Some(now);
+            events.push(self.preview_event());
         }
         self.finish(events)
     }
@@ -3958,6 +3999,17 @@ impl State {
             events.push(self.loop_event(preview, now));
             self.restart_member(preview, index);
         }
+    }
+
+    /// When Preview's slide should move on by itself: while its
+    /// presentation's timings play there, for a slide its file times,
+    /// and no further than the last.
+    fn preview_timing_due(&self) -> Option<std::time::Instant> {
+        let since = self.preview_timed?;
+        let index = self.preview.index?;
+        let seconds = self.preview.item.as_ref()?.advance_after(index)?;
+        (index + 1 < self.preview.slides.len())
+            .then(|| since + std::time::Duration::from_secs_f64(seconds))
     }
 
     /// When the loop in Preview should move on by itself.
