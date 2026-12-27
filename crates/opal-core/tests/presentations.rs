@@ -1251,6 +1251,61 @@ impl opal_core::ports::FilesPort for Opened {
     }
 }
 
+/// An entry of a service says what sort of file its presentation is, so
+/// the entry's menu can offer to open it.
+#[tokio::test]
+async fn a_service_entry_says_what_sort_of_presentation_it_is() {
+    let dir = TempDir::new("entry-type");
+    let cache = TempDir::new("entry-type-cache");
+    let core = CoreBuilder::new()
+        .library_cache_dir(&cache.0)
+        .library_watching(false, opal_library::watch::DEBOUNCE)
+        .spawn();
+    core.dispatch(CreateLibrary {
+        path: dir.0.join("Library").to_string_lossy().into_owned(),
+        name: "Church".into(),
+    })
+    .await
+    .unwrap();
+    let source = dir.0.join("talk.pptx");
+    std::fs::write(&source, pptx(&[None], &[])).unwrap();
+    let receipt = core
+        .dispatch(AddPresentation {
+            paths: vec![source.to_string_lossy().into_owned()],
+        })
+        .await
+        .unwrap();
+    let talk = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    core.dispatch(opal_api::NewService {
+        title: None,
+        date: None,
+    })
+    .await
+    .unwrap();
+    core.dispatch(opal_api::AddToService {
+        item: talk,
+        variation: None,
+        at: None,
+        others: Vec::new(),
+    })
+    .await
+    .unwrap();
+    let service = core
+        .ask(opal_api::GetServiceState {})
+        .await
+        .unwrap()
+        .service
+        .unwrap();
+    assert_eq!(service.entries[0].item_type.as_deref(), Some("powerpoint"));
+}
+
 #[tokio::test]
 async fn a_presentation_opens_to_be_edited_and_follows_its_file_once_saved() {
     let dir = TempDir::new("edit-file");

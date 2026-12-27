@@ -159,9 +159,10 @@ and other slides with their number.
 slides; **Collapse all** (or <kbd>−</kbd>) hides them again.
 
 Right-click an entry, or choose the **⋯** beside it, for everything you can
-do with it: **Preview**, **Show live**, **Rename**, **Edit in library…**,
-**Edit for this service only…**, moving it, **Remove from service** and
-**Properties…**. A loop’s menu also has **Save to library** and the choices
+do with it: **Preview**, **Go live**, **Edit in library…**,
+**Edit for this service only…**, **Rename**, **Properties…** and, last,
+**Remove from service**. A presentation also has **Edit in PowerPoint** (see
+[Editing a presentation](powerpoint-files.md#editing-a-presentation)). A loop’s menu also has **Save to library** and the choices
 in [Looping several items](#looping-several-items).
 
 Pictures, videos and presentations show a small picture of themselves in
@@ -248,7 +249,7 @@ which is always Select all.
 
 - **Click** an entry to put it in Preview. (This can be turned off in
   [settings](settings-and-shortcuts.md#service).)
-- **Double-click** it, press <kbd>Return</kbd>, or choose **Show live**
+- **Double-click** it, press <kbd>Return</kbd>, or choose **Go live**
   (at the right end of the toolbar under the running order) to send it
   straight live. A **Preview** button shows beside **Go live** only when
   clicking an entry doesn’t preview it.

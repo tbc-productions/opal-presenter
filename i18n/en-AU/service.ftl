@@ -13,7 +13,6 @@ service-panel-unsaved = Unsaved service
 # The tooltip of the mark after a saved service’s name.
 service-panel-unsaved-changes = Unsaved changes
 service-panel-actions = Item actions
-service-panel-show = Show live
 service-panel-move-up = Move up
 service-panel-move-down = Move down
 service-panel-to-top = Move to start

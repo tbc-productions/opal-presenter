@@ -4437,7 +4437,7 @@ impl CoreHandle {
                         {
                             files.push((at, asset));
                         }
-                        entry.item_kind = Some(details.info.kind);
+                        (entry.item_type, entry.item_kind) = item_kinds(&details);
                     }
                     Err(ApiError::ItemNotFound { .. }) => {
                         entry.problem = Some(entry_problem(EntryTrouble::ItemMissing));
@@ -5388,6 +5388,16 @@ fn arrangement_name(item: &serde_json::Value, chosen: Option<&str>) -> Result<Op
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_owned))
+}
+
+/// What sort of presentation or media an item is, as its content says
+/// (`None` for other kinds), and its kind.
+fn item_kinds(details: &opal_api::ItemDetails) -> (Option<String>, Option<String>) {
+    let kind = details.info.kind.as_str();
+    let sort = matches!(kind, "media" | "presentation")
+        .then(|| details.item["content"]["type"].as_str().map(str::to_owned))
+        .flatten();
+    (sort, Some(kind.to_owned()))
 }
 
 /// The problem `EntryInfo.problem` reports for `trouble`: the first three

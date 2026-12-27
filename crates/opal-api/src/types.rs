@@ -365,6 +365,10 @@ pub struct EntryInfo {
     /// library.
     #[serde(default)]
     pub item_kind: Option<String>,
+    /// What sort of presentation or media its item is, such as
+    /// `powerpoint`, `pdf` or `video`; null for other items.
+    #[serde(default)]
+    pub item_type: Option<String>,
     /// A passage's Bible and reference, or null.
     #[serde(default)]
     pub passage: Option<EntryPassage>,

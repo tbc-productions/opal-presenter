@@ -24383,6 +24383,14 @@
                 "default": null,
                 "description": "The transition into this entry when it replaces the item before it\nlive, or null for the computer's default (Settings › Service)."
               },
+              "item_type": {
+                "default": null,
+                "description": "What sort of presentation or media its item is, such as\n`powerpoint`, `pdf` or `video`; null for other items.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "kind": {
                 "description": "`item`, `heading`, `passage`, or `loop` for a loop kept in the\nservice alone (a library loop is an `item`).",
                 "type": "string"
@@ -24514,6 +24522,7 @@
               "id",
               "kind",
               "item_kind",
+              "item_type",
               "passage",
               "item",
               "title",
