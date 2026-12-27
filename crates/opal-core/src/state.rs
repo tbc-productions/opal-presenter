@@ -599,12 +599,12 @@ impl State {
                 seconds,
                 volume,
             }) => {
-                if !self
-                    .preview
-                    .item
-                    .as_ref()
-                    .is_some_and(|item| item.info.plays)
-                {
+                // A slide of a presentation Opal draws may have a video
+                // or sound of its own.
+                let index = self.preview.index.unwrap_or(0);
+                if !self.preview.item.as_ref().is_some_and(|item| {
+                    item.info.plays || item.own_slide(index).0.pictures.is_some()
+                }) {
                     return Err(ApiError::InvalidArguments {
                         command: meta.id.into(),
                         problem: "the item in Preview is not a video or sound".into(),

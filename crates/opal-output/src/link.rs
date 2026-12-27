@@ -1266,6 +1266,8 @@ fn item_ndi(item: &ItemSlides) -> bool {
 struct Previewing {
     /// The item in Preview.
     item: Arc<ItemSlides>,
+    /// For the video or sound on a presentation's slide: the slide.
+    slide: Option<usize>,
     /// The player; dropping it stops playing.
     player: VideoSource,
 }
@@ -1477,6 +1479,77 @@ fn slide_media(
     let file = crate::drawn::media_file(&pictures.root, &media.part, media.link.as_deref())
         .filter(|file| file.exists())?;
     Some((deck, played, file))
+}
+
+/// The video or sound on the slide chosen in Preview, and how it shows.
+struct PreviewSlide {
+    /// Its file, how to play it, and whether it has pictures.
+    plays: (Feed, Playback, bool),
+    /// Where a video goes: in its box on its slide.
+    placement: Option<(opal_model::media::VideoPlacement, f64)>,
+    /// The slide a video sits on, as a small picture.
+    backdrop: Option<RgbaImage>,
+}
+
+/// The video or sound slide `index` of `item` has of its own, whichever
+/// click starts it.
+fn own_media(media: Media<'_>, index: usize, _build: usize) -> Option<Played> {
+    media.get(index, false).map(|_| (index, false))
+}
+
+/// What slide `index` of `item` plays in Preview, when it is a slide of a
+/// presentation Opal draws with a video or sound of its own: held at its
+/// start, for the operator to play.
+fn preview_slide(
+    item: &Arc<ItemSlides>,
+    index: usize,
+    device: Option<&String>,
+) -> Option<PreviewSlide> {
+    let (deck, (at, _), file) = slide_media(item, index, 0, own_media)?;
+    let media = deck.media.get(at)?.as_ref()?;
+    let playback = Playback {
+        looped: media.looped,
+        start: Some(media.trim.0).filter(|start| *start > 0.0),
+        end: crate::drawn::media_end(&file, media.trim.0, media.trim.1),
+        volume: media.volume,
+        device: device.cloned(),
+        paused: true,
+        to_streams: false,
+    };
+    let placement = media.video.then(|| {
+        let within = opal_model::media::PageBox {
+            x: media.place[0],
+            y: media.place[1],
+            width: media.place[2],
+            height: media.place[3],
+            aspect: deck.aspect,
+        };
+        let placement = opal_model::media::VideoPlacement {
+            within: Some(within),
+            ..opal_model::media::VideoPlacement::default()
+        };
+        (placement, deck.aspect)
+    });
+    let backdrop = deck
+        .slides
+        .get(at)
+        .filter(|_| media.video)
+        .and_then(|slide| {
+            let width = opal_render::LatestPicture::WIDTH;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let height = ((f64::from(width) / deck.aspect).round() as u32).max(1);
+            crate::media::with_slide_renderer(|renderer| {
+                renderer
+                    .render_slide(slide, width, height)
+                    .map_err(|error| error.to_string())
+            })
+            .ok()
+        });
+    Some(PreviewSlide {
+        plays: (Feed::File(file), playback, media.video),
+        placement,
+        backdrop,
+    })
 }
 
 /// Puts the video of a presentation's slide in its box on the slide, and
@@ -1861,6 +1934,8 @@ struct LinkState {
     sound_output: Option<String>,
     /// The item in Preview, once the link runs.
     preview: Option<LiveItem>,
+    /// The slide chosen in Preview.
+    preview_index: Option<usize>,
     /// The video or sound in Preview, while it plays.
     previewing: Option<Previewing>,
     /// An item in Preview that isn't to play by itself: it went live (or
@@ -2192,7 +2267,7 @@ impl OutputLink {
                 seconds,
                 volume,
             } => self.control_preview(*action, *seconds, *volume),
-            Event::PreviewChanged { .. } => self.sync_preview(),
+            Event::PreviewChanged { index, .. } => self.sync_preview(*index),
             Event::TrackChanged { track } => self.play_track(*track),
             Event::ScreensIdentified {} => self.identify_screens(),
             Event::NdiSettingsChanged { on } => self.ndi_turned(*on),
@@ -2730,14 +2805,17 @@ impl OutputLink {
         self.sync_playback(&mut state);
     }
 
-    fn sync_preview(&self) {
+    fn sync_preview(&self, index: Option<usize>) {
         let mut state = self.lock();
+        state.preview_index = index;
         let current = state
             .preview
             .as_ref()
             .and_then(|item| item.borrow().clone());
         let same = |item: &Arc<ItemSlides>| current.as_ref().is_some_and(|c| Arc::ptr_eq(c, item));
-        if state.previewing.as_ref().is_some_and(|p| same(&p.item)) {
+        // A slide's video or sound plays only while its slide is chosen.
+        let playing = |p: &Previewing| same(&p.item) && p.slide.is_none_or(|at| Some(at) == index);
+        if state.previewing.as_ref().is_some_and(playing) {
             return;
         }
         // Dropping the player stops it.
@@ -2751,8 +2829,10 @@ impl OutputLink {
     }
 
     /// Plays the item in Preview, if it is a video or sound file, or shows
-    /// its picture, if it is a live feed. A feed that can't be opened is
-    /// noted on the picture, for the Preview panel to say so.
+    /// its picture, if it is a live feed; for a presentation Opal draws,
+    /// the video or sound of the chosen slide, the video in its place on
+    /// the slide. A feed that can't be opened is noted on the picture, for
+    /// the Preview panel to say so.
     fn start_preview(&self, state: &mut LinkState) {
         let Some(item) = state
             .preview
@@ -2762,8 +2842,27 @@ impl OutputLink {
             return;
         };
         let device = state.preview_sound_output.clone();
-        let Some((Source::Item(_), feed, playback, video)) = playback_of(&item, device.as_ref())
-        else {
+        let whole = match playback_of(&item, device.as_ref()) {
+            Some((Source::Item(_), feed, playback, video)) => Some((feed, playback, video)),
+            _ => None,
+        };
+        let on_slide = if whole.is_none() {
+            state
+                .preview_index
+                .and_then(|index| Some((index, preview_slide(&item, index, device.as_ref())?)))
+        } else {
+            None
+        };
+        let slide = on_slide.as_ref().map(|(index, _)| *index);
+        let (placement, backdrop) = match &on_slide {
+            Some((_, on_slide)) => (on_slide.placement, on_slide.backdrop.clone()),
+            None => (
+                placement_of(&item).map(|placement| (placement, PREVIEW_ASPECT)),
+                None,
+            ),
+        };
+        let found = whole.or_else(|| on_slide.map(|(_, found)| found.plays));
+        let Some((feed, playback, video)) = found else {
             if matches!(&item.item.body, opal_model::Body::Camera { .. }) {
                 // A live feed naming neither a device nor an address.
                 self.preview_picture.fail();
@@ -2779,8 +2878,8 @@ impl OutputLink {
         }
         // Shown as the outputs would show it: placed on a screen-shaped
         // picture, with its colour around it.
-        self.preview_picture
-            .set_placement(placement_of(&item).map(|placement| (placement, PREVIEW_ASPECT)));
+        self.preview_picture.set_placement(placement);
+        self.preview_picture.set_backdrop(backdrop);
         let picture = video.then(|| self.preview_picture.clone());
         let started = match (&feed, picture) {
             // Held at its first picture: the operator plays it, or it
@@ -2799,10 +2898,19 @@ impl OutputLink {
             (_, None) => return,
         };
         match started {
-            Ok(player) => state.previewing = Some(Previewing { item, player }),
+            Ok(player) => {
+                state.previewing = Some(Previewing {
+                    item,
+                    slide,
+                    player,
+                });
+            }
             Err(error) => {
                 eprintln!("[opal-output] {error}");
-                state.preview_stopped = Some(item);
+                // The other slides' can still play.
+                if slide.is_none() {
+                    state.preview_stopped = Some(item);
+                }
             }
         }
     }
@@ -2819,6 +2927,23 @@ impl OutputLink {
         }
     }
 
+    /// Stops what plays in Preview when it is `live`, which has just gone
+    /// live.
+    fn stop_preview_of(&self, state: &mut LinkState, live: &Arc<ItemSlides>) {
+        let Some(previewing) = state
+            .previewing
+            .take_if(|p| p.item.info.path == live.info.path)
+        else {
+            return;
+        };
+        if previewing.slide.is_some() {
+            // A slide's is ready again when a slide is next chosen.
+            self.preview_picture.clear();
+        } else {
+            state.preview_stopped = Some(previewing.item.clone());
+        }
+    }
+
     /// Starts the live item's video or sound when it changes (stopping the
     /// last), and puts its pictures behind the slides on audience outputs.
     /// Stage displays keep theirs clear.
@@ -2831,14 +2956,8 @@ impl OutputLink {
             (None, _) => false,
         };
         state.last_live.clone_from(&current);
-        if went_live
-            && let Some(now) = &current
-            && let Some(previewing) = state
-                .previewing
-                .take_if(|p| p.item.info.path == now.info.path)
-        {
-            state.preview_stopped = Some(previewing.item.clone());
-            drop(previewing);
+        if went_live && let Some(now) = &current {
+            self.stop_preview_of(state, now);
         }
         // A song's track stops when another item goes live.
         if state
@@ -3105,6 +3224,21 @@ mod media_slide_tests {
         assert_eq!(media_slide(&deck, 0, 0), Some(0));
         assert_eq!(media_slide(&deck, 0, 1), None);
         assert_eq!(media_slide(&deck, 1, 0), None);
+    }
+
+    #[test]
+    fn preview_plays_only_the_chosen_slides_own() {
+        // A sound for three slides, then a video that waits for a click.
+        let main = [Some(media(false, 3)), Some(on_click(true, 1, 1)), None];
+        let media = Media {
+            main: &main,
+            sounds: &[],
+        };
+        assert_eq!(super::own_media(media, 0, 0), Some((0, false)));
+        // Whichever click starts it, and not the sound carried on.
+        assert_eq!(super::own_media(media, 1, 0), Some((1, false)));
+        assert_eq!(super::own_media(media, 2, 0), None);
+        assert_eq!(super::own_media(media, 9, 0), None);
     }
 
     /// What plays for a slide of `deck`, none of whose videos has a

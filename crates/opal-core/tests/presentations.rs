@@ -1127,6 +1127,41 @@ async fn a_font_that_may_not_be_embedded_is_listed_before_its_item_is_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_slides_video_in_preview_takes_the_preview_media_controls() {
+    let setup = Setup::new("slide-video-preview", true).await;
+    let play = || {
+        setup.core.dispatch(opal_api::PreviewControlMedia {
+            action: opal_api::MediaAction::Play,
+            seconds: None,
+            volume: None,
+        })
+    };
+    // Nothing in Preview plays yet.
+    assert!(matches!(
+        play().await,
+        Err(ApiError::InvalidArguments { .. })
+    ));
+    let talk = setup.add("talk.pptx", &pptx(&[None, None], &[])).await;
+    setup.as_pictures(&talk).await;
+    let path = setup.library.join(setup.item(&talk).await.info.path);
+    let preview = PreviewItem {
+        path: path.to_string_lossy().into_owned(),
+        variation: None,
+        languages: None,
+    };
+    setup.core.dispatch(preview).await.unwrap();
+    // A slide may have a video or sound of its own, which the outputs
+    // know of: the controls reach them.
+    let events = play().await.unwrap().events;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, Event::PreviewMediaControlled { .. })),
+        "{events:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_timed_presentation_plays_through_in_preview_when_asked() {
     let setup = Setup::new("timed-preview", true).await;
     let play = |on| setup.core.dispatch(opal_api::PlayPreviewTimings { on });
