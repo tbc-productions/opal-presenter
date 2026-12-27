@@ -1640,6 +1640,18 @@ fn slide_video(
     (behind, Some(media.shape))
 }
 
+/// Whether what plays is on a presentation's slide that a stage display
+/// shows whole, as an audience output does: a slide with no notes, of an
+/// item that is no loop.
+fn whole_on_stage(source: &Source) -> bool {
+    match source {
+        Source::Slide(item, index, _) => {
+            item.looping.is_none() && item.notes().get(*index).is_none()
+        }
+        _ => false,
+    }
+}
+
 /// Starts the sound of an earlier slide that carries on beneath the live
 /// slide's video, and stops one that no longer does. A sound already
 /// playing keeps going, whether it is now what the slide plays (`wanted`)
@@ -3189,9 +3201,12 @@ impl OutputLink {
         let background = playing.is_some_and(|p| {
             matches!(p.source, Source::Background(..) | Source::BackgroundFeed(_))
         });
+        // A stage display shows the video on a presentation's slide where
+        // it shows the slide whole: not beside its notes, nor in a loop.
+        let on_whole_slide = playing.is_some_and(|p| whole_on_stage(&p.source));
         for (output, (window, _)) in &state.windows {
             let look = current.as_ref().and_then(|item| item.outputs.get(output));
-            let on_stage = look.is_some_and(|look| look.stage);
+            let on_stage = look.is_some_and(|look| look.stage) && !on_whole_slide;
             // A theme's video belongs to outputs that use that theme.
             let own_theme = look.is_some_and(|look| look.theme.is_some());
             let keyed = look.is_some_and(|look| look.keying.is_some());

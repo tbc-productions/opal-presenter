@@ -127,7 +127,7 @@ Not yet:
 - A second video or sound set to start when it is clicked itself. It doesn’t play.
 - A slide’s extra sounds carrying on to the next slide, or playing in Preview. The bar under the slides controls the slide’s main video or sound only.
 - MIDI files, and links to the web.
-- Video on stage displays. They show the video’s picture; the sound still plays.
+- Video on a stage display beside a slide’s notes. A presentation with speaker notes shows the video’s picture there; one with no notes plays the video, as the audience outputs do.
 
 ## Speaker notes
 
