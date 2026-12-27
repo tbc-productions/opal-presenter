@@ -525,7 +525,16 @@ def video():
                   f'<a:p><a:pPr algn="ctr"/>{run("Over the video", ">" + solid("FFFFFF"))}</a:p>',
                   'wrap="square" anchor="ctr"', fill=solid("000000"))
     one = slide(title("A video") + clip + caption)
-    return [(one, 2, links)]
+    # The same video with three sounds: one plays beside it, and the others as well.
+    def sound(pid, rid, x):
+        return (f'<p:pic><p:nvPicPr><p:cNvPr id="{pid}" name="Sound {pid}"/><p:cNvPicPr/><p:nvPr><a:audioFile r:link="{rid}"/>'
+                '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" '
+                f'r:embed="{rid}"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+                '<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+                f'<p:spPr>{xfrm(x, 5486400, 609600, 609600)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+    sounds = [(f"rId{n + 4}", "media", f"../media/media{n + 2}.mp3") for n in range(3)]
+    two = slide(title("A video and three sounds") + clip + "".join(sound(20 + n, f"rId{n + 4}", 3048000 + n * 914400) for n in range(3)))
+    return [(one, 2, links), (two, 2, links + sounds)]
 
 
 LINK = "file:///D:/Music/Opening%20song.mp3"
@@ -979,7 +988,8 @@ slides, parts = diagrams()
 write(f"{out}/diagrams.pptx", slides, charts=parts)
 write(f"{out}/builds.pptx", builds())
 write(f"{out}/morph.pptx", morph(), {"image1.png": png(240, 210)})
-write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video"})
+write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video",
+                                    **{f"media{n + 2}.mp3": b"not a real sound" for n in range(3)}})
 write(f"{out}/linked.pptx", linked(), {"image1.png": png(240, 210)})
 write(f"{out}/damaged.pptx", damaged())
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})

@@ -68,9 +68,10 @@ struct Live {
     /// Whether the playing step is being undone: its effects play from
     /// their end to their start, after going back one click.
     backwards: bool,
-    /// Whether the live slide's own video is playing behind it, so the
-    /// slide is drawn with a window for it.
-    windowed: bool,
+    /// While one of the live slide's own videos plays behind it: which
+    /// of the slide's shapes it is, so the slide is drawn with a window
+    /// for it.
+    windowed: Option<usize>,
     /// For a slide coming in by Morph: the slide it comes from, counted
     /// in its own presentation, when it started and how long it takes.
     morph: Option<(usize, std::time::Instant, Duration)>,
@@ -123,7 +124,7 @@ impl Live {
             built: false,
             playing: None,
             backwards: false,
-            windowed: false,
+            windowed: None,
             morph: None,
         }
     }
@@ -1221,9 +1222,9 @@ enum Source {
     /// the same one.
     BackgroundFeed(opal_render::BackgroundFeed),
     /// The video or sound on a slide of a presentation Opal draws: the
-    /// live item and the slide, and whether it is the sound beside that
-    /// slide's video. It starts when the slide is shown.
-    Slide(Arc<ItemSlides>, usize, bool),
+    /// live item and the slide, and which of the slide's it is. It starts
+    /// when the slide is shown.
+    Slide(Arc<ItemSlides>, usize, Which),
 }
 
 impl Source {
@@ -1240,8 +1241,8 @@ impl Source {
         match (self, other) {
             (Self::Item(a), Self::Item(b)) => Arc::ptr_eq(a, b),
             (Self::BackgroundFeed(a), Self::BackgroundFeed(b)) => a == b,
-            (Self::Slide(a, a_at, a_beside), Self::Slide(b, b_at, b_beside)) => {
-                Arc::ptr_eq(a, b) && a_at == b_at && a_beside == b_beside
+            (Self::Slide(a, a_at, a_which), Self::Slide(b, b_at, b_which)) => {
+                Arc::ptr_eq(a, b) && a_at == b_at && a_which == b_which
             }
             (Self::Background(a, a_start, a_end), Self::Background(b, b_start, b_end)) => {
                 a == b
@@ -1333,6 +1334,9 @@ struct Playing {
     /// and the one shown in its place while the video plays behind it;
     /// then the same for the slide before each click of its builds.
     behind: Vec<(opal_render::DrawnSlide, Arc<Slide>)>,
+    /// For a video on a presentation's slide: which of the slide's shapes
+    /// it is.
+    hole: Option<usize>,
     /// For a video or sound on a presentation's slide: whether the
     /// slide's clicks have left it paused. The operator's own pause is
     /// the player's, and isn't undone until a click says otherwise.
@@ -1359,12 +1363,24 @@ impl Playing {
     }
 }
 
-/// What each slide of a presentation plays: its video or sound, and the
-/// sound it plays beside a video.
+/// Which of a slide's videos and sounds one is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Which {
+    /// The one the slide plays.
+    Main,
+    /// The sound it plays beside its video.
+    Beside,
+    /// Another, by its place among the slide's others.
+    Other(usize),
+}
+
+/// What each slide of a presentation plays: its video or sound, the
+/// sound it plays beside a video, and its others.
 #[derive(Clone, Copy)]
 struct Media<'a> {
     main: &'a [Option<opal_pptx_draw::SlideMedia>],
     sounds: &'a [Option<opal_pptx_draw::SlideMedia>],
+    others: &'a [Vec<opal_pptx_draw::SlideMedia>],
 }
 
 impl<'a> Media<'a> {
@@ -1372,22 +1388,26 @@ impl<'a> Media<'a> {
         Self {
             main: &deck.media,
             sounds: &deck.sounds,
+            others: &deck.others,
         }
     }
 
-    /// The video or sound slide `at` plays, or with `beside` the sound it
-    /// plays beside its video.
-    fn get(self, at: usize, beside: bool) -> Option<&'a opal_pptx_draw::SlideMedia> {
-        let all = if beside { self.sounds } else { self.main };
-        all.get(at)?.as_ref()
+    /// One of the videos and sounds of slide `at`.
+    fn get(self, at: usize, which: Which) -> Option<&'a opal_pptx_draw::SlideMedia> {
+        match which {
+            Which::Main => self.main.get(at)?.as_ref(),
+            Which::Beside => self.sounds.get(at)?.as_ref(),
+            Which::Other(place) => self.others.get(at)?.get(place),
+        }
     }
 
-    /// The sound slide `at` plays, and whether it is the one beside its
-    /// video.
-    fn sound(self, at: usize) -> Option<(&'a opal_pptx_draw::SlideMedia, bool)> {
-        match self.get(at, false) {
-            Some(main) if !main.video => Some((main, false)),
-            Some(_) => self.get(at, true).map(|sound| (sound, true)),
+    /// The sound slide `at` plays, and which of the slide's it is.
+    fn sound(self, at: usize) -> Option<(&'a opal_pptx_draw::SlideMedia, Which)> {
+        match self.get(at, Which::Main) {
+            Some(main) if !main.video => Some((main, Which::Main)),
+            Some(_) => self
+                .get(at, Which::Beside)
+                .map(|sound| (sound, Which::Beside)),
             None => None,
         }
     }
@@ -1395,62 +1415,82 @@ impl<'a> Media<'a> {
     /// The sound beside the video of slide `at`, once `build` of its
     /// clicks have played and while it plays.
     fn beside(self, at: usize, build: usize) -> Option<Played> {
-        self.get(at, true)
+        self.get(at, Which::Beside)
             .filter(|sound| sound.plays_at(build))
-            .map(|_| (at, true))
+            .map(|_| (at, Which::Beside))
+    }
+
+    /// The video of slide `at` that plays once `build` of its clicks have
+    /// played: of the ones whose click has come, the one started last
+    /// (the slide's main one, of two started together).
+    fn video(self, at: usize, build: usize) -> Option<Which> {
+        let plays = |media: &&opal_pptx_draw::SlideMedia| media.video && media.plays_at(build);
+        let main = self
+            .get(at, Which::Main)
+            .filter(plays)
+            .map(|main| (main.click, Which::Main));
+        let others = self.others.get(at).map_or(&[][..], Vec::as_slice);
+        others
+            .iter()
+            .enumerate()
+            .filter(|(_, other)| plays(other))
+            .fold(main, |latest, (place, other)| {
+                if latest.is_none_or(|(click, _)| other.click > click) {
+                    Some((other.click, Which::Other(place)))
+                } else {
+                    latest
+                }
+            })
+            .map(|(_, which)| which)
     }
 }
 
-/// The slide whose video or sound plays, and whether it is the sound
-/// beside that slide's video.
-type Played = (usize, bool);
+/// The slide whose video or sound plays, and which of that slide's it is.
+type Played = (usize, Which);
 
 /// The nearest sound before slide `index` that lasts this far, given
 /// what each slide has.
 fn carried_sound(media: Media<'_>, index: usize) -> Option<Played> {
     let last = index.min(media.main.len());
-    let (at, (sound, beside)) = (0..last)
+    let (at, (sound, which)) = (0..last)
         .rev()
         .find_map(|at| Some((at, media.sound(at)?)))?;
     // One a click stops on its own slide ends there.
-    (at + sound.slides > index && sound.stop.is_none()).then_some((at, beside))
+    (at + sound.slides > index && sound.stop.is_none()).then_some((at, which))
 }
 
 /// The slide whose video or sound plays while slide `index` shows with
 /// `build` of its clicks played, given what each slide has: its own once
-/// its click has come, or the sound beside its video, or else the nearest
-/// sound before it that lasts this far.
+/// its click has come (of two videos, the one started last), or the sound
+/// beside its video, or else the nearest sound before it that lasts this
+/// far.
 fn media_slide(media: Media<'_>, index: usize, build: usize) -> Option<Played> {
-    match media.main.get(index)? {
-        Some(own) if own.plays_at(build) => Some((index, false)),
+    let own = media.main.get(index)?;
+    if let Some(video) = media.video(index, build) {
+        return Some((index, video));
+    }
+    match own {
+        Some(own) if own.plays_at(build) => Some((index, Which::Main)),
         _ => media
             .beside(index, build)
             .or_else(|| carried_sound(media, index)),
     }
 }
 
-/// The slide whose video or sound is playing while slide `index` shows:
-/// its own, whatever its clicks, or else the nearest sound before it that
-/// lasts this far.
-fn playing_slide(media: Media<'_>, index: usize, _build: usize) -> Option<Played> {
-    match media.main.get(index)? {
-        Some(_) => Some((index, false)),
-        None => carried_sound(media, index),
-    }
-}
-
 /// The slide whose sound carries on beneath the video of slide `index`,
-/// once the video has started: the sound beside it, or one from an
-/// earlier slide. A sound gives way to another sound, but not to a video.
+/// once the video has started: the slide's own sound when another of its
+/// videos plays, the sound beside its video, or one from an earlier
+/// slide. A sound gives way to another sound, but not to a video.
 fn sound_beneath(media: Media<'_>, index: usize, build: usize) -> Option<Played> {
-    media
-        .get(index, false)
-        .filter(|own| own.video && own.plays_at(build))
-        .and_then(|_| {
-            media
-                .beside(index, build)
-                .or_else(|| carried_sound(media, index))
-        })
+    let video = media.video(index, build)?;
+    let own = media
+        .get(index, Which::Main)
+        .filter(|own| video != Which::Main && !own.video && own.plays_at(build));
+    own.map(|_| (index, Which::Main)).or_else(|| {
+        media
+            .beside(index, build)
+            .or_else(|| carried_sound(media, index))
+    })
 }
 
 /// Which of a presentation's slides plays for the one showing.
@@ -1459,8 +1499,7 @@ type Pick = fn(Media<'_>, usize, usize) -> Option<Played>;
 /// The video or sound slide `index` of `item` plays, when it is a
 /// presentation Opal draws: the one `pick` chooses. Gives the read
 /// presentation, the place in it of the slide the video or sound is on
-/// and whether it is the sound beside that slide's video, with the file
-/// kept for playing.
+/// and which of that slide's it is, with the file kept for playing.
 fn slide_media(
     item: &ItemSlides,
     index: usize,
@@ -1494,7 +1533,7 @@ struct PreviewSlide {
 /// The video or sound slide `index` of `item` has of its own, whichever
 /// click starts it.
 fn own_media(media: Media<'_>, index: usize, _build: usize) -> Option<Played> {
-    media.get(index, false).map(|_| (index, false))
+    media.get(index, Which::Main).map(|_| (index, Which::Main))
 }
 
 /// What slide `index` of `item` plays in Preview, when it is a slide of a
@@ -1554,20 +1593,27 @@ fn preview_slide(
 
 /// Puts the video of a presentation's slide in its box on the slide, and
 /// gives the slide as it is drawn with the one that lets the video show
-/// through. `None` for anything else that plays.
+/// through, and which of the slide's shapes the video is. Nothing for
+/// anything else that plays.
 fn slide_video(
     source: &Source,
     frames: Option<&VideoFrames>,
-) -> Vec<(opal_render::DrawnSlide, Arc<Slide>)> {
-    let (Source::Slide(item, index, false), Some(frames)) = (source, frames) else {
-        return Vec::new();
+) -> (Vec<(opal_render::DrawnSlide, Arc<Slide>)>, Option<usize>) {
+    let nothing = (Vec::new(), None);
+    let (Source::Slide(item, index, which), Some(frames)) = (source, frames) else {
+        return nothing;
     };
-    // It is playing, so its click has come and none has stopped it.
-    let Some((deck, (at, false), _)) = slide_media(item, *index, 0, playing_slide) else {
-        return Vec::new();
+    // The source names the slide the video is on.
+    let (own, at) = item.own_slide(*index);
+    let deck = own.pictures.as_ref().and_then(|pictures| {
+        crate::drawn::read_deck(&pictures.root)
+            .filter(|deck| deck.slides.len() == pictures.pages.len())
+    });
+    let Some(deck) = deck else {
+        return nothing;
     };
-    let Some(media) = deck.media.get(at).and_then(Option::as_ref) else {
-        return Vec::new();
+    let Some(media) = Media::of(&deck).get(at, *which).filter(|media| media.video) else {
+        return nothing;
     };
     frames.set_placement(opal_model::media::VideoPlacement {
         within: Some(opal_model::media::PageBox {
@@ -1586,11 +1632,12 @@ fn slide_video(
         .into_iter()
         .flatten()
         .zip(&media.playing_builds);
-    whole
+    let behind = whole
         .into_iter()
         .chain(builds)
         .filter_map(|(still, playing)| Some((still.drawn.clone()?, Arc::new(playing.clone()))))
-        .collect()
+        .collect();
+    (behind, Some(media.shape))
 }
 
 /// Starts the sound of an earlier slide that carries on beneath the live
@@ -1632,9 +1679,105 @@ fn sync_beneath(
                     frames: None,
                     player,
                     behind: Vec::new(),
+                    hole: None,
                     clicks_paused: false,
                 });
             }
+            Err(error) => say_once(&error),
+        }
+    }
+}
+
+/// Another sound on the live slide of a presentation, beyond the one the
+/// slide plays and the one beside its video.
+struct Extra {
+    /// The live item and the slide.
+    slide: (Arc<ItemSlides>, usize),
+    /// Which of the slide's other videos and sounds it is.
+    which: usize,
+    /// The player; dropping it stops playing.
+    player: VideoSource,
+    /// Whether the slide's clicks have left it paused.
+    clicks_paused: bool,
+}
+
+/// The other sounds slide `index` of `item` plays with `build` of its
+/// clicks played, when it is a presentation Opal draws: which each is,
+/// its file and how to play it.
+fn extra_sounds(
+    item: &ItemSlides,
+    index: usize,
+    build: usize,
+    device: Option<&String>,
+) -> Vec<(usize, std::path::PathBuf, Playback)> {
+    let (own, at) = item.own_slide(index);
+    let Some(pictures) = own.pictures.as_ref() else {
+        return Vec::new();
+    };
+    let deck = crate::drawn::read_deck(&pictures.root)
+        .filter(|deck| deck.slides.len() == pictures.pages.len());
+    let Some(deck) = deck.filter(|_| !pictures.stand_ins.contains(&at)) else {
+        return Vec::new();
+    };
+    let others = deck.others.get(at).map_or(&[][..], Vec::as_slice);
+    others
+        .iter()
+        .enumerate()
+        .filter(|(_, sound)| !sound.video && sound.plays_at(build))
+        .filter_map(|(which, sound)| {
+            let file = crate::drawn::media_file(&pictures.root, &sound.part, sound.link.as_deref())
+                .filter(|file| file.exists())?;
+            let playback = Playback {
+                looped: sound.looped,
+                start: Some(sound.trim.0).filter(|start| *start > 0.0),
+                end: crate::drawn::media_end(&file, sound.trim.0, sound.trim.1),
+                volume: sound.volume,
+                device: device.cloned(),
+                paused: paused_by_clicks(&sound.pauses, build),
+                to_streams: false,
+            };
+            Some((which, file, playback))
+        })
+        .collect()
+}
+
+/// Starts the live slide's other sounds as their clicks come, pauses
+/// them and carries on as its clicks say, and stops the ones whose slide
+/// has gone or that a click has stopped.
+fn sync_extras(state: &mut LinkState, current: Option<&Arc<ItemSlides>>, at: Option<usize>) {
+    let device = state.sound_output.clone();
+    let live = current.filter(|_| state.live.blank.is_none()).zip(at);
+    let wanted = live.map_or_else(Vec::new, |(item, index)| {
+        extra_sounds(item, index, state.live.build, device.as_ref())
+    });
+    // Dropping a player stops it.
+    state.extras.retain(|extra| {
+        live.is_some_and(|(item, index)| {
+            Arc::ptr_eq(&extra.slide.0, item) && extra.slide.1 == index
+        }) && wanted.iter().any(|(which, ..)| *which == extra.which)
+    });
+    let Some((item, index)) = live else {
+        return;
+    };
+    for (which, file, playback) in wanted {
+        if let Some(extra) = state.extras.iter_mut().find(|extra| extra.which == which) {
+            if extra.clicks_paused != playback.paused {
+                extra.clicks_paused = playback.paused;
+                if playback.paused {
+                    extra.player.pause();
+                } else {
+                    extra.player.resume();
+                }
+            }
+            continue;
+        }
+        match Feed::File(file).start(None, &playback) {
+            Ok(player) => state.extras.push(Extra {
+                slide: (Arc::clone(item), index),
+                which,
+                player,
+                clicks_paused: playback.paused,
+            }),
             Err(error) => say_once(&error),
         }
     }
@@ -1688,8 +1831,8 @@ fn slide_playback(
     device: Option<&String>,
     pick: Pick,
 ) -> Option<(Source, Feed, Playback, bool)> {
-    let (deck, (at, beside), file) = slide_media(item, index, build, pick)?;
-    let media = Media::of(&deck).get(at, beside)?;
+    let (deck, (at, which), file) = slide_media(item, index, build, pick)?;
+    let media = Media::of(&deck).get(at, which)?;
     // Its own slide's clicks pause it; carried on to a later slide, it
     // plays.
     let own = item.own_slide(index).1 == at;
@@ -1706,7 +1849,7 @@ fn slide_playback(
     let (_, own) = item.own_slide(index);
     let index = index - own.saturating_sub(at).min(index);
     Some((
-        Source::Slide(Arc::clone(item), index, beside),
+        Source::Slide(Arc::clone(item), index, which),
         Feed::File(file),
         playback,
         media.video,
@@ -1922,6 +2065,8 @@ struct LinkState {
     /// The sound of an earlier slide of a presentation, carrying on
     /// beneath the live slide's video.
     beneath: Option<Playing>,
+    /// The live slide's other sounds, while they play.
+    extras: Vec<Extra>,
     /// The part of its monitor each output covers, where it covers only
     /// part.
     regions: HashMap<api::OutputId, api::OutputRegion>,
@@ -2763,6 +2908,7 @@ impl OutputLink {
                     state.sound_output = device.cloned();
                     state.playing = None;
                     state.beneath = None;
+                    state.extras.clear();
                 }
                 self.show_everywhere();
             }
@@ -2988,6 +3134,7 @@ impl OutputLink {
             // An NDI feed plays only while NDI is on.
             .filter(|(_, feed, ..)| ndi_on || !matches!(feed, Feed::Ndi(_)));
         sync_beneath(state, current.as_ref(), at, wanted.as_ref());
+        sync_extras(state, current.as_ref(), at);
         let unchanged = match (&state.playing, &wanted) {
             (Some(playing), Some((source, ..))) => playing.source.same(source),
             (None, None) => true,
@@ -3015,7 +3162,7 @@ impl OutputLink {
                     }
                     Arc::new(frames)
                 });
-                let behind = slide_video(&source, frames.as_deref());
+                let (behind, hole) = slide_video(&source, frames.as_deref());
                 match feed.start(frames.clone(), &playback) {
                     Ok(player) => {
                         state.playing = Some(Playing {
@@ -3023,6 +3170,7 @@ impl OutputLink {
                             frames,
                             player,
                             behind,
+                            hole,
                             clicks_paused: playback.paused,
                         });
                     }
@@ -3031,9 +3179,10 @@ impl OutputLink {
             }
         }
         // The live slide's animations play around its own video.
-        state.live.windowed = state.playing.as_ref().is_some_and(|playing| {
-            playing.frames.is_some()
-                && matches!(&playing.source, Source::Slide(_, index, false) if Some(*index) == at)
+        state.live.windowed = state.playing.as_ref().and_then(|playing| {
+            let own = playing.frames.is_some()
+                && matches!(&playing.source, Source::Slide(_, index, _) if Some(*index) == at);
+            playing.hole.filter(|_| own)
         });
         let playing = state.playing.as_ref();
         let frames = playing.and_then(|p| p.frames.clone());
@@ -3198,7 +3347,7 @@ fn steps_aside(on_stage: bool, in_own_app: bool, blank: Option<api::BlankMode>) 
 mod media_slide_tests {
     use opal_pptx_draw::SlideMedia;
 
-    use super::{Media, Played};
+    use super::{Media, Played, Which};
 
     fn media(video: bool, slides: usize) -> SlideMedia {
         on_click(video, slides, 0)
@@ -3233,10 +3382,11 @@ mod media_slide_tests {
         let media = Media {
             main: &main,
             sounds: &[],
+            others: &[],
         };
-        assert_eq!(super::own_media(media, 0, 0), Some((0, false)));
+        assert_eq!(super::own_media(media, 0, 0), Some((0, Which::Main)));
         // Whichever click starts it, and not the sound carried on.
-        assert_eq!(super::own_media(media, 1, 0), Some((1, false)));
+        assert_eq!(super::own_media(media, 1, 0), Some((1, Which::Main)));
         assert_eq!(super::own_media(media, 2, 0), None);
         assert_eq!(super::own_media(media, 9, 0), None);
     }
@@ -3247,6 +3397,7 @@ mod media_slide_tests {
         let media = Media {
             main: deck,
             sounds: &[],
+            others: &[],
         };
         super::media_slide(media, index, build).map(|(at, _)| at)
     }
@@ -3255,8 +3406,46 @@ mod media_slide_tests {
         let media = Media {
             main: deck,
             sounds: &[],
+            others: &[],
         };
         super::sound_beneath(media, index, build).map(|(at, _)| at)
+    }
+
+    #[test]
+    fn a_second_video_takes_over_on_its_click() {
+        // A sound from the start, a video on the first click and another
+        // on the second.
+        let main = [Some(on_click(true, 1, 1))];
+        let sounds = [Some(media(false, 1))];
+        let others = [vec![media(false, 1), on_click(true, 1, 2)]];
+        let media = Media {
+            main: &main,
+            sounds: &sounds,
+            others: &others,
+        };
+        let plays = |build| super::media_slide(media, 0, build);
+        assert_eq!(plays(0), Some((0, Which::Beside)));
+        assert_eq!(plays(1), Some((0, Which::Main)));
+        assert_eq!(plays(2), Some((0, Which::Other(1))));
+        // The sound beside the first video carries on beneath the second.
+        assert_eq!(super::sound_beneath(media, 0, 2), Some((0, Which::Beside)));
+    }
+
+    #[test]
+    fn a_video_beside_a_sound_plays_over_it() {
+        // The slide plays a sound, and has a video on its first click.
+        let main = [Some(media(false, 1))];
+        let others = [vec![on_click(true, 1, 1)]];
+        let media = Media {
+            main: &main,
+            sounds: &[None],
+            others: &others,
+        };
+        assert_eq!(super::media_slide(media, 0, 0), Some((0, Which::Main)));
+        assert_eq!(super::sound_beneath(media, 0, 0), None);
+        // On the click the video plays, and the sound carries on beneath.
+        assert_eq!(super::media_slide(media, 0, 1), Some((0, Which::Other(0))));
+        assert_eq!(super::sound_beneath(media, 0, 1), Some((0, Which::Main)));
     }
 
     #[test]
@@ -3268,6 +3457,7 @@ mod media_slide_tests {
         let media = Media {
             main: &main,
             sounds: &sounds,
+            others: &[],
         };
         let plays = |index, build| -> (Option<Played>, Option<Played>) {
             (
@@ -3276,11 +3466,14 @@ mod media_slide_tests {
             )
         };
         // Before the video's click the sound is all that plays.
-        assert_eq!(plays(0, 0), (Some((0, true)), None));
+        assert_eq!(plays(0, 0), (Some((0, Which::Beside)), None));
         // Then the video plays, with the sound beneath it.
-        assert_eq!(plays(0, 1), (Some((0, false)), Some((0, true))));
+        assert_eq!(
+            plays(0, 1),
+            (Some((0, Which::Main)), Some((0, Which::Beside)))
+        );
         // The sound carries on to the next slide, and ends after it.
-        assert_eq!(plays(1, 0), (Some((0, true)), None));
+        assert_eq!(plays(1, 0), (Some((0, Which::Beside)), None));
         assert_eq!(plays(2, 0), (None, None));
     }
 
@@ -3386,7 +3579,7 @@ mod live_tests {
             built: false,
             playing: None,
             backwards: false,
-            windowed: false,
+            windowed: None,
             morph: None,
         };
         let playing = |live: &Live| (live.playing.map(|(step, _)| step), live.backwards);

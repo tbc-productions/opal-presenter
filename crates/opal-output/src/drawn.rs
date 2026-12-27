@@ -85,10 +85,7 @@ fn stops_at(length: f64, start: f64, end: f64) -> Option<f64> {
 /// off play for, where it isn't read yet.
 fn keep_lengths(root: &Path, deck: &opal_pptx_draw::DrawnDeck) {
     let trimmed = deck
-        .media
-        .iter()
-        .chain(&deck.sounds)
-        .flatten()
+        .all_media()
         .filter(|media| media.trim.1 > 0.0)
         .filter_map(|media| media_file(root, &media.part, media.link.as_deref()));
     for file in trimmed {
@@ -134,10 +131,7 @@ fn keep_media(
     linked: &[(String, PathBuf)],
 ) {
     let mut wanted: Vec<(String, Option<String>)> = deck
-        .media
-        .iter()
-        .chain(&deck.sounds)
-        .flatten()
+        .all_media()
         .map(|media| (media.part.clone(), media.link.clone()))
         .filter(|(part, link)| {
             media_file(root, part, link.as_deref()).is_some_and(|file| !file.exists())

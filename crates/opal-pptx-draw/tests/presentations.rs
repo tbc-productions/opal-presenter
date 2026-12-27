@@ -292,6 +292,31 @@ fn a_linked_sound_plays_when_its_item_has_the_file() {
 }
 
 #[test]
+fn a_slide_keeps_every_video_and_sound_it_has() {
+    let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
+    // The first slide has only its video.
+    assert!(deck.sounds[0].is_none() && deck.others[0].is_empty());
+    // The second plays its video, the first sound beside it, and has two
+    // more sounds.
+    let main = deck.media[1].as_ref().expect("the slide has a video");
+    assert!(main.video);
+    let beside = deck.sounds[1].as_ref().expect("a sound plays beside it");
+    assert_eq!(beside.part, "ppt/media/media2.mp3");
+    let others: Vec<(&str, bool)> = deck.others[1]
+        .iter()
+        .map(|sound| (sound.part.as_str(), sound.video))
+        .collect();
+    assert_eq!(
+        others,
+        [
+            ("ppt/media/media3.mp3", false),
+            ("ppt/media/media4.mp3", false)
+        ]
+    );
+    assert_eq!(deck.all_media().count(), 5);
+}
+
+#[test]
 fn a_video_has_its_place_and_a_slide_with_a_hole_to_play_behind() {
     let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
     let media = deck.media[0].as_ref().expect("the slide has a video");
