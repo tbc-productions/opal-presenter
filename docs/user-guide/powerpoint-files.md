@@ -129,7 +129,7 @@ On a stage display, a presentation with notes shows the live slide with the next
 
 ## Editing a presentation
 
-Right-click a presentation in the library and choose **Edit in PowerPoint** (**Open to edit** where another app opens it). The library’s own copy opens in the app. The file you added it from is not changed.
+Right-click a presentation in the library or the service and choose **Edit in PowerPoint** (**Open to edit** where another app opens it). The library’s own copy opens in the app. The file you added it from is not changed.
 
 When you save, Opal reads the file again: the presentation’s thumbnails are drawn afresh, and Preview shows the new slides if the presentation is in it. A presentation that is live stays as it was until you put it live again.
 

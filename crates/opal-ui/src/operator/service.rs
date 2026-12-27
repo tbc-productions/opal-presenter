@@ -359,7 +359,7 @@ impl Operator {
         model.set_recovered_text(t("service-panel-recovered"));
         model.set_themes_heading(t("service-panel-themes"));
         model.set_actions_label(t("service-panel-actions"));
-        model.set_show_text(t("service-panel-show"));
+        model.set_show_text(t("service-panel-go-live"));
         model.set_move_up_text(t("service-panel-move-up"));
         model.set_move_down_text(t("service-panel-move-down"));
         model.set_to_top_text(t("service-panel-to-top"));
@@ -368,6 +368,8 @@ impl Operator {
         model.set_notes_label(t("service-panel-notes"));
         model.set_properties_text(t("service-panel-properties"));
         model.set_fonts_text(t("library-panel-fonts"));
+        model.set_edit_in_powerpoint_text(t("library-panel-edit-in-powerpoint"));
+        model.set_edit_file_text(t("library-panel-edit-file"));
         model.set_properties_tooltip(t("service-panel-properties-tooltip"));
         model.set_properties_heading(t("service-properties-heading"));
         model.set_general_heading(t("service-properties-general"));
@@ -704,6 +706,23 @@ impl Operator {
         }
         {
             let with = with.clone();
+            model.on_edit_file({
+                let with = with.clone();
+                move |index| {
+                    opal_crash::guard(|| {
+                        with(&|o| {
+                            let item = o.service_row(index).and_then(|(entry, _)| {
+                                let view = o.service.borrow();
+                                let entries = &view.service.as_ref()?.entries;
+                                entries.iter().find(|e| e.id == entry)?.item.clone()
+                            });
+                            if let Some(id) = item {
+                                o.dispatch(opal_api::EditPresentationFile { id }.into());
+                            }
+                        });
+                    });
+                }
+            });
             model.on_show_fonts(move |index| {
                 opal_crash::guard(|| {
                     with(&|o| {
@@ -1549,6 +1568,7 @@ impl Operator {
                 )
                 .into(),
                 fonts: fonts.is_some(),
+                edit_file: edit_file(entry),
                 problem_error: entry
                     .problem
                     .as_ref()
@@ -2409,6 +2429,20 @@ pub(super) fn takes_background(entry: &opal_api::EntryInfo) -> bool {
                 entry.item_kind.as_deref(),
                 Some("song" | "slides" | "countdown")
             ))
+}
+
+/// Whether an entry is a presentation whose file can be opened to edit,
+/// as the entry menu wants it: 0 no, 1 a PowerPoint file, 2 another
+/// app's. A PDF has no app to edit it in.
+fn edit_file(entry: &opal_api::EntryInfo) -> i32 {
+    if entry.item.is_none() || entry.item_kind.as_deref() != Some("presentation") {
+        return 0;
+    }
+    match entry.item_type.as_deref() {
+        None | Some("" | "pdf") => 0,
+        Some("powerpoint") => 1,
+        Some(_) => 2,
+    }
 }
 
 fn own_words(entry: &opal_api::EntryInfo) -> bool {

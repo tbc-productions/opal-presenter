@@ -1915,6 +1915,10 @@ impl Operator {
                 .window
                 .global::<LibraryModel<'_>>()
                 .set_powerpoint_here(here);
+            operator
+                .window
+                .global::<crate::ServiceModel<'_>>()
+                .set_powerpoint_here(here);
         });
     }
 

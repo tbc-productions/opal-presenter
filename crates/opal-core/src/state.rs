@@ -3067,6 +3067,7 @@ impl State {
                             .then(|| entry.snapshot_item())
                             .flatten()
                             .map(|item| item.kind().as_str().to_owned()),
+                        item_type: None,
                         passage: entry.passage.as_ref().map(|p| opal_api::EntryPassage {
                             bible: p.bible.clone(),
                             reference: p.reference.clone(),

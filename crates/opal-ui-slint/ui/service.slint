@@ -119,6 +119,9 @@ export struct ServiceRow {
     // A presentation Opal draws itself, so its fonts can be seen and
     // changed (Fonts…).
     fonts: bool,
+    // A presentation whose file can be opened to edit: 0 not one, 1 one
+    // PowerPoint made, 2 one another app made.
+    edit-file: int,
 }
 
 // A kind of library item in the + menu: its words ("Song…"), the kind
@@ -287,6 +290,10 @@ export global ServiceModel {
     // its toolbar button's tooltip, title, sections and button.
     in property <string> properties-text;
     in property <string> fonts-text;
+    in property <string> edit-in-powerpoint-text;
+    in property <string> edit-file-text;
+    // PowerPoint is on this computer and used for presentations.
+    in property <bool> powerpoint-here;
     in property <string> properties-tooltip;
     in property <string> properties-heading;
     in property <string> general-heading;
@@ -374,6 +381,7 @@ export global ServiceModel {
     callback properties(index: int);
     // Opens the fonts of the presentation at row `index`.
     callback show-fonts(index: int);
+    callback edit-file(index: int);
     callback properties-closed();
     // Cancel: the changes made since the flyout opened are undone.
     callback properties-cancelled();
@@ -1034,34 +1042,36 @@ export component ServicePanel inherits Rectangle {
     // The entry menu, for the row it was opened on (right-click, the
     // ⋯ button, or the Menu key).
     entry-menu := ChoiceMenu {
+        // In the library item menu's order: show it, edit it, its
+        // properties, remove it.
         choices: Menus.join([
             [
                 { id: "preview", text: ServiceModel.preview-text, icon: MenuIcons.preview, disabled: root.menu-entry.heading },
                 { id: "show", text: ServiceModel.show-text, icon: MenuIcons.live, disabled: root.menu-entry.heading },
-                { separator: true },
-                { id: "rename", text: ServiceModel.rename-text },
-                // Songs, custom slides and library loops: the library's, or
-                // this service's own copy. A loop only in this service is
-                // edited where it is.
-                { id: "edit", text: ServiceModel.edit-text, icon: MenuIcons.edit, hidden: !(root.menu-entry.kind == 0 || root.menu-entry.kind == 1 || root.menu-entry.loop-kind == 2) },
-                { id: "edit-loop", text: ServiceModel.edit-loop-text, icon: MenuIcons.edit, hidden: root.menu-entry.loop-kind != 1 },
-                { id: "edit-here", text: ServiceModel.edit-here-text, hidden: !(root.menu-entry.kind == 0 || root.menu-entry.kind == 1 || root.menu-entry.loop-kind == 2) },
-                { id: "library-words", text: root.menu-entry.loop-kind == 2 ? ServiceModel.library-loop-text : ServiceModel.library-words-text, hidden: !root.menu-entry.own-words },
                 // Loops: several items chosen make one, or go into one the
                 // service has; a loop only in this service can be kept in the
                 // library.
-                { separator: true, hidden: !ServiceModel.chosen-can-loop && root.menu-entry.loop-kind != 1 },
                 { id: "new-loop", text: ServiceModel.new-loop-from-text, icon: MenuIcons.repeat, hidden: !(ServiceModel.chosen-can-loop && ServiceModel.chosen-count > 1 && root.menu-entry.chosen) },
                 { id: "loop", text: ServiceModel.add-to-loop-text, disabled: ServiceModel.loops.length == 0, hidden: !(ServiceModel.chosen-can-loop && (root.menu-entry.chosen || root.menu-entry.can-loop)) },
             ],
             Menus.list(ServiceModel.loops, 1, "loop:"),
             [
-                { id: "save-loop", text: ServiceModel.save-loop-text, hidden: root.menu-entry.loop-kind != 1 },
                 { separator: true },
-                { id: "remove", text: ServiceModel.chosen-count > 1 && root.menu-entry.chosen ? ServiceModel.remove-chosen-text : ServiceModel.remove-text, icon: MenuIcons.delete },
+                // Songs, custom slides and library loops: the library's, or
+                // this service's own copy. A loop only in this service is
+                // edited where it is. A presentation's file opens in its app.
+                { id: "edit", text: ServiceModel.edit-text, icon: MenuIcons.edit, hidden: !(root.menu-entry.kind == 0 || root.menu-entry.kind == 1 || root.menu-entry.loop-kind == 2) },
+                { id: "edit-loop", text: ServiceModel.edit-loop-text, icon: MenuIcons.edit, hidden: root.menu-entry.loop-kind != 1 },
+                { id: "edit-here", text: ServiceModel.edit-here-text, hidden: !(root.menu-entry.kind == 0 || root.menu-entry.kind == 1 || root.menu-entry.loop-kind == 2) },
+                { id: "library-words", text: root.menu-entry.loop-kind == 2 ? ServiceModel.library-loop-text : ServiceModel.library-words-text, hidden: !root.menu-entry.own-words },
+                { id: "save-loop", text: ServiceModel.save-loop-text, hidden: root.menu-entry.loop-kind != 1 },
+                { id: "edit-file", text: root.menu-entry.edit-file == 1 && ServiceModel.powerpoint-here ? ServiceModel.edit-in-powerpoint-text : ServiceModel.edit-file-text, icon: MenuIcons.edit, hidden: root.menu-entry.edit-file == 0 },
+                { id: "rename", text: ServiceModel.rename-text },
                 { separator: true },
                 { id: "fonts", text: ServiceModel.fonts-text, hidden: !root.menu-entry.fonts },
                 { id: "properties", text: ServiceModel.properties-text, icon: MenuIcons.properties },
+                { separator: true },
+                { id: "remove", text: ServiceModel.chosen-count > 1 && root.menu-entry.chosen ? ServiceModel.remove-chosen-text : ServiceModel.remove-text, icon: MenuIcons.delete },
             ],
         ]);
         chosen(id) => {
@@ -1087,6 +1097,8 @@ export component ServicePanel inherits Rectangle {
                 ServiceModel.remove();
             } else if id == "fonts" {
                 ServiceModel.show-fonts(root.menu-row);
+            } else if id == "edit-file" {
+                ServiceModel.edit-file(root.menu-row);
             } else if id == "properties" {
                 ServiceModel.properties(root.menu-row);
             }
