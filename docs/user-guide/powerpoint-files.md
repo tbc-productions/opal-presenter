@@ -134,7 +134,9 @@ Opal reads the notes from the file itself, so they show whether or not PowerPoin
 
 Notes keep their bold, italic, underlined and struck-through words, and their bullets and numbers, in Preview, Live and on stage displays. Their fonts, sizes and colours are left behind, so they read the same as the rest of Opal. The service’s slides show them on one line, without the formatting.
 
-To see more slides at once, hide the notes: choose the notes button in Preview’s or Live’s toolbar. The slides then sit in a grid, where the panel is wide enough, and a slide that has notes keeps a small notes mark under it. Choose the button again to bring the notes back. The button is there only for a presentation with notes, and it lasts until another item takes its place.
+A slide’s row shows three lines of its notes. Longer notes end in “…”: rest the pointer on the row to read all of them, with their formatting.
+
+To see more slides at once, hide the notes: choose the notes button in Preview’s or Live’s toolbar. The slides then sit in a grid, where the panel is wide enough, and a slide that has notes keeps a small notes mark under it. Rest the pointer on the mark to read the notes. Choose the button again to bring the notes back. The button is there only for a presentation with notes, and it lasts until another item takes its place.
 
 To choose for good:
 
