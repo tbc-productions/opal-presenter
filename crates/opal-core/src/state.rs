@@ -2594,14 +2594,11 @@ impl State {
         }
     }
 
-    /// How many clicks of Preview's slide's builds have played. A slide
-    /// nobody has stepped through starts with none, or with all of them
-    /// while its timings play, so nothing is left unseen.
+    /// How many clicks of Preview's slide's builds have played: none for
+    /// a slide nobody has stepped through.
     pub fn preview_build(&self) -> usize {
-        let most = self.preview_builds();
         match (self.preview_build, self.preview.index) {
-            (Some((at, played)), Some(index)) if at == index => played.min(most),
-            _ if self.preview_timed.is_some() => most,
+            (Some((at, played)), Some(index)) if at == index => played.min(self.preview_builds()),
             _ => 0,
         }
     }
@@ -2621,36 +2618,23 @@ impl State {
             self.choose_preview_slide(0, events);
             return Ok(());
         };
-        let (played, most) = (self.preview_build(), self.preview_builds());
-        let within = match direction {
-            Direction::Forward if played < most => Some(played + 1),
-            Direction::Back if played > 0 => Some(played - 1),
-            Direction::Forward | Direction::Back => None,
-        };
-        if let Some(played) = within {
-            self.preview_build = Some((index, played));
-            if self.preview_timed.is_some() {
-                self.preview_timed = Some(std::time::Instant::now());
+        let count = self.preview.slides.len();
+        let played = (self.preview_build(), self.preview_builds());
+        match stepped(direction, (index, count), played, false) {
+            Stepped::Click(played) => {
+                self.preview_build = Some((index, played));
+                if self.preview_timed.is_some() {
+                    self.preview_timed = Some(std::time::Instant::now());
+                }
+                events.push(self.preview_event());
             }
-            events.push(self.preview_event());
-            return Ok(());
+            Stepped::Slide(next) => {
+                let built = built_coming(direction, self.preview.item.as_deref(), next);
+                self.preview_build = Some((next, built));
+                self.choose_preview_slide(next, events);
+            }
+            Stepped::Stay => {}
         }
-        let next = match direction {
-            Direction::Forward if index + 1 < self.preview.slides.len() => index + 1,
-            Direction::Back if index > 0 => index - 1,
-            Direction::Forward | Direction::Back => return Ok(()),
-        };
-        // Going back, the slide before shows as it was left: all of it.
-        let built = match direction {
-            Direction::Back => self
-                .preview
-                .item
-                .as_ref()
-                .map_or(0, |item| item.builds(next)),
-            Direction::Forward => 0,
-        };
-        self.preview_build = Some((next, built));
-        self.choose_preview_slide(next, events);
         Ok(())
     }
 
@@ -4094,12 +4078,13 @@ impl State {
 
     /// When Preview's slide should move on by itself: while its
     /// presentation's timings play there, for a slide its file times,
-    /// and no further than the last.
+    /// once its builds have played, and no further than the last.
     fn preview_timing_due(&self) -> Option<std::time::Instant> {
         let since = self.preview_timed?;
         let index = self.preview.index?;
         let seconds = self.preview.item.as_ref()?.advance_after(index)?;
-        (index + 1 < self.preview.slides.len())
+        // As in Live, it counts from the slide's last build.
+        (index + 1 < self.preview.slides.len() && self.preview_build() >= self.preview_builds())
             .then(|| since + std::time::Duration::from_secs_f64(seconds))
     }
 
@@ -4797,38 +4782,21 @@ impl State {
         let Some(index) = self.deck.index else {
             return;
         };
-        // A slide's builds play first, a click at a time; going back
-        // undoes them one by one.
-        let (played, most) = (self.build(), self.builds());
-        let within = match direction {
-            Direction::Forward if played < most => Some(played + 1),
-            Direction::Back if played > 0 => Some(played - 1),
-            Direction::Forward | Direction::Back => None,
-        };
-        if let Some(played) = within {
-            self.set_build(index, played);
-            self.shown_at = std::time::Instant::now();
-            events.push(self.live_slide_event());
-            return;
-        }
         let count = self.deck.slides.len();
         let wrap = self.settings.live.at_end == opal_api::EndOfItem::Wrap;
-        let next = match direction {
-            Direction::Forward if index + 1 < count => index + 1,
-            Direction::Forward if wrap => 0,
-            Direction::Back if index > 0 => index - 1,
-            Direction::Back if wrap => count.saturating_sub(1),
-            Direction::Forward | Direction::Back => return,
-        };
-        if next != index && next < count {
-            // Going back, the slide before shows as it was left: all of
-            // it.
-            let built = match direction {
-                Direction::Back => self.deck.item.as_ref().map_or(0, |item| item.builds(next)),
-                Direction::Forward => 0,
-            };
-            self.set_build(next, built);
-            self.set_index(Some(next), events);
+        let played = (self.build(), self.builds());
+        match stepped(direction, (index, count), played, wrap) {
+            Stepped::Click(played) => {
+                self.set_build(index, played);
+                self.shown_at = std::time::Instant::now();
+                events.push(self.live_slide_event());
+            }
+            Stepped::Slide(next) => {
+                let built = built_coming(direction, self.deck.item.as_deref(), next);
+                self.set_build(next, built);
+                self.set_index(Some(next), events);
+            }
+            Stepped::Stay => {}
         }
     }
 
@@ -6510,6 +6478,50 @@ fn library_lane_only(id: &str) -> ApiError {
 enum Direction {
     Forward,
     Back,
+}
+
+/// Where Next or Previous takes Live or Preview.
+enum Stepped {
+    /// The slide stays, with this many clicks of its builds played.
+    Click(usize),
+    /// Another slide.
+    Slide(usize),
+    Stay,
+}
+
+/// Where a step in `direction` goes from slide `index` of `count`, with
+/// `played` of its builds' clicks played out of `most`. A slide's builds
+/// play first, a click at a time, and going back undoes them one by one;
+/// past either end it stays, or goes round when it `wrap`s.
+fn stepped(
+    direction: Direction,
+    (index, count): (usize, usize),
+    (played, most): (usize, usize),
+    wrap: bool,
+) -> Stepped {
+    let next = match direction {
+        Direction::Forward if played < most => return Stepped::Click(played + 1),
+        Direction::Back if played > 0 => return Stepped::Click(played - 1),
+        Direction::Forward if index + 1 < count => index + 1,
+        Direction::Forward if wrap => 0,
+        Direction::Back if index > 0 => index - 1,
+        Direction::Back if wrap => count.saturating_sub(1),
+        Direction::Forward | Direction::Back => return Stepped::Stay,
+    };
+    if next != index && next < count {
+        Stepped::Slide(next)
+    } else {
+        Stepped::Stay
+    }
+}
+
+/// How many clicks of slide `next`'s builds have played as a step brings
+/// it up: going back, it shows as it was left, all of it.
+fn built_coming(direction: Direction, item: Option<&ItemSlides>, next: usize) -> usize {
+    match direction {
+        Direction::Back => item.map_or(0, |item| item.builds(next)),
+        Direction::Forward => 0,
+    }
 }
 
 /// A preset needs a name, and Opal's names are taken.

@@ -294,7 +294,10 @@ live commands for it (`live.go_to_entry` or `live.load_item`, then
 `live.go_to_slide`), so it also marks the service entry live and logs CCLI
 use. The interface draws the chosen slide as the main output would, through
 a deck builder the app hands it (the outputs crate builds decks and depends
-on the interface). In the interface, clicking a service entry or choosing a
+on the interface). Preview keeps its own count of the chosen slide's
+animation clicks (`preview.next_slide`, `preview.previous_slide`), and the
+interface plays them, and the transition a slide comes in by, with the
+outputs' own code, handed over the same way. In the interface, clicking a service entry or choosing a
 song or slides item previews it; double-clicking a service entry previews
 it whatever that setting says, and Return sends it straight live.
 

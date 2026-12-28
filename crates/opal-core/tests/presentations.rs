@@ -2027,6 +2027,40 @@ async fn next_plays_a_drawn_slides_builds_before_it_moves_on() {
     assert_eq!(at().await, (Some(0), 0));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_timings_wait_for_a_slides_builds() {
+    // The first slide moves on a twentieth of a second after its click.
+    const TIMED: &str = r#"<p:transition advTm="50"/><p:timing><p:tnLst><p:par><p:cTn nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst><p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:par><p:cTn presetID="1" presetClass="entr" nodeType="clickEffect"><p:childTnLst><p:set><p:cBhvr><p:cTn dur="1"/><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#;
+    let drawn = TempDir::new("drawn-timed-builds");
+    let drawer = Arc::new(FakeDrawer {
+        root: drawn.0.clone(),
+        asked: Mutex::new(Vec::new()),
+        fonts: Mutex::default(),
+    });
+    let setup = Setup::with("timed-builds", false, Some(drawer)).await;
+    let file = pptx_timed(&[None, None], &[], &[TIMED]);
+    let talk = setup.add("timed-builds.pptx", &file).await;
+    setup.preview(&talk).await.unwrap();
+    let on = opal_api::PlayPreviewTimings { on: Some(true) };
+    setup.core.dispatch(on).await.unwrap();
+    let state = || async { setup.core.ask(opal_api::GetPreviewState {}).await.unwrap() };
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let now = state().await;
+    assert_eq!((now.index, now.build, now.builds), (Some(0), 0, 1));
+    // Its click played, the slide's time runs.
+    let next = opal_api::PreviewNextSlide {};
+    setup.core.dispatch(next).await.unwrap();
+    let mut now = state().await;
+    for _ in 0..100 {
+        if now.index == Some(1) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        now = state().await;
+    }
+    assert_eq!(now.index, Some(1));
+}
+
 fn asset_refs(item: &serde_json::Value) -> Vec<String> {
     item["assets"]
         .as_array()

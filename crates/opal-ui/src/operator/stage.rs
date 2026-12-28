@@ -236,6 +236,11 @@ impl Operator {
             state.index,
             state.item.as_ref(),
         );
+        // The chosen slide counts down the clicks it has left.
+        if let Some(row) = state.index.and_then(|index| rows.get_mut(index)) {
+            let left = state.builds.saturating_sub(state.build);
+            row.clicks = i32::try_from(left).unwrap_or(i32::MAX);
+        }
         // Its slides' times show while they are played here, even for a
         // presentation whose timings are off.
         if state.timings_on || state.timings_playing {
@@ -288,17 +293,11 @@ impl Operator {
         )]
         let height = (width as f32 / aspect).round().max(1.0) as u32;
         let slide = item
+            .clone()
             .zip(state.index)
             .zip(builder)
             .and_then(|((item, index), build)| build(&item).get(index).cloned());
-        let picture = slide.as_ref().and_then(|slide| {
-            self.editor
-                .borrow_mut()
-                .theme_editor
-                .previewer
-                .picture(slide, width, height)
-        });
-        self.show_preview_slide(picture, aspect);
+        self.play_preview(item, slide.clone(), state, ((width, height), aspect));
         // A theme whose background is a video: the slide over the video's
         // first frame (read once, on a thread of its own).
         if let Some(slide) = slide {
@@ -311,6 +310,94 @@ impl Operator {
             state.item.as_ref(),
             state.media.is_some(),
         );
+    }
+
+    /// Takes in what Preview shows now and draws it: a slide of the item
+    /// already there plays its animations and comes in by its transition;
+    /// something new shows as it is.
+    fn play_preview(
+        &self,
+        item: Option<std::sync::Arc<opal_core::items::ItemSlides>>,
+        slide: Option<std::sync::Arc<opal_render::Slide>>,
+        state: &PreviewState,
+        (size, aspect): ((u32, u32), f32),
+    ) {
+        {
+            let mut playing = self.preview_playing.borrow_mut();
+            let key = item
+                .as_ref()
+                .map(|item| (item.started, state.index, state.build));
+            if playing.key != key {
+                let same = playing
+                    .key
+                    .zip(key)
+                    .is_some_and(|(was, now)| was.0 == now.0);
+                let moves = same && !self.window.global::<crate::Motion<'_>>().get_reduce();
+                if let Some(player) = self.preview_player.borrow_mut().as_mut() {
+                    player.changed(item.as_deref(), state.index, state.build, moves);
+                }
+                playing.from = playing.shown.take().filter(|_| same);
+                playing.key = key;
+            }
+            playing.item = item;
+            playing.index = state.index;
+            playing.whole = slide;
+            (playing.size, playing.aspect) = (size, aspect);
+        }
+        self.preview_play_tick();
+    }
+
+    /// Draws Preview's slide as it looks now, and keeps drawing it while
+    /// its animations or its transition play.
+    pub(super) fn preview_play_tick(&self) {
+        let now = std::time::Instant::now();
+        let (picture, aspect, moving) = {
+            let mut playing = self.preview_playing.borrow_mut();
+            let player = self.preview_player.borrow();
+            let whole = playing.whole.clone();
+            let slide = match (&whole, &playing.item, playing.index, player.as_ref()) {
+                (Some(whole), Some(item), Some(index), Some(player)) => {
+                    Some(player.slide(item, index, std::sync::Arc::clone(whole)))
+                }
+                _ => whole,
+            };
+            let moving = player.as_ref().is_some_and(|player| player.moving(now));
+            let coming = player.as_ref().and_then(|player| player.coming(now));
+            // Smaller while it moves, so the frames keep up.
+            let (width, height) = playing.size;
+            let size = if moving {
+                ((width / 2).max(1), (height / 2).max(1))
+            } else {
+                (width, height)
+            };
+            let mut editor = self.editor.borrow_mut();
+            let previewer = &mut editor.theme_editor.previewer;
+            let picture = slide.as_ref().and_then(|slide| match coming {
+                Some(coming) => {
+                    previewer.picture_coming(slide, playing.from.as_ref(), coming, size)
+                }
+                None => previewer.picture(slide, size.0, size.1),
+            });
+            playing.shown = slide;
+            (picture, playing.aspect, moving)
+        };
+        self.show_preview_slide(picture, aspect);
+        if !moving {
+            self.preview_play_timer.stop();
+        } else if !self.preview_play_timer.running() {
+            let weak = self.this.clone();
+            self.preview_play_timer.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_millis(33),
+                move || {
+                    opal_crash::guard(|| {
+                        if let Some(operator) = weak.upgrade() {
+                            operator.preview_play_tick();
+                        }
+                    });
+                },
+            );
+        }
     }
 
     /// Shows Preview's `slide` (at `index`) over the first frame of its

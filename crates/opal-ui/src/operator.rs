@@ -257,6 +257,11 @@ pub struct Operator {
     /// Builds an item's slides as the main output draws them, for the
     /// Preview picture. Set by the app, which links the outputs.
     deck_builder: RefCell<Option<DeckBuilder>>,
+    /// Plays Preview's slide as the outputs play the live one. Set by the
+    /// app, which links the outputs.
+    preview_player: RefCell<Option<Box<dyn PreviewPlayer>>>,
+    preview_playing: RefCell<PreviewPlaying>,
+    preview_play_timer: slint::Timer,
     /// The Window menu's list of open windows.
     windows: RefCell<windows::WindowList>,
     /// Spell checking in the text fields.
@@ -284,6 +289,51 @@ pub type LiveFrames = Rc<dyn Fn() -> u64>;
 /// Builds an item's slides as the main output draws them.
 pub type DeckBuilder =
     Rc<dyn Fn(&opal_core::items::ItemSlides) -> Vec<std::sync::Arc<opal_render::Slide>>>;
+
+/// Works out how Preview's slide looks while it plays, as the outputs
+/// play the live one: the clicks of a presentation's animations, and the
+/// transition or Morph a slide comes in by.
+pub trait PreviewPlayer {
+    /// Takes in Preview's chosen slide of `item` and how many clicks of
+    /// its animations have played. Nothing plays unless it `moves`.
+    fn changed(
+        &mut self,
+        item: Option<&opal_core::items::ItemSlides>,
+        index: Option<usize>,
+        build: usize,
+        moves: bool,
+    );
+    /// Whether anything is still moving at `now`.
+    fn moving(&self, now: Instant) -> bool;
+    /// Slide `index` of `item` as it looks now, from `whole`, the slide
+    /// with everything on it.
+    fn slide(
+        &self,
+        item: &opal_core::items::ItemSlides,
+        index: usize,
+        whole: std::sync::Arc<opal_render::Slide>,
+    ) -> std::sync::Arc<opal_render::Slide>;
+    /// The transition the slide is coming in by at `now`, and how far
+    /// through it is, from 0 to 1.
+    fn coming(&self, now: Instant) -> Option<(opal_render::Transition, f32)>;
+}
+
+/// What Preview's picture is playing.
+#[derive(Default)]
+struct PreviewPlaying {
+    /// The item (by when it was loaded), slide and clicks last taken in.
+    key: Option<(Instant, Option<usize>, usize)>,
+    item: Option<std::sync::Arc<opal_core::items::ItemSlides>>,
+    index: Option<usize>,
+    /// The chosen slide with everything on it.
+    whole: Option<std::sync::Arc<opal_render::Slide>>,
+    /// What showed before the slide changed, for its transition.
+    from: Option<std::sync::Arc<opal_render::Slide>>,
+    /// What was drawn last.
+    shown: Option<std::sync::Arc<opal_render::Slide>>,
+    size: (u32, u32),
+    aspect: f32,
+}
 
 /// What the window last heard from the core.
 #[derive(Default)]
@@ -428,6 +478,9 @@ impl Operator {
             loop_bar: RefCell::default(),
             loop_timer: slint::Timer::default(),
             deck_builder: RefCell::new(None),
+            preview_player: RefCell::new(None),
+            preview_playing: RefCell::default(),
+            preview_play_timer: slint::Timer::default(),
             windows: RefCell::default(),
             spelling: RefCell::default(),
             words: RefCell::default(),
@@ -573,6 +626,12 @@ impl Operator {
     /// builds them.
     pub fn set_deck_builder(&self, builder: DeckBuilder) {
         *self.deck_builder.borrow_mut() = Some(builder);
+    }
+
+    /// Sets what plays Preview's slide: its animations and transitions,
+    /// as the outputs play them.
+    pub fn set_preview_player(&self, player: Box<dyn PreviewPlayer>) {
+        *self.preview_player.borrow_mut() = Some(player);
     }
 
     /// Shows `texture` as the live picture: the main output's render thread
