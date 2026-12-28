@@ -703,10 +703,14 @@ fn slide_media(drawing: &Drawing, size: (f64, f64), links: &[String]) -> Option<
             .filter(|(.., media)| !media.video)
             .min_by_key(|(.., media)| media.waits)
     });
-    // Another that waits for a click on itself never gets one.
+    // Another that waits for a click on itself plays on the click the
+    // slide gives it, after its own.
+    let clicked = |at: usize| drawing.timeline.started(&drawing.shapes[at].ids).is_some();
     let others = all()
         .filter(|(at, .., media)| {
-            *at != main.0 && sound.is_none_or(|sound| sound.0 != *at) && !media.waits
+            *at != main.0
+                && sound.is_none_or(|sound| sound.0 != *at)
+                && (!media.waits || clicked(*at))
         })
         .map(played)
         .collect();

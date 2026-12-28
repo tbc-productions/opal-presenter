@@ -394,7 +394,11 @@ fn slide<R: Read + Seek>(parts: &mut Parts<R>, name: &str) -> Slide {
         .and_then(|notes| parts.text(&notes))
         .map_or_else(Default::default, |notes| notes::read(&notes));
     let (notes, notes_marks) = notes;
-    let timeline = timeline::timeline(drawing::child(xml.root_element(), "timing"), None);
+    let timeline = timeline::timeline(
+        drawing::child(xml.root_element(), "timing"),
+        None,
+        &drawing::clicked_media(&xml),
+    );
     let mut timing = transition::read(&xml);
     // A slide that moves on by itself first lets what starts with it
     // play out.

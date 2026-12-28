@@ -115,7 +115,7 @@ Not yet:
 
 ## Videos and sound
 
-Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A click the file sets to stop it does that too, and the slide shows the video’s picture again. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. A slide with a video and a sound plays both.
+Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. Where a slide has more of those, the first video (and the first sound beside it) plays with the slide, and each of the others starts on a click of its own, after the slide’s own clicks. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A click the file sets to stop it does that too, and the slide shows the video’s picture again. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. A slide with a video and a sound plays both.
 
 A slide with several sounds plays them all, each with the slide or on its own click. A slide with two videos shows one at a time: the one started last plays, and the other shows its picture. Go straight to a slide in the middle of its run and it plays from its start.
 
@@ -128,7 +128,6 @@ A stage display plays the slide’s video too: on the whole slide, or on the sma
 Not yet:
 
 - Two videos playing on a slide at once. The one started last plays.
-- A second video or sound set to start when it is clicked itself. It doesn’t play.
 - A slide’s extra sounds carrying on to the next slide, or playing in Preview. The bar under the slides controls the slide’s main video or sound only.
 - MIDI files, and links to the web.
 

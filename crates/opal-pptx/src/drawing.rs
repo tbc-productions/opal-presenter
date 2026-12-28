@@ -356,6 +356,40 @@ fn waits(document: &roxmltree::Document<'_>, id: &str) -> bool {
     starts(root) && !main.is_some_and(starts)
 }
 
+/// The ids of the videos and sounds that get a click of their own after
+/// the slide's: those that wait for a click on themselves, apart from the
+/// one that plays with the slide for want of anything else, and the
+/// first sound beside a video.
+pub(crate) fn clicked_media(document: &roxmltree::Document<'_>) -> Vec<u32> {
+    // Each video or sound: its id, whether it is a video, whether it waits.
+    let all: Vec<(u32, bool, bool)> = document
+        .root_element()
+        .descendants()
+        .filter(|node| node.has_tag_name("pic"))
+        .filter_map(|node| {
+            let about = path(node, &["nvPicPr", "nvPr"])?;
+            let video = child(about, "videoFile").is_some();
+            if !video && child(about, "audioFile").is_none() {
+                return None;
+            }
+            let id = path(node, &["nvPicPr", "cNvPr"])?.attribute("id")?;
+            Some((id.parse().ok()?, video, waits(document, id)))
+        })
+        .collect();
+    let Some(main) = all.iter().min_by_key(|(_, video, waits)| (*waits, !video)) else {
+        return Vec::new();
+    };
+    let sound = Some(main).filter(|main| main.1).and_then(|_| {
+        all.iter()
+            .filter(|(_, video, _)| !video)
+            .min_by_key(|(.., waits)| *waits)
+    });
+    all.iter()
+        .filter(|media| media.2 && media.0 != main.0 && sound.is_none_or(|s| s.0 != media.0))
+        .map(|media| media.0)
+        .collect()
+}
+
 /// The video or sound a picture stands for: kept in the file, or linked
 /// to.
 fn media(node: Node<'_, '_>, links: &Links) -> Option<Media> {
@@ -992,7 +1026,11 @@ fn slide<'a, R: Read + Seek>(
         tree(layout, &context, false, &mut drawing);
     }
     tree(&own, &context, true, &mut drawing);
-    drawing.timeline = crate::timeline::timeline(child(xml, "timing"), Some(context.palette));
+    drawing.timeline = crate::timeline::timeline(
+        child(xml, "timing"),
+        Some(context.palette),
+        &clicked_media(xml.document()),
+    );
     drawing.timeline.count(&drawing.shapes);
     drawing.morph = crate::transition::read(xml.document())
         .transition
@@ -1778,6 +1816,41 @@ mod tests {
         assert!(!waits(&document, "4"));
         assert!(waits(&document, "5"));
         assert!(!waits(&document, "6"));
+    }
+
+    #[test]
+    fn media_that_wait_get_clicks_but_for_the_one_that_plays_with_the_slide() {
+        let media = |id: u32, kind: &str| {
+            format!(
+                r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="m"/><p:nvPr><a:{kind}File/></p:nvPr></p:nvPicPr></p:pic>"#
+            )
+        };
+        let call = |id: u32| {
+            format!(
+                r#"<p:seq><p:cTn nodeType="interactiveSeq"><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:tgtEl><p:spTgt spid="{id}"/></p:tgtEl></p:cBhvr></p:cmd></p:cTn></p:seq>"#
+            )
+        };
+        let slide = |pictures: String, calls: String| {
+            format!(
+                r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{pictures}<p:timing>{calls}</p:timing></p:sld>"#
+            )
+        };
+        // Two videos and two sounds, all waiting: the first video and the
+        // first sound play with the slide, and the others get clicks.
+        let pictures = [(4, "video"), (5, "video"), (6, "audio"), (7, "audio")];
+        let text = slide(
+            pictures.iter().map(|(id, kind)| media(*id, kind)).collect(),
+            (4..8).map(call).collect(),
+        );
+        let document = roxmltree::Document::parse(&text).unwrap();
+        assert_eq!(clicked_media(&document), [5, 7]);
+        // Beside a video the slide starts itself, one that waits is clicked.
+        let text = slide(
+            format!("{}{}", media(4, "video"), media(5, "video")),
+            call(5),
+        );
+        let document = roxmltree::Document::parse(&text).unwrap();
+        assert_eq!(clicked_media(&document), [5]);
     }
 
     #[test]

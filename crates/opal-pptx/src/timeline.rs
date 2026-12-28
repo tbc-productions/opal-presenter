@@ -694,8 +694,13 @@ fn sequence(of: Node<'_, '_>, palette: Option<&Palette>) -> Vec<Build> {
 /// Effects the file starts when a shape is clicked follow the slide's own
 /// clicks, a click for each, in the file's order: nothing is clicked on
 /// an output. Those that only play or pause a video or sound (as clicking
-/// a video does) are left out.
-pub(crate) fn timeline(timing: Option<Node<'_, '_>>, palette: Option<&Palette>) -> Timeline {
+/// a video does) are left out, but for the shapes in `media_clicked`: each of
+/// those videos and sounds starts on one click of its own.
+pub(crate) fn timeline(
+    timing: Option<Node<'_, '_>>,
+    palette: Option<&Palette>,
+    media_clicked: &[u32],
+) -> Timeline {
     let sequences = |kind: &'static str| {
         timing
             .into_iter()
@@ -716,6 +721,25 @@ pub(crate) fn timeline(timing: Option<Node<'_, '_>>, palette: Option<&Palette>) 
             )
         };
         if more.iter().all(|build| build.effects.iter().all(media)) {
+            // One click starts it, whether the file plays it or (as for a
+            // click on a video) takes it off pause; pausing it by clicking
+            // it again has no click to spend.
+            let starts = |effect: &Effect| {
+                matches!(effect.kind, EffectKind::Play | EffectKind::Pause)
+                    && media_clicked.contains(&effect.shape)
+            };
+            let start = more.into_iter().find_map(|mut build| {
+                build.effects.retain(|effect| starts(effect));
+                build.effects.truncate(1);
+                for effect in &mut build.effects {
+                    effect.kind = EffectKind::Play;
+                }
+                (!build.effects.is_empty()).then_some(build)
+            });
+            if let Some(mut start) = start {
+                start.automatic = false;
+                builds.push(start);
+            }
             continue;
         }
         // The click on its shape starts it, whatever the file says of
@@ -1576,10 +1600,14 @@ mod tests {
             r#"<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{own}</p:childTnLst></p:cTn></p:seq>{shapes}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#
         );
         let xml = roxmltree::Document::parse(&text).unwrap();
-        let timeline = timeline(Some(xml.root_element()), Some(&Palette::default()));
+        let timeline = timeline(Some(xml.root_element()), Some(&Palette::default()), &[]);
         // The slide's own click, then the shape's two; the video's is left
         // to the video.
         assert_eq!(timeline.clicks(), 3);
+        // Unless it is one that gets a click of its own, in the file's
+        // order: here before the shape's two.
+        let clicked = super::timeline(Some(xml.root_element()), Some(&Palette::default()), &[8]);
+        assert_eq!((clicked.clicks(), clicked.started(&[8])), (4, Some(2)));
         let shapes: Vec<u32> = timeline
             .builds
             .iter()
@@ -1595,7 +1623,7 @@ mod tests {
         // With no clicks of the slide's own, the shapes' are all it has.
         let text = text.replace(&own, "");
         let xml = roxmltree::Document::parse(&text).unwrap();
-        let alone = super::timeline(Some(xml.root_element()), Some(&Palette::default()));
+        let alone = super::timeline(Some(xml.root_element()), Some(&Palette::default()), &[]);
         assert_eq!(alone.clicks(), 2);
     }
 
@@ -1619,7 +1647,7 @@ mod tests {
             r#"<p:timing xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{clicks}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"#
         );
         let xml = roxmltree::Document::parse(&text).unwrap();
-        timeline(Some(xml.root_element()), Some(&Palette::default()))
+        timeline(Some(xml.root_element()), Some(&Palette::default()), &[])
     }
 
     const WAITS: &str = r#"<p:cond delay="indefinite"/>"#;
@@ -1922,6 +1950,6 @@ mod tests {
 
     #[test]
     fn a_slide_with_no_timing_has_no_builds() {
-        assert!(timeline(None, None).is_empty());
+        assert!(timeline(None, None, &[]).is_empty());
     }
 }
