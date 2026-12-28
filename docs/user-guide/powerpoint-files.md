@@ -34,7 +34,7 @@ Opal marks a slide that has something it doesn’t draw yet, in Preview, Live an
 - A circled **i** means the slide shows as a picture made by PowerPoint, Keynote or LibreOffice, so nothing is missing from it. Opal makes these pictures when the file is added, if one of those apps is installed.
 - A yellow warning means no app could make a picture, so Opal draws the rest of the slide without that part.
 
-If a presentation relies on something in the **Not yet** rows, show it in **PowerPoint** or as **Still pictures** instead.
+If a presentation relies on something Opal doesn’t show, show it in **PowerPoint** or as **Still pictures** instead.
 
 ## Fonts
 
@@ -121,9 +121,12 @@ In Preview, choose a slide with a video or sound and its bar appears under the s
 
 A stage display plays the slide’s video too: on the whole slide, or on the smaller slide beside its notes. A loop on a stage display shows only where the loop is.
 
-Not yet:
+A video or sound the file links to on the web plays from there when its link is to the file itself, such as one ending in `.mp4` or `.mp3`. Nothing is downloaded when you add the presentation: Opal fetches it when its slide goes live or you choose the slide in Preview, so the computer needs the internet then, and a slow connection can make it stall. A trim at its end is left out, and whether it can start part-way or loop depends on the website.
 
-- MIDI files, and links to the web.
+Two things don’t play, and their slides have a yellow warning:
+
+- An online video, such as one from YouTube. Its link is to a web page, not a file. Download the video and insert it from the computer instead.
+- A MIDI sound. In PowerPoint, replace it with a recording, such as an MP3 or WAV file.
 
 ## Speaker notes
 

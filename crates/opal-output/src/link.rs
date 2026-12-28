@@ -1798,7 +1798,7 @@ fn slide_media(
     }
     let media = Media::of(&deck).get(played.0, played.1)?;
     let file = crate::drawn::media_file(&pictures.root, &media.part, media.link.as_deref())
-        .filter(|file| file.exists())?;
+        .filter(|file| crate::drawn::playable(file))?;
     Some((deck, played, file))
 }
 
@@ -2018,7 +2018,7 @@ fn extra_sounds(
         .filter_map(|(from, which)| {
             let sound = deck.others.get(from)?.get(which)?;
             let file = crate::drawn::media_file(&pictures.root, &sound.part, sound.link.as_deref())
-                .filter(|file| file.exists())?;
+                .filter(|file| crate::drawn::playable(file))?;
             let playback = Playback {
                 looped: sound.looped,
                 start: Some(sound.trim.0).filter(|start| *start > 0.0),

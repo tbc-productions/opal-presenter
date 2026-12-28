@@ -63,6 +63,42 @@ pub fn linked_name(link: &str) -> String {
         .to_owned()
 }
 
+/// Whether `link` is to somewhere on the web.
+#[must_use]
+pub fn linked_on_web(link: &str) -> bool {
+    let start = link.get(..8).unwrap_or(link).to_ascii_lowercase();
+    start.starts_with("http://") || start.starts_with("https://")
+}
+
+/// Whether the file named `name` is one Opal plays.
+fn played(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|end| end.to_str())
+        .is_some_and(|end| PLAYED.contains(&end.to_ascii_lowercase().as_str()))
+}
+
+/// The web address to play `link` from, when it is to a video or sound
+/// file on the web. A link to a page, as an online video is, has none.
+#[must_use]
+pub fn linked_address(link: &str) -> Option<&str> {
+    let file = link.split(['?', '#']).next().unwrap_or(link);
+    (linked_on_web(link) && played(&linked_name(file))).then_some(link)
+}
+
+/// Whether `name`, a part of the file or a link, is a MIDI file: notes
+/// to play, with no sound of their own.
+#[must_use]
+pub fn is_midi(name: &str) -> bool {
+    let file = linked_name(name.split(['?', '#']).next().unwrap_or(name));
+    Path::new(&file)
+        .extension()
+        .and_then(|end| end.to_str())
+        .is_some_and(|end| {
+            ["mid", "midi", "rmi", "kar"].contains(&end.to_ascii_lowercase().as_str())
+        })
+}
+
 /// Where on this computer the video or sound `link` names might be, the
 /// likeliest first: where the link says, then beside the presentation in
 /// `folder`. Empty for a link to anything Opal doesn't play, or to
@@ -70,11 +106,7 @@ pub fn linked_name(link: &str) -> String {
 #[must_use]
 pub fn linked_places(link: &str, folder: &Path) -> Vec<PathBuf> {
     let name = linked_name(link);
-    let played = Path::new(&name)
-        .extension()
-        .and_then(|end| end.to_str())
-        .is_some_and(|end| PLAYED.contains(&end.to_ascii_lowercase().as_str()));
-    if !played {
+    if !played(&name) {
         return Vec::new();
     }
     let plain = unescaped(link).replace('\\', "/");
@@ -108,6 +140,32 @@ pub fn linked_places(link: &str, folder: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_on_the_web_has_an_address_and_a_page_has_none() {
+        let file = "https://example.com/clips/Welcome%20clip.MP4?size=large#start";
+        assert_eq!(linked_address(file), Some(file));
+        assert_eq!(
+            linked_address("HTTP://example.com/a.mp3"),
+            Some("HTTP://example.com/a.mp3")
+        );
+        // An online video is a page, and nothing else is fetched.
+        let page = "https://www.youtube.com/embed/abc123?feature=oembed";
+        assert!(linked_on_web(page));
+        assert_eq!(linked_address(page), None);
+        assert_eq!(linked_address("https://example.com/notes.txt"), None);
+        assert_eq!(linked_address("file:///D:/Music/a.mp3"), None);
+        assert_eq!(linked_address("ftp://example.com/a.mp3"), None);
+        assert!(!linked_on_web("file:///D:/https://a.mp3"));
+    }
+
+    #[test]
+    fn midi_files_are_told_by_their_names() {
+        assert!(is_midi("/ppt/media/media1.mid"));
+        assert!(is_midi("file:///D:/Music/Hymn.MIDI"));
+        assert!(!is_midi("/ppt/media/media1.mp3"));
+        assert!(!is_midi("/ppt/media/midi.wav"));
+    }
 
     #[test]
     fn only_links_to_videos_and_sounds_are_listed() {

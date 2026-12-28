@@ -564,9 +564,11 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         let drawing = Arc::new(drawing);
         let clicks = drawing.timeline.clicks();
         let played = slide_media(&drawing, deck.size, &choices.links);
-        // A video or sound whose file isn't with the item.
-        if played.is_none() && has_media(&drawing) {
-            missing.push("linked media".to_owned());
+        // A video or sound that doesn't play.
+        for thing in left_out(&drawing, &choices.links) {
+            if !missing.iter().any(|known| known == thing) {
+                missing.push(thing.to_owned());
+            }
         }
         let found = played.map(|found| (Some(found.main), found.sound, found.others));
         let (played, sound, others) = found.unwrap_or_default();
@@ -615,12 +617,40 @@ fn aspect(size: (f64, f64)) -> f64 {
     }
 }
 
-/// Whether `drawing` has a video or sound at all, playable or not.
-fn has_media(drawing: &Drawing) -> bool {
-    drawing
-        .shapes
-        .iter()
-        .any(|shape| matches!(shape.kind, ShapeKind::Picture { media: Some(_), .. }))
+/// Whether Opal plays `media`: one the file keeps, one it links to whose
+/// file is among `links`, or one it links to as a file on the web. Not a
+/// MIDI file, which has no sound of its own.
+fn plays(media: &opal_pptx::Media, links: &[String]) -> bool {
+    let name = media.link.as_deref().unwrap_or(&media.part);
+    !opal_pptx::is_midi(name)
+        && media
+            .link
+            .as_ref()
+            .is_none_or(|link| links.contains(link) || opal_pptx::linked_address(link).is_some())
+}
+
+/// What the videos and sounds of `drawing` that don't play are: a MIDI
+/// sound, a video on a web page, or one whose file isn't with the item.
+fn left_out(drawing: &Drawing, links: &[String]) -> Vec<&'static str> {
+    let media = drawing.shapes.iter().filter_map(|shape| match &shape.kind {
+        ShapeKind::Picture {
+            media: Some(media), ..
+        } => Some(media),
+        _ => None,
+    });
+    media
+        .filter(|media| !plays(media, links))
+        .map(|media| {
+            let name = media.link.as_deref().unwrap_or(&media.part);
+            if opal_pptx::is_midi(name) {
+                "MIDI sound"
+            } else if media.link.as_deref().is_some_and(opal_pptx::linked_on_web) {
+                "online video"
+            } else {
+                "linked media"
+            }
+        })
+        .collect()
 }
 
 impl DrawnDeck {
@@ -701,8 +731,7 @@ fn slide_media(drawing: &Drawing, size: (f64, f64), links: &[String]) -> Option<
             else {
                 return None;
             };
-            let here = media.link.as_ref().is_none_or(|link| links.contains(link));
-            here.then_some((at, shape.frame, media))
+            plays(media, links).then_some((at, shape.frame, media))
         })
     };
     let played = |(at, frame, media): (usize, opal_pptx::Frame, &opal_pptx::Media)| SlideMedia {

@@ -43,7 +43,7 @@ def png(width, height):
 
 def rels(items):
     kind = lambda k: k if k.startswith("http") else f"{REL}/{k}"
-    outside = lambda t: ' TargetMode="External"' if t.startswith("file:") else ""
+    outside = lambda t: ' TargetMode="External"' if t.startswith(("file:", "https:")) else ""
     body = "".join(f'<Relationship Id="{i}" Type="{kind(k)}" Target="{t}"{outside(t)}/>' for i, k, t in items)
     return HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>'
 
@@ -568,6 +568,10 @@ def video():
 LINK = "file:///D:/Music/Opening%20song.mp3"
 
 
+WEB_FILE = "https://example.com/clips/welcome.mp4?size=large"
+WEB_PAGE = "https://www.youtube.com/embed/abc123?feature=oembed"
+
+
 def linked():
     """A sound the file only links to, set to play over three slides, then two plain slides."""
     links = [("rId2", "image", "../media/image1.png"), ("rId3", "audio", LINK), ("rId4", "media", LINK)]
@@ -579,7 +583,19 @@ def linked():
              '<p:audio><p:cMediaNode vol="80000" numSld="3"><p:cTn id="2" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn>'
              '<p:tgtEl><p:spTgt spid="10"/></p:tgtEl></p:cMediaNode></p:audio></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>')
     one = slide(title("A linked sound") + sound, after=plays)
-    return [(one, 2, links), (slide(title("It carries on")), 2, []), (slide(title("And on")), 2, [])]
+    # A video file on the web, which plays from there; then a video on a web page and a MIDI sound, which don't.
+    def clip(pid, kind, link, embed=""):
+        kept = (f'<p:extLst><p:ext uri="{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="{embed}"/></p:ext></p:extLst>'
+                if embed else "")
+        return (f'<p:pic><p:nvPicPr><p:cNvPr id="{pid}" name="clip {pid}"/><p:cNvPicPr/><p:nvPr><a:{kind}File r:link="{link}"/>{kept}</p:nvPr></p:nvPicPr>'
+                '<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+                f'<p:spPr>{xfrm(3048000 + (pid - 10) * 3048000, 2286000, 2438400, 1371600)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+    picture = ("rId2", "image", "../media/image1.png")
+    on_web = slide(title("A video file on the web") + clip(10, "video", "rId3"))
+    neither = slide(title("An online video and a MIDI sound") + clip(10, "video", "rId3") + clip(11, "audio", "rId4", "rId5"))
+    return [(one, 2, links), (slide(title("It carries on")), 2, []), (slide(title("And on")), 2, []),
+            (on_web, 2, [picture, ("rId3", "video", WEB_FILE)]),
+            (neither, 2, [picture, ("rId3", "video", WEB_PAGE), ("rId4", "audio", "../media/media1.mid"), ("rId5", "media", "../media/media1.mid")])]
 
 
 STYLE_ID = "{5C22544A-7EE6-4342-B048-85BB5E4F5ABC}"
@@ -1036,6 +1052,6 @@ write(f"{out}/builds.pptx", builds())
 write(f"{out}/morph.pptx", morph(), {"image1.png": png(240, 210)})
 write(f"{out}/video.pptx", video(), {"image1.png": png(240, 210), "media1.mp4": b"not a real video",
                                     **{f"media{n + 2}.mp3": b"not a real sound" for n in range(3)}})
-write(f"{out}/linked.pptx", linked(), {"image1.png": png(240, 210)})
+write(f"{out}/linked.pptx", linked(), {"image1.png": png(240, 210), "media1.mid": b"MThd" + bytes([0, 0, 0, 6, 0, 0, 0, 1, 0, 96])})
 write(f"{out}/damaged.pptx", damaged())
 write(f"{out}/missing.pptx", missing(), {"image1.emf": b"\x01\x00\x00\x00 not a picture Opal reads"})
