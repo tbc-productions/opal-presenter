@@ -1500,6 +1500,8 @@ struct Previewing {
     slide: Option<usize>,
     /// The player; dropping it stops playing.
     player: VideoSource,
+    /// The slide's other sounds, which play and pause with it.
+    extras: Vec<VideoSource>,
 }
 
 /// Carries out `action` on `player`.
@@ -1722,6 +1724,36 @@ fn sound_beneath(media: Media<'_>, index: usize, build: usize) -> Option<Played>
     })
 }
 
+/// The other sounds that play while slide `index` shows with `build` of
+/// its clicks played: each one's slide and its place among that slide's
+/// others. The slide's own once their clicks have come; or, on a slide
+/// with no sound of its own, those of the nearest slide before it that
+/// has any, when the file has them last this far.
+fn extras_at(media: Media<'_>, index: usize, build: usize) -> Vec<(usize, usize)> {
+    let others = |at: usize| {
+        let all = media.others.get(at).map_or(&[][..], Vec::as_slice);
+        all.iter().enumerate().filter(|(_, other)| !other.video)
+    };
+    let sounds = |at: usize| media.sound(at).is_some() || others(at).next().is_some();
+    if sounds(index) {
+        return others(index)
+            .filter(|(_, sound)| sound.plays_at(build))
+            .map(|(which, _)| (index, which))
+            .collect();
+    }
+    let Some(at) = (0..index.min(media.main.len()))
+        .rev()
+        .find(|at| sounds(*at))
+    else {
+        return Vec::new();
+    };
+    // One a click stops on its own slide ends there.
+    others(at)
+        .filter(|(_, sound)| at + sound.slides > index && sound.stop.is_none())
+        .map(|(which, _)| (at, which))
+        .collect()
+}
+
 /// Which of a presentation's slides plays for the one showing.
 type Pick = fn(Media<'_>, usize, usize) -> Option<Played>;
 
@@ -1930,7 +1962,8 @@ fn sync_beneath(
 /// Another sound on the live slide of a presentation, beyond the one the
 /// slide plays and the one beside its video.
 struct Extra {
-    /// The live item and the slide.
+    /// The live item and the slide the sound is on, which may be before
+    /// the one showing.
     slide: (Arc<ItemSlides>, usize),
     /// Which of the slide's other videos and sounds it is.
     which: usize,
@@ -1940,15 +1973,16 @@ struct Extra {
     clicks_paused: bool,
 }
 
-/// The other sounds slide `index` of `item` plays with `build` of its
-/// clicks played, when it is a presentation Opal draws: which each is,
-/// its file and how to play it.
+/// The other sounds that play while slide `index` of `item` shows with
+/// `build` of its clicks played, when it is a presentation Opal draws:
+/// the slide each is on and which of that slide's it is, its file and
+/// how to play it.
 fn extra_sounds(
     item: &ItemSlides,
     index: usize,
     build: usize,
     device: Option<&String>,
-) -> Vec<(usize, std::path::PathBuf, Playback)> {
+) -> Vec<((usize, usize), std::path::PathBuf, Playback)> {
     let (own, at) = item.own_slide(index);
     let Some(pictures) = own.pictures.as_ref() else {
         return Vec::new();
@@ -1958,12 +1992,10 @@ fn extra_sounds(
     let Some(deck) = deck.filter(|_| !pictures.stand_ins.contains(&at)) else {
         return Vec::new();
     };
-    let others = deck.others.get(at).map_or(&[][..], Vec::as_slice);
-    others
-        .iter()
-        .enumerate()
-        .filter(|(_, sound)| !sound.video && sound.plays_at(build))
-        .filter_map(|(which, sound)| {
+    extras_at(Media::of(&deck), at, build)
+        .into_iter()
+        .filter_map(|(from, which)| {
+            let sound = deck.others.get(from)?.get(which)?;
             let file = crate::drawn::media_file(&pictures.root, &sound.part, sound.link.as_deref())
                 .filter(|file| file.exists())?;
             let playback = Playback {
@@ -1972,17 +2004,21 @@ fn extra_sounds(
                 end: crate::drawn::media_end(&file, sound.trim.0, sound.trim.1),
                 volume: sound.volume,
                 device: device.cloned(),
-                paused: paused_by_clicks(&sound.pauses, build),
+                // Its own slide's clicks pause it; carried on to a later
+                // slide, it plays.
+                paused: from == at && paused_by_clicks(&sound.pauses, build),
                 to_streams: false,
             };
-            Some((which, file, playback))
+            // The slide's place in the item, which may be a set.
+            Some(((index - (at - from).min(index), which), file, playback))
         })
         .collect()
 }
 
 /// Starts the live slide's other sounds as their clicks come, pauses
-/// them and carries on as its clicks say, and stops the ones whose slide
-/// has gone or that a click has stopped.
+/// them and carries on as its clicks say, and stops the ones a click has
+/// stopped or whose slides have gone: one the file has last for several
+/// slides plays on through them.
 fn sync_extras(state: &mut LinkState, current: Option<&Arc<ItemSlides>>, at: Option<usize>) {
     let device = state.sound_output.clone();
     let live = current.filter(|_| state.live.blank.is_none()).zip(at);
@@ -1991,15 +2027,20 @@ fn sync_extras(state: &mut LinkState, current: Option<&Arc<ItemSlides>>, at: Opt
     });
     // Dropping a player stops it.
     state.extras.retain(|extra| {
-        live.is_some_and(|(item, index)| {
-            Arc::ptr_eq(&extra.slide.0, item) && extra.slide.1 == index
-        }) && wanted.iter().any(|(which, ..)| *which == extra.which)
+        live.is_some_and(|(item, _)| Arc::ptr_eq(&extra.slide.0, item))
+            && wanted
+                .iter()
+                .any(|(of, ..)| *of == (extra.slide.1, extra.which))
     });
-    let Some((item, index)) = live else {
+    let Some((item, _)) = live else {
         return;
     };
-    for (which, file, playback) in wanted {
-        if let Some(extra) = state.extras.iter_mut().find(|extra| extra.which == which) {
+    for ((from, which), file, playback) in wanted {
+        let playing = state
+            .extras
+            .iter_mut()
+            .find(|extra| (extra.slide.1, extra.which) == (from, which));
+        if let Some(extra) = playing {
             if extra.clicks_paused != playback.paused {
                 extra.clicks_paused = playback.paused;
                 if playback.paused {
@@ -2012,7 +2053,7 @@ fn sync_extras(state: &mut LinkState, current: Option<&Arc<ItemSlides>>, at: Opt
         }
         match Feed::File(file).start(None, &playback) {
             Ok(player) => state.extras.push(Extra {
-                slide: (Arc::clone(item), index),
+                slide: (Arc::clone(item), from),
                 which,
                 player,
                 clicks_paused: playback.paused,
@@ -3240,6 +3281,21 @@ impl OutputLink {
             None
         };
         let slide = on_slide.as_ref().map(|(index, _)| *index);
+        // The slide's other sounds wait with it, as they are with all
+        // its clicks played.
+        let extras: Vec<VideoSource> = slide.map_or_else(Vec::new, |index| {
+            extra_sounds(&item, index, usize::MAX, device.as_ref())
+                .into_iter()
+                .filter(|((from, _), ..)| *from == index)
+                .filter_map(|(_, file, playback)| {
+                    let held = Playback {
+                        paused: true,
+                        ..playback
+                    };
+                    VideoSource::preview_file(None, &file, &held).ok()
+                })
+                .collect()
+        });
         let (placement, backdrop) = match &on_slide {
             Some((_, on_slide)) => (on_slide.placement, on_slide.backdrop.clone()),
             None => (
@@ -3289,6 +3345,7 @@ impl OutputLink {
                     item,
                     slide,
                     player,
+                    extras,
                 });
             }
             Err(error) => {
@@ -3307,6 +3364,20 @@ impl OutputLink {
         let mut state = self.lock();
         if let Some(previewing) = &state.previewing {
             control(&previewing.player, action, seconds, volume);
+            // The slide's other sounds play, pause and start again with
+            // it; where it is, how loud and whether it loops are its own.
+            let shared = matches!(
+                action,
+                api::MediaAction::Play
+                    | api::MediaAction::Pause
+                    | api::MediaAction::Restart
+                    | api::MediaAction::Stop
+            );
+            if shared {
+                for extra in &previewing.extras {
+                    control(extra, action, None, None);
+                }
+            }
         } else if matches!(action, api::MediaAction::Play | api::MediaAction::Restart) {
             state.preview_stopped = None;
             self.start_preview(&mut state);
@@ -3672,6 +3743,41 @@ mod media_slide_tests {
         assert_eq!(plays(2), Some((0, Which::Other(1))));
         // The sound beside the first video carries on beneath the second.
         assert_eq!(super::sound_beneath(media, 0, 2), Some((0, Which::Beside)));
+    }
+
+    #[test]
+    fn other_sounds_carry_on_until_a_slide_with_a_sound_of_its_own() {
+        // The first slide plays a sound, and has a second for three
+        // slides on its first click and a third a click stops; the last
+        // slide has a sound of its own.
+        let stopped = SlideMedia {
+            stop: Some(1),
+            ..media(false, 4)
+        };
+        let main = [Some(media(false, 1)), None, None, Some(media(false, 1))];
+        let others = [
+            vec![on_click(false, 3, 1), stopped, media(true, 4)],
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ];
+        let all = Media {
+            main: &main,
+            sounds: &[None, None, None, None],
+            others: &others,
+        };
+        // On its own slide each waits for its click, and stops on its stop.
+        assert_eq!(super::extras_at(all, 0, 0), [(0, 1)]);
+        assert_eq!(super::extras_at(all, 0, 1), [(0, 0)]);
+        // The one that lasts plays on, for as many slides as the file says.
+        assert_eq!(super::extras_at(all, 1, 0), [(0, 0)]);
+        assert_eq!(super::extras_at(all, 2, 0), [(0, 0)]);
+        assert_eq!(super::extras_at(all, 3, 0), []);
+        // A slide with a sound of its own ends it sooner.
+        let main = [Some(media(false, 1)), Some(media(false, 1)), None, None];
+        let all = Media { main: &main, ..all };
+        assert_eq!(super::extras_at(all, 1, 0), []);
+        assert_eq!(super::extras_at(all, 2, 0), []);
     }
 
     #[test]
