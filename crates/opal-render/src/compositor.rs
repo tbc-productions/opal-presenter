@@ -1001,6 +1001,18 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 }
 ";
 
+const DRIFT: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Both pictures drift u.params.z of the screen the way u.params.xy
+    // points, at one pace, as they cross-fade: the old one away from its
+    // place as the new one comes into its own.
+    let way = u.params.xy * u.params.z;
+    // Clamped, so backgrounds fill the strips the movement leaves (see the
+    // drop).
+    return mix(from_at(inside(uv - way * p)), to_at(inside(uv + way * (1.0 - p))), p);
+}
+";
+
 const FILM_DISSOLVE: &str = r"
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
@@ -1063,6 +1075,10 @@ pub const FADE_AND_SCALE_START: f32 = 0.92;
 
 /// How much the old picture grows as a Fade and scale takes it away.
 pub const FADE_AND_SCALE_LEAVING: f32 = 0.04;
+
+/// How far a Reveal drifts each picture, as a fraction of the screen:
+/// further than a Rise, as it plays over a longer time.
+pub const REVEAL_DISTANCE: f32 = 0.08;
 
 /// How far a Rise moves each picture, as a fraction of the screen: like a
 /// Drop in's, a movement the eye reads without chasing the words.
@@ -1137,6 +1153,7 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
             params: [ZOOM_GROWTH, ZOOM_SHRINK, 0.0, 0.0],
         },
         TransitionKind::Rise => with("rise", RISE, RISE_DISTANCE),
+        TransitionKind::Reveal(d) => directed("drift", DRIFT, d, REVEAL_DISTANCE),
         TransitionKind::FilmDissolve => plain("film-dissolve", FILM_DISSOLVE),
         TransitionKind::Cover(d) => directed("cover", COVER, d, 0.0),
         TransitionKind::Uncover(d) => directed("uncover", UNCOVER, d, 0.0),

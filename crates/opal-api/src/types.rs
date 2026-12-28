@@ -627,7 +627,7 @@ pub struct LoopItemChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EntryTransition {
     /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
-    /// `rise`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,
+    /// `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,
     /// `zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,
     /// `blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
     /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,

@@ -392,6 +392,7 @@ fn the_fades_with_movement_move_the_new_picture() {
         TransitionKind::DropIn,
         TransitionKind::FadeAndScale,
         TransitionKind::Rise,
+        TransitionKind::Reveal(opal_render::Direction::Left),
     ] {
         let image = renderer
             .render(&item_change(kind, 0.3), None, w, h)

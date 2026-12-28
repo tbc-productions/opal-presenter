@@ -53,7 +53,7 @@ pub const MAX_POINTS: f64 = 405.0;
 pub const TRANSITION_GROUPS: [&str; 5] = ["subtle", "movement", "shapes", "patterns", "exciting"];
 
 /// Where each group after the first starts in [`TRANSITIONS`].
-const GROUP_STARTS: [usize; 4] = [8, 14, 21, 28];
+const GROUP_STARTS: [usize; 4] = [9, 15, 22, 29];
 
 /// Which of [`TRANSITION_GROUPS`] `kind` is offered under.
 #[must_use]
@@ -63,7 +63,7 @@ pub fn transition_group(kind: &TransitionType) -> usize {
 }
 
 /// The transitions offered, in order.
-pub const TRANSITIONS: [TransitionType; 37] = [
+pub const TRANSITIONS: [TransitionType; 38] = [
     TransitionType::Cut,
     TransitionType::Fade,
     TransitionType::ThroughBlack,
@@ -71,6 +71,7 @@ pub const TRANSITIONS: [TransitionType; 37] = [
     TransitionType::DropIn,
     TransitionType::FadeAndScale,
     TransitionType::Rise,
+    TransitionType::Reveal,
     TransitionType::FilmDissolve,
     TransitionType::Slide,
     TransitionType::Wipe,
@@ -1054,6 +1055,7 @@ fn merge_into(target: &mut Value, from: &Value) {
 pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
     match kind {
         TransitionType::Slide
+        | TransitionType::Reveal
         | TransitionType::Wipe
         | TransitionType::Cover
         | TransitionType::Uncover

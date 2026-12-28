@@ -6174,7 +6174,7 @@ pub(crate) fn parse_transition(
     if !transition_type.is_known() {
         return Err(invalid(format!(
             "`{kind}` is not a transition (cut, fade, through-black, blur-in, drop-in, \
-             fade-and-scale, rise, film-dissolve, slide, wipe, cover, uncover, split, zoom, \
+             fade-and-scale, rise, reveal, film-dissolve, slide, wipe, cover, uncover, split, zoom, \
              circle, diamond, box, plus, clock, wedge, wheel, blinds, checkerboard, bars, strips, \
              comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, cube, flip or doors)"
         )));

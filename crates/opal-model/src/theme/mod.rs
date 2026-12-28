@@ -292,6 +292,9 @@ named_enum! {
         /// The old slide rises out of its place as the new one rises into
         /// it.
         Rise = "rise",
+        /// The old slide drifts away as it fades, and the new one drifts
+        /// into place behind it, the way it points (`left` by default).
+        Reveal = "reveal",
         /// A cross-fade in which bright parts stay bright, as on film.
         FilmDissolve = "film-dissolve",
         /// The new slide moves in over the old one, which stays still.
@@ -416,6 +419,7 @@ impl TransitionType {
         const CORNERS: [D; 4] = [D::DownRight, D::DownLeft, D::UpRight, D::UpLeft];
         match self {
             Self::Slide
+            | Self::Reveal
             | Self::Wipe
             | Self::Cover
             | Self::Uncover
