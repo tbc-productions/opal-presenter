@@ -112,6 +112,12 @@ ribbon-all-transitions = All transitions
 ribbon-search-themes = Search themes
 ribbon-search-styles = Search styles
 ribbon-search-transitions = Search transitions
+# The headings the transitions are under when all of them show.
+ribbon-transitions-subtle = Subtle
+ribbon-transitions-movement = Movement
+ribbon-transitions-shapes = Shapes
+ribbon-transitions-patterns = Patterns
+ribbon-transitions-exciting = Exciting
 
 # Under the slide beside the words: its section, its number in the
 # section, and its Theme.

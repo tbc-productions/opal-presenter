@@ -184,9 +184,39 @@ pub(super) fn searched(mut items: Vec<GalleryItem>, typed: &str) -> (Vec<Gallery
     (items, slot)
 }
 
+/// As [`searched`], for choices under headings: each one's place is
+/// counted among those shown in its own group.
+pub(super) fn searched_in_groups(
+    mut items: Vec<GalleryItem>,
+    typed: &str,
+) -> (Vec<GalleryItem>, i32) {
+    let mut slots = std::collections::BTreeMap::new();
+    let mut shown = 0;
+    for item in &mut items {
+        item.shown = found_by(&item.name, typed);
+        let slot = slots.entry(item.group).or_insert(0);
+        item.slot = *slot;
+        if item.shown {
+            *slot += 1;
+            shown += 1;
+        }
+    }
+    (items, shown)
+}
+
+/// The headings of the transitions' groups.
+pub(super) fn transition_groups(text: &opal_i18n::Localiser) -> Vec<SharedString> {
+    theme::TRANSITION_GROUPS
+        .iter()
+        .map(|group| text.text(&format!("ribbon-transitions-{group}")).into())
+        .collect()
+}
+
 impl Operator {
     /// Puts the ribbon's words in place, from Fluent.
     pub(super) fn set_ribbon_texts(&self) {
+        self.editor_model()
+            .set_transition_groups(ModelRc::new(VecModel::from(transition_groups(&self.text))));
         let t = |id: &str| -> SharedString { self.text.text(&format!("ribbon-{id}")).into() };
         self.editor_model().set_ribbon(RibbonLabels {
             ribbon: t("label"),
@@ -690,10 +720,14 @@ impl Operator {
                 .into(),
                 drawing: transition_drawing(k).into(),
                 selected: k == kind.as_ref(),
+                // The theme's own goes with the first group.
+                group: k.map_or(0, |k| {
+                    i32::try_from(theme::transition_group(k)).unwrap_or(0)
+                }),
                 ..GalleryItem::default()
             })
             .collect();
-        let (items, shown) = searched(items, &typed);
+        let (items, shown) = searched_in_groups(items, &typed);
         slide.set_transition_items(ModelRc::new(VecModel::from(items)));
         slide.set_transition_shown(shown);
         slide.set_transition(

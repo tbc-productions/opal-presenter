@@ -486,6 +486,9 @@ export global ThemeEditorModel {
     in property <[GalleryItem]> transition-items;
     in property <int> transition-shown;
     callback transitions-searched(string);
+    // Resting on a transition in the gallery: play it on the canvas (-1
+    // shows the slide again).
+    callback transition-peek(int);
     in property <float> seconds;
     in property <[string]> directions;
     // Whether the transition has a direction (a slide, wipe or zoom).

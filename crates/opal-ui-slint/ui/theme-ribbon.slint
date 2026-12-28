@@ -1479,22 +1479,28 @@ export component ThemeFlyoutHost inherits Rectangle {
     if RibbonFlyouts.open == "theme-transitions": Flyout {
         anchor: RibbonFlyouts.anchor;
         anchor-width: RibbonFlyouts.anchor-width;
-        card-width: 440px;
+        card-width: 360px;
         label: EditorModel.ribbon.all-transitions;
         dismissed => {
+            ThemeEditorModel.transition-peek(-1);
             RibbonFlyouts.close();
         }
         GalleryGrid {
             query <=> RibbonFlyouts.search;
             items: ThemeEditorModel.transition-items;
             shown-count: ThemeEditorModel.transition-shown;
+            groups: EditorModel.transition-groups;
             label: ThemeEditorModel.labels.transition;
             search-label: EditorModel.ribbon.search-transitions;
             pictured: false;
             tile-width: 84px;
             chosen(i) => {
+                ThemeEditorModel.transition-peek(-1);
                 ThemeEditorModel.transition-chosen(i);
                 RibbonFlyouts.close();
+            }
+            peek(i) => {
+                ThemeEditorModel.transition-peek(i);
             }
             searched(text) => {
                 ThemeEditorModel.transitions-searched(text);
