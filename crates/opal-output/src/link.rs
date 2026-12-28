@@ -1754,8 +1754,29 @@ fn extras_at(media: Media<'_>, index: usize, build: usize) -> Vec<(usize, usize)
         .collect()
 }
 
-/// Which of a presentation's slides plays for the one showing.
-type Pick = fn(Media<'_>, usize, usize) -> Option<Played>;
+/// The slide's videos that play beneath the one it shows on top, with
+/// `build` of its clicks played: each other video whose click has come,
+/// the first started at the bottom (the slide's main one first, of two
+/// started together).
+fn videos_beneath(media: Media<'_>, index: usize, build: usize) -> Vec<Which> {
+    let Some(top) = media.video(index, build) else {
+        return Vec::new();
+    };
+    let others = media.others.get(index).map_or(0, Vec::len);
+    let mut beneath: Vec<(usize, Which)> = std::iter::once(Which::Main)
+        .chain((0..others).map(Which::Other))
+        .filter(|which| *which != top)
+        .filter_map(|which| {
+            let video = media
+                .get(index, which)
+                .filter(|video| video.video && video.plays_at(build))?;
+            Some((video.click, which))
+        })
+        .collect();
+    // Stable: those started together keep their order.
+    beneath.sort_by_key(|(click, _)| *click);
+    beneath.into_iter().map(|(_, which)| which).collect()
+}
 
 /// The video or sound slide `index` of `item` plays, when it is a
 /// presentation Opal draws: the one `pick` chooses. Gives the read
@@ -1765,7 +1786,7 @@ fn slide_media(
     item: &ItemSlides,
     index: usize,
     build: usize,
-    pick: Pick,
+    pick: impl Fn(Media<'_>, usize, usize) -> Option<Played>,
 ) -> Option<(Arc<opal_pptx_draw::DrawnDeck>, Played, std::path::PathBuf)> {
     let (own, index) = item.own_slide(index);
     let pictures = own.pictures.as_ref()?;
@@ -2063,6 +2084,95 @@ fn sync_extras(state: &mut LinkState, current: Option<&Arc<ItemSlides>>, at: Opt
     }
 }
 
+/// The live slide's other videos that play beneath the one it shows on
+/// top (`wanted`), the first started at the bottom: each one's file and
+/// how to play it. None unless what plays is a video on the slide.
+fn slide_videos_beneath(
+    wanted: Option<&(Source, Feed, Playback, bool)>,
+    build: usize,
+    device: Option<&String>,
+) -> Vec<(Source, Feed, Playback, bool)> {
+    let Some((Source::Slide(item, index, _), _, _, true)) = wanted else {
+        return Vec::new();
+    };
+    let (own, at) = item.own_slide(*index);
+    let deck = own.pictures.as_ref().and_then(|pictures| {
+        crate::drawn::read_deck(&pictures.root)
+            .filter(|deck| deck.slides.len() == pictures.pages.len())
+    });
+    let Some(deck) = deck else {
+        return Vec::new();
+    };
+    videos_beneath(Media::of(&deck), at, build)
+        .into_iter()
+        .filter_map(|which| {
+            slide_playback(item, *index, build, device, |_, at, _| Some((at, which)))
+        })
+        .collect()
+}
+
+/// Keeps the live slide's other videos playing beneath the one on top:
+/// starts each as its click comes, pauses it and carries on as the
+/// slide's clicks say, and stops the ones no longer wanted. One that
+/// becomes the top video, or stops being it, keeps playing where it is.
+fn sync_videos_beneath(
+    state: &mut LinkState,
+    gpu: &opal_render::Gpu,
+    wanted: Option<&(Source, Feed, Playback, bool)>,
+    beneath: Vec<(Source, Feed, Playback, bool)>,
+) {
+    let among = |playing: &Playing| {
+        beneath
+            .iter()
+            .any(|(source, ..)| source.same(&playing.source))
+    };
+    // The top video goes beneath a newer one without starting again.
+    if let Some(playing) = state.playing.take_if(|playing| among(playing)) {
+        state.also.push(playing);
+    }
+    // One beneath comes to the top when the one over it stops.
+    let top = wanted.map(|(source, ..)| source);
+    let is_top = |playing: &Playing| top.is_some_and(|top| top.same(&playing.source));
+    if !state.playing.as_ref().is_some_and(is_top)
+        && let Some(place) = state.also.iter().position(is_top)
+    {
+        let mut promoted = state.also.remove(place);
+        let (behind, hole) = slide_video(&promoted.source, promoted.frames.as_deref());
+        (promoted.behind, promoted.hole) = (behind, hole);
+        state.playing = Some(promoted);
+    }
+    // In order, the first started at the bottom. Dropping a player stops it.
+    let mut playing = std::mem::take(&mut state.also);
+    for (source, feed, playback, _) in beneath {
+        let found = playing.iter().position(|was| was.source.same(&source));
+        if let Some(mut was) = found.map(|place| playing.remove(place)) {
+            if was.clicks_paused != playback.paused {
+                was.clicks_paused = playback.paused;
+                if playback.paused {
+                    was.player.pause();
+                } else {
+                    was.player.resume();
+                }
+            }
+            state.also.push(was);
+            continue;
+        }
+        let frames = Arc::new(VideoFrames::new(gpu));
+        let (behind, hole) = slide_video(&source, Some(&frames));
+        match feed.start(Some(Arc::clone(&frames)), &playback) {
+            Ok(player) => state.also.push(Playing {
+                source,
+                frames: Some(frames),
+                player,
+                behind,
+                hole,
+                clicks_paused: playback.paused,
+            }),
+            Err(error) => say_once(&error),
+        }
+    }
+}
+
 /// Pauses the slide's video or sound that is playing, or carries on with
 /// it, when a click of the slide's has just said to (`wanted` is what the
 /// slide plays now).
@@ -2109,7 +2219,7 @@ fn slide_playback(
     index: usize,
     build: usize,
     device: Option<&String>,
-    pick: Pick,
+    pick: impl Fn(Media<'_>, usize, usize) -> Option<Played>,
 ) -> Option<(Source, Feed, Playback, bool)> {
     let (deck, (at, which), file) = slide_media(item, index, build, pick)?;
     let media = Media::of(&deck).get(at, which)?;
@@ -2347,6 +2457,9 @@ struct LinkState {
     beneath: Option<Playing>,
     /// The live slide's other sounds, while they play.
     extras: Vec<Extra>,
+    /// The live slide's other videos, playing beneath the one on top:
+    /// the first started at the bottom.
+    also: Vec<Playing>,
     /// The part of its monitor each output covers, where it covers only
     /// part.
     regions: HashMap<api::OutputId, api::OutputRegion>,
@@ -3190,6 +3303,7 @@ impl OutputLink {
                     state.playing = None;
                     state.beneath = None;
                     state.extras.clear();
+                    state.also.clear();
                 }
                 self.show_everywhere();
             }
@@ -3446,6 +3560,8 @@ impl OutputLink {
             .filter(|(_, feed, ..)| ndi_on || !matches!(feed, Feed::Ndi(_)));
         sync_beneath(state, current.as_ref(), at, wanted.as_ref());
         sync_extras(state, current.as_ref(), at);
+        let videos = slide_videos_beneath(wanted.as_ref(), state.live.build, device.as_ref());
+        sync_videos_beneath(state, self.system.gpu(), wanted.as_ref(), videos);
         let unchanged = match (&state.playing, &wanted) {
             (Some(playing), Some((source, ..))) => playing.source.same(source),
             (None, None) => true,
@@ -3495,6 +3611,12 @@ impl OutputLink {
                 && matches!(&playing.source, Source::Slide(_, index, _) if Some(*index) == at);
             playing.hole.filter(|_| own)
         });
+        self.put_videos(state, current.as_ref());
+    }
+
+    /// Puts the live video behind the slides of the outputs that show
+    /// it, with the slide's other videos beneath it.
+    fn put_videos(&self, state: &LinkState, current: Option<&Arc<ItemSlides>>) {
         let playing = state.playing.as_ref();
         let frames = playing.and_then(|p| p.frames.clone());
         let background = playing.is_some_and(|p| {
@@ -3504,7 +3626,7 @@ impl OutputLink {
         // it draws the slide: not in a loop.
         let on_whole_slide = playing.is_some_and(|p| drawn_on_stage(&p.source));
         for (output, (window, _)) in &state.windows {
-            let look = current.as_ref().and_then(|item| item.outputs.get(output));
+            let look = current.and_then(|item| item.outputs.get(output));
             let on_stage = look.is_some_and(|look| look.stage) && !on_whole_slide;
             // A theme's video belongs to outputs that use that theme.
             let own_theme = look.is_some_and(|look| look.theme.is_some());
@@ -3514,7 +3636,13 @@ impl OutputLink {
             } else {
                 frames.clone()
             };
+            // A slide's other videos play beneath it wherever it shows.
+            let beneath = shown.as_ref().map_or_else(Vec::new, |_| {
+                let also = state.also.iter();
+                also.filter_map(|playing| playing.frames.clone()).collect()
+            });
             let _ = self.system.set_video(*window, shown);
+            let _ = self.system.set_videos_beneath(*window, beneath);
         }
     }
 
@@ -3743,6 +3871,11 @@ mod media_slide_tests {
         assert_eq!(plays(2), Some((0, Which::Other(1))));
         // The sound beside the first video carries on beneath the second.
         assert_eq!(super::sound_beneath(media, 0, 2), Some((0, Which::Beside)));
+        // The first video plays on beneath the second, in its own place.
+        assert_eq!(super::videos_beneath(media, 0, 1), []);
+        assert_eq!(super::videos_beneath(media, 0, 2), [Which::Main]);
+        // Before any video plays there is none beneath.
+        assert_eq!(super::videos_beneath(media, 0, 0), []);
     }
 
     #[test]

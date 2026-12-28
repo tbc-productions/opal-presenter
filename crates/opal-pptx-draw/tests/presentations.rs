@@ -313,7 +313,58 @@ fn a_slide_keeps_every_video_and_sound_it_has() {
             ("ppt/media/media4.mp3", false)
         ]
     );
-    assert_eq!(deck.all_media().count(), 5);
+    assert_eq!(deck.all_media().count(), 7);
+}
+
+#[test]
+fn two_videos_on_a_slide_both_play_behind_it() {
+    let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
+    let first = deck.media[2].as_ref().expect("the slide has a video");
+    let [second] = &deck.others[2][..] else {
+        panic!("and one more: {:?}", deck.others[2].len());
+    };
+    assert!(first.video && second.video && first.shape != second.shape);
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    let placed = |media: &opal_pptx_draw::SlideMedia, renderer: &HeadlessRenderer| {
+        let video = opal_render::VideoFrames::new(renderer.gpu());
+        video.set_placement(opal_model::media::VideoPlacement {
+            within: Some(opal_model::media::PageBox {
+                x: media.place[0],
+                y: media.place[1],
+                width: media.place[2],
+                height: media.place[3],
+                aspect: deck.aspect,
+            }),
+            ..opal_model::media::VideoPlacement::default()
+        });
+        video.upload(&opal_render::TestPattern::new(320, 180).frame(1.0));
+        video
+    };
+    let (left, right) = (placed(first, &renderer), placed(second, &renderer));
+    let still = renderer
+        .render_slide(&deck.slides[2], SIZE.0, SIZE.1)
+        .unwrap();
+    // Whichever is on top, the slide has a window for each.
+    for (top, beneath, slide) in [(&left, &right, first), (&right, &left, second)] {
+        let playing = slide.playing.clone().expect("a slide to play behind");
+        let picture = opal_render::Picture::still(Some(std::sync::Arc::new(playing)));
+        let over = renderer
+            .render_over(&picture, &[beneath, top], SIZE.0, SIZE.1)
+            .unwrap();
+        let same = |x: u32, y: u32| still.pixel(x, y) == over.pixel(x, y);
+        assert!(!same(160, 150) && !same(480, 150), "both videos show");
+        assert!(
+            same(320, 150) && same(320, 20),
+            "the slide around them stays"
+        );
+    }
 }
 
 #[test]

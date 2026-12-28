@@ -540,7 +540,11 @@ def video():
                 f'<p:spPr>{xfrm(x, 5486400, 609600, 609600)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
     sounds = [(f"rId{n + 4}", "media", f"../media/media{n + 2}.mp3") for n in range(3)]
     two = slide(title("A video and three sounds") + clip + "".join(sound(20 + n, f"rId{n + 4}", 3048000 + n * 914400) for n in range(3)))
-    return [(one, 2, links), (two, 2, links + sounds)]
+    # Two videos side by side, both playing with the slide.
+    beside = lambda pid, x: (clip.replace('id="10" name="Clip"', f'id="{pid}" name="Clip {pid}"')
+                             .replace(xfrm(3048000, 1714500, 6096000, 3429000), xfrm(x, 1714500, 4572000, 2571750)))
+    three = slide(title("Two videos") + beside(10, 762000) + beside(30, 6858000))
+    return [(one, 2, links), (two, 2, links + sounds), (three, 2, links)]
 
 
 LINK = "file:///D:/Music/Opening%20song.mp3"
