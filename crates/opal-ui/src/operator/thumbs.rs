@@ -127,17 +127,35 @@ impl Operator {
 
     /// Forgets the thumbnails of the items `ids` (their files may have
     /// changed), so they are asked for again. With `keep`, the pictures
-    /// they had show while they are drawn again.
+    /// they had show while they are drawn again. A slide list showing one
+    /// of them asks again at once: its rows are in view already, and
+    /// would otherwise keep what they had (nothing, for a presentation
+    /// whose pictures have only now been made).
     pub(super) fn forget_thumbs(&self, ids: &HashSet<String>, keep: bool) {
-        let mut view = self.thumbs.borrow_mut();
-        view.forget(ids, keep);
+        let (gone, preview, live) = {
+            let mut view = self.thumbs.borrow_mut();
+            let gone = view.forget(ids, keep);
+            (gone, view.preview.clone(), view.live.clone())
+        };
+        for (id, index) in gone {
+            let Ok(index) = usize::try_from(index) else {
+                continue;
+            };
+            if preview.as_deref() == Some(id.as_str()) {
+                self.slide_thumbnail_wanted(SlideList::Preview, index);
+            }
+            if live.as_deref() == Some(id.as_str()) {
+                self.slide_thumbnail_wanted(SlideList::Live, index);
+            }
+        }
     }
 }
 
 impl ThumbView {
     /// Forgets the thumbnails of the items `ids`, but none still being
-    /// drawn. With `keep`, their pictures are kept to show meanwhile.
-    fn forget(&mut self, ids: &HashSet<String>, keep: bool) {
+    /// drawn, and says which. With `keep`, their pictures are kept to show
+    /// meanwhile.
+    fn forget(&mut self, ids: &HashSet<String>, keep: bool) -> Vec<(String, u32)> {
         let waited = |thumb: &Thumb| matches!(thumb, Thumb::Pending | Thumb::Redrawing(_));
         let gone: Vec<(String, u32)> = self
             .thumbs
@@ -149,12 +167,13 @@ impl ThumbView {
             self.old.clear();
         }
         self.old.retain(|(id, _), _| !ids.contains(id));
-        for key in gone {
-            if let (Some(Thumb::Ready(image)), true) = (self.thumbs.remove(&key), keep) {
-                self.old.insert(key, image);
+        for key in &gone {
+            if let (Some(Thumb::Ready(image)), true) = (self.thumbs.remove(key), keep) {
+                self.old.insert(key.clone(), image);
             }
         }
         self.used.retain(|(id, _), _| !ids.contains(id));
+        gone
     }
 
     /// Lets go of the least recently used quarter of the thumbnails held
@@ -348,5 +367,28 @@ impl Operator {
             row.redrawing = thumb.redrawing();
             rows.set_row_data(index, row);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_says_which_thumbnails_to_ask_for_again() {
+        let mut view = ThumbView::default();
+        let key = |id: &str, index| (id.to_owned(), index);
+        // One found to have no picture, one still being drawn, and one of
+        // another item.
+        view.thumbs.insert(key("talk", 0), Thumb::None);
+        view.thumbs.insert(key("talk", 1), Thumb::Pending);
+        view.thumbs.insert(key("song", 0), Thumb::None);
+
+        let gone = view.forget(&std::iter::once("talk".to_owned()).collect(), true);
+        assert_eq!(gone, vec![key("talk", 0)]);
+        // The one being drawn is told of when it arrives, as before.
+        assert!(view.thumbs.contains_key(&key("talk", 1)));
+        assert!(view.thumbs.contains_key(&key("song", 0)));
+        assert!(!view.thumbs.contains_key(&key("talk", 0)));
     }
 }
