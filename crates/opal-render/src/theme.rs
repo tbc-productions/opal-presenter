@@ -641,6 +641,7 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         TransitionType::Zoom if t.direction == Direction::Out => K::ZoomOut,
         TransitionType::Zoom => K::ZoomIn,
         TransitionType::Rise => K::Rise,
+        TransitionType::Reveal => K::Reveal(direction),
         TransitionType::FilmDissolve => K::FilmDissolve,
         TransitionType::Cover => K::Cover(direction),
         TransitionType::Uncover => K::Uncover(direction),

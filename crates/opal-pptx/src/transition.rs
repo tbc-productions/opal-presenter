@@ -11,6 +11,8 @@ pub enum TransitionKind {
     Fade,
     /// The slide before fades to black first.
     ThroughBlack,
+    /// The slide before drifts away as it fades, and this one drifts in.
+    Reveal,
     /// It pushes the slide before out.
     Push,
     /// It moves in over the slide before.
@@ -195,11 +197,12 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
             let kind = match effect.tag_name().name() {
                 "cut" => TransitionKind::Cut,
                 "morph" => TransitionKind::Morph,
-                // Reveal fades the slide before away as it drifts off.
                 "fade" | "reveal" if matches!(effect.attribute("thruBlk"), Some("1" | "true")) => {
                     TransitionKind::ThroughBlack
                 }
-                "fade" | "reveal" => TransitionKind::Fade,
+                "fade" => TransitionKind::Fade,
+                // Reveal fades the slide before away as it drifts off.
+                "reveal" => TransitionKind::Reveal,
                 // These turn or fly the slide through space: the nearest
                 // flat move stands in.
                 "push" | "pan" | "ferris" | "conveyor" | "gallery" => TransitionKind::Push,
@@ -365,6 +368,16 @@ mod tests {
             (TransitionKind::Strips, Some(Towards::DownRight))
         );
         assert_eq!(kind("<p:dissolve/>"), (TransitionKind::Dissolve, None));
+        // Reveal drifts the way the file says; through black, it is that.
+        assert_eq!(
+            kind(r#"<p14:reveal dir="r"/>"#),
+            (TransitionKind::Reveal, Some(Towards::Right))
+        );
+        assert_eq!(kind("<p14:reveal/>"), (TransitionKind::Reveal, None));
+        assert_eq!(
+            kind(r#"<p14:reveal thruBlk="1"/>"#).0,
+            TransitionKind::ThroughBlack
+        );
         assert_eq!(
             kind(r#"<p14:glitter pattern="hexagon" dir="r"/>"#),
             (TransitionKind::Glitter, Some(Towards::Right))

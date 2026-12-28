@@ -123,6 +123,9 @@ pub enum TransitionKind {
     /// Both pictures drift upwards as they cross-fade: the old one rises
     /// out of its place as the new one rises into it.
     Rise,
+    /// Both pictures drift the way it points as they cross-fade: the
+    /// old one drifts away as the new one drifts into place behind it.
+    Reveal(Direction),
     /// A cross-fade in linear light, as film dissolves: bright parts stay
     /// bright through it rather than dimming half-way.
     FilmDissolve,
@@ -248,7 +251,7 @@ impl Corner {
 
 impl TransitionKind {
     /// Every kind, for tests, tools and pickers.
-    pub const ALL: [Self; 74] = [
+    pub const ALL: [Self; 78] = [
         Self::Cut,
         Self::Fade,
         Self::ThroughBlack,
@@ -266,6 +269,10 @@ impl TransitionKind {
         Self::ZoomIn,
         Self::ZoomOut,
         Self::Rise,
+        Self::Reveal(Direction::Left),
+        Self::Reveal(Direction::Right),
+        Self::Reveal(Direction::Up),
+        Self::Reveal(Direction::Down),
         Self::FilmDissolve,
         Self::Cover(Direction::Left),
         Self::Cover(Direction::Right),
@@ -374,6 +381,7 @@ impl TransitionKind {
             Self::ZoomIn => "zoom-in".into(),
             Self::ZoomOut => "zoom-out".into(),
             Self::Rise => "rise".into(),
+            Self::Reveal(d) => format!("reveal-{}", direction(d)),
             Self::FilmDissolve => "film-dissolve".into(),
             Self::Cover(d) => format!("cover-{}", direction(d)),
             Self::Uncover(d) => format!("uncover-{}", direction(d)),

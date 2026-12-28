@@ -278,6 +278,7 @@ does.
 | **Drop** | The new slide drops gently into place as it fades in, and the old one sinks away |
 | **Fade & scale** | The new slide grows into place as it fades in, and the old one comes forward as it fades |
 | **Rise** | The old slide rises out of its place as the new one rises into it, like lines of a song rolling on |
+| **Reveal** | The old slide drifts away as it fades, and the new one drifts into place behind it: left, right, up or down |
 | **Film dissolve** | A fade like film’s: light words stay bright through it, rather than dimming halfway |
 | **Slide** | The old slide moves out as the new one moves in behind it, so the words never overlap |
 | **Wipe** | A soft edge sweeps across the screen, uncovering the new slide |

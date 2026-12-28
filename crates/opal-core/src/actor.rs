@@ -5795,6 +5795,7 @@ fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Tran
             TransitionType::Fade
         }
         TransitionKind::ThroughBlack => TransitionType::ThroughBlack,
+        TransitionKind::Reveal => TransitionType::Reveal,
         TransitionKind::Push => TransitionType::Slide,
         TransitionKind::Cover => TransitionType::Cover,
         TransitionKind::Uncover => TransitionType::Uncover,

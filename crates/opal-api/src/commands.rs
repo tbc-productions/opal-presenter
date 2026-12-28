@@ -1791,7 +1791,7 @@ define_api! {
                 theme: Option<String>,
                 /// The transition between this entry's slides, in place of its
                 /// theme's: `cut`, `fade`, `through-black`, `blur-in`,
-                /// `drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,
+                /// `drop-in`, `fade-and-scale`, `rise`, `reveal`, `film-dissolve`,
                 /// `slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,
                 /// `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,
                 /// `wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,
@@ -3299,7 +3299,7 @@ define_api! {
                 /// The transition when one item replaces another live, unless a
                 /// service entry chooses its own: `cut`, `fade`,
                 /// `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
-                /// `rise`, `film-dissolve`, `slide`, `wipe`, `cover`,
+                /// `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`,
                 /// `uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,
                 /// `plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,
                 /// `bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,
@@ -4550,7 +4550,7 @@ define_api! {
                 #[serde(default)]
                 all: bool,
                 /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
-                /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe`,
+                /// `fade-and-scale`, `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`,
                 /// `cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,
                 /// `box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,
                 /// `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
