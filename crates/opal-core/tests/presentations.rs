@@ -51,6 +51,8 @@ enum Mode {
     WaitForStop,
     /// Deletes the file part-way, then makes its pictures.
     DeleteFile,
+    /// Takes its time, then makes its pictures.
+    Slow,
     /// Makes three, the third the same picture as the first, as for a
     /// slide shown twice.
     Repeated,
@@ -180,6 +182,7 @@ impl opal_core::ports::ShowPort for FakeApps {
                     }
                 }
                 Mode::DeleteFile => std::fs::remove_file(&path).unwrap(),
+                Mode::Slow => tokio::time::sleep(std::time::Duration::from_millis(400)).await,
                 Mode::Pictures | Mode::Repeated => {}
             }
             progress.report(2, Some(2));
@@ -746,6 +749,41 @@ async fn kept_pictures_show_where_no_app_can_make_them() {
         .unwrap();
     assert_eq!(other.apps.log(), Vec::<String>::new());
     drop(setup);
+}
+
+#[tokio::test]
+async fn a_slow_presentation_gives_way_to_what_was_chosen_for_preview_after_it() {
+    let setup = Setup::new("late", true).await;
+    // One whose three pictures are already kept…
+    *setup.apps.mode.lock().unwrap() = Mode::Repeated;
+    let quick = setup.add("quick.key", b"quick file").await;
+    setup.as_pictures(&quick).await;
+    setup.preview(&quick).await.unwrap();
+    // …and one an app is slow to make pictures of.
+    *setup.apps.mode.lock().unwrap() = Mode::Pictures;
+    let slow = setup.add("slow.key", b"slow file").await;
+    setup.as_pictures(&slow).await;
+    std::fs::write(setup.file(&slow).await, b"slow file, changed").unwrap();
+    *setup.apps.mode.lock().unwrap() = Mode::Slow;
+
+    let path = setup.library.join(setup.item(&slow).await.info.path);
+    let core = setup.core.clone();
+    let late = tokio::spawn(async move {
+        core.dispatch(PreviewItem {
+            path: path.to_string_lossy().into_owned(),
+            variation: None,
+            languages: None,
+        })
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    setup.preview(&quick).await.unwrap();
+
+    // The slow one, ready at last, changes nothing: Preview keeps what
+    // was chosen after it.
+    assert_eq!(late.await.unwrap().unwrap().events, Vec::new());
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 3);
 }
 
 #[tokio::test]
