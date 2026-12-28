@@ -25,7 +25,15 @@ pub struct Solid {
     pub bevel: f64,
     /// Where its light comes from, across and down, each -1, 0 or 1.
     pub light: (f64, f64),
+    /// How wide its camera sees, in degrees: nearer parts look larger,
+    /// more so the wider it is. 0 for a camera far away, which shows
+    /// every part at one size.
+    pub view: f64,
 }
+
+/// How wide one of PowerPoint's perspective cameras sees when the file
+/// doesn't say.
+const VIEW: f64 = 45.0;
 
 /// The bevel's width when the file gives none: six points.
 const BEVEL: f64 = 76_200.0;
@@ -73,7 +81,17 @@ impl Solid {
                 };
                 (across, down)
             });
+        let view = camera
+            .and_then(|camera| angle(camera, "fov"))
+            .or_else(|| {
+                preset
+                    .filter(|preset| preset.starts_with("perspective"))
+                    .map(|_| VIEW)
+            })
+            .filter(|view| view.is_finite())
+            .map_or(0.0, |view| view.clamp(0.0, 120.0));
         let solid = Self {
+            view,
             turn,
             slant: preset.and_then(slant).filter(|_| said.is_none()),
             depth: depth.max(0.0),
@@ -102,6 +120,40 @@ impl Solid {
             turned((0.0, tip.cos())),
             turned((-swing.sin(), swing.cos() * tip.sin())),
         ]
+    }
+
+    /// Where a point of the shape is seen, across and down from the
+    /// shape's middle: the point is `across` and `down` from the middle
+    /// on the slide before the camera turns it, and `out` in front of
+    /// its face (behind it when negative). `reach` is how far the shape
+    /// reaches from its middle, which sets how near the camera stands.
+    #[must_use]
+    pub fn place(&self, (across, down, out): (f64, f64, f64), reach: f64) -> (f64, f64) {
+        if let Some((slant_across, slant_down)) = self.slant.filter(|_| self.turn.is_none()) {
+            let long = slant_across.hypot(slant_down).max(1e-9);
+            // Slanted depth shows at three tenths of its length.
+            let far = -out * 0.3;
+            return (
+                across + far * slant_across / long,
+                down + far * slant_down / long,
+            );
+        }
+        let [x, y, z] = self.seen();
+        let flat = (
+            across * x.0 + down * y.0 + out * z.0,
+            across * x.1 + down * y.1 + out * z.1,
+        );
+        if self.view <= 0.0 || reach <= 0.0 {
+            return flat;
+        }
+        // How far towards the camera the point is: the third part of each
+        // direction, at right angles to the two that are seen.
+        let near = across * (y.0 * z.1 - z.0 * y.1)
+            + down * (z.0 * x.1 - x.0 * z.1)
+            + out * (x.0 * y.1 - y.0 * x.1);
+        let away = reach / (self.view / 2.0).to_radians().tan();
+        let grown = away / (away - near).max(away * 0.2);
+        (flat.0 * grown, flat.1 * grown)
     }
 
     /// How far, across and down the slide, the back of its depth is seen
@@ -253,6 +305,40 @@ mod tests {
         )
         .unwrap();
         near(deep.back(), (70_710.68, -40_557.98));
+    }
+
+    #[test]
+    fn a_perspective_camera_shows_nearer_parts_larger() {
+        // Swung so its right side comes forward: that side is seen
+        // further out, and taller, than the left.
+        let swung = read(
+            r#"<a:scene3d><a:camera prst="perspectiveFront" fov="3600000"><a:rot lat="0" lon="2700000" rev="0"/></a:camera></a:scene3d>"#,
+        )
+        .unwrap();
+        assert!((swung.view - 60.0).abs() < 1e-9);
+        let (right, top_right) = swung.place((100.0, -50.0, 0.0), 100.0);
+        let (left, top_left) = swung.place((-100.0, -50.0, 0.0), 100.0);
+        assert!(right > -left + 1.0, "{right} {left}");
+        assert!(top_right < top_left - 1.0, "{top_right} {top_left}");
+        // The middle stays put, and what is behind the face is smaller.
+        near(swung.place((0.0, 0.0, 0.0), 100.0), (0.0, 0.0));
+        let behind = swung.place((0.0, -50.0, -40.0), 100.0).1;
+        assert!(behind > -50.0 && behind < 0.0);
+        // A perspective camera that gives no width has the usual one,
+        // and another kind of camera sees from far away.
+        let usual = read(r#"<a:scene3d><a:camera prst="perspectiveLeft"/></a:scene3d>"#).unwrap();
+        assert!((usual.view - 45.0).abs() < 1e-9);
+        let far = read(r#"<a:scene3d><a:camera prst="isometricLeftDown"/></a:scene3d>"#).unwrap();
+        assert!(far.view.abs() < 1e-9);
+        let [across, down, _] = far.seen();
+        near(far.place((1.0, 0.0, 0.0), 100.0), across);
+        near(far.place((0.0, 1.0, 0.0), 100.0), down);
+        // From the front, depth shows to one side as before.
+        let slanted = read(
+            r#"<a:scene3d><a:camera prst="obliqueTopRight"/></a:scene3d><a:sp3d extrusionH="100"/>"#,
+        )
+        .unwrap();
+        near(slanted.place((0.0, 0.0, -100.0), 100.0), slanted.back());
     }
 
     #[test]

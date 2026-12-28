@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use opal_pptx::{Drawing, Fill as SlideFill, Frame, PartState, Seen, Shape, ShapeKind};
-use vello::kurbo::{Affine, Rect, Shape as _};
+use opal_pptx::{Drawing, Fill as SlideFill, Frame, MorphBy, PartState, Seen, Shape, ShapeKind};
+use vello::kurbo::{Affine, Point, Rect, Shape as _, Vec2};
 use vello::peniko::{Fill, Mix};
 
-use super::{Page, Painter, in_points, placed, tinted};
+use super::{Laid, Page, Painter, Piece, draw_layout, in_points, pieces, placed, tinted};
 
 /// Where a slide is in coming in by Morph.
 #[derive(Clone)]
@@ -430,7 +430,15 @@ pub(crate) fn draw(
             paragraphs: nothing,
         });
         painter.shape(shape, frame, onto * stretched, scale);
-        if seen.paragraphs.contains(&true) {
+        let apart = pair
+            .filter(|_| slide.drawing.morph_by != MorphBy::Shape)
+            .and_then(|old| {
+                let letters = slide.drawing.morph_by == MorphBy::Letter;
+                Words::of(painter, &before[old], shape, letters)
+            });
+        if let Some(words) = apart {
+            words.draw(painter, &seen.paragraphs, onto, played, within);
+        } else if seen.paragraphs.contains(&true) {
             painter.seen = Some(Seen {
                 body: false,
                 paragraphs: seen.paragraphs,
@@ -439,6 +447,236 @@ pub(crate) fn draw(
         }
         painter.seen = None;
     }
+}
+
+/// The most words or letters two shapes may have between them for each
+/// to move on its own: past this, their words go as one.
+const MOST_PIECES: usize = 600;
+
+/// One shape's words laid out on its slide, piece by piece.
+struct Side {
+    laid: Laid,
+    /// Where the shape's box is on the slide.
+    home: Affine,
+    /// Each piece with the paragraph it is in.
+    pieces: Vec<(usize, Piece)>,
+}
+
+impl Side {
+    fn of(painter: &mut Painter<'_>, shape: &Shape, letters: bool) -> Option<Self> {
+        let ShapeKind::Geometry {
+            text: Some(text), ..
+        } = &shape.kind
+        else {
+            return None;
+        };
+        if text.warp.is_some() {
+            return None;
+        }
+        let frame = in_points(shape.frame);
+        let laid = painter.laid(text, frame);
+        let pieces = laid
+            .placed
+            .iter()
+            .enumerate()
+            .flat_map(|(index, paragraph)| {
+                pieces(&paragraph.layout, &paragraph.said, letters)
+                    .into_iter()
+                    .map(move |piece| (index, piece))
+            })
+            .collect();
+        Some(Self {
+            laid,
+            home: placed(frame, false),
+            pieces,
+        })
+    }
+
+    /// Where piece `index` starts on the slide, at the top of its line.
+    fn corner(&self, index: usize) -> Point {
+        let (paragraph, piece) = &self.pieces[index];
+        self.home
+            * self.laid.place(*paragraph)
+            * Point::new(f64::from(piece.from), f64::from(piece.top))
+    }
+
+    /// Draws piece `index`, its corner at `corner` on the slide and
+    /// `grown` times its size.
+    fn draw(
+        &self,
+        painter: &mut Painter<'_>,
+        index: usize,
+        onto: Affine,
+        corner: Point,
+        grown: f64,
+    ) {
+        let (paragraph, piece) = &self.pieces[index];
+        let place = self.home * self.laid.place(*paragraph);
+        let [a, b, c, d, _, _] = place.as_coeffs();
+        let own = Vec2::new(f64::from(piece.from), f64::from(piece.top));
+        let at = onto
+            * Affine::translate(corner.to_vec2())
+            * Affine::new([a, b, c, d, 0.0, 0.0])
+            * Affine::scale(grown)
+            * Affine::translate(-own);
+        let paragraph = &self.laid.placed[*paragraph];
+        draw_layout(
+            painter.scene,
+            &paragraph.layout,
+            at,
+            &paragraph.colours,
+            Some(piece),
+        );
+    }
+}
+
+/// The words of a shape both slides have, when they are to move piece by
+/// piece: those the two slides share, in order, and those only one has.
+struct Words {
+    old: Side,
+    new: Side,
+    /// For each piece of the new slide's, the old slide's it comes from.
+    from: Vec<Option<usize>>,
+}
+
+impl Words {
+    /// `None` when the words are the same on both slides, when either has
+    /// none or has them bent into a shape, or when there are too many.
+    fn of(painter: &mut Painter<'_>, old: &Shape, new: &Shape, letters: bool) -> Option<Self> {
+        if words(old)? == words(new)? {
+            return None;
+        }
+        let (old, new) = (
+            Side::of(painter, old, letters)?,
+            Side::of(painter, new, letters)?,
+        );
+        if old.pieces.len() + new.pieces.len() > MOST_PIECES {
+            return None;
+        }
+        let from = matched(
+            &old.pieces
+                .iter()
+                .map(|(_, piece)| piece.text.as_str())
+                .collect::<Vec<_>>(),
+            &new.pieces
+                .iter()
+                .map(|(_, piece)| piece.text.as_str())
+                .collect::<Vec<_>>(),
+        );
+        Some(Self { old, new, from })
+    }
+
+    /// Draws them `played` of the way in: a piece both slides have goes
+    /// from its old place and size to its new, what only the old slide
+    /// had fades out and what is new fades in. `seen` says which of the
+    /// new slide's paragraphs are seen at all.
+    fn draw(
+        &self,
+        painter: &mut Painter<'_>,
+        seen: &[bool],
+        onto: Affine,
+        played: f64,
+        within: Rect,
+    ) {
+        #[allow(clippy::cast_possible_truncation)]
+        let faded =
+            |painter: &mut Painter<'_>, solid: f64, draw: &mut dyn FnMut(&mut Painter<'_>)| {
+                painter.scene.push_layer(
+                    Fill::NonZero,
+                    Mix::Normal,
+                    solid as f32,
+                    Affine::IDENTITY,
+                    &within,
+                );
+                draw(painter);
+                painter.scene.pop_layer();
+            };
+        let shown = |index: usize| seen.get(self.new.pieces[index].0) != Some(&false);
+        faded(painter, 1.0 - played, &mut |painter| {
+            for index in 0..self.old.pieces.len() {
+                if !self.from.contains(&Some(index)) {
+                    self.old
+                        .draw(painter, index, onto, self.old.corner(index), 1.0);
+                }
+            }
+        });
+        faded(painter, played, &mut |painter| {
+            for (index, from) in self.from.iter().enumerate() {
+                if from.is_none() && shown(index) {
+                    self.new
+                        .draw(painter, index, onto, self.new.corner(index), 1.0);
+                }
+            }
+            for index in 0..self.new.laid.placed.len() {
+                if seen.get(index) != Some(&false) {
+                    self.new
+                        .laid
+                        .bullet(painter.scene, index, onto * self.new.home);
+                }
+            }
+        });
+        for (index, from) in self.from.iter().enumerate() {
+            let Some(from) = from.filter(|_| shown(index)) else {
+                continue;
+            };
+            let (was, now) = (self.old.corner(from), self.new.corner(index));
+            let high = (self.old.pieces[from].1.high, self.new.pieces[index].1.high);
+            let grown = if high.1 > 0.0 {
+                f64::from(high.0 / high.1)
+            } else {
+                1.0
+            };
+            self.new.draw(
+                painter,
+                index,
+                onto,
+                was + (now - was) * played,
+                grown + (1.0 - grown) * played,
+            );
+        }
+    }
+}
+
+/// For each of the pieces `new`, which of the pieces `old` it comes from:
+/// the pieces that say the same, as many as can be had with both in their
+/// order, so that words kept stay put and only what changed comes or
+/// goes; then, for a piece still with none, the first not yet taken that
+/// says the same, as a word moved to another place needs.
+fn matched(old: &[&str], new: &[&str]) -> Vec<Option<usize>> {
+    // The most pieces kept in order from each place on.
+    let mut kept = vec![vec![0_u16; new.len() + 1]; old.len() + 1];
+    for was in (0..old.len()).rev() {
+        for now in (0..new.len()).rev() {
+            kept[was][now] = if old[was] == new[now] {
+                kept[was + 1][now + 1] + 1
+            } else {
+                kept[was + 1][now].max(kept[was][now + 1])
+            };
+        }
+    }
+    let mut from = vec![None; new.len()];
+    let mut taken = vec![false; old.len()];
+    let (mut was, mut now) = (0, 0);
+    while was < old.len() && now < new.len() {
+        if old[was] == new[now] {
+            from[now] = Some(was);
+            taken[was] = true;
+            (was, now) = (was + 1, now + 1);
+        } else if kept[was + 1][now] >= kept[was][now + 1] {
+            was += 1;
+        } else {
+            now += 1;
+        }
+    }
+    for (now, from) in from.iter_mut().enumerate() {
+        if from.is_none()
+            && let Some(was) = (0..old.len()).find(|was| !taken[*was] && old[*was] == new[now])
+        {
+            taken[was] = true;
+            *from = Some(was);
+        }
+    }
+    from
 }
 
 #[cfg(test)]
@@ -571,6 +809,36 @@ mod tests {
         assert_eq!(blended(&small, &large, 1.0), None);
         // Words in another number of runs change at once.
         assert_eq!(blended(&worded(&[20.0]), &large, 0.5), None);
+    }
+
+    #[test]
+    fn words_are_matched_in_order_and_then_wherever_they_went() {
+        // Kept in order, with one new in the middle.
+        assert_eq!(
+            matched(&["a", "b", "c"], &["a", "x", "b", "c"]),
+            [Some(0), None, Some(1), Some(2)]
+        );
+        // One moved to the front: the rest stay as they were.
+        assert_eq!(
+            matched(&["Grace", "is", "free"], &["free", "Grace", "is", "here"]),
+            [Some(2), Some(0), Some(1), None]
+        );
+        // A word said twice is taken once each time.
+        assert_eq!(
+            matched(&["la", "la"], &["la", "la", "la"]),
+            [Some(0), Some(1), None]
+        );
+        // Letters moved about all find their own.
+        let (old, new) = (
+            ["L", "I", "S", "T", "E", "N"],
+            ["S", "I", "L", "E", "N", "T"],
+        );
+        let from = matched(&old, &new);
+        assert!(from.iter().all(Option::is_some));
+        for (now, was) in from.iter().enumerate() {
+            assert_eq!(old[was.unwrap()], new[now]);
+        }
+        assert!(matched(&[], &["a"]) == [None] && matched(&["a"], &[]).is_empty());
     }
 
     #[test]

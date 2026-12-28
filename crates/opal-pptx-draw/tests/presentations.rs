@@ -178,8 +178,9 @@ fn a_slide_comes_in_by_morph_from_the_one_before() {
         Err(error) => panic!("GPU set-up failed: {error}"),
     };
     let deck = opal_pptx_draw::deck(&file("morph"), 1, &FontChoices::default()).unwrap();
-    // Only the second slide comes in by Morph, over two seconds.
-    assert_eq!(deck.morphs, [None, Some(2.0)]);
+    // The second slide comes in by Morph, over two seconds, and so do
+    // the fourth and the fifth.
+    assert_eq!(deck.morphs, [None, Some(2.0), None, Some(2.0), Some(2.0)]);
     assert!(deck.morphing(0, 1, 500).is_none());
     assert!(deck.morphing(1, 0, 2000).is_none());
     let mut failures = Vec::new();
@@ -189,6 +190,19 @@ fn a_slide_comes_in_by_morph_from_the_one_before() {
         let slide = deck.morphing(1, 0, millis).expect("the slide morphs");
         let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
         if let Err(failure) = check(&format!("morph-2-{millis}"), &image) {
+            failures.push(failure);
+        }
+    }
+    // Half of the way, word by word: each of "Grace is free" is between
+    // its two places and sizes, "free" on its way to the front, and
+    // "here" is fading in. Then letter by letter: each letter of LISTEN
+    // is on its way to its place in SILENT.
+    for index in [3, 4] {
+        let slide = deck
+            .morphing(index, index - 1, 1000)
+            .expect("the slide morphs");
+        let image = renderer.render_slide(&slide, SIZE.0, SIZE.1).unwrap();
+        if let Err(failure) = check(&format!("morph-{}-1000", index + 1), &image) {
             failures.push(failure);
         }
     }

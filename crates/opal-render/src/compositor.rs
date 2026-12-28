@@ -872,6 +872,129 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 }
 ";
 
+const PAN: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The pictures move as in a slide, the way u.params.xy points, but
+    // where they meet they run into each other across a band up to
+    // u.params.z of the screen wide, widest half-way.
+    let d = u.params.xy;
+    // How far across the screen, against the way they move.
+    let across = dot(uv - vec2<f32>(0.5), -d) + 0.5;
+    let wide = max(u.params.z * sin(p * 3.1415927), 1e-4);
+    let coming = smoothstep(-0.5 * wide, 0.5 * wide, across - (1.0 - p));
+    // Clamped, so each picture's edge fills its side of the band.
+    return mix(from_at(inside(uv - d * p)), to_at(inside(uv + d * (1.0 - p))), coming);
+}
+";
+
+const FERRIS_WHEEL: &str = r"
+// `v` turned by `angle` about the wheel's hub at `hub`.
+fn about(v: vec2<f32>, hub: vec2<f32>, angle: f32) -> vec2<f32> {
+    let c = cos(angle);
+    let n = sin(angle);
+    let out = v - hub;
+    return hub + vec2<f32>(c * out.x - n * out.y, n * out.x + c * out.y);
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The two pictures are a little way apart on the rim of a great wheel
+    // whose hub is far below the screen: it turns, and the old one swings
+    // away over the top as the new one swings in after it. Each is a
+    // little smaller on the way.
+    let s = turned(uv);
+    let hub = vec2<f32>(0.0, 4.2);
+    let apart = 0.56;
+    let small = 1.0 - 0.12 * sin(p * 3.1415927);
+    let last = about(s, hub, p * apart) / small;
+    let next = about(s, hub, -(1.0 - p) * apart) / small;
+    return over(over(to_at(unturned(next)), from_at(unturned(last))), dark());
+}
+";
+
+const CONVEYOR: &str = r"
+// What stands on the belt at `at` (-1 to 1 each way on the picture, and
+// below it): the picture, or under it, faintly, the picture upside down
+// in the belt's shine.
+fn standing(at: vec2<f32>, next: bool) -> vec4<f32> {
+    var place = at;
+    var shown = 1.0;
+    if at.y > 1.0 {
+        place.y = 2.0 - at.y;
+        shown = 0.22 * clamp(1.0 - (at.y - 1.0) / 0.5, 0.0, 1.0);
+    }
+    if next {
+        return to_at(unturned(place)) * shown;
+    }
+    return from_at(unturned(place)) * shown;
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The pictures step back, travel along the way u.params.xy points with
+    // a gap between them, and the new one comes forward: back and forward
+    // in the first and last parts, along in the middle.
+    let s = turned(uv);
+    let small = 1.0 - 0.3 * smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.7, 1.0, p));
+    let along = smoothstep(0.1, 0.9, p) * 2.4;
+    let last = s / small + vec2<f32>(along, 0.0);
+    let next = s / small - vec2<f32>(2.4 - along, 0.0);
+    // The shine is only on the belt, which shows across the turned way.
+    let lies = abs(u.params.y) < 0.5;
+    var going = standing(last, false);
+    var coming = standing(next, true);
+    if !lies {
+        going = from_at(unturned(last));
+        coming = to_at(unturned(next));
+    }
+    return over(over(coming, going), dark());
+}
+";
+
+const GALLERY: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The pictures hang side by side on a wall. The viewer steps back and
+    // turns a little along it, walks from the old one to the new, and
+    // turns to face that: the wall is a sheet set back and swung, and the
+    // pictures move along it.
+    let s = turned(uv);
+    let away = sin(p * 3.1415927);
+    let swing = 0.5 * away;
+    let w = vec3<f32>(cos(swing), 0.0, sin(swing));
+    let wall = sheet(s, vec3<f32>(0.0, 0.0, 0.8 * away), w);
+    if wall.z <= 0.0 {
+        return dark();
+    }
+    let along = smoothstep(0.0, 1.0, p) * 2.3;
+    let light = mix(1.0, 0.8, away);
+    let last = vec2<f32>(wall.x + along, wall.y);
+    let next = vec2<f32>(wall.x - (2.3 - along), wall.y);
+    let coming = lit(to_at(unturned(next)), light);
+    let going = lit(from_at(unturned(last)), light);
+    return over(over(coming, going), dark());
+}
+";
+
+const FLY_THROUGH: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    let c = vec2<f32>(0.5);
+    if u.params.x < 0.5 {
+        // In: the old picture flies out past the viewer, growing fast as
+        // it fades, and the new one comes up from far away behind it.
+        let near = from_at(c + (uv - c) / (1.0 + 2.2 * p * p));
+        let far = to_at(c + (uv - c) / mix(0.45, 1.0, smoothstep(0.0, 1.0, p)));
+        let behind = over(far * smoothstep(0.0, 0.5, p), dark());
+        let gone = smoothstep(0.15, 0.8, p);
+        return near * (1.0 - gone) + behind * gone;
+    }
+    // Out: the old picture flies off into the distance as it fades, and
+    // the new one comes in from behind the viewer, large at first.
+    let far = from_at(c + (uv - c) / mix(1.0, 0.45, smoothstep(0.0, 1.0, p)));
+    let near = to_at(c + (uv - c) / (1.0 + 2.2 * (1.0 - p) * (1.0 - p)));
+    let behind = over(far * (1.0 - smoothstep(0.5, 1.0, p)), dark());
+    let here = smoothstep(0.2, 0.85, p);
+    return behind * (1.0 - here) + near * here;
+}
+";
+
 const WINDOW: &str = r"
 fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     // The old picture's halves move apart from the middle: across, or
@@ -1076,6 +1199,10 @@ pub const FADE_AND_SCALE_START: f32 = 0.92;
 /// How much the old picture grows as a Fade and scale takes it away.
 pub const FADE_AND_SCALE_LEAVING: f32 = 0.04;
 
+/// How wide the band is where a Pan's two pictures run into each other,
+/// as a fraction of the screen, at its widest.
+pub const PAN_SOFTNESS: f32 = 0.3;
+
 /// How far a Reveal drifts each picture, as a fraction of the screen:
 /// further than a Rise, as it plays over a longer time.
 pub const REVEAL_DISTANCE: f32 = 0.08;
@@ -1196,9 +1323,28 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
         TransitionKind::Ripple => plain("ripple", RIPPLE),
         TransitionKind::Shred { leaving } => with("shred", SHRED, f32::from(u8::from(leaving))),
         TransitionKind::Window(a) => with("window", WINDOW, 1.0 - upright(a)),
-        TransitionKind::Cube(d) => directed("cube", CUBE, d, 0.0),
-        TransitionKind::Flip(d) => directed("flip", FLIP, d, 0.0),
         TransitionKind::Doors(a) => with("doors", DOORS, 1.0 - upright(a)),
+        _ => through_space(kind),
+    }
+}
+
+/// The shader for a kind that turns or carries the pictures through
+/// space.
+fn through_space(kind: TransitionKind) -> TransitionShader {
+    let (name, wgsl, way, value) = match kind {
+        TransitionKind::Cube(d) => ("cube", CUBE, d.vector(), 0.0),
+        TransitionKind::Flip(d) => ("flip", FLIP, d.vector(), 0.0),
+        TransitionKind::Pan(d) => ("pan", PAN, d.vector(), PAN_SOFTNESS),
+        TransitionKind::FerrisWheel(d) => ("ferris-wheel", FERRIS_WHEEL, d.vector(), 0.0),
+        TransitionKind::Conveyor(d) => ("conveyor", CONVEYOR, d.vector(), 0.0),
+        TransitionKind::Gallery(d) => ("gallery", GALLERY, d.vector(), 0.0),
+        TransitionKind::FlyThroughOut => ("fly-through", FLY_THROUGH, [1.0, 0.0], 0.0),
+        _ => ("fly-through", FLY_THROUGH, [0.0, 0.0], 0.0),
+    };
+    TransitionShader {
+        name,
+        wgsl,
+        params: [way[0], way[1], value, 0.0],
     }
 }
 

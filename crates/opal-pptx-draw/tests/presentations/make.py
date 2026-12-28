@@ -511,12 +511,16 @@ def pictures():
         + made(15, "rect", xfrm(7370445, 2743200, side, side), "accent2", camera("isometricRightUp"), words("Right"))
         + made(16, "rect", xfrm(6885622, 1903445, side, side), "accent5", camera("isometricTopUp"), words("Top"))
         + made(17, "rect", xfrm(9296400, 1828800, 1828800, 1066800), "accent6", camera("isometricOffAxis2Left") + '<a:sp3d extrusionH="381000"><a:bevelT/></a:sp3d>', words("Turned"))
-        + framed(18, xfrm(9296400, 3505200, 1828800, 1600200), "rect", camera("perspectiveContrastingRightFacing") + '<a:sp3d extrusionH="190500"/>'))
+        + framed(18, xfrm(9296400, 3505200, 1828800, 1600200), "rect", camera("perspectiveContrastingRightFacing") + '<a:sp3d extrusionH="190500"/>')
+        # Swung and tipped under a camera close by: the near side is larger.
+        + made(19, "roundRect", xfrm(838200, 5029200, 2438400, 1219200), "accent5", '<a:scene3d><a:camera prst="perspectiveFront" fov="4800000"><a:rot lat="1200000" lon="2400000" rev="0"/></a:camera><a:lightRig rig="threePt" dir="tl"/></a:scene3d><a:sp3d extrusionH="457200"><a:bevelT/></a:sp3d>', words("Near and far")))
     return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image), (six, 2, image)]
 
 
 def morph():
-    """Two slides that share a box, its words and a picture; the second comes in by Morph."""
+    """Two slides that share a box, its words and a picture; the second comes in by Morph.
+    Then three that share two lines of words: the fourth comes in by Morph word by word, and
+    the fifth letter by letter."""
     image = [("rId2", "image", "../media/image1.png")]
     coming = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
               '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">'
@@ -535,7 +539,27 @@ def morph():
         + pic(11, "rId2", xfrm(838200, 1981200, 3657600, 3200400))
         + shape(13, "New", "star5", xfrm(8839200, 1447800, 1524000, 1524000), solid("accent4")),
         after=coming)
-    return [(one, 2, image), (two, 2, image)]
+    def by(option):
+        return coming.replace('option="byObject"', f'option="{option}"')
+
+    def said(pid, frame, text, size):
+        return box(pid, frame, para(text, props=f' sz="{size}"'))
+
+    three = slide(
+        title("Morph by word and letter")
+        + said(20, xfrm(838200, 1828800, 5334000, 762000), "Grace is free", 2800)
+        + said(21, xfrm(838200, 4572000, 5334000, 762000), "LISTEN", 3600))
+    four = slide(
+        title("Morph by word and letter")
+        + said(20, xfrm(4572000, 2743200, 6858000, 1066800), "free Grace is here", 4400)
+        + said(21, xfrm(838200, 4572000, 5334000, 762000), "LISTEN", 3600),
+        after=by("byWord"))
+    five = slide(
+        title("Morph by word and letter")
+        + said(20, xfrm(4572000, 2743200, 6858000, 1066800), "free Grace is here", 4400)
+        + said(21, xfrm(5334000, 4876800, 5334000, 762000), "SILENT", 3600),
+        after=by("byChar"))
+    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image)]
 
 
 def video():

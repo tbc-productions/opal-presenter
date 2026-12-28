@@ -28,8 +28,8 @@ mod transition;
 pub use chart::{Beside, Chart, ChartGroup, ChartKind, LegendSide, Series, Stacking};
 pub use colour::Rgba;
 pub use drawing::{
-    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Recolour, Reflection, Shadow,
-    Shape, ShapeKind,
+    Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, MorphBy, Recolour, Reflection,
+    Shadow, Shape, ShapeKind,
 };
 pub use geometry::{Outline, Segment};
 pub use linked::{is_midi, linked_address, linked_name, linked_on_web, linked_places};

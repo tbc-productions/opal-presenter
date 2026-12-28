@@ -227,7 +227,7 @@ impl Painter<'_> {
     ) {
         let (width, height) = (f64::from(layout.width()), f64::from(layout.height()));
         let place = onto * Affine::translate((at.x - width * anchor.0, at.y - height * anchor.1));
-        draw_layout(self.scene, layout, place, &[Ink::plain(ink)]);
+        draw_layout(self.scene, layout, place, &[Ink::plain(ink)], None);
     }
 
     /// Draws a graph in `bounds`, which `onto` places on the output.

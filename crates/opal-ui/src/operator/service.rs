@@ -59,7 +59,7 @@ pub(super) struct ServiceView {
 /// The transitions a picker offers after its first choice (the theme's own,
 /// or the default), in order: each kind, its direction, and its Fluent
 /// message.
-pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 78] = [
+pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 96] = [
     ("cut", None, "transition-cut"),
     ("fade", None, "transition-fade"),
     ("through-black", None, "transition-through-black"),
@@ -146,6 +146,28 @@ pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 78] = [
     ("flip", Some("down"), "transition-flip-down"),
     ("doors", Some("vertical"), "transition-doors-vertical"),
     ("doors", Some("horizontal"), "transition-doors-horizontal"),
+    ("pan", Some("left"), "transition-pan-left"),
+    ("pan", Some("right"), "transition-pan-right"),
+    ("pan", Some("up"), "transition-pan-up"),
+    ("pan", Some("down"), "transition-pan-down"),
+    ("ferris-wheel", Some("left"), "transition-ferris-wheel-left"),
+    (
+        "ferris-wheel",
+        Some("right"),
+        "transition-ferris-wheel-right",
+    ),
+    ("ferris-wheel", Some("up"), "transition-ferris-wheel-up"),
+    ("ferris-wheel", Some("down"), "transition-ferris-wheel-down"),
+    ("conveyor", Some("left"), "transition-conveyor-left"),
+    ("conveyor", Some("right"), "transition-conveyor-right"),
+    ("conveyor", Some("up"), "transition-conveyor-up"),
+    ("conveyor", Some("down"), "transition-conveyor-down"),
+    ("gallery", Some("left"), "transition-gallery-left"),
+    ("gallery", Some("right"), "transition-gallery-right"),
+    ("gallery", Some("up"), "transition-gallery-up"),
+    ("gallery", Some("down"), "transition-gallery-down"),
+    ("fly-through", Some("in"), "transition-fly-through-in"),
+    ("fly-through", Some("out"), "transition-fly-through-out"),
 ];
 
 /// A transition picker's choices: `first` (the theme's own, or the

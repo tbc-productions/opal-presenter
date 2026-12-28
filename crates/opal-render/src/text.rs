@@ -1380,7 +1380,7 @@ fn draw_piece(
                 continue;
             }
 
-            let glyphs = positioned_glyphs(&glyph_run);
+            let glyphs = positioned_glyphs(&glyph_run, None);
             let coords: Vec<i16> = run
                 .normalized_coords()
                 .iter()
@@ -1512,7 +1512,42 @@ pub fn draw_run(
     transform: Affine,
     colour: Color,
 ) {
-    inked_run(scene, glyph_run, transform, colour, None);
+    inked_run(scene, glyph_run, transform, colour, None, None);
+}
+
+/// Draws the letters of one glyph run that start from `within.0` up to
+/// `within.1` along its line, filled with `colour`, with as much of its
+/// underline and strikethrough: for one word or letter drawn apart from
+/// the rest.
+pub fn draw_run_between(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    within: (f32, f32),
+) {
+    inked_run(scene, glyph_run, transform, colour, None, Some(within));
+}
+
+/// Draws a line `width` wide in `colour` round the letters of one glyph
+/// run that start from `within.0` up to `within.1` along its line.
+pub fn outline_run_between(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    width: f64,
+    within: (f32, f32),
+) {
+    let line = Stroke::new(width).with_join(Join::Round);
+    inked_run(
+        scene,
+        glyph_run,
+        transform,
+        colour,
+        Some(&line),
+        Some(within),
+    );
 }
 
 /// Draws a line `width` wide in `colour` round the letters of one glyph
@@ -1525,16 +1560,20 @@ pub fn outline_run(
     width: f64,
 ) {
     let line = Stroke::new(width).with_join(Join::Round);
-    inked_run(scene, glyph_run, transform, colour, Some(&line));
+    inked_run(scene, glyph_run, transform, colour, Some(&line), None);
 }
 
-/// Draws one glyph run in `colour`: filled, or as `line` round it.
+/// Draws one glyph run in `colour`: filled, or as `line` round it. With
+/// `within`, only the letters that start from its first place up to its
+/// second along the line, and as much of what is drawn under or through
+/// them.
 fn inked_run(
     scene: &mut vello::Scene,
     glyph_run: &parley::GlyphRun<'_, SpanIndex>,
     transform: Affine,
     colour: Color,
     line: Option<&Stroke>,
+    within: Option<(f32, f32)>,
 ) {
     let run = glyph_run.run();
     let font_size = f64::from(run.font_size());
@@ -1561,12 +1600,24 @@ fn inked_run(
         .font_embolden(embolden)
         .brush(colour)
         .hint(false);
-    let glyphs = positioned_glyphs(glyph_run).into_iter();
+    let glyphs = positioned_glyphs(glyph_run, within).into_iter();
     match line {
         Some(line) => glyphs_drawn.draw(line, glyphs),
         None => glyphs_drawn.draw(Fill::NonZero, glyphs),
     }
     for rect in decorations(glyph_run) {
+        let rect = match within {
+            Some((from, to)) => rect.intersect(Rect::new(
+                f64::from(from),
+                f64::NEG_INFINITY,
+                f64::from(to),
+                f64::INFINITY,
+            )),
+            None => rect,
+        };
+        if rect.width() <= 0.0 {
+            continue;
+        }
         match line {
             Some(line) => scene.stroke(line, transform, colour, None, &rect),
             None => scene.fill(Fill::NonZero, transform, colour, None, &rect),
@@ -1595,7 +1646,7 @@ pub fn run_path(glyph_run: &parley::GlyphRun<'_, SpanIndex>) -> Option<BezPath> 
         .skew()
         .map_or(0.0, |angle| f64::from(angle.to_radians().tan()));
     let mut path = BezPath::new();
-    for glyph in positioned_glyphs(glyph_run) {
+    for glyph in positioned_glyphs(glyph_run, None) {
         let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.id)) else {
             continue;
         };
@@ -1656,20 +1707,26 @@ impl skrifa::outline::OutlinePen for Letter<'_> {
     }
 }
 
-/// A glyph run's glyphs at their places in the layout.
-fn positioned_glyphs(glyph_run: &parley::GlyphRun<'_, SpanIndex>) -> Vec<vello::Glyph> {
+/// A glyph run's glyphs at their places in the layout: with `within`,
+/// only those that start from its first place up to its second.
+fn positioned_glyphs(
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    within: Option<(f32, f32)>,
+) -> Vec<vello::Glyph> {
     let mut pen_x = glyph_run.offset();
     let baseline = glyph_run.baseline();
     glyph_run
         .glyphs()
-        .map(|glyph| {
+        .filter_map(|glyph| {
             let positioned = vello::Glyph {
                 id: glyph.id,
                 x: pen_x + glyph.x,
                 y: baseline - glyph.y,
             };
+            // A little slack, for places that were added up another way.
+            let wanted = within.is_none_or(|(from, to)| pen_x >= from - 0.01 && pen_x < to - 0.01);
             pen_x += glyph.advance;
-            positioned
+            wanted.then_some(positioned)
         })
         .collect()
 }
