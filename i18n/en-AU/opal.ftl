@@ -328,7 +328,6 @@ settings-area-alert_style = Alert style
 settings-area-general = General
 settings-area-panels_locked = Lock panels
 quit-heading = Quit Opal Presenter?
-quit-body-item = Quitting takes “{ $title }” off the audience screens.
 quit-body = Quitting takes what’s live off the audience screens.
 quit-confirm = Quit
 quit-cancel = Cancel
