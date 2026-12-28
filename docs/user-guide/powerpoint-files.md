@@ -109,10 +109,6 @@ A stage display showing notes shows the slide as it is after each click, without
 
 Animations the file starts when a shape is clicked play on further clicks, after the slide’s own, in the file’s order: nothing can be clicked on an output. Clicking a video to pause it is left out.
 
-Not yet:
-
-- A motion path that turns its shape to follow it. The shape moves along it without turning.
-
 ## Videos and sound
 
 Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. Where a slide has more of those, the first video (and the first sound beside it) plays with the slide, and each of the others starts on a click of its own, after the slide’s own clicks. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A click the file sets to stop it does that too, and the slide shows the video’s picture again. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. A slide with a video and a sound plays both.
