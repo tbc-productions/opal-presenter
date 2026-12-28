@@ -493,7 +493,7 @@ def pictures():
         title("Blur")
         + hazy(10, "ellipse", 838200, "accent1") + label(11, 838200, "A blurred ellipse")
         + hazy(12, "rect", 3505200, "accent2") + label(13, 3505200, "A blurred box")
-        + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "rect", blurred) + label(15, 6172200, "A picture: its edge only"))
+        + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "rect", blurred) + label(15, 6172200, "A blurred picture"))
     return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image)]
 
 

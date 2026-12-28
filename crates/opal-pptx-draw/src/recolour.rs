@@ -1,6 +1,6 @@
 //! Pictures whose colours a presentation changes: shown in greys, in two
 //! colours, in black and white, brighter or with more contrast, or with
-//! one colour swapped for another.
+//! one colour swapped for another; and pictures a presentation blurs.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -8,13 +8,30 @@ use std::sync::Arc;
 use opal_pptx::{Recolour, Rgba};
 use vello::peniko::{Blob, ImageData};
 
-/// The name the picture in `part` goes by once `recolour` has changed it:
-/// the part's own when nothing does.
-pub(crate) fn name<'a>(part: &'a str, recolour: Option<&Recolour>) -> Cow<'a, str> {
-    match recolour {
-        Some(recolour) => Cow::Owned(format!("{part}\u{0}{recolour:?}")),
-        None => Cow::Borrowed(part),
+/// The name the picture in `part` goes by once `recolour` has changed it
+/// and it is blurred by `blur` ([`blur_of`]): the part's own when
+/// neither does anything.
+pub(crate) fn name<'a>(part: &'a str, recolour: Option<&Recolour>, blur: u32) -> Cow<'a, str> {
+    match (recolour, blur) {
+        (None, 0) => Cow::Borrowed(part),
+        (Some(recolour), 0) => Cow::Owned(format!("{part}\u{0}{recolour:?}")),
+        (None, blur) => Cow::Owned(format!("{part}\u{0}blur {blur}")),
+        (Some(recolour), blur) => Cow::Owned(format!("{part}\u{0}{recolour:?} blur {blur}")),
     }
+}
+
+/// How far the picture `shape` shows is blurred, in thousandths of the
+/// width of its whole picture, of which `crop` is cut from each side: 0
+/// when it isn't.
+pub(crate) fn blur_of(shape: &opal_pptx::Shape, crop: [f64; 4]) -> u32 {
+    if shape.blur <= 0.0 || shape.frame.width <= 0.0 {
+        return 0;
+    }
+    let shown = (1.0 - crop[0] - crop[2]).clamp(0.01, 1.0);
+    let part = shape.blur / shape.frame.width * shown * 1000.0;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let part = part.round().clamp(1.0, 500.0) as u32;
+    part
 }
 
 /// Keeps each picture of `shapes` whose colours the file changes again
@@ -26,13 +43,24 @@ pub(crate) fn keep<'a>(
     for shape in shapes {
         if let opal_pptx::ShapeKind::Picture {
             part,
-            recolour: Some(recolour),
+            recolour,
+            crop,
             ..
         } = &shape.kind
         {
-            let name = name(part, Some(recolour)).into_owned();
+            let blur = blur_of(shape, *crop);
+            if recolour.is_none() && blur == 0 {
+                continue;
+            }
+            let name = name(part, recolour.as_ref(), blur).into_owned();
             if let Some(image) = pictures.get(part).filter(|_| !pictures.contains_key(&name)) {
-                let changed = recoloured(image, recolour);
+                let mut changed = match recolour {
+                    Some(recolour) => recoloured(image, recolour),
+                    None => image.clone(),
+                };
+                if blur > 0 {
+                    changed = blurred(&changed, blur);
+                }
                 pictures.insert(name, changed);
             }
         }
@@ -48,6 +76,113 @@ pub(crate) fn recoloured(image: &ImageData, recolour: &Recolour) -> ImageData {
     ImageData {
         data: Blob::new(Arc::new(pixels)),
         ..image.clone()
+    }
+}
+
+/// `image` blurred by `blur` thousandths of its width: each pixel takes
+/// in those around it, nearer ones more, and the picture's edge counts
+/// as going on past it.
+pub(crate) fn blurred(image: &ImageData, blur: u32) -> ImageData {
+    let (width, height) = (image.width as usize, image.height as usize);
+    let bytes = image.data.data();
+    if width == 0 || height == 0 || bytes.len() < width * height * 4 {
+        return image.clone();
+    }
+    // Three passes of an even spread each way come close to a bell's.
+    // PowerPoint's distance is about twice the bell's width.
+    #[allow(clippy::cast_precision_loss)]
+    let sigma = f64::from(blur) / 1000.0 * width as f64 / 2.0;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let reach = (((4.0 * sigma * sigma + 1.0).sqrt() - 1.0) / 2.0).round() as usize;
+    if reach == 0 {
+        return image.clone();
+    }
+    // With each colour times how solid it is, so clear parts add none.
+    let mut now: Vec<f32> = bytes[..width * height * 4]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|pixel| {
+            let solid = f32::from(pixel[3]) / 255.0;
+            [
+                f32::from(pixel[0]) * solid,
+                f32::from(pixel[1]) * solid,
+                f32::from(pixel[2]) * solid,
+                f32::from(pixel[3]),
+            ]
+        })
+        .collect();
+    let mut next = vec![0.0_f32; now.len()];
+    for _ in 0..3 {
+        spread(
+            &now,
+            &mut next,
+            (width, height),
+            reach.min(width),
+            4,
+            width * 4,
+        );
+        spread(
+            &next,
+            &mut now,
+            (height, width),
+            reach.min(height),
+            width * 4,
+            4,
+        );
+    }
+    let pixels: Vec<u8> = now
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|pixel| {
+            let solid = pixel[3] / 255.0;
+            let byte = |value: f32| {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let value = value.round().clamp(0.0, 255.0) as u8;
+                value
+            };
+            let part = |value: f32| byte(if solid > 0.0 { value / solid } else { 0.0 });
+            [
+                part(pixel[0]),
+                part(pixel[1]),
+                part(pixel[2]),
+                byte(pixel[3]),
+            ]
+        })
+        .collect();
+    ImageData {
+        data: Blob::new(Arc::new(pixels)),
+        ..image.clone()
+    }
+}
+
+/// Each pixel of `from` as the mean of those within `reach` of it along
+/// a line, into `to`: `lines` of `along` pixels, `step` apart along a
+/// line and `stride` from one line to the next.
+fn spread(
+    from: &[f32],
+    to: &mut [f32],
+    (along, lines): (usize, usize),
+    reach: usize,
+    step: usize,
+    stride: usize,
+) {
+    #[allow(clippy::cast_precision_loss)]
+    let count = (2 * reach + 1) as f32;
+    for line in 0..lines {
+        let start = line * stride;
+        let at = |place: usize, part: usize| from[start + place.min(along - 1) * step + part];
+        for part in 0..4 {
+            // The edge pixel stands for all those before the line.
+            #[allow(clippy::cast_precision_loss)]
+            let mut sum = at(0, part) * reach as f32;
+            sum += (0..=reach).map(|place| at(place, part)).sum::<f32>();
+            for place in 0..along {
+                to[start + place * step + part] = sum / count;
+                sum += at(place + reach + 1, part) - at(place.saturating_sub(reach), part);
+            }
+        }
     }
 }
 
@@ -168,14 +303,62 @@ mod tests {
 
     #[test]
     fn a_changed_picture_goes_by_another_name() {
-        assert_eq!(name("ppt/media/image1.png", None), "ppt/media/image1.png");
+        assert_eq!(
+            name("ppt/media/image1.png", None, 0),
+            "ppt/media/image1.png"
+        );
+        assert_ne!(
+            name("ppt/media/image1.png", None, 20),
+            "ppt/media/image1.png"
+        );
         let grey = Recolour {
             grey: true,
             ..Recolour::default()
         };
         assert_ne!(
-            name("ppt/media/image1.png", Some(&grey)),
+            name("ppt/media/image1.png", Some(&grey), 0),
             "ppt/media/image1.png"
         );
+        assert_ne!(
+            name("ppt/media/image1.png", Some(&grey), 20),
+            name("ppt/media/image1.png", Some(&grey), 0)
+        );
+    }
+
+    #[test]
+    fn a_blurred_picture_runs_its_colours_together() {
+        // Black on the left, white on the right, with a clear row under.
+        let (width, height) = (40_u32, 4_u32);
+        let pixels: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).flat_map(move |x| {
+                    let light = if x < width / 2 { 0 } else { 255 };
+                    [light, light, light, if y == 3 { 0 } else { 255 }]
+                })
+            })
+            .collect();
+        let image = ImageData {
+            data: Blob::new(Arc::new(pixels)),
+            format: vello::peniko::ImageFormat::Rgba8,
+            alpha_type: vello::peniko::ImageAlphaType::Alpha,
+            width,
+            height,
+        };
+        let soft = blurred(&image, 200);
+        let at = |x: usize, y: usize| {
+            let from = (y * 40 + x) * 4;
+            <[u8; 4]>::try_from(&soft.data.data()[from..from + 4]).unwrap()
+        };
+        // The ends keep their colours, and the middle is between them.
+        assert!(at(0, 0)[0] < 10 && at(39, 0)[0] > 245, "{:?}", at(0, 0));
+        let middle = at(20, 0)[0];
+        assert!((100..=160).contains(&middle), "{middle}");
+        assert!(at(17, 0)[0] > 20 && at(17, 0)[0] < middle);
+        // The clear row takes some of the rows over it, and gives them
+        // none of its black.
+        assert!(at(39, 3)[3] > 0 && at(39, 0)[3] < 255);
+        assert!(at(39, 2)[0] > 245);
+        // Too little to move a pixel changes nothing.
+        assert_eq!(blurred(&image, 1).data.data(), image.data.data());
     }
 }
