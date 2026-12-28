@@ -23,7 +23,7 @@ const MAX_WIDTH: u32 = 7680;
 
 /// Which round of drawing what is kept is from. Raise it when slides come
 /// out differently, so they are read again.
-const ROUND: u32 = 5;
+const ROUND: u32 = 6;
 
 /// How many presentations stay read, ready to draw: the ones in Preview
 /// and Live, and a couple just left.
