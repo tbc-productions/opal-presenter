@@ -564,6 +564,79 @@ component EntryRow inherits Rectangle {
         background: OpalColours.on-air;
     }
 
+    // A slide of the entry above, on one line: its label in a column as
+    // wide as the entry's widest, so the words line up, then its words.
+    // The section's colour is the bar at the left; the label stays in
+    // the text colours, since coloured text this small is hard to read.
+    // Beneath the row's touch area: styled text takes any click on it.
+    if entry.slide && !entry.loop-item: HorizontalLayout {
+        // Under the entry's icon.
+        padding-left: ServiceModel.times-shown ? 84px : 36px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        if entry.section-colour >= 0: Rectangle {
+            width: 3px;
+            background: SectionColours.of(entry.section-colour);
+        }
+
+        Rectangle {
+            width: max(24px, widest.preferred-width);
+            widest := Text {
+                visible: false;
+                text: entry.tags;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+                accessible-role: none;
+            }
+
+            Text {
+                width: 100%;
+                text: entry.tag;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+
+        // A presentation's slide: its picture.
+        if entry.pictured: Thumbnail {
+            y: (parent.height - self.height) / 2;
+            width: ServiceMetrics.thumbnail-width;
+            height: ServiceMetrics.thumbnail-height;
+            source: entry.thumbnail;
+            no-picture: entry.no-picture;
+            redrawing: entry.redrawing;
+            waits: true;
+            label: entry.title;
+        }
+
+        // Its words, or for a presentation's slide its speaker notes,
+        // quieter, on one line.
+        if !entry.marked: Text {
+            horizontal-stretch: 1;
+            text: entry.title != "" ? entry.title : entry.note-line;
+            color: entry.title != "" ? FluentTheme.text : FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        if entry.marked: StyledText {
+            horizontal-stretch: 1;
+            text: FluentTheme.dark ? entry.styled-dark : entry.styled;
+            default-color: FluentTheme.text;
+            default-font-size: TypeScale.caption;
+            vertical-alignment: center;
+            max-lines: 1;
+            accessible-role: none;
+        }
+    }
+
     // Entries and headings drag to another place, or onto Preview or Live;
     // slides stay put.
     drag := DragArea {
@@ -820,78 +893,6 @@ component EntryRow inherits Rectangle {
         height: 12px;
         border-radius: 1.5px;
         background: OpalColours.on-air;
-    }
-
-    // A slide of the entry above, on one line: its label in a column as
-    // wide as the entry's widest, so the words line up, then its words.
-    // The section's colour is the bar at the left; the label stays in
-    // the text colours, since coloured text this small is hard to read.
-    if entry.slide && !entry.loop-item: HorizontalLayout {
-        // Under the entry's icon.
-        padding-left: ServiceModel.times-shown ? 84px : 36px;
-        padding-right: 8px;
-        spacing: 8px;
-
-        if entry.section-colour >= 0: Rectangle {
-            width: 3px;
-            background: SectionColours.of(entry.section-colour);
-        }
-
-        Rectangle {
-            width: max(24px, widest.preferred-width);
-            widest := Text {
-                visible: false;
-                text: entry.tags;
-                font-size: TypeScale.caption;
-                font-weight: 600;
-                accessible-role: none;
-            }
-
-            Text {
-                width: 100%;
-                text: entry.tag;
-                color: FluentTheme.text-muted;
-                font-size: TypeScale.caption;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-        }
-
-        // A presentation's slide: its picture.
-        if entry.pictured: Thumbnail {
-            y: (parent.height - self.height) / 2;
-            width: ServiceMetrics.thumbnail-width;
-            height: ServiceMetrics.thumbnail-height;
-            source: entry.thumbnail;
-            no-picture: entry.no-picture;
-            redrawing: entry.redrawing;
-            waits: true;
-            label: entry.title;
-        }
-
-        // Its words, or for a presentation's slide its speaker notes,
-        // quieter, on one line.
-        if !entry.marked: Text {
-            horizontal-stretch: 1;
-            text: entry.title != "" ? entry.title : entry.note-line;
-            color: entry.title != "" ? FluentTheme.text : FluentTheme.text-muted;
-            font-size: TypeScale.caption;
-            vertical-alignment: center;
-            overflow: elide;
-            accessible-role: none;
-        }
-
-        if entry.marked: StyledText {
-            horizontal-stretch: 1;
-            text: FluentTheme.dark ? entry.styled-dark : entry.styled;
-            default-color: FluentTheme.text;
-            default-font-size: TypeScale.caption;
-            vertical-alignment: center;
-            max-lines: 1;
-            accessible-role: none;
-        }
     }
 
     // The whole note, while the pointer rests on the entry (or, on a
