@@ -40,6 +40,7 @@ mod alerts;
 mod autosave;
 mod bible_usage;
 mod cloud;
+mod file_details;
 mod history;
 mod item_preview;
 pub mod items;

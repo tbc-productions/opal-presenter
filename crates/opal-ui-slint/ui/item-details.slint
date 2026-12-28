@@ -15,6 +15,11 @@ import { Segmented } from "theme-editor.slint";
 import { ClockFormat } from "clock-format.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 
+export struct DetailRow {
+    name: string,
+    value: string,
+}
+
 export global ItemDetailsModel {
     in-out property <bool> open;
     // "media", "presentation", "web", "camera" or "other".
@@ -99,6 +104,9 @@ export global ItemDetailsModel {
     in property <string> notes-help;
     in property <int> notes;
     callback notes-chosen(way: int);
+    // What the item's file says about itself, and when it was added: a
+    // name and a value to a row, only the rows that apply.
+    in property <[DetailRow]> details;
 
     callback title-edited(text: string);
     callback show-in-folder();
@@ -423,6 +431,36 @@ export component ItemDetailsDialog inherits DialogFrame {
                     label: MediaDetailsModel.tags-label;
                     edited(tags) => {
                         MediaDetailsModel.text-edited("tags", tags);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.details.length > 0: VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                Rectangle {
+                    height: 2px;
+                }
+
+                for row in ItemDetailsModel.details: HorizontalLayout {
+                    spacing: 16px;
+                    Label {
+                        width: 96px;
+                        text: row.name;
+                        accessible-role: none;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: row.value;
+                        font-size: TypeScale.body;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: row.name + ": " + row.value;
                     }
                 }
             }

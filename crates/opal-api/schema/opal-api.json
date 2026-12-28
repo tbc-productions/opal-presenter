@@ -7468,6 +7468,100 @@
       "title_key": "command-library-export-slides",
       "undoable": false
     },
+    "library.file_details": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Reads what the file of a picture, video, sound or presentation\nsays about itself: its size and type, a video's codec, and a\npresentation's slides, their shape and when it was last\nchanged. An item without a file has none of them.\n\nQuery id: `library.file_details`.",
+        "properties": {
+          "id": {
+            "description": "The item's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetFileDetails",
+        "type": "object"
+      },
+      "description_key": "command-library-file-details.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.file_details`: what an item's file says about\nitself. Each is absent when it doesn't apply or couldn't be read.",
+        "properties": {
+          "codec": {
+            "description": "How a video's pictures are packed, such as `HEVC`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "The name its type goes by, such as `JPEG` or `MP4`. A presentation\nor PDF has none: its kind already says.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modified": {
+            "description": "When a presentation or PDF says it was last changed (RFC 3339).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "Its size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slide_size": {
+            "description": "A presentation's slide width and height, in the file's own units;\nonly their ratio means anything here.",
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slides": {
+            "description": "How many slides a presentation shows, or pages a PDF has.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "size",
+          "format",
+          "codec",
+          "slides",
+          "slide_size",
+          "modified"
+        ],
+        "title": "FileDetails",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-file-details",
+      "undoable": false
+    },
     "library.find_duplicates": {
       "area": "library",
       "args_schema": {
