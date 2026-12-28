@@ -551,7 +551,32 @@ impl ThemeContent {
         notes: &str,
         position: &str,
     ) -> Self {
-        builtin::stage_notes(live, next, notes, position)
+        builtin::stage_notes(Some(live), next, notes, position)
+    }
+
+    /// [`Self::stage_notes`] without the slide's own picture or anything
+    /// behind: for drawing over the slide itself, inside
+    /// [`Self::stage_notes_room`], while its video plays.
+    #[must_use]
+    pub fn stage_notes_around(next: Option<AssetRef>, notes: &str, position: &str) -> Self {
+        builtin::stage_notes(None, next, notes, position)
+    }
+
+    /// Where [`Self::stage_notes`] has the slide's picture on a screen
+    /// that keeps `safe` clear, as the insets from the screen's edges.
+    #[must_use]
+    pub fn stage_notes_room(safe: SafeArea) -> SafeArea {
+        let ((x, width), (y, height)) = builtin::STAGE_NOTES_LIVE;
+        let across = (1.0 - safe.left - safe.right).max(0.0);
+        let down = (1.0 - safe.top - safe.bottom).max(0.0);
+        let left = safe.left + x * across;
+        let top = safe.top + y * down;
+        SafeArea {
+            top,
+            right: 1.0 - left - width * across,
+            bottom: 1.0 - top - height * down,
+            left,
+        }
     }
 
     /// A video or sound playing: nothing drawn, so the output's video (or

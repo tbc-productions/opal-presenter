@@ -121,13 +121,14 @@ A video or sound the file only links to is copied into the library when you add 
 
 In Preview, choose a slide with a video or sound and its bar appears under the slides, as for a video from the library: it waits at its start until you play it, and is heard through the preview sound output. A video plays in its place on the slide, over anything the slide has on top of it. It stops when you choose another slide or the presentation goes live.
 
+A stage display plays the slide’s video too: on the whole slide, or on the smaller slide beside its notes. A loop on a stage display shows only where the loop is.
+
 Not yet:
 
 - Two videos playing on a slide at once. The one started last plays.
 - A second video or sound set to start when it is clicked itself. It doesn’t play.
 - A slide’s extra sounds carrying on to the next slide, or playing in Preview. The bar under the slides controls the slide’s main video or sound only.
 - MIDI files, and links to the web.
-- Video on a stage display beside a slide’s notes. A presentation with speaker notes shows the video’s picture there; one with no notes plays the video, as the audience outputs do.
 
 ## Speaker notes
 

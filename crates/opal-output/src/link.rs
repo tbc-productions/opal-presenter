@@ -164,11 +164,12 @@ struct Decks {
 type Built = (Arc<ItemSlides>, api::OutputId, Ticks, Vec<Arc<Slide>>);
 
 /// An item, an output, a slide of the item's, how many of its clicks have
-/// played and the clock's time, and the slide the output shows for them.
+/// played, which of its shapes is a video playing behind it and the
+/// clock's time, and the slide the output shows for them.
 type Stepped = (
     Arc<ItemSlides>,
     api::OutputId,
-    (usize, usize),
+    (usize, usize, Option<usize>),
     Option<String>,
     Arc<Slide>,
 );
@@ -282,7 +283,8 @@ impl Decks {
         if stage
             && let Some((index, _)) = &live.at
             && let Some(current) = item.borrow().clone()
-            && let Some(stepped) = self.stepped(&current, output, *index, live.build)
+            && let Some(stepped) =
+                self.stepped(&current, output, *index, (live.build, live.windowed))
         {
             slide = Some(stepped);
         }
@@ -365,15 +367,18 @@ impl Decks {
     /// Slide `index` of `item` on the stage display `output` when only
     /// `build` of its clicks have played: `None` for a slide shown whole,
     /// or one the display shows without notes (which plays its clicks
-    /// like any output).
+    /// like any output). With `hole`, that one of its shapes is a video
+    /// playing: the slide is drawn with a window for it, whatever its
+    /// clicks.
     fn stepped(
         &self,
         item: &Arc<ItemSlides>,
         output: &api::OutputId,
         index: usize,
-        build: usize,
+        (build, hole): (usize, Option<usize>),
     ) -> Option<Arc<Slide>> {
-        if !item.members.is_empty() || build >= item.builds(index) {
+        let clicked = build < item.builds(index);
+        if !item.members.is_empty() || !(clicked || hole.is_some()) {
             return None;
         }
         let clock = Some(clock_now());
@@ -381,16 +386,25 @@ impl Decks {
         if let Some((kept, shown, at, time, slide)) = stepped.as_ref()
             && Arc::ptr_eq(kept, item)
             && shown == output
-            && *at == (index, build)
+            && *at == (index, build, hole)
             && *time == clock
         {
             return Some(slide.clone());
         }
-        let slide = stepped_slide(item, output, index, build, clock.as_deref())?;
+        let at = StageSlide {
+            item,
+            output,
+            index,
+            build,
+            clock: clock.as_deref(),
+        };
+        let slide = hole
+            .and_then(|hole| at.windowed(hole))
+            .or_else(|| at.stepped().filter(|_| clicked))?;
         *stepped = Some((
             item.clone(),
             output.clone(),
-            (index, build),
+            (index, build, hole),
             clock,
             slide.clone(),
         ));
@@ -522,6 +536,31 @@ struct Pictured<'a> {
 }
 
 impl Pictured<'_> {
+    /// What slide `index` shows: beside its notes, with the `next`
+    /// slide's picture, on a stage display for a slide that has notes;
+    /// otherwise the whole of its `picture`. With notes and no picture,
+    /// the notes and the rest around where the slide is drawn itself.
+    fn content(
+        &self,
+        index: usize,
+        picture: Option<opal_model::AssetRef>,
+        next: Option<opal_model::AssetRef>,
+    ) -> opal_model::theme::ThemeContent {
+        use opal_model::theme::ThemeContent;
+        let notes = if self.stage { self.item.notes() } else { &[] };
+        let position = format!("{} / {}", index + 1, self.count);
+        match (notes.get(index), picture) {
+            (Some(notes), Some(picture)) => {
+                ThemeContent::stage_notes(picture, next, notes, &position)
+            }
+            (Some(notes), None) => ThemeContent::stage_notes_around(next, notes, &position),
+            (None, Some(picture)) => {
+                ThemeContent::picture(picture, Some(opal_model::theme::MediaFit::Contain), None)
+            }
+            (None, None) => ThemeContent::playing(),
+        }
+    }
+
     /// Slide `index` as `picture`: beside its notes, with the `next`
     /// slide's picture, on a stage display (`clock` is its time) for a
     /// slide that has notes; otherwise the whole of the picture.
@@ -532,22 +571,20 @@ impl Pictured<'_> {
         picture: opal_model::AssetRef,
         next: Option<opal_model::AssetRef>,
     ) -> Option<Arc<Slide>> {
+        self.built(index, slide, self.content(index, Some(picture), next))
+    }
+
+    /// Slide `index` built from `content`, with its notes' own bold and
+    /// italic words.
+    fn built(
+        &self,
+        index: usize,
+        slide: &opal_model::ResolvedSlide,
+        content: opal_model::theme::ThemeContent,
+    ) -> Option<Arc<Slide>> {
         let item = self.item;
         let notes = if self.stage { item.notes() } else { &[] };
         let marks = item.notes_marks();
-        let content = match notes.get(index) {
-            Some(notes) => opal_model::theme::ThemeContent::stage_notes(
-                picture,
-                next,
-                notes,
-                &format!("{} / {}", index + 1, self.count),
-            ),
-            None => opal_model::theme::ThemeContent::picture(
-                picture,
-                Some(opal_model::theme::MediaFit::Contain),
-                None,
-            ),
-        };
         let theme = ThemeSpec::new(
             None,
             "Slide picture",
@@ -585,51 +622,107 @@ impl Pictured<'_> {
     }
 }
 
-/// Slide `index` of a presentation on the stage display `output`, beside
-/// its notes, as it is when only `build` of its clicks have played.
-/// `None` for a slide with no notes, or one Opal doesn't draw.
-fn stepped_slide(
-    item: &ItemSlides,
-    output: &api::OutputId,
+/// Slide `index` of a presentation on the stage display `output`, with
+/// `build` of its clicks played, at the time `clock`.
+struct StageSlide<'a> {
+    item: &'a ItemSlides,
+    output: &'a api::OutputId,
     index: usize,
     build: usize,
-    clock: Option<&str>,
-) -> Option<Arc<Slide>> {
-    let pictures = item.pictures.as_ref()?;
-    item.notes().get(index)?;
-    let count = item.slides.len().min(pictures.pages.len());
-    let read = crate::drawn::read_deck(&pictures.root)?;
-    let places = crate::drawn::places(&pictures.root, read.slides.len(), &pictures.pages);
-    let place = places.get(index).copied().flatten()?;
-    read.builds.get(place)?.get(build)?;
-    let assets: Arc<dyn AssetSource> = Arc::new(SlidePictureFiles {
-        folder: FolderAssets::new(&pictures.root),
-        root: pictures.root.clone(),
-    });
-    let safe = item
-        .outputs
-        .get(output)
-        .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
-    let shared = Pictured {
-        item,
-        assets: &assets,
-        safe,
-        stage: true,
-        clock,
-        count,
-    };
-    let name = crate::drawn::build_name(&pictures.root, place, build);
-    let next = pictures
-        .pages
-        .get(index + 1)
-        .filter(|_| index + 1 < count)
-        .map(|next| opal_model::AssetRef::blake3(next));
-    shared.slide(
-        index,
-        item.slides.get(index)?,
-        opal_model::AssetRef::blake3(&name),
-        next,
-    )
+    clock: Option<&'a str>,
+}
+
+impl StageSlide<'_> {
+    /// The presentation as Opal read it, the slide's place in it, and
+    /// what the slide's picture shares with the others. `None` for a
+    /// slide with no notes, or one Opal doesn't draw.
+    fn read<'a>(
+        &'a self,
+        assets: &'a Arc<dyn AssetSource>,
+    ) -> Option<(Arc<opal_pptx_draw::DrawnDeck>, usize, Pictured<'a>)> {
+        let pictures = self.item.pictures.as_ref()?;
+        self.item.notes().get(self.index)?;
+        let read = crate::drawn::read_deck(&pictures.root)?;
+        let places = crate::drawn::places(&pictures.root, read.slides.len(), &pictures.pages);
+        let place = places.get(self.index).copied().flatten()?;
+        let safe = self
+            .item
+            .outputs
+            .get(self.output)
+            .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
+        let shared = Pictured {
+            item: self.item,
+            assets,
+            safe,
+            stage: true,
+            clock: self.clock,
+            count: self.item.slides.len().min(pictures.pages.len()),
+        };
+        Some((read, place, shared))
+    }
+
+    /// Where the slide's pictures are read from.
+    fn assets(&self) -> Option<Arc<dyn AssetSource>> {
+        let pictures = self.item.pictures.as_ref()?;
+        Some(Arc::new(SlidePictureFiles {
+            folder: FolderAssets::new(&pictures.root),
+            root: pictures.root.clone(),
+        }))
+    }
+
+    /// The next slide's picture, unless this is the last.
+    fn next(&self, count: usize) -> Option<opal_model::AssetRef> {
+        let pictures = self.item.pictures.as_ref()?;
+        pictures
+            .pages
+            .get(self.index + 1)
+            .filter(|_| self.index + 1 < count)
+            .map(|next| opal_model::AssetRef::blake3(next))
+    }
+
+    /// Beside its notes, as it is when only `build` of its clicks have
+    /// played. `None` for a slide with no notes, one Opal doesn't draw,
+    /// or one with all its clicks played.
+    fn stepped(&self) -> Option<Arc<Slide>> {
+        let assets = self.assets()?;
+        let (read, place, shared) = self.read(&assets)?;
+        read.builds.get(place)?.get(self.build)?;
+        let root = &self.item.pictures.as_ref()?.root;
+        let name = crate::drawn::build_name(root, place, self.build);
+        let content = shared.content(
+            self.index,
+            Some(opal_model::AssetRef::blake3(&name)),
+            self.next(shared.count),
+        );
+        shared.built(self.index, self.item.slides.get(self.index)?, content)
+    }
+
+    /// Beside its notes while the video that is its shape `hole` plays:
+    /// the slide drawn itself where its picture goes, with a window for
+    /// the video, and the notes and the rest over it. `None` for a slide
+    /// with no notes, or one Opal doesn't draw.
+    fn windowed(&self, hole: usize) -> Option<Arc<Slide>> {
+        let assets = self.assets()?;
+        let (read, place, shared) = self.read(&assets)?;
+        let main = read.media.get(place).and_then(Option::as_ref);
+        let others = read.others.get(place).into_iter().flatten();
+        let video = main
+            .into_iter()
+            .chain(others)
+            .find(|media| media.video && media.shape == hole)?;
+        let page = video
+            .playing_builds
+            .get(self.build)
+            .or(video.playing.as_ref())?;
+        let content = shared.content(self.index, None, self.next(shared.count));
+        let around = shared.built(self.index, self.item.slides.get(self.index)?, content)?;
+        let room = opal_model::theme::ThemeContent::stage_notes_room(shared.safe);
+        Some(Arc::new(Slide {
+            drawn: page.drawn.as_ref().map(|drawn| drawn.inside(room)),
+            footer: Some(around),
+            ..Slide::default()
+        }))
+    }
 }
 
 /// A slide a presentation draws itself, kept inside `safe`.
@@ -1641,13 +1734,11 @@ fn slide_video(
 }
 
 /// Whether what plays is on a presentation's slide that a stage display
-/// shows whole, as an audience output does: a slide with no notes, of an
-/// item that is no loop.
-fn whole_on_stage(source: &Source) -> bool {
+/// draws itself, as an audience output does, whole or beside its notes:
+/// a slide of an item that is no loop.
+fn drawn_on_stage(source: &Source) -> bool {
     match source {
-        Source::Slide(item, index, _) => {
-            item.looping.is_none() && item.notes().get(*index).is_none()
-        }
+        Source::Slide(item, ..) => item.looping.is_none() && item.members.is_empty(),
         _ => false,
     }
 }
@@ -3202,8 +3293,8 @@ impl OutputLink {
             matches!(p.source, Source::Background(..) | Source::BackgroundFeed(_))
         });
         // A stage display shows the video on a presentation's slide where
-        // it shows the slide whole: not beside its notes, nor in a loop.
-        let on_whole_slide = playing.is_some_and(|p| whole_on_stage(&p.source));
+        // it draws the slide: not in a loop.
+        let on_whole_slide = playing.is_some_and(|p| drawn_on_stage(&p.source));
         for (output, (window, _)) in &state.windows {
             let look = current.as_ref().and_then(|item| item.outputs.get(output));
             let on_stage = look.is_some_and(|look| look.stage) && !on_whole_slide;
