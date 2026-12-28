@@ -253,6 +253,10 @@ export global SettingsModel {
     in-out property <bool> drawn-timings;
     in property <string> drawn-timings-text;
     in property <string> drawn-timings-detail;
+    // Speaker notes show beside the slides in Preview and Live.
+    in-out property <bool> show-notes;
+    in property <string> show-notes-text;
+    in property <string> show-notes-detail;
     in-out property <bool> presenter-view;
     in-out property <bool> click-builds;
     in-out property <bool> audience-screen;
@@ -1881,6 +1885,16 @@ export component SettingsDialog inherits DialogFrame {
                                     checked: SettingsModel.drawn-timings;
                                     toggled(on) => {
                                         SettingsModel.drawn-timings = on;
+                                    }
+                                }
+
+                                ToggleRow {
+                                    icon: Icons.notes;
+                                    title: SettingsModel.show-notes-text;
+                                    detail: SettingsModel.show-notes-detail;
+                                    checked: SettingsModel.show-notes;
+                                    toggled(on) => {
+                                        SettingsModel.show-notes = on;
                                     }
                                 }
                             }

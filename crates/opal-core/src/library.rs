@@ -266,6 +266,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::RenameItem(_)
         | Command::SetPresentationShow(_)
         | Command::SetPresentationTimings(_)
+        | Command::SetPresentationNotes(_)
         | Command::SetPresentationFont(_)
         | Command::NewTheme(_)
         | Command::SetFavourite(_)
@@ -466,6 +467,8 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::ControlLoop(_)
         | Command::SetLiveTimings(_)
         | Command::PlayPreviewTimings(_)
+        | Command::ShowLiveNotes(_)
+        | Command::ShowPreviewNotes(_)
         | Command::PreviewControlLoop(_)
         | Command::AddLoopItems(_)
         | Command::RemoveLoopItems(_)
@@ -1148,6 +1151,25 @@ impl Lane {
                     });
                 };
                 content.timings = timings;
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationNotes(opal_api::SetPresentationNotes { id: item, notes }) => {
+                let item = parse_id(&item, id)?;
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                let opal_model::Body::Presentation { content, .. } = &mut read.body else {
+                    return Err(ApiError::InvalidArguments {
+                        command: id.into(),
+                        problem: "the item isn't a presentation".into(),
+                    });
+                };
+                content.notes = notes;
                 let outcome = library
                     .save_item(read)
                     .map_err(|error| api_error(error, id))?;

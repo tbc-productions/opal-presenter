@@ -134,3 +134,5 @@ live-timings-on = Slide timings: on
 live-timings-off = Slide timings: off
 preview-timings-play = Play slide timings
 preview-timings-stop = Stop slide timings
+slides-notes-on = Speaker notes: on
+slides-notes-off = Speaker notes: off

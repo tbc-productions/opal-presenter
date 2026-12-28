@@ -1288,6 +1288,7 @@ async fn slide_timings_can_be_turned_off_for_what_is_live_a_presentation_or_the_
             libreoffice: None,
             slide_timings: None,
             timings_off: Some(true),
+            notes_off: None,
             presenter_view: None,
             click_plays_builds: None,
             app_chooses_screen: None,
@@ -2059,6 +2060,58 @@ async fn preview_timings_wait_for_a_slides_builds() {
         now = state().await;
     }
     assert_eq!(now.index, Some(1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn speaker_notes_show_as_the_presentation_the_computer_or_the_panel_says() {
+    let setup = Setup::new("notes-shown", true).await;
+    let talk = setup
+        .add("talk.pptx", &pptx(&[Some("Welcome"), None], &[]))
+        .await;
+    let shown = || async {
+        let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+        let live = setup.core.ask(opal_api::GetLiveState {}).await.unwrap();
+        (preview.notes_on, live.notes_on)
+    };
+    setup.preview(&talk).await.unwrap();
+    setup.core.dispatch(opal_api::GoLive {}).await.unwrap();
+    assert_eq!(shown().await, (true, true));
+    // Each panel hides them for what it holds.
+    let hide = opal_api::ShowPreviewNotes { on: None };
+    let receipt = setup.core.dispatch(hide).await.unwrap();
+    assert!(receipt.events.contains(&Event::SlideNotesShown {
+        preview: true,
+        on: false,
+    }));
+    assert_eq!(shown().await, (false, true));
+    let hide = opal_api::ShowLiveNotes { on: Some(false) };
+    setup.core.dispatch(hide).await.unwrap();
+    assert_eq!(shown().await, (false, false));
+    // Another item starts as the presentation says, else the computer.
+    setup.preview(&talk).await.unwrap();
+    setup.core.dispatch(opal_api::GoLive {}).await.unwrap();
+    assert_eq!(shown().await, (true, true));
+    let off = opal_api::SetPresentations {
+        powerpoint: None,
+        keynote: None,
+        libreoffice: None,
+        slide_timings: None,
+        timings_off: None,
+        notes_off: Some(true),
+        presenter_view: None,
+        click_plays_builds: None,
+        app_chooses_screen: None,
+    };
+    setup.core.dispatch(off).await.unwrap();
+    assert_eq!(shown().await, (false, false));
+    let own = opal_api::SetPresentationNotes {
+        id: talk.clone(),
+        notes: Some(true),
+    };
+    setup.core.dispatch(own).await.unwrap();
+    setup.preview(&talk).await.unwrap();
+    assert!(shown().await.0);
+    assert_eq!(setup.item(&talk).await.item["content"]["notes"], true);
 }
 
 fn asset_refs(item: &serde_json::Value) -> Vec<String> {

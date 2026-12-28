@@ -11937,6 +11937,75 @@
       "title_key": "command-library-set-presentation-font",
       "undoable": true
     },
+    "library.set_presentation_notes": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says whether a presentation's speaker notes show beside its\nslides in Preview and Live: shown or hidden for this\npresentation, or, without `notes`, as the computer's setting\nsays (`settings.set_presentations`).\n\nCommand id: `library.set_presentation_notes`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "notes": {
+            "default": null,
+            "description": "Shown or hidden; null to follow the computer's setting.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SetPresentationNotes",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-notes.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-notes",
+      "undoable": true
+    },
     "library.set_presentation_show": {
       "area": "library",
       "args_schema": {
@@ -15118,6 +15187,68 @@
       "title_key": "command-live-show-alert",
       "undoable": false
     },
+    "live.show_notes": {
+      "area": "live",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Shows or hides speaker notes beside the live item's slides in\nthe interface, until another item goes live. Without `on`, it\nchanges to the other. Stage displays are not changed.\n\nCommand id: `live.show_notes`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "Shown or hidden; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "ShowLiveNotes",
+        "type": "object"
+      },
+      "description_key": "command-live-show-notes.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-live-show-notes",
+      "undoable": false
+    },
     "live.show_passage": {
       "area": "live",
       "args_schema": {
@@ -15990,6 +16121,11 @@
             },
             "type": "array"
           },
+          "notes_on": {
+            "default": false,
+            "description": "Whether speaker notes show beside the slides in the interface: as\n`live.show_notes` last said for what is live, else the\npresentation's own choice, else the computer's setting.",
+            "type": "boolean"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -16061,6 +16197,7 @@
           "blank",
           "item",
           "advance",
+          "notes_on",
           "alert",
           "alert_shown",
           "alerts_waiting",
@@ -21086,6 +21223,68 @@
       "title_key": "command-preview-set-theme",
       "undoable": false
     },
+    "preview.show_notes": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Shows or hides speaker notes beside the slides in Preview,\nuntil another item comes to Preview. Without `on`, it changes\nto the other.\n\nCommand id: `preview.show_notes`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "Shown or hidden; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "ShowPreviewNotes",
+        "type": "object"
+      },
+      "description_key": "command-preview-show-notes.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-show-notes",
+      "undoable": false
+    },
     "preview.show_passage": {
       "area": "preview",
       "args_schema": {
@@ -21735,6 +21934,11 @@
             },
             "type": "array"
           },
+          "notes_on": {
+            "default": false,
+            "description": "Whether speaker notes show beside the slides: as\n`preview.show_notes` last said for what is in Preview, else the\npresentation's own choice, else the computer's setting.",
+            "type": "boolean"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -21803,6 +22007,7 @@
           "entry",
           "library_item",
           "media",
+          "notes_on",
           "looping"
         ],
         "title": "PreviewState",
@@ -26553,6 +26758,10 @@
                 "description": "Choosing the slide already showing plays its next animation, if it\nhas one left (PowerPoint on Windows).",
                 "type": "boolean"
               },
+              "notes_off": {
+                "description": "Speaker notes stay hidden beside the slides in Preview and Live.\nA presentation can say otherwise for itself\n(`library.set_presentation_notes`).",
+                "type": "boolean"
+              },
               "presenter_view": {
                 "description": "PowerPoint shows its Presenter View (notes and the next slide) on the\noperator's screen while the slide show runs.",
                 "type": "boolean"
@@ -29298,6 +29507,14 @@
           "libreoffice": {
             "default": null,
             "description": "Use LibreOffice, where it is installed, to convert\npresentations to pictures and PDFs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "notes_off": {
+            "default": null,
+            "description": "Speaker notes stay hidden beside the slides in Preview\nand Live.",
             "type": [
               "boolean",
               "null"
@@ -37212,6 +37429,10 @@
             "description": "Choosing the slide already showing plays its next animation, if it\nhas one left (PowerPoint on Windows).",
             "type": "boolean"
           },
+          "notes_off": {
+            "description": "Speaker notes stay hidden beside the slides in Preview and Live.\nA presentation can say otherwise for itself\n(`library.set_presentation_notes`).",
+            "type": "boolean"
+          },
           "presenter_view": {
             "description": "PowerPoint shows its Presenter View (notes and the next slide) on the\noperator's screen while the slide show runs.",
             "type": "boolean"
@@ -38708,6 +38929,29 @@
         "required": [
           "type",
           "advance"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Speaker notes were shown or hidden beside the slides in Live or\nPreview (`live.show_notes`, `preview.show_notes`).",
+        "properties": {
+          "on": {
+            "description": "Whether they show now.",
+            "type": "boolean"
+          },
+          "preview": {
+            "description": "Preview's slides; otherwise Live's.",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "slide_notes_shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "preview",
+          "on"
         ],
         "type": "object"
       },

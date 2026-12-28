@@ -2749,6 +2749,7 @@ impl OutputLink {
             | Event::ServiceChanged { .. }
             | Event::LiveEntryChanged { .. }
             | Event::AdvanceChanged { .. }
+            | Event::SlideNotesShown { .. }
             | Event::LoopChanged { .. }
             | Event::ReopenChanged { .. }
             | Event::PresentationImportChanged { .. }

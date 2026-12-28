@@ -172,6 +172,11 @@ pub struct LiveState {
     /// the computer's setting, else what `live.set_timings` last said for what is live.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timings_on: bool,
+    /// Whether speaker notes show beside the slides in the interface: as
+    /// `live.show_notes` last said for what is live, else the
+    /// presentation's own choice, else the computer's setting.
+    #[serde(default)]
+    pub notes_on: bool,
     /// How many seconds are left before the live slide moves on by its
     /// timing, as this snapshot was taken; null when it won't (it waits,
     /// its timings are off, it has clicks left to play, it is the last
@@ -264,6 +269,11 @@ pub struct PreviewState {
     /// the computer's setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timings_on: bool,
+    /// Whether speaker notes show beside the slides: as
+    /// `preview.show_notes` last said for what is in Preview, else the
+    /// presentation's own choice, else the computer's setting.
+    #[serde(default)]
+    pub notes_on: bool,
     /// Whether Preview is moving through the slides by those timings
     /// (`preview.play_timings`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1549,6 +1559,11 @@ pub struct PresentationSettings {
     /// (`library.set_presentation_timings`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub timings_off: bool,
+    /// Speaker notes stay hidden beside the slides in Preview and Live.
+    /// A presentation can say otherwise for itself
+    /// (`library.set_presentation_notes`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes_off: bool,
     /// PowerPoint shows its Presenter View (notes and the next slide) on the
     /// operator's screen while the slide show runs.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

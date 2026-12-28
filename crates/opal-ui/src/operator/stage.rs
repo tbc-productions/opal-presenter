@@ -96,6 +96,12 @@ impl Operator {
         }
         {
             let with = with.clone();
+            let with_notes = with.clone();
+            model.on_toggle_notes(move || {
+                opal_crash::guard(|| {
+                    with_notes(&|o| o.dispatch(opal_api::ShowPreviewNotes { on: None }.into()));
+                });
+            });
             model.on_toggle_timings(move || {
                 opal_crash::guard(|| {
                     with(&|o| o.dispatch(opal_api::PlayPreviewTimings { on: None }.into()));
@@ -236,6 +242,10 @@ impl Operator {
             state.index,
             state.item.as_ref(),
         );
+        super::hide_notes(&mut rows, state.notes_on);
+        model.set_has_notes(state.notes.iter().any(|notes| !notes.is_empty()));
+        model.set_notes_on(state.notes_on);
+        model.set_notes_text(super::notes_text(&self.text, state.notes_on).into());
         // The chosen slide counts down the clicks it has left.
         if let Some(row) = state.index.and_then(|index| rows.get_mut(index)) {
             let left = state.builds.saturating_sub(state.build);

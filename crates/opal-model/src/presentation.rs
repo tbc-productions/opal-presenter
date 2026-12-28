@@ -88,6 +88,11 @@ pub struct PresentationContent {
     /// whatever the computer's setting. Without it, the setting decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<bool>,
+    /// Whether its speaker notes show beside its slides in Preview and
+    /// Live: `true` or `false` for this presentation, whatever the
+    /// computer's setting. Without it, the setting decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<bool>,
     /// The slides as pictures, once converted, in order. Each must also be
     /// in the item's `assets`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

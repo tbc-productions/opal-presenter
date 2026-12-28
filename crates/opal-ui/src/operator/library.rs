@@ -1031,6 +1031,7 @@ impl Operator {
             | Event::MediaControlled { .. }
             | Event::SoundOutputChanged { .. }
             | Event::AdvanceChanged { .. }
+            | Event::SlideNotesShown { .. }
             | Event::LoopChanged { .. }
             | Event::AlertChanged { .. }
             | Event::BibleAdded { .. }

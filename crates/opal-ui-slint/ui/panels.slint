@@ -77,6 +77,8 @@ export struct SlideRow {
     // every row keeps the same shape.
     notes: string,
     noted: bool,
+    // The slide has notes that are hidden for now.
+    notes-hidden: bool,
     // The notes with their author's bold, italic, underlined and struck
     // through words, when they have any (`notes-formatted`).
     notes-styled: styled-text,
@@ -231,6 +233,12 @@ export global LiveModel {
     // That as the live slide's mark says it: "4s", or "1:05" from a minute up.
     out property <string> timing-count: self.timing-left < 60 ? self.timing-left + "s" : Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
     in property <string> timings-text;
+    // The live item has speaker notes, whether they show beside its
+    // slides, and what the button that says so is called.
+    in property <bool> has-notes;
+    in property <bool> notes-on;
+    in property <string> notes-text;
+    callback toggle-notes();
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
 
@@ -341,6 +349,11 @@ export global PreviewModel {
     callback select(index: int);
     // Starts or stops playing the presentation's timings in Preview.
     callback toggle-timings();
+    // As Live's, for what is in Preview.
+    in property <bool> has-notes;
+    in property <bool> notes-on;
+    in property <string> notes-text;
+    callback toggle-notes();
     // As Live's.
     callback thumbnail-wanted(index: int);
     // A double click on slide `index`: goes live from it, or adds the
@@ -1252,6 +1265,17 @@ component SlideTile inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+
+    // The slide has speaker notes, hidden for now.
+    if slide.notes-hidden: Image {
+        x: parent.width - 6px - self.width;
+        y: picture.y + picture.height + 6px;
+        width: 16px;
+        height: 16px;
+        source: Icons.notes;
+        colorize: FluentTheme.text-muted;
+        accessible-role: none;
+    }
 }
 
 // A live feed's one slide: a screen-shaped tile, dark as slides are,
@@ -1821,6 +1845,16 @@ component LiveTools inherits VerticalLayout {
             }
         }
 
+        if LiveModel.has-notes: IconButton {
+            icon: Icons.notes;
+            text: LiveModel.notes-text;
+            checked: LiveModel.notes-on;
+            clicked => {
+                LiveModel.take-keys(false);
+                LiveModel.toggle-notes();
+            }
+        }
+
         if !root.two-rows: ToolbarSeparator { }
 
         if !root.two-rows: BlankModes { }
@@ -2318,6 +2352,15 @@ export component PreviewPanel inherits Rectangle {
                 checked: PreviewModel.timings-playing;
                 clicked => {
                     PreviewModel.toggle-timings();
+                }
+            }
+
+            if PreviewModel.has-notes: IconButton {
+                icon: Icons.notes;
+                text: PreviewModel.notes-text;
+                checked: PreviewModel.notes-on;
+                clicked => {
+                    PreviewModel.toggle-notes();
                 }
             }
 

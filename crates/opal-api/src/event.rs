@@ -267,6 +267,14 @@ pub enum Event {
         /// How it moves on now, or null when it has stopped.
         advance: Option<crate::AutoAdvance>,
     },
+    /// Speaker notes were shown or hidden beside the slides in Live or
+    /// Preview (`live.show_notes`, `preview.show_notes`).
+    SlideNotesShown {
+        /// Preview's slides; otherwise Live's.
+        preview: bool,
+        /// Whether they show now.
+        on: bool,
+    },
     /// Whether Opal reopens the last library and service at start
     /// changed.
     ReopenChanged {

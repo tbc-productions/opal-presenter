@@ -62,6 +62,8 @@ impl Operator {
             text.text("item-details-timings-on"),
             text.text("item-details-timings-off"),
         ]));
+        model.set_notes_label(t("item-details-notes"));
+        model.set_notes_help(t("item-details-notes-help"));
         model.set_fonts_text(t("item-details-fonts"));
         model.set_show_in_folder_text(
             text.text_with("library-panel-show-in-folder", &[("system", SYSTEM)])
@@ -107,6 +109,27 @@ impl Operator {
                 };
                 operator.edit(Shown::Details, |draft| {
                     draft.set_presentation_timings(timings);
+                });
+            });
+        });
+    }
+
+    /// Connects the choice of whether a presentation's speaker notes
+    /// show beside its slides.
+    fn connect_item_notes(&self) {
+        let weak = self.this.clone();
+        self.item_details_model().on_notes_chosen(move |way| {
+            opal_crash::guard(|| {
+                let Some(operator) = weak.upgrade() else {
+                    return;
+                };
+                let notes = match way {
+                    1 => Some(true),
+                    2 => Some(false),
+                    _ => None,
+                };
+                operator.edit(Shown::Details, |draft| {
+                    draft.set_presentation_notes(notes);
                 });
             });
         });
@@ -203,6 +226,7 @@ impl Operator {
             });
         }
         self.connect_item_timings();
+        self.connect_item_notes();
         model.on_saved(move || {
             opal_crash::guard(|| {
                 with(&|o| o.item_details_save());
@@ -327,6 +351,16 @@ impl Operator {
             }
             _ => None,
         };
+        let notes = match body {
+            Body::Presentation { content, .. } => Some(content.notes),
+            _ => None,
+        };
+        model.set_has_notes_choice(notes.is_some());
+        model.set_notes(match notes.flatten() {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        });
         model.set_has_timings(timings.is_some());
         model.set_timings(match timings.flatten() {
             None => 0,
