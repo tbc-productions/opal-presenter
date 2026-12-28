@@ -794,9 +794,9 @@ item-details-timings-default = Default
 item-details-timings-on = On
 item-details-timings-off = Off
 item-details-timings-help = Slides move on after the time set in the presentation. Default follows Settings.
-item-details-show-in-pictures = Pictures
-item-details-show-in-help = Opal draws the slides itself. { $app } shows them in its own app, with animations and videos. Pictures shows a still picture of each slide.
-item-details-show-in-help-app = { $app } shows the slides in its own app, with its animations and videos. Pictures shows a still picture of each slide.
+item-details-show-in-pictures = Still pictures
+item-details-show-in-help = Opal draws the slides itself. { $app } shows them in its own app, with animations and videos. Still pictures shows a picture of each slide.
+item-details-show-in-help-app = { $app } shows the slides in its own app, with its animations and videos. Still pictures shows a picture of each slide.
 item-details-slides = { $count ->
     [one] 1 slide
    *[other] { $count } slides
