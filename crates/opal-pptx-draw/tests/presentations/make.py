@@ -518,7 +518,9 @@ def pictures():
 
 
 def morph():
-    """Two slides that share a box, its words and a picture; the second comes in by Morph."""
+    """Two slides that share a box, its words and a picture; the second comes in by Morph.
+    Then three that share two lines of words: the fourth comes in by Morph word by word, and
+    the fifth letter by letter."""
     image = [("rId2", "image", "../media/image1.png")]
     coming = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
               '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">'
@@ -537,7 +539,27 @@ def morph():
         + pic(11, "rId2", xfrm(838200, 1981200, 3657600, 3200400))
         + shape(13, "New", "star5", xfrm(8839200, 1447800, 1524000, 1524000), solid("accent4")),
         after=coming)
-    return [(one, 2, image), (two, 2, image)]
+    def by(option):
+        return coming.replace('option="byObject"', f'option="{option}"')
+
+    def said(pid, frame, text, size):
+        return box(pid, frame, para(text, props=f' sz="{size}"'))
+
+    three = slide(
+        title("Morph by word and letter")
+        + said(20, xfrm(838200, 1828800, 5334000, 762000), "Grace is free", 2800)
+        + said(21, xfrm(838200, 4572000, 5334000, 762000), "LISTEN", 3600))
+    four = slide(
+        title("Morph by word and letter")
+        + said(20, xfrm(4572000, 2743200, 6858000, 1066800), "free Grace is here", 4400)
+        + said(21, xfrm(838200, 4572000, 5334000, 762000), "LISTEN", 3600),
+        after=by("byWord"))
+    five = slide(
+        title("Morph by word and letter")
+        + said(20, xfrm(4572000, 2743200, 6858000, 1066800), "free Grace is here", 4400)
+        + said(21, xfrm(5334000, 4876800, 5334000, 762000), "SILENT", 3600),
+        after=by("byChar"))
+    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image)]
 
 
 def video():

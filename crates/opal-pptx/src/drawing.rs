@@ -43,6 +43,20 @@ pub struct Drawing {
     pub timeline: Timeline,
     /// How many seconds it takes to come in, when it comes in by Morph.
     pub morph: Option<f64>,
+    /// What Morph takes from the slide before, piece by piece.
+    pub morph_by: MorphBy,
+}
+
+/// What a slide coming in by Morph matches with the slide before it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum MorphBy {
+    /// Whole shapes.
+    #[default]
+    Shape,
+    /// Shapes, and the words in them one by one.
+    Word,
+    /// Shapes, and the letters in them one by one.
+    Letter,
 }
 
 impl Drawing {
@@ -1038,6 +1052,16 @@ fn slide<'a, R: Read + Seek>(
         .transition
         .filter(|coming| coming.kind == crate::TransitionKind::Morph)
         .map(|coming| coming.seconds);
+    drawing.morph_by = xml
+        .document()
+        .descendants()
+        .find(|node| node.tag_name().name() == "morph")
+        .and_then(|morph| morph.attribute("option"))
+        .map_or(MorphBy::Shape, |by| match by {
+            "byWord" => MorphBy::Word,
+            "byChar" => MorphBy::Letter,
+            _ => MorphBy::Shape,
+        });
     drawing
 }
 

@@ -617,6 +617,10 @@ fn aspect(size: (f64, f64)) -> f64 {
     }
 }
 
+/// How many pieces across and down a shape seen in perspective is drawn
+/// in.
+const FACE_PIECES: usize = 5;
+
 /// The turn that takes the three points `from` to the three points `to`:
 /// `None` when the first three are in a line.
 fn turn_between(from: [Point; 3], to: [Point; 3]) -> Option<Affine> {
@@ -1560,6 +1564,8 @@ struct Placed {
     y: f64,
     /// What starts the paragraph, and how far left of it that sits.
     bullet: Option<(Layout<u32>, f64)>,
+    /// Its text as it was laid out.
+    said: String,
 }
 
 impl Placed {
@@ -1578,6 +1584,71 @@ impl Placed {
         let high = f64::from(self.layout.height());
         Rect::new(from.min(to), 0.0, to.max(from), high)
     }
+}
+
+/// A shape's words laid out in its box.
+struct Laid {
+    /// Each paragraph, placed from the first one's corner.
+    placed: Vec<Placed>,
+    /// Where that corner is in the box the words are laid out in.
+    from: Vec2,
+    /// How that box sits in the shape's own, for words turned on their
+    /// side.
+    turned: Affine,
+}
+
+impl Laid {
+    /// Where paragraph `index` is put, in the shape's box.
+    fn place(&self, index: usize) -> Affine {
+        let paragraph = &self.placed[index];
+        self.turned * Affine::translate(self.from + Vec2::new(paragraph.x, paragraph.y))
+    }
+
+    /// Draws what starts paragraph `index`, if anything does: `at` places
+    /// the shape's box.
+    fn bullet(&self, scene: &mut Scene, index: usize, at: Affine) {
+        let paragraph = &self.placed[index];
+        if let Some((bullet, hang)) = &paragraph.bullet {
+            // On the first line's baseline, hung to its left.
+            let drop = first_baseline(&paragraph.layout) - first_baseline(bullet);
+            let place = at * self.place(index) * Affine::translate((-hang, f64::from(drop)));
+            let colour = paragraph
+                .colours
+                .first()
+                .map_or(Color::BLACK, |look| look.colour);
+            draw_layout(scene, bullet, place, &[Ink::plain(colour)], None);
+        }
+    }
+}
+
+/// The room a shape's words have inside its box `frame`, and how that
+/// room sits in the box: turned text is laid out in the box turned the
+/// other way, each inset staying with its side of the shape.
+fn room_in(body: &TextBody, frame: Frame) -> (Rect, Affine) {
+    let [left, top, right, bottom] = body.insets.map(|inset| inset / POINT);
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let ([left, top, right, bottom], (width, height), turned) = match body.turn {
+        Turn::None => (
+            [left, top, right, bottom],
+            (frame.width, frame.height),
+            Affine::IDENTITY,
+        ),
+        Turn::Down => (
+            [top, right, bottom, left],
+            (frame.height, frame.width),
+            Affine::translate((frame.width, 0.0)) * Affine::rotate(quarter),
+        ),
+        Turn::Up => (
+            [bottom, left, top, right],
+            (frame.height, frame.width),
+            Affine::translate((0.0, frame.height)) * Affine::rotate(-quarter),
+        ),
+    };
+    let inner = (
+        (width - left - right).max(1.0),
+        (height - top - bottom).max(0.0),
+    );
+    (Rect::new(left, top, left + inner.0, top + inner.1), turned)
 }
 
 struct Painter<'a> {
@@ -2150,22 +2221,51 @@ impl Painter<'_> {
             }
             return;
         }
-        // In perspective no one turn fits the whole face, so it is drawn
-        // in small three-cornered pieces, each turned to its own place.
-        const PIECES: usize = 5;
         let all = home
             .transform_rect_bbox(own)
-            .inflate(reach * 0.1, reach * 0.1);
+            .inflate(reach * 0.05, reach * 0.05);
+        self.in_pieces(&flat, frame, all, &seen, onto, scale);
+        if let Some(wide) = bevel {
+            // The edge as it is seen, corner by corner.
+            let mut edge = BezPath::new();
+            vello::kurbo::flatten(home * &face, 0.1, |part| match part {
+                vello::kurbo::PathEl::MoveTo(at) => edge.move_to(seen(at, 0.0)),
+                vello::kurbo::PathEl::LineTo(at) => edge.line_to(seen(at, 0.0)),
+                vello::kurbo::PathEl::ClosePath => edge.close_path(),
+                _ => {}
+            });
+            self.bevel(
+                &edge,
+                onto,
+                wide,
+                (centre + light * far, centre - light * far),
+            );
+        }
+    }
+
+    /// Draws the flat shape `flat` as a camera close by sees it: `all` is
+    /// the part of the slide it is on, and `seen` gives where a point of
+    /// the slide is seen. No one turn fits the whole face, so it is drawn
+    /// in small three-cornered pieces, each turned to its own place.
+    fn in_pieces(
+        &mut self,
+        flat: &opal_pptx::Shape,
+        frame: Frame,
+        all: Rect,
+        seen: &dyn Fn(Point, f64) -> Point,
+        onto: Affine,
+        scale: f64,
+    ) {
         #[allow(clippy::cast_precision_loss)]
         let corner = |column: usize, row: usize| {
             Point::new(
-                all.x0 + all.width() * column as f64 / PIECES as f64,
-                all.y0 + all.height() * row as f64 / PIECES as f64,
+                all.x0 + all.width() * column as f64 / FACE_PIECES as f64,
+                all.y0 + all.height() * row as f64 / FACE_PIECES as f64,
             )
         };
-        for piece in 0..PIECES * PIECES * 2 {
-            let (column, row, second) = (piece / 2 % PIECES, piece / 2 / PIECES, piece % 2 == 1);
-            let from = if second {
+        for piece in 0..FACE_PIECES * FACE_PIECES * 2 {
+            let (column, row) = (piece / 2 % FACE_PIECES, piece / 2 / FACE_PIECES);
+            let from = if piece % 2 == 1 {
                 [
                     corner(column + 1, row + 1),
                     corner(column, row + 1),
@@ -2196,24 +2296,8 @@ impl Painter<'_> {
             }
             within.close_path();
             self.scene.push_clip_layer(Fill::NonZero, onto, &within);
-            self.shape(&flat, frame, onto * turn, scale);
+            self.shape(flat, frame, onto * turn, scale);
             self.scene.pop_layer();
-        }
-        if let Some(wide) = bevel {
-            // The edge as it is seen, corner by corner.
-            let mut edge = BezPath::new();
-            vello::kurbo::flatten(home * &face, 0.1, |part| match part {
-                vello::kurbo::PathEl::MoveTo(at) => edge.move_to(seen(at, 0.0)),
-                vello::kurbo::PathEl::LineTo(at) => edge.line_to(seen(at, 0.0)),
-                vello::kurbo::PathEl::ClosePath => edge.close_path(),
-                _ => {}
-            });
-            self.bevel(
-                &edge,
-                onto,
-                wide,
-                (centre + light * far, centre - light * far),
-            );
         }
     }
 
@@ -2473,32 +2557,41 @@ impl Painter<'_> {
     /// Draws a shape's text. `at` places the shape's own box, unmirrored.
     #[allow(clippy::cast_possible_truncation)]
     fn text(&mut self, body: &TextBody, frame: Frame, at: Affine) {
-        let [left, top, right, bottom] = body.insets.map(|inset| inset / POINT);
-        // Turned text is laid out in the shape's box turned the other
-        // way, each inset staying with its side of the shape.
-        let quarter = std::f64::consts::FRAC_PI_2;
-        let ([left, top, right, bottom], (width, height), at) = match body.turn {
-            Turn::None => ([left, top, right, bottom], (frame.width, frame.height), at),
-            Turn::Down => (
-                [top, right, bottom, left],
-                (frame.height, frame.width),
-                at * Affine::translate((frame.width, 0.0)) * Affine::rotate(quarter),
-            ),
-            Turn::Up => (
-                [bottom, left, top, right],
-                (frame.height, frame.width),
-                at * Affine::translate((0.0, frame.height)) * Affine::rotate(-quarter),
-            ),
-        };
-        let inner = (
-            (width - left - right).max(1.0),
-            (height - top - bottom).max(0.0),
-        );
         if let Some(warp) = body.warp {
-            let room = Rect::new(left, top, left + inner.0, top + inner.1);
-            self.warped(body, warp, room, at);
+            let (room, turned) = room_in(body, frame);
+            self.warped(body, warp, room, at * turned);
             return;
         }
+        let laid = self.laid(body, frame);
+        for index in 0..laid.placed.len() {
+            let hidden = self
+                .seen
+                .as_ref()
+                .is_some_and(|seen| seen.paragraphs.get(index) == Some(&false));
+            if hidden {
+                continue;
+            }
+            let place = at * laid.place(index);
+            let paragraph = &laid.placed[index];
+            let row = place.transform_rect_bbox(paragraph.lines());
+            self.lines = Some(self.lines.map_or(row, |lines| lines.union(row)));
+            draw_layout(
+                self.scene,
+                &paragraph.layout,
+                place,
+                &paragraph.colours,
+                None,
+            );
+            laid.bullet(self.scene, index, at);
+        }
+    }
+
+    /// Lays out a shape's words in its box `frame`, each paragraph where
+    /// it goes: not for words bent into a shape.
+    #[allow(clippy::cast_possible_truncation)]
+    fn laid(&mut self, body: &TextBody, frame: Frame) -> Laid {
+        let (room, turned) = room_in(body, frame);
+        let (left, top, inner) = (room.x0, room.y0, (room.width(), room.height()));
         let mut placed = Vec::with_capacity(body.paragraphs.len());
         let mut y = 0.0;
         for (index, paragraph) in body.paragraphs.iter().enumerate() {
@@ -2537,6 +2630,7 @@ impl Painter<'_> {
             });
             let height = f64::from(layout.height());
             placed.push(Placed {
+                said: said(paragraph),
                 layout,
                 colours,
                 x: margin + slack,
@@ -2555,28 +2649,10 @@ impl Painter<'_> {
                 Anchor::Middle => (inner.1 - y) / 2.0,
                 Anchor::Bottom => inner.1 - y,
             };
-        for (index, paragraph) in placed.iter().enumerate() {
-            let hidden = self
-                .seen
-                .as_ref()
-                .is_some_and(|seen| seen.paragraphs.get(index) == Some(&false));
-            if hidden {
-                continue;
-            }
-            let place = at * Affine::translate((left + paragraph.x, down + paragraph.y));
-            let row = place.transform_rect_bbox(paragraph.lines());
-            self.lines = Some(self.lines.map_or(row, |lines| lines.union(row)));
-            draw_layout(self.scene, &paragraph.layout, place, &paragraph.colours);
-            if let Some((bullet, hang)) = &paragraph.bullet {
-                // On the first line's baseline, hung to its left.
-                let drop = first_baseline(&paragraph.layout) - first_baseline(bullet);
-                let place = place * Affine::translate((-hang, f64::from(drop)));
-                let colour = paragraph
-                    .colours
-                    .first()
-                    .map_or(Color::BLACK, |look| look.colour);
-                draw_layout(self.scene, bullet, place, &[Ink::plain(colour)]);
-            }
+        Laid {
+            placed,
+            from: Vec2::new(left, down),
+            turned,
         }
     }
 
@@ -2867,12 +2943,35 @@ fn first_baseline(layout: &Layout<u32>) -> f32 {
 
 /// Draws a layout's glyphs, each run in the colour its index names.
 /// Draws `layout` at `at`. Each run's brush picks its colour and how far
-/// it is raised above its line from `looks`.
-fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink]) {
-    for line in layout.lines() {
+/// it is raised above its line from `looks`. With `only`, that one word
+/// or letter of it is drawn and nothing else.
+fn draw_layout(
+    scene: &mut Scene,
+    layout: &Layout<u32>,
+    at: Affine,
+    looks: &[Ink],
+    only: Option<&Piece>,
+) {
+    for (index, line) in layout.lines().enumerate() {
+        if only.is_some_and(|piece| piece.line != index) {
+            continue;
+        }
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 continue;
+            };
+            let within = only.map(|piece| (piece.from, piece.to));
+            if within.is_some_and(|(from, to)| {
+                run.offset() >= to || run.offset() + run.advance() <= from
+            }) {
+                continue;
+            }
+            // The run's letters in `colour`, or those of the piece alone.
+            let inked = |scene: &mut Scene, at: Affine, colour: Color| match within {
+                Some(within) => {
+                    opal_render::text::draw_run_between(scene, &run, at, colour, within);
+                }
+                None => opal_render::text::draw_run(scene, &run, at, colour),
             };
             let ink = looks
                 .get(run.style().brush as usize)
@@ -2882,10 +2981,13 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
             let metrics = line.metrics();
             if let Some(behind) = ink.behind {
                 let left = f64::from(run.offset());
+                let (from, to) = within.map_or((f64::MIN, f64::MAX), |(from, to)| {
+                    (f64::from(from), f64::from(to))
+                });
                 let behind_it = Rect::new(
-                    left,
+                    left.max(from),
                     f64::from(metrics.block_min_coord),
-                    left + f64::from(run.advance()),
+                    (left + f64::from(run.advance())).min(to),
                     f64::from(metrics.block_max_coord),
                 );
                 scene.fill(Fill::NonZero, at, behind, None, &behind_it);
@@ -2899,16 +3001,11 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
                     let faint = shade.multiply_alpha(0.2);
                     for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                         let aside = fall + Vec2::new(x * spread, y * spread);
-                        opal_render::text::draw_run(
-                            scene,
-                            &run,
-                            at * Affine::translate(aside),
-                            faint,
-                        );
+                        inked(scene, at * Affine::translate(aside), faint);
                     }
                 }
                 let middle = shade.multiply_alpha(if spread > 0.1 { 0.6 } else { 1.0 });
-                opal_render::text::draw_run(scene, &run, at * Affine::translate(fall), middle);
+                inked(scene, at * Affine::translate(fall), middle);
             }
             // A blend runs across the whole of each line, so that words
             // side by side share it; its letters are drawn as shapes.
@@ -2924,15 +3021,121 @@ fn draw_layout(scene: &mut Scene, layout: &Layout<u32>, at: Affine, looks: &[Ink
                     f64::from(metrics.block_max_coord),
                 );
                 let brush = blended(&blend.stops, blend.angle, blend.radial, across);
+                // One piece of letters drawn as shapes is cut from them.
+                let cut = within.map(|(from, to)| {
+                    Rect::new(f64::from(from), across.y0, f64::from(to), across.y1)
+                });
+                if let Some(cut) = cut {
+                    scene.push_clip_layer(Fill::NonZero, at, &cut);
+                }
                 scene.fill(Fill::NonZero, at, &brush, None, &letters);
+                if cut.is_some() {
+                    scene.pop_layer();
+                }
             } else {
-                opal_render::text::draw_run(scene, &run, at, ink.colour);
+                inked(scene, at, ink.colour);
             }
             if let Some((line, width)) = ink.outline {
-                opal_render::text::outline_run(scene, &run, at, line, width);
+                match within {
+                    Some(within) => {
+                        opal_render::text::outline_run_between(
+                            scene, &run, at, line, width, within,
+                        );
+                    }
+                    None => opal_render::text::outline_run(scene, &run, at, line, width),
+                }
             }
         }
     }
+}
+
+/// A paragraph's text as [`Painter::paragraph`] lays it out, letter for
+/// letter: a line break for a vertical tab, a gap's place for a tab, and
+/// capitals where its runs are set in them.
+fn said(paragraph: &Paragraph) -> String {
+    let mut words = String::new();
+    for run in &paragraph.runs {
+        for letter in run.text.chars() {
+            match letter {
+                '\u{b}' => words.push('\n'),
+                '\t' => words.push('\u{200b}'),
+                letter if run.capitals == Capitals::None => words.push(letter),
+                letter => words.extend(letter.to_uppercase()),
+            }
+        }
+    }
+    words
+}
+
+/// One word or letter of a paragraph that is laid out.
+#[derive(Debug, Clone, PartialEq)]
+struct Piece {
+    /// What it says.
+    text: String,
+    /// Which of the paragraph's lines it is on.
+    line: usize,
+    /// Where along that line it starts and ends.
+    from: f32,
+    to: f32,
+    /// The top of its line, and how high the line is.
+    top: f32,
+    high: f32,
+}
+
+/// The words of a paragraph laid out as `layout`, or with `letters` its
+/// letters, each with where it is. `said` is the paragraph's text as it
+/// was laid out. Spaces are no one's.
+fn pieces(layout: &Layout<u32>, said: &str, letters: bool) -> Vec<Piece> {
+    let mut found: Vec<Piece> = Vec::new();
+    for (index, line) in layout.lines().enumerate() {
+        let metrics = line.metrics();
+        let (top, high) = (
+            metrics.block_min_coord,
+            metrics.block_max_coord - metrics.block_min_coord,
+        );
+        // Whether the piece before goes on into the next letter.
+        let mut open = false;
+        let mut done = None;
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(glyphs) = item else {
+                open = false;
+                continue;
+            };
+            // A run in more than one look comes round once for each.
+            let run = glyphs.run();
+            if done == Some(run.index()) {
+                continue;
+            }
+            done = Some(run.index());
+            let mut x = glyphs.offset();
+            for cluster in run.visual_clusters() {
+                let (from, to) = (x, x + cluster.advance());
+                x = to;
+                let text = said.get(cluster.text_range()).unwrap_or_default();
+                if text.trim().is_empty() || text.contains('\u{200b}') {
+                    open = false;
+                    continue;
+                }
+                match found.last_mut().filter(|_| open && !letters) {
+                    Some(word) => {
+                        word.text.push_str(text);
+                        word.from = word.from.min(from);
+                        word.to = word.to.max(to);
+                    }
+                    None => found.push(Piece {
+                        text: text.to_owned(),
+                        line: index,
+                        from,
+                        to,
+                        top,
+                        high,
+                    }),
+                }
+                open = true;
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
