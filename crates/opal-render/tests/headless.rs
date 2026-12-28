@@ -164,6 +164,53 @@ fn video_fills_the_background() {
     }
 }
 
+/// Two videos in their own boxes both play, and a third over them.
+#[test]
+fn several_videos_play_each_in_its_box() {
+    let mut renderer = renderer_or_skip!();
+    let boxed = |x: f64, width: f64, colour: [u8; 4]| {
+        let video = VideoFrames::new(renderer.gpu());
+        video.set_placement(opal_model::media::VideoPlacement {
+            within: Some(opal_model::media::PageBox {
+                x,
+                y: 0.25,
+                width,
+                height: 0.5,
+                aspect: 16.0 / 9.0,
+            }),
+            ..opal_model::media::VideoPlacement::default()
+        });
+        let pixels = (0..64 * 36).flat_map(|_| colour).collect();
+        video.upload_still(&RgbaImage {
+            width: 64,
+            height: 36,
+            pixels,
+        });
+        video
+    };
+    let (red, blue, green) = (
+        boxed(0.05, 0.4, [220, 30, 30, 255]),
+        boxed(0.55, 0.4, [30, 30, 220, 255]),
+        boxed(0.4, 0.2, [30, 200, 30, 255]),
+    );
+    let picture = Picture::still(Some(Arc::new(Slide::default())));
+    let image = renderer
+        .render_over(&picture, &[&red, &blue, &green], 320, 180)
+        .unwrap();
+    let most = |pixel: [u8; 4]| (0..3).max_by_key(|at| pixel[*at]).unwrap();
+    assert_eq!(most(image.pixel(40, 90)), 0, "the first in its box");
+    assert_eq!(most(image.pixel(280, 90)), 2, "the second in its box");
+    // The last is over the others where they meet.
+    assert_eq!(most(image.pixel(160, 90)), 1);
+    assert_eq!(most(image.pixel(130, 90)), 1);
+    // Around them there is nothing.
+    assert!(!is_lit(image.pixel(160, 10)) && !is_lit(image.pixel(5, 90)));
+    // One video alone is as it always was.
+    let alone = renderer.render_over(&picture, &[&red], 320, 180).unwrap();
+    let plain = renderer.render(&picture, Some(&red), 320, 180).unwrap();
+    assert_eq!(alone.pixels, plain.pixels);
+}
+
 /// A video's still frame (a thumbnail's, a screenshot's) comes back in
 /// its own colours: red on the left, blue on the right.
 #[test]

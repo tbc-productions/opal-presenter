@@ -40,6 +40,9 @@ pub(crate) enum Command {
     Fade(Duration),
     Transition(Transition),
     Video(Option<Arc<VideoFrames>>),
+    /// The videos that play beneath the output's video, each in its
+    /// place, the first at the bottom.
+    Beneath(Vec<Arc<VideoFrames>>),
     /// Pictures of the web page laid over the output, drawn as the shown
     /// slide's background so Live and screenshots show the page too.
     Page(Option<Arc<VideoFrames>>),
@@ -107,7 +110,11 @@ struct Thread {
     compositor: Compositor,
     screen: ScreenState,
     video: Option<Arc<VideoFrames>>,
-    /// How many pictures the video had when the last frame was drawn, to
+    /// The videos that play beneath it, the first at the bottom.
+    beneath: Vec<Arc<VideoFrames>>,
+    /// The picture they are drawn into, for the video to play over.
+    under: opal_render::compositor::VideosBeneath,
+    /// How many pictures the videos had when the last frame was drawn, to
     /// tell the frames that show a new one.
     video_seen: Option<u64>,
     /// Pictures of the web page over the output, if one is.
@@ -154,6 +161,8 @@ pub(crate) fn spawn(out: OutputRenderer) -> std::io::Result<std::thread::JoinHan
                 compositor,
                 screen: ScreenState::new(Instant::now()),
                 video: None,
+                beneath: Vec::new(),
+                under: opal_render::compositor::VideosBeneath::default(),
                 video_seen: None,
                 page: None,
                 page_seen: None,
@@ -307,6 +316,7 @@ impl Thread {
                     self.preview_counter.changed();
                 }
                 Command::Video(video) => self.video = video,
+                Command::Beneath(beneath) => self.beneath = beneath,
                 Command::Page(page) => {
                     self.page = page;
                     self.preview_counter.changed();
@@ -421,11 +431,12 @@ impl Thread {
         let elapsed = due
             .saturating_duration_since(animation_epoch())
             .as_secs_f32();
-        let video_now = self.video.as_ref().map(|video| video.frames_uploaded());
+        let video_now = self.videos_uploaded();
         let page_now = self.page.as_ref().map(|page| page.frames_uploaded());
         let video_fresh = video_now != self.video_seen || page_now != self.page_seen;
         self.video_seen = video_now;
         self.page_seen = page_now;
+        let under = self.draw_beneath(&picture, (width, height));
 
         let target = opal_render::readback::readable_target(&self.out.gpu.device, width, height);
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -441,10 +452,11 @@ impl Thread {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("stream frame"),
                 });
+        let video = video_over(self.video.as_deref(), under.as_ref());
         Self::composite(
             &mut self.compositor,
             &self.out,
-            (self.video.as_deref(), self.page.as_deref(), self.key),
+            (video, self.page.as_deref(), self.key),
             (&mut encoder, &picture, &targets),
             (width, height),
             elapsed,
@@ -512,11 +524,8 @@ impl Thread {
                 self.collect_screenshots();
                 // Keep the operator's preview moving while the window is
                 // hidden (its monitor unplugged), at a gentler pace.
-                std::thread::sleep(Duration::from_millis(if self.preview.is_some() {
-                    16
-                } else {
-                    8
-                }));
+                let pause = if self.preview.is_some() { 16 } else { 8 };
+                std::thread::sleep(Duration::from_millis(pause));
                 if self.preview.is_none() {
                     return;
                 }
@@ -535,7 +544,7 @@ impl Thread {
             .as_secs_f32();
         // Read before drawing: a picture that arrives meanwhile is counted
         // with the next frame, never missed.
-        let video_now = self.video.as_ref().map(|video| video.frames_uploaded());
+        let video_now = self.videos_uploaded();
         let page_now = self.page.as_ref().map(|page| page.frames_uploaded());
         // A slide's own video background moves by itself too.
         let backdrop_now = match &picture.to_background {
@@ -548,6 +557,7 @@ impl Thread {
         self.backdrop_seen = backdrop_now;
         self.video_seen = video_now;
         self.page_seen = page_now;
+        let under = self.draw_beneath(&picture, (width, height));
 
         let surface_view = surface_texture.as_ref().map(|texture| {
             texture
@@ -577,10 +587,11 @@ impl Thread {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("output frame"),
                 });
+        let video = video_over(self.video.as_deref(), under.as_ref());
         Self::composite(
             &mut self.compositor,
             &self.out,
-            (self.video.as_deref(), self.page.as_deref(), self.key),
+            (video, self.page.as_deref(), self.key),
             (&mut encoder, &picture, &targets),
             (width, height),
             elapsed,
@@ -622,12 +633,32 @@ impl Thread {
         }
     }
 
+    /// How many pictures the output's videos have had between them.
+    fn videos_uploaded(&self) -> Option<u64> {
+        let video = self.video.as_ref()?;
+        let beneath = self.beneath.iter().map(|video| video.frames_uploaded());
+        Some(video.frames_uploaded() + beneath.sum::<u64>())
+    }
+
+    /// Draws the videos that play beneath the output's video into one
+    /// picture, for it to play over. `None` with none, or no video.
+    fn draw_beneath(&mut self, picture: &Picture, size: (u32, u32)) -> Option<opal_render::Layer> {
+        if self.video.is_none() || self.beneath.is_empty() {
+            return None;
+        }
+        let videos: Vec<&VideoFrames> = self.beneath.iter().map(AsRef::as_ref).collect();
+        let room = room_of(picture.to.as_ref());
+        self.under
+            .draw(&mut self.compositor, &self.out.gpu, &videos, room, size)
+    }
+
     /// Records `picture` into `targets`, drawing (or reusing) its slides at
-    /// the output's size.
+    /// the output's size. The video comes with the picture of the videos
+    /// beneath it, if there are any.
     fn composite(
         compositor: &mut Compositor,
         out: &OutputRenderer,
-        (video, page, key): (Option<&VideoFrames>, Option<&VideoFrames>, bool),
+        (video, page, key): (Option<BackgroundRef<'_>>, Option<&VideoFrames>, bool),
         (encoder, picture, targets): (
             &mut wgpu::CommandEncoder,
             &Picture,
@@ -699,7 +730,6 @@ impl Thread {
         // of its own, so it carries on through slide changes; never of
         // "nothing" (black, or the desktop), or a stopped video would show
         // through while a blank fades in or out.
-        let video = video.map(|video| BackgroundRef::Video(video, &NO_FILTERS));
         let from_video = video.filter(|_| shows_video(picture.from.as_ref()));
         let to_video = video.filter(|_| shows_video(picture.to.as_ref()));
         // A web page covers the shown slide, whatever its background, so
@@ -784,6 +814,19 @@ impl Thread {
                 }
             });
     }
+}
+
+/// The output's video as a background, over the picture of the videos
+/// beneath it when there are any.
+fn video_over<'a>(
+    video: Option<&'a VideoFrames>,
+    under: Option<&'a opal_render::Layer>,
+) -> Option<BackgroundRef<'a>> {
+    let video = video?;
+    Some(match under {
+        Some(under) => BackgroundRef::VideoOver(video, under),
+        None => BackgroundRef::Video(video, &NO_FILTERS),
+    })
 }
 
 /// Whether the output's video plays behind one side of a picture: only

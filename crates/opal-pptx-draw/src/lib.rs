@@ -123,9 +123,9 @@ pub struct Page {
     /// The presentation's own fonts and the ones chosen in place of
     /// others.
     fonts: Arc<DeckFonts>,
-    /// The shape left out, with a hole through the slide where it is: a
-    /// video's poster while the video plays behind the slide.
-    hole: Option<usize>,
+    /// The shapes left out, with a hole through the slide where each is:
+    /// a video's poster while the video plays behind the slide.
+    holes: Vec<usize>,
     /// The step of the slide's animations it is drawn at: 0 is what
     /// starts with the slide, 1 its first click. `None` is the last.
     step: Option<usize>,
@@ -280,7 +280,7 @@ impl Page {
             drawing,
             pictures,
             fonts: Arc::default(),
-            hole: None,
+            holes: Vec::new(),
             step: None,
             into: None,
             morph: None,
@@ -395,7 +395,8 @@ impl DrawnDeck {
     /// Slide `index`, `millis` thousandths of a second into step `step`
     /// of its animations: 0 is what starts with the slide, 1 its first
     /// click. `hole` leaves a hole where that one of the slide's shapes
-    /// is, for its video to play behind. `None` when the slide has no such step, or nothing
+    /// is, for its video to play behind, and one for each of the slide's
+    /// other videos that plays at that step. `None` when the slide has no such step, or nothing
     /// that takes any time starts with it.
     #[must_use]
     pub fn playing(
@@ -413,14 +414,19 @@ impl DrawnDeck {
             None => return None,
         }
         let page = self.pages.get(index)?;
+        let holes = hole.map_or_else(Vec::new, |hole| {
+            let main = self.media.get(index).and_then(Option::as_ref);
+            let others = self.others.get(index).into_iter().flatten();
+            holes(hole, step, main.into_iter().chain(others))
+        });
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (page.key, step, millis, hole).hash(&mut hasher);
+        (page.key, step, millis, &holes).hash(&mut hasher);
         Some(Slide {
             drawn: Some(DrawnSlide::new(Arc::new(Page {
                 key: hasher.finish(),
                 step: Some(step),
                 into: Some(millis),
-                hole,
+                holes,
                 ..page.clone()
             }))),
             ..Slide::default()
@@ -536,23 +542,23 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         if picture_parts(&drawing).any(|part| !pictures.contains_key(&part)) {
             missing.push("picture".to_owned());
         }
-        let plain = |hole: Option<usize>, step: Option<usize>, drawing: &Arc<Drawing>| {
+        let plain = |holes: Vec<usize>, step: Option<usize>, drawing: &Arc<Drawing>| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            (key, path, index, hole, step).hash(&mut hasher);
+            (key, path, index, &holes, step).hash(&mut hasher);
             Page {
                 key: hasher.finish(),
                 size: deck.size,
                 drawing: Arc::clone(drawing),
                 pictures: Arc::clone(&pictures),
                 fonts: Arc::clone(&fonts),
-                hole,
+                holes,
                 step,
                 into: None,
                 morph: None,
             }
         };
-        let page = |hole, step, drawing: &Arc<Drawing>| Slide {
-            drawn: Some(DrawnSlide::new(Arc::new(plain(hole, step, drawing)))),
+        let page = |holes, step, drawing: &Arc<Drawing>| Slide {
+            drawn: Some(DrawnSlide::new(Arc::new(plain(holes, step, drawing)))),
             ..Slide::default()
         };
         let drawing = Arc::new(drawing);
@@ -564,30 +570,26 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
         }
         let found = played.map(|found| (Some(found.main), found.sound, found.others));
         let (played, sound, others) = found.unwrap_or_default();
-        // A video has the slide with a hole where it is, to play behind.
-        let holed = |mut media: SlideMedia| {
-            if media.video {
-                let at = Some(media.shape);
-                media.playing = Some(page(at, None, &drawing));
-                media.playing_builds = (0..clicks)
-                    .map(|played| page(at, Some(played), &drawing))
-                    .collect();
-            }
-            media
+        let (main, others) = (played.map(|(_, media)| media), others);
+        let all: Vec<SlideMedia> = main.iter().chain(&others).cloned().collect();
+        let holed = |media| {
+            holed(media, &all, clicks, |holes, step| {
+                page(holes, step, &drawing)
+            })
         };
         out.sounds.push(sound);
         out.others.push(others.into_iter().map(holed).collect());
-        out.media.push(played.map(|(_, media)| holed(media)));
+        out.media.push(main.map(holed));
         out.builds.push(
             (0..clicks)
-                .map(|played| page(None, Some(played), &drawing))
+                .map(|played| page(Vec::new(), Some(played), &drawing))
                 .collect(),
         );
-        out.slides.push(page(None, None, &drawing));
+        out.slides.push(page(Vec::new(), None, &drawing));
         out.lengths.push(drawing.timeline.lengths());
         out.openings.push(drawing.timeline.opening());
         out.morphs.push(drawing.morph);
-        out.pages.push(plain(None, None, &drawing));
+        out.pages.push(plain(Vec::new(), None, &drawing));
         out.missing.push(missing);
     }
     Some(out)
@@ -649,6 +651,39 @@ impl SlideMedia {
     pub fn plays_at(&self, build: usize) -> bool {
         self.click <= build && self.stop.is_none_or(|stop| build < stop)
     }
+}
+
+/// A video with the slide as it is while it plays, whole and before each
+/// of its `clicks`: with a hole where the video is, to play behind, and
+/// one for each other video among `all` that plays then. A sound as it is.
+fn holed(
+    mut media: SlideMedia,
+    all: &[SlideMedia],
+    clicks: usize,
+    page: impl Fn(Vec<usize>, Option<usize>) -> Slide,
+) -> SlideMedia {
+    if media.video {
+        let at = |step| holes(media.shape, step, all.iter());
+        media.playing = Some(page(at(clicks), None));
+        media.playing_builds = (0..clicks)
+            .map(|played| page(at(played), Some(played)))
+            .collect();
+    }
+    media
+}
+
+/// The shapes a slide has holes for while the video that is its shape
+/// `hole` plays, at `step` of its clicks: that one, and each other video
+/// among `media` that plays then.
+fn holes<'a>(hole: usize, step: usize, media: impl Iterator<Item = &'a SlideMedia>) -> Vec<usize> {
+    let mut holes: Vec<usize> = media
+        .filter(|media| media.video && media.plays_at(step))
+        .map(|media| media.shape)
+        .chain([hole])
+        .collect();
+    holes.sort_unstable();
+    holes.dedup();
+    holes
 }
 
 /// The video or sound `drawing` plays, with which of its shapes it is,
@@ -833,7 +868,7 @@ fn one(
 ) {
     let frame = in_points(shape.frame);
     let own = Rect::new(0.0, 0.0, frame.width, frame.height);
-    if slide.hole == Some(index) {
+    if slide.holes.contains(&index) {
         // Cut through everything drawn so far, so what plays behind
         // the slide shows here; later shapes still go over it.
         let at = onto * placed(frame, true);
