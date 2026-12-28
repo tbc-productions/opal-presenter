@@ -125,6 +125,17 @@ pub enum WarpKind {
     ArchDownPour,
     /// Filling a ring all the way round.
     CirclePour,
+    /// Three lines: over the top of a ring, straight across its middle
+    /// and along its bottom, at the size the words have.
+    Button,
+    /// The same, filling the ring.
+    ButtonPour,
+    /// Round the inside of a hoop seen from a little above: the far side
+    /// reads from the left, and the near side is seen from behind.
+    RingInside,
+    /// Round the outside of a hoop: the near side reads from the left,
+    /// and the far side is seen from behind.
+    RingOutside,
 }
 
 impl WarpKind {
@@ -138,6 +149,8 @@ impl WarpKind {
                 | Self::ArchUpPour
                 | Self::ArchDownPour
                 | Self::CirclePour
+                | Self::Button
+                | Self::ButtonPour
         )
     }
 }
@@ -185,6 +198,10 @@ impl Warp {
             "textArchUpPour" => (Kind::ArchUpPour, 10_800_000.0, 0.0),
             "textArchDownPour" => (Kind::ArchDownPour, 0.0, 0.0),
             "textCirclePour" => (Kind::CirclePour, 10_800_000.0, 0.0),
+            "textButton" => (Kind::Button, 10_800_000.0, 0.0),
+            "textButtonPour" => (Kind::ButtonPour, 10_800_000.0, 0.0),
+            "textRingInside" => (Kind::RingInside, 60_000.0, 0.9),
+            "textRingOutside" => (Kind::RingOutside, 60_000.0, 0.9),
             _ => return None,
         };
         // The amounts the file gives in place of the usual ones, in the
@@ -224,10 +241,16 @@ impl Warp {
     pub fn fitted(mut self, wide: f64, tall: f64, room_wide: f64, room_tall: f64) -> Self {
         if !matches!(
             self.kind,
-            WarpKind::ArchUp | WarpKind::ArchDown | WarpKind::Circle
+            WarpKind::ArchUp | WarpKind::ArchDown | WarpKind::Circle | WarpKind::Button
         ) {
             return self;
         }
+        // A button's three lines are each a third as tall.
+        let tall = if self.kind == WarpKind::Button {
+            tall / 3.0
+        } else {
+            tall
+        };
         let radius = (room_wide + room_tall) / 4.0;
         let arc = self.sweep().to_radians() * radius;
         if !(wide > 0.0 && tall > 0.0 && arc > 0.0) {
@@ -245,7 +268,9 @@ impl Warp {
         let swept = match self.kind {
             WarpKind::Circle | WarpKind::CirclePour => 360.0,
             // As far past the top as they start before it.
-            WarpKind::ArchUp | WarpKind::ArchUpPour => (540.0 - 2.0 * self.by).rem_euclid(360.0),
+            WarpKind::ArchUp | WarpKind::ArchUpPour | WarpKind::Button | WarpKind::ButtonPour => {
+                (540.0 - 2.0 * self.by).rem_euclid(360.0)
+            }
             // As far past the bottom as they end before it.
             _ => (180.0 - 2.0 * self.by).rem_euclid(360.0),
         };
@@ -277,10 +302,50 @@ impl Warp {
         (0.5 + 0.5 * out * cos, 0.5 + 0.5 * out * sin)
     }
 
+    /// Where in the box the point `across` and `down` a button's words is
+    /// drawn: the top third of them over the top of the ring, the middle
+    /// third straight across it and the last third along its bottom.
+    fn button(self, across: f64, down: f64) -> (f64, f64) {
+        let third = 1.0 / 3.0;
+        if down < third {
+            let over = Self {
+                kind: WarpKind::ArchUpPour,
+                ..self
+            };
+            return over.round(across, down * 3.0);
+        }
+        if down > 2.0 * third {
+            // As far short of each side as the top is.
+            let under = Self {
+                kind: WarpKind::ArchDownPour,
+                by: (self.by - 180.0).rem_euclid(360.0),
+                ..self
+            };
+            return under.round(across, (down - 2.0 * third) * 3.0);
+        }
+        // As tall as the lines round the ring, and inside it.
+        let tall = 0.5 * self.deep;
+        let room = (1.0 - self.deep).max(0.0) * 0.9;
+        let reach = if self.kind == WarpKind::Button {
+            // At the size the words have round the ring, where the box
+            // is two of the ring's radius wide.
+            room.min(self.span * self.sweep().to_radians() / 2.0)
+        } else {
+            room
+        };
+        (
+            0.5 + (across - 0.5) * reach,
+            0.5 + (down * 3.0 - 1.5) * tall,
+        )
+    }
+
     /// Where in the box the point `across` and `down` the words is drawn.
     #[must_use]
     pub fn bent(self, across: f64, down: f64) -> (f64, f64) {
         use std::f64::consts::TAU;
+        if matches!(self.kind, WarpKind::Button | WarpKind::ButtonPour) {
+            return self.button(across, down);
+        }
         if self.kind.ring() {
             return self.round(across, down);
         }
@@ -342,7 +407,23 @@ impl Warp {
                 let part = (third - by).max(0.0) * bulge;
                 (across, banded(down, &[third - part, 2.0 * third + part]))
             }
+            // Round a hoop: the words' top follows one oval and their
+            // feet another below it, each `by` of the box tall.
+            WarpKind::RingInside | WarpKind::RingOutside => {
+                let way = if self.kind == WarpKind::RingInside {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let (sin, cos) = (TAU * (0.5 + way * across)).sin_cos();
+                let half = by.clamp(0.05, 0.95) / 2.0;
+                (
+                    0.5 + 0.5 * cos,
+                    half + (1.0 - 2.0 * half) * down + half * sin,
+                )
+            }
             // Those round a ring are placed above.
+            WarpKind::Button | WarpKind::ButtonPour => self.button(across, down),
             WarpKind::ArchUp
             | WarpKind::ArchDown
             | WarpKind::Circle
@@ -1234,7 +1315,7 @@ mod tests {
         assert!(most.bent(0.0, 1.0).0 < most.bent(1.0, 1.0).0);
         // No shape, and a shape that isn't bent yet, leave the words be.
         assert_eq!(read(r#"<a:prstTxWarp prst="textNoShape"/>"#), None);
-        assert_eq!(read(r#"<a:prstTxWarp prst="textButton"/>"#), None);
+        assert_eq!(read(r#"<a:prstTxWarp prst="textSomethingNew"/>"#), None);
     }
 
     #[test]
@@ -1272,6 +1353,25 @@ mod tests {
         near(under.bent(0.0, 1.0), (0.0, 0.5));
         near(under.bent(0.5, 1.0), (0.5, 1.0));
         near(under.bent(0.5, 0.0), (0.5, 0.75));
+        // A button's three lines: over the top, straight across the
+        // middle and along the bottom.
+        let button = read(r#"<a:prstTxWarp prst="textButtonPour"/>"#);
+        near(button.bent(0.5, 0.0), (0.5, 0.0));
+        near(button.bent(0.0, 0.0), (0.0, 0.5));
+        near(button.bent(0.5, 0.5), (0.5, 0.5));
+        near(button.bent(0.5, 1.0), (0.5, 1.0));
+        near(button.bent(1.0, 1.0), (1.0, 0.5));
+        assert!(button.bent(0.0, 0.5).0 > 0.25 && button.bent(1.0, 0.5).0 < 0.75);
+        // Round the inside of a hoop the far side reads from the left,
+        // over the top; round the outside the near side does, below.
+        let inside = read(r#"<a:prstTxWarp prst="textRingInside"/>"#);
+        near(inside.bent(0.0, 0.0), (0.0, 0.3));
+        near(inside.bent(0.25, 0.0), (0.5, 0.0));
+        near(inside.bent(0.25, 1.0), (0.5, 0.4));
+        near(inside.bent(0.75, 1.0), (0.5, 1.0));
+        let outside = read(r#"<a:prstTxWarp prst="textRingOutside"/>"#);
+        near(outside.bent(0.25, 1.0), (0.5, 1.0));
+        near(outside.bent(0.75, 0.0), (0.5, 0.0));
         // Words along an arch keep their size: short ones take up only
         // its middle, and long ones are no deeper than fits.
         let arch = read(r#"<a:prstTxWarp prst="textArchUp"/>"#);

@@ -10,10 +10,10 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 
 | In the file | Opal | PowerPoint | Still pictures |
 |---|---|---|---|
-| Text, fonts and layout | Yes, with outlined, hollow and gradient-filled letters. WordArt is stretched and bent into most of PowerPoint’s shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch and circle); the button and ring shapes are drawn straight. See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
+| Text, fonts and layout | Yes, with outlined, hollow and gradient-filled letters. WordArt is stretched and bent into PowerPoint’s shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch, circle, button and ring). See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
 | Pictures and tables | Yes, with their frames, edges and transparency. Pictures recoloured in greys, two colours or black and white, made brighter or washed out, or with a colour made clear show that way; artistic effects don’t | Yes | Yes |
 | Shapes | All of PowerPoint’s shapes, with solid, gradient, picture and pattern fills, dashed lines and arrowheads | Yes | Yes |
-| Graphs | Column, bar, line, area, pie, doughnut, scatter, bubble, radar and stock graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. A pie with a second pie or bar beside it is drawn as the pie alone. Surface graphs: not yet | Yes | Yes |
+| Graphs | Column, bar, line, area, pie, doughnut, scatter, bubble, radar and stock graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. A pie with a second pie or bar beside it has both, joined by two lines. Surface graphs: not yet | Yes | Yes |
 | Diagrams | Yes, as PowerPoint last drew them, when the file keeps that drawing (PowerPoint’s own files do) | Yes | Yes |
 | Shadows (behind and inside a shape), glows, soft edges and reflections | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
 | Blur | A shape in one colour, nearly as PowerPoint draws it. A picture or a shape filled another way has only its edge softened | Yes | Yes |
@@ -115,7 +115,7 @@ Not yet:
 
 ## Videos and sound
 
-Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A click the file sets to stop it does that too, and the slide shows the video’s picture again. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. A slide with a video and a sound plays both.
+Shown in Opal, a video or sound plays when its slide goes live, or on its click when the file starts it in the slide’s click sequence. It stops when the slide changes or the outputs are blanked. One set to start when it is clicked itself plays with the slide, as there is nothing to click. Where a slide has more of those, the first video (and the first sound beside it) plays with the slide, and each of the others starts on a click of its own, after the slide’s own clicks. A click the file sets to pause it does: the video or sound pauses on that click, and carries on from the same place on the next one set to. A click the file sets to stop it does that too, and the slide shows the video’s picture again. A sound set to play across slides carries on for as many slides as the file says, or until a slide with a sound of its own. It keeps playing beneath a video on one of those slides. A slide with a video and a sound plays both.
 
 A slide with several sounds plays them all, each with the slide or on its own click. A slide with two videos shows one at a time: the one started last plays, and the other shows its picture. Go straight to a slide in the middle of its run and it plays from its start.
 
@@ -128,7 +128,6 @@ A stage display plays the slide’s video too: on the whole slide, or on the sma
 Not yet:
 
 - Two videos playing on a slide at once. The one started last plays.
-- A second video or sound set to start when it is clicked itself. It doesn’t play.
 - A slide’s extra sounds carrying on to the next slide, or playing in Preview. The bar under the slides controls the slide’s main video or sound only.
 - MIDI files, and links to the web.
 

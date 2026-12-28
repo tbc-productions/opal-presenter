@@ -33,6 +33,68 @@ pub struct ChartGroup {
     pub labels: bool,
     /// Whether what is written is the value's share of the whole.
     pub percent: bool,
+    /// For a pie with some of its slices drawn again beside it: which.
+    pub beside: Option<Beside>,
+}
+
+/// The slices a pie draws again beside itself, as a smaller pie or a bar.
+/// In the pie they are one slice together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Beside {
+    /// Whether they are a bar, not a pie.
+    pub bar: bool,
+    /// The slices' places among the series' values, in order.
+    pub slices: Vec<usize>,
+    /// How big the second one is, as a share of the pie's size.
+    pub size: f64,
+}
+
+/// Which of `values` an `ofPieChart` draws beside its pie. `None` when
+/// that leaves either side with nothing.
+fn beside(node: Node<'_, '_>, values: &[Option<f64>]) -> Option<Beside> {
+    let count = values.len();
+    let size = |at: usize| values[at].unwrap_or(0.0).abs();
+    let at = val(node, "splitPos").and_then(crate::drawing::sound);
+    let last = |many: usize| (count.saturating_sub(many)..count).collect::<Vec<_>>();
+    let slices: Vec<usize> = match (val(node, "splitType"), at) {
+        (Some("pos"), Some(many)) if many >= 1.0 =>
+        {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a count of slices, clamped"
+            )]
+            last(many.min(1000.0) as usize)
+        }
+        (Some("val"), Some(below)) => (0..count).filter(|at| size(*at) < below).collect(),
+        (Some("percent"), Some(share)) => {
+            let whole: f64 = (0..count).map(size).sum();
+            (0..count)
+                .filter(|at| size(*at) * 100.0 < share * whole)
+                .collect()
+        }
+        (Some("cust"), _) => {
+            let mut chosen: Vec<usize> = child(node, "custSplit")
+                .into_iter()
+                .flat_map(|split| split.children())
+                .filter(|point| point.has_tag_name("secondPiePt"))
+                .filter_map(|point| point.attribute("val")?.parse().ok())
+                .filter(|at| *at < count)
+                .collect();
+            chosen.sort_unstable();
+            chosen.dedup();
+            chosen
+        }
+        // Left to PowerPoint, the last third go beside it.
+        _ => last(count.div_ceil(3)),
+    };
+    (!slices.is_empty() && slices.len() < count).then(|| Beside {
+        bar: val(node, "ofPieType") == Some("bar"),
+        slices,
+        size: val(node, "secondPieSize")
+            .and_then(crate::drawing::sound)
+            .map_or(0.75, |size| (size / 100.0).clamp(0.05, 2.0)),
+    })
 }
 
 /// How a group's series are plotted.
@@ -236,8 +298,9 @@ fn series(node: Node<'_, '_>, place: usize, kind: ChartKind, palette: &Palette) 
         })
         .collect();
     if pie {
-        // A pie's slices take the theme's colours in turn.
-        for at in 0..values.len() {
+        // A pie's slices take the theme's colours in turn, and so does
+        // the one slice that stands for those drawn beside it.
+        for at in 0..=values.len() {
             if !own.iter().any(|(found, _)| *found == at) {
                 own.push((at, palette.accent(at)));
             }
@@ -293,8 +356,6 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
             "areaChart" | "area3DChart" => ChartKind::Area {
                 stacking: stacking(node),
             },
-            // A pie with some slices drawn again beside it is drawn as
-            // the pie alone.
             "pieChart" | "pie3DChart" | "ofPieChart" => ChartKind::Pie { hole: 0.0 },
             "doughnutChart" => ChartKind::Pie {
                 hole: val(node, "holeSize")
@@ -329,8 +390,12 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
                 .any(|labels| matches!(val(labels, name), Some("1" | "true")))
         };
         let (values, shares) = (shown("showVal"), shown("showPercent"));
+        let beside = Some(node)
+            .filter(|node| node.has_tag_name("ofPieChart"))
+            .and_then(|node| beside(node, &all[0].values));
         groups.push(ChartGroup {
             kind,
+            beside,
             series: all,
             labels: values || shares,
             percent: shares && !values,
@@ -408,6 +473,49 @@ mod tests {
         // A value the file leaves out stays a gap.
         assert_eq!(series.values, [Some(120.0), None, Some(95.5)]);
         assert_eq!(series.colour, [0x33, 0x66, 0x99, 255]);
+    }
+
+    #[test]
+    fn a_pie_says_which_slices_it_draws_again_beside_it() {
+        let read = |about: &str| {
+            let pie = SPACE
+                .replace("barChart", "ofPieChart")
+                .replace(r#"<c:barDir val="col"/>"#, about)
+                .replace(
+                    r#"<c:pt idx="2"><c:v>95.5</c:v>"#,
+                    r#"<c:pt idx="1"><c:v>30</c:v></c:pt><c:pt idx="2"><c:v>50</c:v>"#,
+                );
+            let xml = roxmltree::Document::parse(&pie).unwrap();
+            let chart = chart(xml.root_element(), &Palette::default()).unwrap();
+            assert_eq!(chart.groups[0].kind, ChartKind::Pie { hole: 0.0 });
+            chart.groups[0].beside.clone()
+        };
+        // Left to PowerPoint: the last third, as a pie three quarters the size.
+        let plain = read("").unwrap();
+        assert_eq!(
+            (plain.bar, &plain.slices[..], plain.size),
+            (false, &[2][..], 0.75)
+        );
+        let bar = read(r#"<c:ofPieType val="bar"/><c:splitType val="pos"/><c:splitPos val="2"/><c:secondPieSize val="50"/>"#).unwrap();
+        assert_eq!(
+            (bar.bar, &bar.slices[..], bar.size),
+            (true, &[1, 2][..], 0.5)
+        );
+        let small = |kind: &str, at: u32| {
+            read(&format!(
+                r#"<c:splitType val="{kind}"/><c:splitPos val="{at}"/>"#
+            ))
+            .map(|beside| beside.slices)
+        };
+        assert_eq!(small("val", 40), Some(vec![1]));
+        assert_eq!(small("percent", 26), Some(vec![1, 2]));
+        // With everything on one side, it is a pie alone.
+        assert_eq!(small("val", 500), None);
+        assert_eq!(small("val", 1), None);
+        let chosen = read(
+            r#"<c:splitType val="cust"/><c:custSplit><c:secondPiePt val="0"/><c:secondPiePt val="9"/></c:custSplit>"#,
+        );
+        assert_eq!(chosen.map(|beside| beside.slices), Some(vec![0]));
     }
 
     #[test]
