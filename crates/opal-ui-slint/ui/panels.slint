@@ -6,7 +6,7 @@
 // bus.
 
 import { ComboBox } from "@opal-fluent/fields.slint";
-import { Button, LineEdit, ProgressIndicator, ScrollView, Slider } from "std-widgets.slint";
+import { Button, LineEdit, Palette, ProgressIndicator, ScrollView, Slider } from "std-widgets.slint";
 import { ClockText, EmptyState, IconButton, Link, ProgressBar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { OpalColours, SectionColours } from "theme.slint";
@@ -83,9 +83,6 @@ export struct SlideRow {
     // through words, when they have any (`notes-formatted`).
     notes-styled: styled-text,
     notes-formatted: bool,
-    // The notes again for a tooltip, which doesn't wrap: broken into
-    // lines of a readable length.
-    notes-tip: string,
     // A presentation's slide with something Opal doesn't draw: 1 when an
     // app's picture of the slide shows instead, 2 when the slide shows
     // without it; and what to say of it.
@@ -1140,12 +1137,13 @@ component SlideItem inherits Rectangle {
     // than a slide's words, as they are for the operator, not the screen.
     // Notes too long for the row.
     property <bool> long-notes: slide.notes != "" && notes.preferred-height > root.notes-cap;
-    property <string> tip: !root.long-notes ? slide.mark-tip : slide.mark-tip == "" ? slide.notes-tip : slide.mark-tip + "\n\n" + slide.notes-tip;
+    // Room at the end of formatted notes cut short, for the mark that says so.
+    property <length> more-room: root.long-notes && slide.notes-formatted ? 18px : 0px;
 
     if slide.notes-formatted: StyledText {
         x: root.words-x;
         y: (parent.height - self.height) / 2;
-        width: max(0px, parent.width - root.words-x - 8px - root.time-room);
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room - root.more-room);
         height: root.notes-height;
         text: slide.notes-styled;
         default-color: FluentTheme.text-muted;
@@ -1180,11 +1178,62 @@ component SlideItem inherits Rectangle {
         }
     }
 
-    // The whole of notes too long for the row, while the pointer rests
-    // on it.
-    // And what a marked slide is missing.
-    if root.tip != "": Tooltip {
-        text: @markdown("\{root.tip}");
+    // Formatted notes cut short say so after their last line. (Plain
+    // notes end in "…" themselves.)
+    // One line of the notes, to find their third.
+    notes-line := Text {
+        visible: false;
+        text: "X";
+        font-size: TypeScale.body-compact;
+        accessible-role: none;
+    }
+
+    if root.more-room > 0: Text {
+        x: parent.width - 8px - root.time-room - self.width;
+        y: (parent.height - root.notes-height) / 2 + 2 * notes-line.preferred-height;
+        text: "…";
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        font-weight: 600;
+        accessible-role: none;
+    }
+
+    // The whole of notes too long for the row, as they are formatted,
+    // while the pointer rests on it. And what a marked slide is missing.
+    if slide.mark-tip != "" || root.long-notes: Tooltip {
+        Rectangle {
+            // Notes wrap at a width that reads well; a mark's few words
+            // are as wide as they are.
+            property <length> wide: root.long-notes ? 460px : tip-layout.preferred-width;
+            preferred-width: self.wide;
+            min-width: self.wide;
+            max-width: self.wide;
+            background: Palette.alternate-background;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Palette.border;
+            tip-layout := VerticalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 8px;
+                if slide.mark-tip != "": Text {
+                    text: slide.mark-tip;
+                    color: Palette.foreground;
+                    wrap: word-wrap;
+                }
+                if root.long-notes && slide.notes-formatted: StyledText {
+                    text: slide.notes-styled;
+                    default-color: Palette.foreground;
+                }
+                if root.long-notes && !slide.notes-formatted: Text {
+                    text: slide.notes;
+                    color: Palette.foreground;
+                    wrap: word-wrap;
+                }
+            }
+        }
     }
 
     // A line under each row.
