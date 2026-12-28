@@ -3,8 +3,10 @@
 //! PowerPoint can save a presentation's fonts in the file
 //! (`embeddedFontLst` in `ppt/presentation.xml`), each face as an Embedded
 //! OpenType part. Such a part is a header, then the font file, which may
-//! be scrambled, compressed or both. The scrambling is undone here; a
-//! compressed face is left out, and its font is looked for like any other.
+//! be scrambled, compressed or both, and is read either way. PowerPoint
+//! compresses the ones it saves. Each is kept with the name the
+//! presentation calls its font, which is often not the name inside the
+//! font file (`Inter ExtraBold` for a face of `Inter`).
 
 use std::io::{Read, Seek};
 
@@ -21,28 +23,62 @@ const KEY: u8 = 0x50;
 /// Marks an embedded font's header, at byte 34.
 const MAGIC: u16 = 0x504C;
 
-/// Every font file the presentation carries that can be read, as plain
-/// TrueType or OpenType files.
+/// The fonts a presentation carries.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Carried {
+    /// Every font file that can be read, as plain TrueType or OpenType
+    /// files.
+    pub files: Vec<Vec<u8>>,
+    /// What the presentation calls each font, and which of `files` are its
+    /// faces.
+    pub named: Vec<(String, Vec<usize>)>,
+}
+
+/// Every font file the presentation carries that can be read, under the
+/// names it calls them.
 pub(crate) fn embedded<R: Read + Seek>(
     parts: &mut Parts<R>,
     root: Node<'_, '_>,
     links: &Links,
-) -> Vec<Vec<u8>> {
-    let names: Vec<String> = root
+) -> Carried {
+    let mut carried = Carried::default();
+    for font in root
         .descendants()
         .filter(|node| node.has_tag_name("embeddedFont"))
-        .flat_map(|font| font.children())
-        .filter_map(|face| links.target(face.attribute((RELATIONSHIPS, "id"))?))
-        .collect();
-    let mut fonts = Vec::new();
-    for name in names {
-        if let Some(font) = parts.bytes(&name).and_then(|bytes| font_file(&bytes))
-            && !fonts.contains(&font)
-        {
-            fonts.push(font);
+    {
+        let typeface = font
+            .children()
+            .find(|node| node.has_tag_name("font"))
+            .and_then(|node| node.attribute("typeface"))
+            .unwrap_or_default()
+            .trim();
+        let mut faces = Vec::new();
+        for face in font.children() {
+            let Some(file) = face
+                .attribute((RELATIONSHIPS, "id"))
+                .and_then(|id| links.target(id))
+                .and_then(|name| parts.bytes(&name))
+                .and_then(|bytes| font_file(&bytes))
+            else {
+                continue;
+            };
+            let at = carried
+                .files
+                .iter()
+                .position(|held| *held == file)
+                .unwrap_or_else(|| {
+                    carried.files.push(file);
+                    carried.files.len() - 1
+                });
+            if !faces.contains(&at) {
+                faces.push(at);
+            }
+        }
+        if !typeface.is_empty() && !faces.is_empty() {
+            carried.named.push((typeface.to_owned(), faces));
         }
     }
-    fonts
+    carried
 }
 
 /// True for the start of a TrueType or OpenType file or collection.
@@ -53,8 +89,8 @@ fn is_font(bytes: &[u8]) -> bool {
     )
 }
 
-/// The font file inside an embedded font part; `None` when it is
-/// compressed or isn't one.
+/// The font file inside an embedded font part, unpacked if it is
+/// compressed; `None` when it isn't one or can't be read.
 pub(crate) fn font_file(part: &[u8]) -> Option<Vec<u8>> {
     if is_font(part) {
         return Some(part.to_vec());
@@ -68,8 +104,16 @@ pub(crate) fn font_file(part: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let (size, flags) = (usize::try_from(number(4)?).ok()?, number(12)?);
-    if flags & COMPRESSED != 0 || size == 0 || size > part.len() {
+    if size == 0 || size > part.len() {
         return None;
+    }
+    if flags & COMPRESSED != 0 {
+        // A damaged one must never stop the presentation being read.
+        let font = std::panic::catch_unwind(|| eotrs::decode(part))
+            .ok()
+            .flatten()?
+            .data;
+        return is_font(&font).then_some(font);
     }
     // The font is the last thing in the part.
     let mut font = part[part.len() - size..].to_vec();
@@ -106,7 +150,7 @@ mod tests {
         assert_eq!(font_file(&part(SCRAMBLED, &scrambled)), Some(font.clone()));
         // A plain font file.
         assert_eq!(font_file(&font), Some(font.clone()));
-        // Compressed, cut short, or something else.
+        // Compressed but not truly, cut short, or something else.
         assert_eq!(font_file(&part(COMPRESSED, &font)), None);
         assert_eq!(font_file(&part(0, &font)[..60]), None);
         assert_eq!(

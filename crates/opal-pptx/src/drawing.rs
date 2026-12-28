@@ -24,9 +24,8 @@ pub struct Deck {
     pub size: (f64, f64),
     /// The slides, in order, without the hidden ones.
     pub slides: Vec<Drawing>,
-    /// The font files the presentation carries, as TrueType or OpenType
-    /// files; one it carries compressed is left out.
-    pub fonts: Vec<Vec<u8>>,
+    /// The fonts the presentation carries, under the names it calls them.
+    pub fonts: crate::fonts::Carried,
 }
 
 /// One slide to draw.

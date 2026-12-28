@@ -195,6 +195,8 @@ boon = "=0.6.1"
 # that uses SQLite shares this entry. blake3 names assets, as the library's
 # asset store does.
 roxmltree = "=0.21.2"
+# Unpacks the compressed fonts PowerPoint saves in a presentation.
+eotrs = "=0.1.0"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 # HTTPS for downloading freely licensed Bibles (opal-bible). rustls with
 # ring, and the operating system's certificate store (so church networks'

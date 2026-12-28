@@ -553,6 +553,54 @@ impl Fonts {
         Ok(family)
     }
 
+    /// Loads an embedded font into `scope` under `name` as well as (or
+    /// instead of) the family name inside it, for a file that calls its
+    /// font something else. Loading the same file under the same name
+    /// again does nothing.
+    pub(crate) fn embed_as(
+        &mut self,
+        font_cx: &mut FontContext,
+        scope: FontScope,
+        data: Vec<u8>,
+        name: &str,
+    ) -> Result<(), FontError> {
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            data.hash(&mut hasher);
+            name.to_lowercase().hash(&mut hasher);
+            hasher.finish()
+        };
+        let blob = Blob::from(data);
+        let inside = family_names_in(&blob);
+        if inside.is_empty() {
+            return Err(FontError::Unreadable);
+        }
+        // Under its own name it is found already.
+        if inside
+            .iter()
+            .any(|family| family.eq_ignore_ascii_case(name))
+        {
+            return Ok(());
+        }
+        let private = scoped_name(scope, name);
+        if self.loaded.insert((scope, hash)) {
+            self.origins.insert(blob.id(), FontOrigin::Embedded);
+            font_cx.collection.register_fonts(
+                blob,
+                Some(FontInfoOverride {
+                    family_name: Some(&private),
+                    ..FontInfoOverride::default()
+                }),
+            );
+        }
+        self.scopes
+            .entry(scope)
+            .or_default()
+            .insert(name.to_lowercase(), private);
+        Ok(())
+    }
+
     /// The family list for `list` (CSS-style, such as `"Gotham, Arial"`)
     /// in `scope`: each family the scope embeds is tried as the embedded
     /// font first, then as an installed one; the bundled fallbacks and a

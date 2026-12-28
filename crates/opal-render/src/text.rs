@@ -462,12 +462,34 @@ impl TextLayout {
 
     /// Loads a presentation's own font `files` into `scope`, the first
     /// time it is asked. A file that isn't a font is passed over.
-    pub fn embed_once<'a>(&mut self, scope: FontScope, files: impl Iterator<Item = &'a Vec<u8>>) {
+    pub fn embed_once<'a>(
+        &mut self,
+        scope: FontScope,
+        files: impl Iterator<Item = &'a Vec<u8>>,
+        named: impl Iterator<Item = (&'a str, &'a Vec<u8>)>,
+    ) {
         if self.decks.insert(scope) {
             for file in files {
                 let _ = self.embed_font(scope, file.clone());
             }
+            for (name, file) in named {
+                let _ = self.embed_font_as(scope, file.clone(), name);
+            }
         }
+    }
+
+    /// Loads a font into `scope` under `name`, for a file that calls its
+    /// font something other than the family name inside it. Slides whose
+    /// [`Slide::font_scope`] is `scope` find it by that name too.
+    pub fn embed_font_as(
+        &mut self,
+        scope: FontScope,
+        data: Vec<u8>,
+        name: &str,
+    ) -> Result<(), FontError> {
+        self.fonts.embed_as(&mut self.font_cx, scope, data, name)?;
+        self.shaped.clear();
+        Ok(())
     }
 
     /// True if some font provides `family`: one loaded into `scope`,

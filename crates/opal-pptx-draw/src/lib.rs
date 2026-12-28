@@ -182,6 +182,9 @@ pub struct DeckFonts {
     scope: FontScope,
     /// The font files saved in the presentation.
     carried: Vec<Vec<u8>>,
+    /// What the presentation calls each font it saved, and which of
+    /// `carried` are its faces.
+    named: Vec<(String, Vec<usize>)>,
     /// The font files its item added.
     added: Vec<Vec<u8>>,
     /// The fonts those files were added for, by name in lower case.
@@ -192,6 +195,16 @@ pub struct DeckFonts {
 }
 
 impl DeckFonts {
+    /// Each saved font file with the name the presentation calls it.
+    fn named(&self) -> impl Iterator<Item = (&str, &Vec<u8>)> {
+        self.named.iter().flat_map(|(name, faces)| {
+            faces
+                .iter()
+                .filter_map(|at| self.carried.get(*at))
+                .map(|file| (name.as_str(), file))
+        })
+    }
+
     /// The family list for a font the file names: the one chosen in its
     /// place if there is one, else the font itself; then the font with
     /// the same widths that stands in where that isn't installed.
@@ -458,7 +471,16 @@ impl DrawnDeck {
                 .map(|family| family.to_lowercase())
                 .collect()
         };
-        let (carried, added) = (families(&self.fonts.carried), families(&self.fonts.added));
+        let (mut carried, added) = (families(&self.fonts.carried), families(&self.fonts.added));
+        // A font saved under another name than the one inside it.
+        for (name, file) in self.fonts.named() {
+            if text
+                .embed_font_as(self.fonts.scope, file.clone(), name)
+                .is_ok()
+            {
+                carried.push(name.to_lowercase());
+            }
+        }
         self.used
             .iter()
             .map(|(name, slides)| {
@@ -522,7 +544,8 @@ pub fn deck(path: &std::path::Path, key: u64, choices: &FontChoices) -> Option<D
     }
     let fonts = Arc::new(DeckFonts {
         scope: FontScope(key),
-        carried: std::mem::take(&mut deck.fonts),
+        carried: std::mem::take(&mut deck.fonts.files),
+        named: std::mem::take(&mut deck.fonts.named),
         added: choices.files.iter().map(|(_, file)| file.clone()).collect(),
         added_for,
         replacements,
@@ -884,6 +907,7 @@ fn scene(text: &mut TextLayout, slide: &Page, width: u32, height: u32) -> Scene 
     text.embed_once(
         slide.fonts.scope,
         slide.fonts.carried.iter().chain(&slide.fonts.added),
+        slide.fonts.named(),
     );
     let mut painter = Painter {
         scene: &mut scene,

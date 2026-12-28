@@ -31,6 +31,7 @@ pub use drawing::{
     Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, MorphBy, Recolour, Reflection,
     Shadow, Shape, ShapeKind,
 };
+pub use fonts::Carried;
 pub use geometry::{Outline, Segment};
 pub use linked::{is_midi, linked_address, linked_name, linked_on_web, linked_places};
 pub use notes::NoteMark;
