@@ -99,7 +99,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
         ("shapes", 11),
         ("pictures", 5),
         ("tables", 1),
-        ("graphs", 7),
+        ("graphs", 8),
         ("diagrams", 1),
     ] {
         let deck = opal_pptx_draw::deck(&file(name), 1, &FontChoices::default())

@@ -274,7 +274,10 @@ impl Painter<'_> {
             return;
         }
         match first.kind {
-            ChartKind::Pie { hole } => self.pie(first, hole, area, onto, (ink, font)),
+            ChartKind::Pie { hole } => match &first.beside {
+                Some(beside) => self.pie_beside(first, beside, area, onto, (ink, font)),
+                None => self.pie(first, hole, area, onto, (ink, font)),
+            },
             ChartKind::Radar { filled } => self.radar(first, filled, area, onto, (ink, font)),
             _ => self.plotted(chart, area, onto),
         }
@@ -422,6 +425,138 @@ impl Painter<'_> {
                 self.write(&layout, at, (0.5, 0.5), onto, over(fill, ink));
             }
             from += sweep;
+        }
+    }
+
+    /// Draws a pie with some of its slices drawn again beside it, as a
+    /// smaller pie or a bar: in the pie they are one slice, which faces
+    /// the second, and two lines join them.
+    fn pie_beside(
+        &mut self,
+        group: &ChartGroup,
+        beside: &opal_pptx::Beside,
+        area: Rect,
+        onto: Affine,
+        (ink, font): (Color, Option<&str>),
+    ) {
+        let Some(series) = group.series.first() else {
+            return;
+        };
+        let size = |slot: &usize| {
+            series
+                .values
+                .get(*slot)
+                .copied()
+                .flatten()
+                .unwrap_or(0.0)
+                .abs()
+        };
+        let moved: Vec<usize> = beside.slices.clone();
+        let kept: Vec<usize> = (0..series.values.len())
+            .filter(|slot| !moved.contains(slot))
+            .collect();
+        let together: f64 = moved.iter().map(size).sum();
+        let whole = together + kept.iter().map(size).sum::<f64>();
+        // The pie on the left, the second on the right, a gap between.
+        let radius = (area.height() / 2.0).min(area.width() * 0.26) - 2.0;
+        let second = (radius * beside.size).min(area.width() * 0.2);
+        if whole <= 0.0 || together <= 0.0 || radius <= 0.0 || second <= 0.0 {
+            return;
+        }
+        let centre = Point::new(area.x0 + area.width() * 0.29, area.center().y);
+        let other = Point::new(area.x0 + area.width() * 0.77, area.center().y);
+        let label = |size: f64| {
+            if group.percent {
+                format!("{:.0}%", size / whole * 100.0)
+            } else {
+                plain(size)
+            }
+        };
+        // The slice that stands for the second faces it; the others
+        // follow it round, the way a clock's hands go.
+        let facing = together / whole * TAU;
+        let mut from = facing / 2.0;
+        let stands = series.colour_at(series.values.len());
+        let slices = kept
+            .iter()
+            .map(|slot| (size(slot), series.colour_at(*slot)))
+            .chain([(together, stands)]);
+        for (size, fill) in slices {
+            let sweep = size / whole * TAU;
+            if sweep > 0.0 {
+                let words = group.labels.then(|| label(size));
+                let slice = (from, sweep, colour(fill));
+                self.slice(centre, radius, slice, words.as_deref(), onto, (ink, font));
+            }
+            from += sweep;
+        }
+        // The lines from the slice's corners to the second's top and
+        // bottom.
+        let half = if beside.bar { second * 0.45 } else { 0.0 };
+        for side in [-1.0, 1.0] {
+            let corner = centre + radius * kurbo_unit(side * facing / 2.0);
+            let to = Point::new(other.x - half, other.y + side * second);
+            let line = Line::new(corner, to);
+            let grey = ink.with_alpha(0.5);
+            self.scene
+                .stroke(&Stroke::new(1.0), onto, grey, None, &line);
+        }
+        if beside.bar {
+            // One bar, its pieces stacked from the top.
+            let mut top = other.y - second;
+            for slot in &moved {
+                let tall = size(slot) / together * second * 2.0;
+                let piece = Rect::new(other.x - half, top, other.x + half, top + tall);
+                let fill = colour(series.colour_at(*slot));
+                self.scene.fill(Fill::NonZero, onto, fill, None, &piece);
+                self.scene
+                    .stroke(&Stroke::new(1.0), onto, Color::WHITE, None, &piece);
+                if group.labels && tall > 0.0 {
+                    let layout = self.words(&label(size(slot)), WORDS, false, font);
+                    self.write(&layout, piece.center(), (0.5, 0.5), onto, over(fill, ink));
+                }
+                top += tall;
+            }
+            return;
+        }
+        let mut from = -FRAC_PI_2;
+        for slot in &moved {
+            let sweep = size(slot) / together * TAU;
+            if sweep > 0.0 {
+                let words = group.labels.then(|| label(size(slot)));
+                let slice = (from, sweep, colour(series.colour_at(*slot)));
+                self.slice(other, second, slice, words.as_deref(), onto, (ink, font));
+            }
+            from += sweep;
+        }
+    }
+
+    /// Draws one slice of a whole pie, from an angle round by a sweep,
+    /// with `words` written on it.
+    fn slice(
+        &mut self,
+        centre: Point,
+        radius: f64,
+        (from, sweep, fill): (f64, f64, Color),
+        words: Option<&str>,
+        onto: Affine,
+        (ink, font): (Color, Option<&str>),
+    ) {
+        let mut slice = BezPath::new();
+        slice.move_to(centre + radius * kurbo_unit(from));
+        slice.extend(Arc::new(centre, (radius, radius), from, sweep, 0.0).append_iter(0.05));
+        // A slice that is the whole pie has no edges to its middle.
+        if sweep < TAU - 1e-6 {
+            slice.line_to(centre);
+        }
+        slice.close_path();
+        self.scene.fill(Fill::NonZero, onto, fill, None, &slice);
+        self.scene
+            .stroke(&Stroke::new(1.0), onto, Color::WHITE, None, &slice);
+        if let Some(words) = words {
+            let layout = self.words(words, WORDS, false, font);
+            let at = centre + radius * 0.65 * kurbo_unit(from + sweep / 2.0);
+            self.write(&layout, at, (0.5, 0.5), onto, over(fill, ink));
         }
     }
 

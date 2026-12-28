@@ -24,7 +24,7 @@ mod text;
 mod timeline;
 mod transition;
 
-pub use chart::{Chart, ChartGroup, ChartKind, LegendSide, Series, Stacking};
+pub use chart::{Beside, Chart, ChartGroup, ChartKind, LegendSide, Series, Stacking};
 pub use colour::Rgba;
 pub use drawing::{
     Dash, Deck, Drawing, EndKind, Fill, Frame, Line, LineEnd, Media, Recolour, Reflection, Shadow,
