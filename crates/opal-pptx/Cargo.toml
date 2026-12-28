@@ -12,5 +12,6 @@ publish = false
 workspace = true
 
 [dependencies]
+eotrs.workspace = true
 roxmltree.workspace = true
 zip.workspace = true

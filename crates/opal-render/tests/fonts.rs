@@ -146,3 +146,36 @@ fn files_that_are_not_fonts_are_refused() {
         Err(FontError::Unreadable)
     );
 }
+
+/// A file that calls its font something other than the name inside it
+/// (a presentation's "Tuffy Heavy" for a face of "Tuffy") is found by
+/// that name too, in its own scope only.
+#[test]
+fn an_embedded_font_is_found_by_the_name_its_file_gives_it() {
+    let mut text = TextLayout::new();
+    let (a, b) = (FontScope(11), FontScope(12));
+    text.embed_font_as(a, TUFFY.to_vec(), "Tuffy Heavy")
+        .unwrap();
+    // Again, and under the name it has anyway, changes nothing.
+    text.embed_font_as(a, TUFFY.to_vec(), "Tuffy Heavy")
+        .unwrap();
+    text.embed_font_as(a, TUFFY.to_vec(), "tuffy").unwrap();
+    assert!(text.has_family("Tuffy Heavy", Some(a)));
+    assert!(!text.has_family("Tuffy Heavy", Some(b)));
+    assert!(!text.has_family("Tuffy Heavy", None));
+
+    let line = "Be Thou my vision, O Lord of my heart";
+    let named = slide(line, "Tuffy Heavy", Some(a));
+    let laid_out = text.lay_out(&named, 1920, 1080);
+    let report = text.font_report(&named, &laid_out);
+    assert!(report.missing.is_empty(), "{report:?}");
+    assert_eq!(
+        report.used.iter().next().unwrap().origin,
+        FontOrigin::Embedded
+    );
+    // What isn't a font is refused.
+    assert!(
+        text.embed_font_as(a, b"not a font".to_vec(), "Nothing")
+            .is_err()
+    );
+}
