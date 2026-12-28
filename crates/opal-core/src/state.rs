@@ -666,6 +666,7 @@ impl State {
                 self.set_blank(None, &mut events);
                 None
             }
+            Command::ClearLive(_) => Some(self.clear_live(&mut events)?),
             Command::LoadSlides(LoadSlides { slides }) => {
                 let after = Deck {
                     index: (!slides.is_empty()).then_some(0),
@@ -5234,6 +5235,26 @@ impl State {
         before
     }
 
+    /// `live.clear`: leaves nothing live, and says what was, for Undo.
+    fn clear_live(&mut self, events: &mut Vec<Event>) -> Result<Change, ApiError> {
+        if self.deck.slides.is_empty() && self.deck.item.is_none() {
+            return Err(ApiError::NoSlides);
+        }
+        let after = Deck {
+            index: None,
+            slides: Vec::new(),
+            item: None,
+        };
+        let before = self.replace_deck(after.clone(), events);
+        self.set_live_entry(None, events);
+        // Nothing is left to hide; outputs that stepped aside stay.
+        if self.blank.is_some_and(|mode| mode != BlankMode::Desktop) {
+            self.set_blank(None, events);
+        }
+        self.media_stop_blanked = false;
+        Ok(Change::ReplaceSlides { before, after })
+    }
+
     fn revert(&mut self, change: &Change, events: &mut Vec<Event>) {
         match change {
             Change::ReplaceSlides { before, .. } => {
@@ -6614,6 +6635,42 @@ mod tests {
             [Event::BlankChanged { blank: None }]
         );
         assert_eq!(run(&mut state, Unblank {}), []);
+    }
+
+    #[test]
+    fn clearing_live_leaves_nothing_live_and_can_be_undone() {
+        let mut state = loaded(&["one", "two"]);
+        run(&mut state, NextSlide {});
+        run(&mut state, Blank::default());
+
+        let events = run(&mut state, opal_api::ClearLive {});
+        assert!(events.contains(&Event::SlidesReplaced { count: 0 }));
+        assert!(events.contains(&Event::BlankChanged { blank: None }));
+        let live = state.live_state();
+        assert_eq!((live.index, live.blank), (None, None));
+        assert_eq!(live.slides.len(), 0);
+        // Nothing is live now: there is nothing more to clear.
+        assert_eq!(
+            state.dispatch(opal_api::ClearLive {}.into()),
+            Err(ApiError::NoSlides)
+        );
+
+        run(&mut state, Undo {});
+        let live = state.live_state();
+        assert_eq!((live.slides.len(), live.index), (2, Some(1)));
+    }
+
+    #[test]
+    fn clearing_live_leaves_outputs_showing_the_desktop_aside() {
+        let mut state = loaded(&["one"]);
+        run(
+            &mut state,
+            Blank {
+                mode: BlankMode::Desktop,
+            },
+        );
+        run(&mut state, opal_api::ClearLive {});
+        assert_eq!(state.live_state().blank, Some(BlankMode::Desktop));
     }
 
     #[test]

@@ -265,6 +265,7 @@ library-panel-actions = Item actions
 library-panel-preview = Preview
 library-panel-delete-menu = Delete…
 library-panel-export = Export
+library-panel-export-one = Export…
 library-panel-show-in-folder = { $system ->
     [macos] Show in Finder
     [windows] Show in File Explorer
@@ -290,6 +291,15 @@ library-panel-delete-body = It stays in the library’s trash for 30 days.
 # Deleting several items chosen together.
 library-panel-delete-several-heading = Delete { $count } items?
 library-panel-delete-several-body = They stay in the library’s trash for 30 days.
+# Added to either question when what is deleted is on the screens or in the
+# service. $count is how many of the items are in the service.
+library-panel-delete-live = It’s live, and stays live until something else is.
+library-panel-delete-in-service = It’s in the service, which will show it as missing.
+library-panel-delete-several-live = One is live, and stays live until something else is.
+library-panel-delete-several-in-service = { $count ->
+    [one] One is in the service, which will show it as missing.
+   *[other] { $count } are in the service, which will show them as missing.
+}
 library-panel-cancel = Cancel
 # A theme's delete question says where it is used.
 library-panel-delete-theme-body = It stays in the library’s trash for 30 days.
@@ -401,7 +411,8 @@ ccli-summary = { $songs ->
 ## Folders, tags and saved filters (Media and Presentations)
 
 library-panel-folders = Folders
-# The heading over Media's kinds of item, each shown or hidden.
+# The heading over Media's and Presentations' types of item, each shown or
+# hidden.
 library-panel-types = Types
 # The divider beside the folders column, for screen readers.
 library-panel-folders-width = Folders width

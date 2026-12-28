@@ -57,7 +57,7 @@ pub use commands::{
     AddStarterStyles, AddStarterThemes, AddToLoop, AddToService, AddTrack, AddWebPage,
     ApplyLayoutPreset, Blank, BlankToBackground, BlankToBlack, BlankToDesktop, BlankToLogo,
     CancelImport, CancelLanguageModel, CcliUsageReport, ChangeSlide, ChangeTheme, ChangeThemeLayer,
-    CheckForUpdates, CheckPluginUpdates, CheckSettingsImport, CloseEditor, ClosePanel,
+    CheckForUpdates, CheckPluginUpdates, CheckSettingsImport, ClearLive, CloseEditor, ClosePanel,
     CollapseEntries, Command, CompareLibraries, CompareVersions, ControlLoop, ControlMedia,
     ConvertToPdf, CopyItems, CopyVersionAsNew, CreateFolder, CreateLibrary, CreateMcpToken,
     DeleteAlert, DeleteFilter, DeleteFolder, DeleteItem, DeleteLayoutPreset, DeleteUsage,

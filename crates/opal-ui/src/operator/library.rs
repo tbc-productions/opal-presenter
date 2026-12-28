@@ -51,10 +51,33 @@ const MEDIA_TOGGLES: &[(&str, &str)] = &[
     ("live_feed", "library-panel-toggle-live-feed"),
 ];
 
-/// A type chosen in the Media tab's sidebar: alone with a click (or
-/// back to every type when it was the only one), or added and taken away
-/// with Command/Ctrl (`add`). Every type chosen is the same as none.
-fn choose_type(types: &mut Vec<&'static str>, kind: &'static str, add: bool) {
+/// The types the Presentations tab can show or hide, in the order of
+/// their names.
+const PRESENTATION_TOGGLES: &[(&str, &str)] = &[
+    ("countdown", "library-type-countdown"),
+    ("impress", "library-type-impress"),
+    ("keynote", "library-type-keynote"),
+    ("pdf", "library-type-pdf"),
+    ("powerpoint", "library-type-powerpoint"),
+    ("slides", "library-type-slides"),
+    ("web", "library-type-web"),
+];
+
+/// The types tab `tab`'s sidebar can show or hide, each with its words;
+/// none for a tab without them.
+pub(super) fn toggles(tab: LibraryTab) -> &'static [(&'static str, &'static str)] {
+    match tab {
+        LibraryTab::Media => MEDIA_TOGGLES,
+        LibraryTab::Presentations => PRESENTATION_TOGGLES,
+        _ => &[],
+    }
+}
+
+/// A type chosen in a tab's sidebar, of the `all` it has: alone with a
+/// click (or back to every type when it was the only one), or added and
+/// taken away with Command/Ctrl (`add`). Every type chosen is the same as
+/// none.
+fn choose_type(types: &mut Vec<&'static str>, kind: &'static str, add: bool, all: usize) {
     if add {
         if let Some(at) = types.iter().position(|k| *k == kind) {
             types.remove(at);
@@ -66,7 +89,7 @@ fn choose_type(types: &mut Vec<&'static str>, kind: &'static str, add: bool) {
     } else {
         *types = vec![kind];
     }
-    if types.len() == MEDIA_TOGGLES.len() {
+    if types.len() == all {
         types.clear();
     }
 }
@@ -136,10 +159,11 @@ struct TabView {
     /// The column sorted by, and whether reversed; by relevance (or by
     /// title, with nothing typed) when none.
     sort: Option<(String, bool)>,
-    /// The Media types chosen in the sidebar; every type when none is.
+    /// The types chosen in the sidebar (Media and Presentations); every
+    /// type when none is.
     types: Vec<&'static str>,
-    /// How many of the tab's items are of each of `MEDIA_TOGGLES`' types.
-    type_counts: [usize; MEDIA_TOGGLES.len()],
+    /// How many of the tab's items are of each of its [`toggles`].
+    type_counts: Vec<usize>,
     /// Media and Presentations: the folder shown (with the folders in
     /// it), or `None` for every item; the tags turned on; and the tab's
     /// folders and tags in use.
@@ -195,7 +219,7 @@ impl TabView {
             grid: false,
             sort: None,
             types: Vec::new(),
-            type_counts: [0; MEDIA_TOGGLES.len()],
+            type_counts: Vec::new(),
             folder: None,
             tags: Vec::new(),
             folders: Vec::new(),
@@ -249,12 +273,14 @@ impl TabView {
         } else {
             // In the sidebar's order, then media of a type this version
             // doesn't know, which always shows.
-            let mut types: Vec<String> = MEDIA_TOGGLES
+            let mut types: Vec<String> = toggles(self.tab)
                 .iter()
                 .filter(|(kind, _)| self.types.contains(kind))
                 .map(|(kind, _)| (*kind).to_owned())
                 .collect();
-            types.push("media".to_owned());
+            if self.tab == LibraryTab::Media {
+                types.push("media".to_owned());
+            }
             types
         };
         let (sort, sort_field, descending) = match &self.sort {
@@ -478,6 +504,7 @@ impl Operator {
         model.set_export_openlyrics_text(set("library-panel-export-openlyrics"));
         model.set_export_slides_text(set("library-panel-export-slides"));
         model.set_export_text(set("library-panel-export"));
+        model.set_export_one_text(set("library-panel-export-one"));
         model.set_preview_text(set("library-panel-preview"));
         model.set_delete_menu_text(set("library-panel-delete-menu"));
         model.set_show_in_folder_text(
@@ -550,13 +577,14 @@ impl Operator {
             model.on_toggle_chosen(move |tab, toggle, add| {
                 opal_crash::guard(|| {
                     with(&|o| {
-                        let Some(&(kind, _)) = usize::try_from(toggle)
-                            .ok()
-                            .and_then(|i| MEDIA_TOGGLES.get(i))
-                        else {
-                            return;
-                        };
-                        o.change_tab(tab, |view| choose_type(&mut view.types, kind, add));
+                        o.change_tab(tab, |view| {
+                            let all = toggles(view.tab);
+                            if let Some(&(kind, _)) =
+                                usize::try_from(toggle).ok().and_then(|i| all.get(i))
+                            {
+                                choose_type(&mut view.types, kind, add, all.len());
+                            }
+                        });
                     });
                 });
             });
@@ -1411,23 +1439,28 @@ impl Operator {
                 fixed: id == TITLE,
             })
             .collect();
-        let toggles: Vec<LibraryToggle> = if tab_view.tab == LibraryTab::Media {
-            MEDIA_TOGGLES
-                .iter()
-                .zip(tab_view.type_counts)
-                .map(|((kind, id), count)| LibraryToggle {
+        // Media names its four types always; Presentations has more, and
+        // names those the library has (or that are chosen).
+        let every = tab_view.tab == LibraryTab::Media;
+        let toggles: Vec<LibraryToggle> = toggles(tab_view.tab)
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (kind, id))| {
+                let count = tab_view.type_counts.get(index).copied().unwrap_or(0);
+                let on = tab_view.types.contains(kind);
+                (every || on || count > 0).then(|| LibraryToggle {
                     title: text.text(id).into(),
-                    on: tab_view.types.contains(kind),
+                    kind: (*kind).into(),
+                    index: i32::try_from(index).unwrap_or(0),
+                    on,
                     count: if count == 0 {
                         SharedString::new()
                     } else {
                         count.to_string().into()
                     },
                 })
-                .collect()
-        } else {
-            Vec::new()
-        };
+            })
+            .collect();
         let new_items: Vec<LibraryNew> = new_kinds(tab_view.tab)
             .iter()
             .map(|kind| LibraryNew {
@@ -2129,7 +2162,8 @@ impl Operator {
         }
         let chosen = self.chosen_ids(tab);
         if chosen.len() > 1 {
-            self.ask_to_delete_several(chosen);
+            let cautions = self.delete_cautions(tab, &chosen);
+            self.ask_to_delete_several(chosen, &cautions);
             return;
         }
         let Some((id, title, kind)) = self
@@ -2151,8 +2185,59 @@ impl Operator {
             self.delete_theme(id, title);
             return;
         }
-        let body = self.text.text("library-panel-delete-body");
+        let cautions = self.delete_cautions(tab, std::slice::from_ref(&id));
+        let body = self.text.text("library-panel-delete-body") + &cautions;
         self.ask_to_delete(id, title, body);
+    }
+
+    /// What deleting the items `ids` in tab `tab` leaves behind, as
+    /// sentences to end the confirmation with: one of them is live, or
+    /// some are in the service. Empty for neither.
+    fn delete_cautions(&self, tab: i32, ids: &[String]) -> String {
+        let several = if ids.len() > 1 { "-several" } else { "" };
+        let live = self
+            .view
+            .borrow()
+            .live
+            .as_ref()
+            .and_then(|live| live.item.as_ref())
+            .map(|item| item.path.clone());
+        let is_live = live.is_some_and(|live| {
+            let view = self.library.borrow();
+            let (Some(info), Some(tab)) = (&view.info, view.tab(tab)) else {
+                return false;
+            };
+            let root = std::path::Path::new(&info.root);
+            tab.hits.iter().any(|hit| {
+                ids.contains(&hit.item.id)
+                    && root.join(&hit.item.path) == std::path::Path::new(&live)
+            })
+        });
+        let in_service = self.service.borrow().service.as_ref().map_or(0, |service| {
+            ids.iter()
+                .filter(|id| {
+                    service
+                        .entries
+                        .iter()
+                        .any(|entry| entry.item.as_ref() == Some(*id))
+                })
+                .count()
+        });
+        let mut cautions = String::new();
+        if is_live {
+            cautions.push(' ');
+            cautions += &self
+                .text
+                .text(&format!("library-panel-delete{several}-live"));
+        }
+        if in_service > 0 {
+            cautions.push(' ');
+            cautions += &self.text.text_with(
+                &format!("library-panel-delete{several}-in-service"),
+                &[("count", &in_service.to_string())],
+            );
+        }
+        cautions
     }
 
     /// The error deleting the items chosen in tab `tab` would end in when
@@ -2198,7 +2283,7 @@ impl Operator {
     }
 
     /// Asks once whether to delete the items `ids`, naming how many.
-    fn ask_to_delete_several(&self, ids: Vec<String>) {
+    fn ask_to_delete_several(&self, ids: Vec<String>, cautions: &str) {
         let confirm = self.window.global::<crate::ConfirmModel<'_>>();
         let count = ids.len().to_string();
         confirm.set_heading(
@@ -2206,7 +2291,8 @@ impl Operator {
                 .text_with("library-panel-delete-several-heading", &[("count", &count)])
                 .into(),
         );
-        confirm.set_body(self.text.text("library-panel-delete-several-body").into());
+        let body = self.text.text("library-panel-delete-several-body") + cautions;
+        confirm.set_body(body.into());
         confirm.set_confirm_text(self.text.text("library-panel-delete").into());
         confirm.set_alternate_text(SharedString::new());
         confirm.set_danger(true);
@@ -3176,31 +3262,35 @@ mod tests {
         view.types = vec!["live_feed", "image"];
         // In the sidebar's order; media without a type yet still shows.
         assert_eq!(view.search(&[]).types, ["image", "live_feed", "media"]);
+
+        let mut view = TabView::new(LibraryTab::Presentations);
+        view.types = vec!["powerpoint", "countdown"];
+        assert_eq!(view.search(&[]).types, ["countdown", "powerpoint"]);
     }
 
     #[test]
     fn a_click_chooses_one_type_and_command_click_adds() {
         let mut types = Vec::new();
         // A click chooses just that type; again, every type shows.
-        super::choose_type(&mut types, "video", false);
+        super::choose_type(&mut types, "video", false, 4);
         assert_eq!(types, ["video"]);
-        super::choose_type(&mut types, "image", false);
+        super::choose_type(&mut types, "image", false, 4);
         assert_eq!(types, ["image"]);
-        super::choose_type(&mut types, "image", false);
+        super::choose_type(&mut types, "image", false, 4);
         assert_eq!(types.len(), 0);
         // Command or Ctrl adds or takes away one.
-        super::choose_type(&mut types, "image", true);
-        super::choose_type(&mut types, "audio", true);
+        super::choose_type(&mut types, "image", true, 4);
+        super::choose_type(&mut types, "audio", true, 4);
         assert_eq!(types, ["image", "audio"]);
-        super::choose_type(&mut types, "image", true);
+        super::choose_type(&mut types, "image", true, 4);
         assert_eq!(types, ["audio"]);
         // A click on one of several chosen chooses it alone.
-        super::choose_type(&mut types, "video", true);
-        super::choose_type(&mut types, "video", false);
+        super::choose_type(&mut types, "video", true, 4);
+        super::choose_type(&mut types, "video", false, 4);
         assert_eq!(types, ["video"]);
         // Every type chosen is the same as none.
         for kind in ["image", "audio", "live_feed"] {
-            super::choose_type(&mut types, kind, true);
+            super::choose_type(&mut types, kind, true, 4);
         }
         assert_eq!(types.len(), 0);
     }

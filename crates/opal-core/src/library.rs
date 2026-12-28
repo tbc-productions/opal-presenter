@@ -341,6 +341,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::BlankToLogo(_)
         | Command::BlankToDesktop(_)
         | Command::Unblank(_)
+        | Command::ClearLive(_)
         | Command::LoadSlides(_)
         | Command::LoadItem(_)
         | Command::ShowPassage(_)

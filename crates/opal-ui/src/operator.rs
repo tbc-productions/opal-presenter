@@ -1926,6 +1926,12 @@ impl Operator {
         }
         {
             let with = with.clone();
+            live.on_clear(move || {
+                opal_crash::guard(|| with(&|o| o.dispatch(opal_api::ClearLive {}.into())));
+            });
+        }
+        {
+            let with = with.clone();
             live.on_show_alert(move |text| {
                 opal_crash::guard(|| {
                     let text = text.to_string();
@@ -2511,37 +2517,39 @@ impl Operator {
         );
     }
 
-    /// The Live panel's blank buttons' tooltips: what each does, with its
-    /// keys as this computer has them.
+    /// The Live panel's blank and Clear live buttons' tooltips: what each
+    /// does, with its keys as this computer has them.
     fn show_blank_tips(&self) {
+        let tip = |id: &str| {
+            let action = registry()
+                .get(id)
+                .map_or_else(String::new, |found| text::title(&self.text, found.meta()));
+            let keys = self.keymap.borrow().keys_for(id).first().cloned();
+            match keys {
+                Some(keys) => self.text.text_with(
+                    "live-with-keys",
+                    &[
+                        ("action", &action),
+                        ("keys", &shortcuts::display_notation(&self.text, &keys)),
+                    ],
+                ),
+                None => action,
+            }
+        };
         let tips = opal_api::BlankMode::ALL
             .iter()
             .map(|mode| {
-                let id = match mode {
+                tip(match mode {
                     opal_api::BlankMode::Black => "live.blank_to_black",
                     opal_api::BlankMode::Background => "live.blank_to_background",
                     opal_api::BlankMode::Logo => "live.blank_to_logo",
                     opal_api::BlankMode::Desktop => "live.blank_to_desktop",
-                };
-                let action = registry()
-                    .get(id)
-                    .map_or_else(String::new, |found| text::title(&self.text, found.meta()));
-                let keys = self.keymap.borrow().keys_for(id).first().cloned();
-                match keys {
-                    Some(keys) => self.text.text_with(
-                        "live-with-keys",
-                        &[
-                            ("action", &action),
-                            ("keys", &shortcuts::display_notation(&self.text, &keys)),
-                        ],
-                    ),
-                    None => action,
-                }
+                })
             })
             .collect();
-        self.window
-            .global::<LiveModel<'_>>()
-            .set_blank_modes(strings(tips));
+        let model = self.window.global::<LiveModel<'_>>();
+        model.set_blank_modes(strings(tips));
+        model.set_clear_text(tip("live.clear").into());
     }
 
     /// Plays video and sound through choice `choice` in the Live panel's
@@ -3324,6 +3332,7 @@ impl Operator {
                 view.blank_mode = mode;
             }
         }
+        model.set_can_clear(live.item.is_some() || !live.slides.is_empty());
         // A slide's builds are stepped through like slides.
         model.set_can_previous(live.index.is_some_and(|index| index > 0) || live.build > 0);
         model.set_can_next(
