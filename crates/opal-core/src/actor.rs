@@ -498,6 +498,7 @@ impl CoreBuilder {
             user_guide_dir: self.user_guide_dir,
             crash_dir: self.crash_dir,
             imports: Arc::default(),
+            previews: Arc::default(),
             carried_theme: Arc::default(),
             carried_background: Arc::default(),
             shared,
@@ -873,6 +874,9 @@ pub struct CoreHandle {
     crash_dir: Option<std::path::PathBuf>,
     /// Presentation files being imported, one at a time.
     imports: Arc<imports::Imports>,
+    /// How many times something has been chosen for Preview: one that
+    /// takes long to get ready gives way to whatever was chosen after it.
+    previews: Arc<std::sync::atomic::AtomicU64>,
     /// Thumbnails, kept in the cache.
     thumbnails: Arc<crate::thumbnails::Thumbnails>,
     /// The optional language model, for `library.prepare_song`.
@@ -1162,7 +1166,22 @@ impl CoreHandle {
         if let Some(step) = step {
             return boxed(|| self.move_show(step)).await;
         }
+        let turn = fills_preview(&command).then(|| {
+            self.previews
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1
+        });
         let item = boxed(|| self.preflight(&command)).await?;
+        if turn.is_some_and(|turn| self.previews.load(std::sync::atomic::Ordering::SeqCst) != turn)
+        {
+            // Something chosen since is on its way to Preview, or there
+            // already: this one, slower to get ready, is too late.
+            let (_, revision) = boxed(|| self.read(State::live_entry)).await?;
+            return Ok(Receipt {
+                revision,
+                events: Vec::new(),
+            });
+        }
         let restyle = restyles_logo(&command);
         let receipt = boxed(|| self.send_and_follow(command, item)).await?;
         if restyle && receipt.changed() {
@@ -5615,6 +5634,14 @@ fn loop_fingerprint(
 /// A weak sender for the autosave task, so it never keeps the core running.
 fn requests_for_autosave(requests: &mpsc::Sender<Message>) -> mpsc::WeakSender<Message> {
     requests.downgrade()
+}
+
+/// Whether `command` puts something chosen into Preview.
+fn fills_preview(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::PreviewItem(_) | Command::PreviewEntry(_) | Command::PreviewPassage(_)
+    )
 }
 
 /// Whether `command` may change how the logo looks: its own look, or
