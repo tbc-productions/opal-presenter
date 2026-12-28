@@ -77,6 +77,12 @@ pub struct HeadlessRenderer {
     key: bool,
 }
 
+/// The safe area a slide that draws itself keeps to, for placing the
+/// video on its page.
+fn room_of(slide: Option<&Arc<Slide>>) -> Option<opal_model::theme::SafeArea> {
+    slide?.drawn.as_ref()?.room()
+}
+
 impl HeadlessRenderer {
     /// Sets up its own GPU device. Returns [`GpuError::NoAdapter`] on
     /// machines without a usable GPU.
@@ -290,7 +296,7 @@ impl HeadlessRenderer {
                         .or(from_gradient)
                         .or(from_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(fallback),
-                    room: None,
+                    room: room_of(picture.from.as_ref()),
                 },
                 to: Side {
                     layer: to.as_deref(),
@@ -298,7 +304,7 @@ impl HeadlessRenderer {
                         .or(to_gradient)
                         .or(to_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(fallback),
-                    room: None,
+                    room: room_of(picture.to.as_ref()),
                 },
                 footer: footer.as_deref(),
                 from_footer: from_footer.as_deref(),

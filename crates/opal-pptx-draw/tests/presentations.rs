@@ -317,6 +317,63 @@ fn a_slide_keeps_every_video_and_sound_it_has() {
 }
 
 #[test]
+fn a_video_plays_in_the_slide_drawn_beside_its_notes() {
+    use opal_model::theme::{SafeArea, ThemeContent};
+    let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
+    let media = deck.media[0].as_ref().expect("the slide has a video");
+    let mut renderer = match HeadlessRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(HeadlessError::Gpu(GpuError::NoAdapter(why))) => {
+            eprintln!("SKIPPED: drawing presentations needs a GPU adapter ({why})");
+            return;
+        }
+        Err(error) => panic!("GPU set-up failed: {error}"),
+    };
+    // Where a stage display has the slide beside its notes.
+    let room = ThemeContent::stage_notes_room(SafeArea::NONE);
+    let beside = |slide: &opal_render::Slide| opal_render::Slide {
+        drawn: slide.drawn.as_ref().map(|drawn| drawn.inside(room)),
+        ..opal_render::Slide::default()
+    };
+    let still = renderer
+        .render_slide(&beside(&deck.slides[0]), SIZE.0, SIZE.1)
+        .unwrap();
+    let video = opal_render::VideoFrames::new(renderer.gpu());
+    video.set_placement(opal_model::media::VideoPlacement {
+        within: Some(opal_model::media::PageBox {
+            x: media.place[0],
+            y: media.place[1],
+            width: media.place[2],
+            height: media.place[3],
+            aspect: deck.aspect,
+        }),
+        ..opal_model::media::VideoPlacement::default()
+    });
+    video.upload(&opal_render::TestPattern::new(320, 180).frame(1.0));
+    let playing = beside(media.playing.as_ref().unwrap());
+    let picture = opal_render::Picture::still(Some(std::sync::Arc::new(playing)));
+    let over = renderer
+        .render(&picture, Some(&video), SIZE.0, SIZE.1)
+        .unwrap();
+    // The slide's place on the screen, and points on it by fractions of
+    // the slide.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let at = |x: f64, y: f64| {
+        let (wide, tall) = (f64::from(SIZE.0), f64::from(SIZE.1));
+        let across = room.left + x * (1.0 - room.left - room.right);
+        let down = room.top + y * (1.0 - room.top - room.bottom);
+        ((across * wide) as u32, (down * tall) as u32)
+    };
+    let same = |(x, y): (u32, u32)| still.pixel(x, y) == over.pixel(x, y);
+    // The video shows in its box on the small slide, and nowhere else:
+    // not on the rest of the slide, nor where the notes go.
+    assert!(!same(at(0.5, 0.45)), "the video shows in its box");
+    assert!(same(at(0.1, 0.45)) && same(at(0.5, 0.1)), "the slide stays");
+    assert!(same((SIZE.0 * 3 / 4, SIZE.1 / 2)), "nothing beside it");
+    assert_eq!(over.pixel(SIZE.0 * 3 / 4, SIZE.1 / 2), [0, 0, 0, 255]);
+}
+
+#[test]
 fn a_video_has_its_place_and_a_slide_with_a_hole_to_play_behind() {
     let deck = opal_pptx_draw::deck(&file("video"), 1, &FontChoices::default()).unwrap();
     let media = deck.media[0].as_ref().expect("the slide has a video");

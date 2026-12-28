@@ -236,8 +236,12 @@ fn shrunk_words(id: &str, text: Option<&str>, frame: Frame, format: TextFormat, 
     layer
 }
 
+/// Where [`stage_notes`] has the slide's picture: its start and size
+/// across the safe area, then down it.
+pub(super) const STAGE_NOTES_LIVE: ((f64, f64), (f64, f64)) = ((0.04, 0.4), (0.14, 0.4));
+
 pub(super) fn stage_notes(
-    live: AssetRef,
+    live: Option<AssetRef>,
     next: Option<AssetRef>,
     notes: &str,
     position: &str,
@@ -287,7 +291,6 @@ pub(super) fn stage_notes(
     let mut layers = vec![
         title,
         clock,
-        picture("live", live, (0.04, 0.4), (0.14, 0.4)),
         // Beside the next slide, or in its place after the last.
         words(
             "position",
@@ -323,8 +326,19 @@ pub(super) fn stage_notes(
     if let Some(next) = next {
         layers.push(picture("next", next, (0.04, 0.22), (0.6, 0.22)));
     }
+    // Without its picture the slide is drawn there itself, over black or
+    // its video.
+    let background = live.is_some().then(|| "#000000".to_owned());
+    if let Some(live) = live {
+        layers.push(picture(
+            "live",
+            live,
+            STAGE_NOTES_LIVE.0,
+            STAGE_NOTES_LIVE.1,
+        ));
+    }
     ThemeContent {
-        background: Some("#000000".into()),
+        background,
         format: Some(TextFormat {
             weight: Some(600.0),
             ..TextFormat::default()
@@ -443,7 +457,7 @@ mod tests {
     fn a_stage_slide_with_notes_shows_them_shrunk_to_fit_beside_the_slides() {
         let asset = |digit: &str| AssetRef::blake3(&digit.repeat(64));
         let theme = stage_notes(
-            asset("a"),
+            Some(asset("a")),
             Some(asset("b")),
             "Read slowly.\nPause.",
             "2 / 5",
@@ -467,7 +481,13 @@ mod tests {
             Some(Placeholder::Clock)
         );
         // The last slide has no next slide to show.
-        let last = stage_notes(asset("a"), None, "", "5 / 5");
+        let last = stage_notes(Some(asset("a")), None, "", "5 / 5");
         assert!(layer(&last, "next").is_none());
+        assert_eq!(last.background.as_deref(), Some("#000000"));
+        // Around a slide drawn itself: no picture of it, and nothing
+        // behind, so its video shows.
+        let around = stage_notes(None, Some(asset("b")), "Pause.", "2 / 5");
+        assert!(layer(&around, "live").is_none() && around.background.is_none());
+        assert!(layer(&around, "notes").is_some() && layer(&around, "next").is_some());
     }
 }
