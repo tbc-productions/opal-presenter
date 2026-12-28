@@ -1054,15 +1054,6 @@ component SlideItem inherits Rectangle {
         root.chosen();
     }
 
-    touch := TouchArea {
-        clicked => {
-            root.chosen();
-        }
-        double-clicked => {
-            root.activated();
-        }
-    }
-
     // The row header: the section's key on the section's colour (a shade
     // of it by the section's number), which stays whichever slide is
     // current, so a verse never loses its colour. Slides with no song
@@ -1177,6 +1168,16 @@ component SlideItem inherits Rectangle {
         overflow: elide;
         vertical-alignment: top;
         accessible-role: none;
+    }
+
+    // Over the words and notes: styled text takes any click on it.
+    touch := TouchArea {
+        clicked => {
+            root.chosen();
+        }
+        double-clicked => {
+            root.activated();
+        }
     }
 
     // The whole of notes too long for the row, while the pointer rests
