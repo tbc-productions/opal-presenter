@@ -17,8 +17,8 @@ use crate::{
     BibleCatalogue, BibleFileInfo, BibleList, BibleSearchResults, BibleUsage, BlankMode, BookNames,
     CcliUsage, ChordNotation, CommandList, ConflictAction, ConflictList, CopyrightSeparator,
     CrashReports, DockTarget, Duplicates, EditorSplit, EditorState, EndOfItem, EntryLoop,
-    EntrySlides, FieldFilter, FolderList, FolderTab, ItemDetails, ItemFromFile, ItemPreview,
-    ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
+    EntrySlides, FieldFilter, FileDetails, FolderList, FolderTab, ItemDetails, ItemFromFile,
+    ItemPreview, ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
     LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
     MediaAction, MissingFonts, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment,
     ObsState, OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
@@ -5502,6 +5502,22 @@ define_api! {
                 path: String,
                 /// `song`, `slides` or `theme`.
                 item_kind: String,
+            },
+        }
+
+        /// Reads what the file of a picture, video, sound or presentation
+        /// says about itself: its size and type, a video's codec, and a
+        /// presentation's slides, their shape and when it was last
+        /// changed. An item without a file has none of them.
+        GetFileDetails {
+            id: "library.file_details",
+            fluent: "command-library-file-details",
+            scope: Read,
+            shortcuts: [],
+            output: FileDetails,
+            args: {
+                /// The item's id.
+                id: String,
             },
         }
 

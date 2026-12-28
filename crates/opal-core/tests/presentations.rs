@@ -2114,6 +2114,19 @@ async fn speaker_notes_show_as_the_presentation_the_computer_or_the_panel_says()
     assert_eq!(setup.item(&talk).await.item["content"]["notes"], true);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_presentations_file_says_its_size_and_slides() {
+    let setup = Setup::new("file-details", true).await;
+    // Three slides, one hidden: two are shown.
+    let file = pptx(&[None, None, None], &[1]);
+    let talk = setup.add("talk.pptx", &file).await;
+    let ask = opal_api::GetFileDetails { id: talk.clone() };
+    let details = setup.core.ask(ask).await.unwrap();
+    assert_eq!(details.size, Some(file.len() as u64));
+    assert_eq!(details.slides, Some(2));
+    assert_eq!((details.format, details.codec), (None, None));
+}
+
 fn asset_refs(item: &serde_json::Value) -> Vec<String> {
     item["assets"]
         .as_array()

@@ -2000,15 +2000,44 @@ impl Lane {
         ))
     }
 
+    /// `library.get_state`: the open library, if there is one.
+    fn library_state(&self) -> LibraryState {
+        LibraryState {
+            revision: self.revision,
+            library: self
+                .library
+                .as_ref()
+                .map(|library| library_info(library, &self.report)),
+        }
+    }
+
+    /// `library.file_details`: what the item's file says about itself.
+    fn file_details(&self, item: &str) -> Result<opal_api::FileDetails, ApiError> {
+        let id = query_id(item)?;
+        let library = self.library()?;
+        let read = library
+            .read_item(&id)
+            .map_err(|error| api_error(error, "library.file_details"))?;
+        let (asset, pages) = match &read.item.body {
+            opal_model::Body::Media { content, .. } => (Some(&content.asset), 0),
+            opal_model::Body::Presentation { content, .. } => {
+                (Some(&content.asset), content.images.len())
+            }
+            _ => (None, 0),
+        };
+        let mut details = asset
+            .and_then(|asset| opal_library::asset_path(library.root(), asset))
+            .map_or_default(|path| crate::file_details::read(&path));
+        // A file Opal doesn't read has the pictures made of it.
+        if details.slides.is_none() && pages > 0 {
+            details.slides = u32::try_from(pages).ok();
+        }
+        Ok(details)
+    }
+
     fn query(&mut self, query: Query) -> Result<QueryResponse, ApiError> {
         match query {
-            Query::GetLibraryState(_) => Ok(QueryResponse::GetLibraryState(LibraryState {
-                revision: self.revision,
-                library: self
-                    .library
-                    .as_ref()
-                    .map(|library| library_info(library, &self.report)),
-            })),
+            Query::GetLibraryState(_) => Ok(QueryResponse::GetLibraryState(self.library_state())),
             query @ (Query::ListBibles(_)
             | Query::GetBibleBooks(_)
             | Query::GetPassage(_)
@@ -2028,6 +2057,9 @@ impl Lane {
             | Query::GetVersion(_)
             | Query::DifferingArrangements(_)
             | Query::GetItemPreview(_)) => self.versions_query(query),
+            Query::GetFileDetails(opal_api::GetFileDetails { id }) => {
+                self.file_details(&id).map(QueryResponse::GetFileDetails)
+            }
             Query::GetItem(GetItem { id: item }) => {
                 let id = query_id(&item)?;
                 let library = self.library()?;

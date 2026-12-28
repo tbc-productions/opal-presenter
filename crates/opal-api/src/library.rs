@@ -435,6 +435,26 @@ pub struct ItemTheme {
     pub missing: Vec<MissingTheme>,
 }
 
+/// The answer to `library.file_details`: what an item's file says about
+/// itself. Each is absent when it doesn't apply or couldn't be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FileDetails {
+    /// Its size in bytes.
+    pub size: Option<u64>,
+    /// The name its type goes by, such as `JPEG` or `MP4`. A presentation
+    /// or PDF has none: its kind already says.
+    pub format: Option<String>,
+    /// How a video's pictures are packed, such as `HEVC`.
+    pub codec: Option<String>,
+    /// How many slides a presentation shows, or pages a PDF has.
+    pub slides: Option<u32>,
+    /// A presentation's slide width and height, in the file's own units;
+    /// only their ratio means anything here.
+    pub slide_size: Option<[u32; 2]>,
+    /// When a presentation or PDF says it was last changed (RFC 3339).
+    pub modified: Option<String>,
+}
+
 /// The answer to `library.presentation_fonts`: the fonts a presentation
 /// names.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

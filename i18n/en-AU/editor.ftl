@@ -796,10 +796,14 @@ item-details-timings-off = Off
 item-details-timings-help = Slides move on after the time set in the presentation. Default follows Settings.
 item-details-notes = Speaker notes
 item-details-notes-help = Notes show beside the slides in Preview and Live. Default follows Settings.
+item-details-type = Type
+item-details-resolution = Resolution
+item-details-length = Length
+item-details-slide-count = Slides
+item-details-slide-size = Slide size
+item-details-file-size = File size
+item-details-modified = Modified
+item-details-added = Added
 item-details-show-in-pictures = Still pictures
 item-details-show-in-help = Opal draws the slides itself. { $app } shows them in its own app, with animations and videos. Still pictures shows a picture of each slide.
 item-details-show-in-help-app = { $app } shows the slides in its own app, with its animations and videos. Still pictures shows a picture of each slide.
-item-details-slides = { $count ->
-    [one] 1 slide
-   *[other] { $count } slides
-}

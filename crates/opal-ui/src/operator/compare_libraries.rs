@@ -420,7 +420,7 @@ pub(super) fn size_text(text: &opal_i18n::Localiser, bytes: u64) -> String {
 }
 
 /// A file time as a date: "8 Dec 2026".
-fn date_text(at: &str) -> String {
+pub(super) fn date_text(at: &str) -> String {
     at.parse::<jiff::Timestamp>().map_or_else(
         |_| at.chars().take(10).collect(),
         |stamp| {

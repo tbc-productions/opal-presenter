@@ -1503,6 +1503,7 @@ impl CoreHandle {
                 .map(QueryResponse::TakeScreenshot),
             query @ (Query::GetLibraryState(_)
             | Query::GetItem(_)
+            | Query::GetFileDetails(_)
             | Query::ListVersions(_)
             | Query::GetVersion(_)
             | Query::CompareVersions(_)

@@ -332,6 +332,9 @@ impl Operator {
         if kind == "media" {
             self.show_media_details();
         }
+        if shown == Shown::Everything {
+            self.show_file_details(&id);
+        }
         self.show_item_details_thumbnail(&id);
         model.set_open(true);
     }
@@ -351,8 +354,13 @@ impl Operator {
             }
             _ => None,
         };
+        // A PDF has no speaker notes.
         let notes = match body {
-            Body::Presentation { content, .. } => Some(content.notes),
+            Body::Presentation { content, .. }
+                if content.presentation_type != opal_model::presentation::PresentationType::Pdf =>
+            {
+                Some(content.notes)
+            }
             _ => None,
         };
         model.set_has_notes_choice(notes.is_some());
@@ -404,6 +412,39 @@ impl Operator {
         }
     }
 
+    /// Fills the rows under the item's own fields: what Opal has of it
+    /// at once, then again with what its file says once that is read.
+    fn show_file_details(&self, id: &str) {
+        self.set_detail_rows(&opal_api::FileDetails::default());
+        let (operator, id) = (self.rc(), id.to_owned());
+        spawn(async move {
+            let ask = opal_api::GetFileDetails { id: id.clone() };
+            let Ok(details) = operator.core.ask(ask).await else {
+                return;
+            };
+            if operator.editor.borrow().id.as_deref() == Some(id.as_str()) {
+                operator.set_detail_rows(&details);
+            }
+        });
+    }
+
+    fn set_detail_rows(&self, file: &opal_api::FileDetails) {
+        let rows = {
+            let view = self.editor.borrow();
+            let Some(draft) = &view.draft else { return };
+            detail_rows(&self.text, draft.item(), file)
+        };
+        let rows: Vec<crate::DetailRow> = rows
+            .into_iter()
+            .map(|(name, value)| crate::DetailRow {
+                name: self.text.text(name).into(),
+                value: value.into(),
+            })
+            .collect();
+        self.item_details_model()
+            .set_details(std::rc::Rc::new(slint::VecModel::from(rows)).into());
+    }
+
     fn show_item_details_thumbnail(&self, id: &str) {
         let wanted = id.to_owned();
         let thumb = self.thumb(id, 0, move |o| {
@@ -445,9 +486,79 @@ fn show_in_ways(body: &Body) -> Vec<&'static str> {
     }
 }
 
-/// What Opal knows about an item without an editor: "PDF · 12 slides ·
-/// sermon.pdf", "Video · 1920 × 1080 · 0:32 · sunrise.mp4", a web page's
-/// address or a live feed's camera.
+/// The rows that say what a picture's, video's, sound's or presentation's
+/// file is like, each as its name's string and its value: only the ones
+/// that apply, and none for any other kind of item.
+fn detail_rows(
+    text: &opal_i18n::Localiser,
+    item: &opal_model::Item,
+    file: &opal_api::FileDetails,
+) -> Vec<(&'static str, String)> {
+    let mut rows = Vec::new();
+    match &item.body {
+        Body::Media { content, .. } => {
+            let kind = [file.format.as_deref(), file.codec.as_deref()];
+            let kind: Vec<&str> = kind.into_iter().flatten().collect();
+            if !kind.is_empty() {
+                rows.push(("item-details-type", kind.join(" · ")));
+            }
+            if let (Some(width), Some(height)) = (content.width, content.height) {
+                rows.push(("item-details-resolution", format!("{width} × {height}")));
+            }
+            if let Some(duration) = content.duration {
+                let length = super::media_details::time_text(duration);
+                rows.push(("item-details-length", length));
+            }
+        }
+        Body::Presentation { .. } => {
+            if let Some(slides) = file.slides {
+                rows.push(("item-details-slide-count", slides.to_string()));
+            }
+            if let Some([width, height]) = file.slide_size {
+                rows.push(("item-details-slide-size", shape(width, height)));
+            }
+        }
+        _ => return rows,
+    }
+    if let Some(size) = file.size {
+        let size = super::compare_libraries::size_text(text, size);
+        rows.push(("item-details-file-size", size));
+    }
+    let date = super::compare_libraries::date_text;
+    if let Some(modified) = &file.modified {
+        rows.push(("item-details-modified", date(modified)));
+    }
+    if let Some(added) = &item.created {
+        rows.push(("item-details-added", date(added.as_str())));
+    }
+    rows
+}
+
+/// A slide's shape as people say it: "16:9", "4:3", or for one that isn't
+/// a ratio of small numbers, how many times wider than tall, "1.41:1".
+fn shape(width: u32, height: u32) -> String {
+    // Files round their sizes, so 16:9 is often a few units out.
+    for (across, down) in [
+        (16, 9),
+        (16, 10),
+        (4, 3),
+        (3, 2),
+        (5, 4),
+        (1, 1),
+        (9, 16),
+        (3, 4),
+    ] {
+        let (a, b) = (u64::from(width) * down, u64::from(height) * across);
+        if a.abs_diff(b) * 500 <= a.max(b) {
+            return format!("{across}:{down}");
+        }
+    }
+    format!("{:.2}:1", f64::from(width) / f64::from(height.max(1)))
+}
+
+/// What Opal knows about an item without an editor: "PDF · sermon.pdf",
+/// "Video · sunrise.mp4", a web page's address or a live feed's camera.
+/// What its file is like has rows of its own.
 fn facts(text: &opal_i18n::Localiser, body: &Body) -> String {
     let mut facts: Vec<String> = Vec::new();
     match body {
@@ -457,12 +568,6 @@ fn facts(text: &opal_i18n::Localiser, body: &Body) -> String {
                 MediaType::Video => "library-type-video",
                 _ => "library-type-audio",
             }));
-            if let (Some(width), Some(height)) = (content.width, content.height) {
-                facts.push(format!("{width} × {height}"));
-            }
-            if let Some(duration) = content.duration {
-                facts.push(super::media_details::time_text(duration));
-            }
             if let Some(name) = &content.file_name {
                 facts.push(name.clone());
             }
@@ -472,12 +577,6 @@ fn facts(text: &opal_i18n::Localiser, body: &Body) -> String {
                 "library-type-{}",
                 content.presentation_type.as_str()
             )));
-            if !content.images.is_empty() {
-                facts.push(text.text_with(
-                    "item-details-slides",
-                    &[("count", &content.images.len().to_string())],
-                ));
-            }
             if let Some(name) = &content.file_name {
                 facts.push(name.clone());
             }
