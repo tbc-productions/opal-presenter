@@ -104,6 +104,19 @@ pub(super) fn transition_drawing(kind: Option<&TransitionType>) -> &'static str 
         Some(TransitionType::Cube) => "M4 8l8-4l8 4v8l-8 4l-8-4z M4 8l8 4l8-4 M12 12v8",
         Some(TransitionType::Flip) => "M12 4v16 M9 7L4 9v6l5 2z M15 7l5 2v6l-5 2z",
         Some(TransitionType::Doors) => "M3 6h18v12H3z M3 6l6 3v6l-6 3 M21 6l-6 3v6l6 3",
+        Some(TransitionType::Pan) => {
+            "M2 6h20v12H2z M12 6v2 M12 11v2 M12 16v2 M15 12h4 M17 10l2 2l-2 2"
+        }
+        Some(TransitionType::FerrisWheel) => {
+            "M12 4a8 8 0 1 0 0.01 0z M12 12v-8 M12 12l6.9 4 M12 12l-6.9 4 M9 20h6"
+        }
+        Some(TransitionType::Conveyor) => {
+            "M3 7h7v6H3z M14 7h7v6h-7z M4 17h16 M4 17a1.5 1.5 0 1 0 0.01 0z M20 17a1.5 1.5 0 1 0 0.01 0z"
+        }
+        Some(TransitionType::Gallery) => "M3 5l8 2v10l-8 2z M13 7.5l8 1.5v6l-8 1.5z M2 21h20",
+        Some(TransitionType::FlyThrough) => {
+            "M3 5h18v14H3z M9 9.5h6v5H9z M3 5l6 4.5 M21 5l-6 4.5 M3 19l6-4.5 M21 19l-6-4.5"
+        }
         Some(_) => "M3 6h18v12H3z",
     }
 }

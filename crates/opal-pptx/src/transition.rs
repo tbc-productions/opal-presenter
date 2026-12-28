@@ -71,6 +71,16 @@ pub enum TransitionKind {
     Flip,
     /// The slide before's halves swing away like doors.
     Doors,
+    /// It pushes the slide before out, with a soft join between them.
+    Pan,
+    /// The two slides ride a great wheel.
+    FerrisWheel,
+    /// The slides step back and travel along, as on a conveyor belt.
+    Conveyor,
+    /// The slides hang side by side on a wall that is walked along.
+    Gallery,
+    /// The slide before flies past the viewer, or off into the distance.
+    FlyThrough,
     /// What the two slides share moves and changes from one to the
     /// other, and the rest fades.
     Morph,
@@ -203,14 +213,17 @@ pub(crate) fn read(slide: &roxmltree::Document<'_>) -> Timing {
                 "fade" => TransitionKind::Fade,
                 // Reveal fades the slide before away as it drifts off.
                 "reveal" => TransitionKind::Reveal,
-                // These turn or fly the slide through space: the nearest
-                // flat move stands in.
-                "push" | "pan" | "ferris" | "conveyor" | "gallery" => TransitionKind::Push,
+                "push" => TransitionKind::Push,
+                "pan" => TransitionKind::Pan,
+                "ferris" => TransitionKind::FerrisWheel,
+                "conveyor" => TransitionKind::Conveyor,
+                "gallery" => TransitionKind::Gallery,
+                "flythrough" => TransitionKind::FlyThrough,
                 "cover" => TransitionKind::Cover,
                 "pull" => TransitionKind::Uncover,
                 "wipe" => TransitionKind::Wipe,
                 "split" => TransitionKind::Split,
-                "warp" | "flythrough" => TransitionKind::Zoom,
+                "warp" => TransitionKind::Zoom,
                 "circle" => TransitionKind::Circle,
                 "diamond" => TransitionKind::Diamond,
                 // PowerPoint's Box is written as a zoom.
@@ -368,6 +381,24 @@ mod tests {
             (TransitionKind::Strips, Some(Towards::DownRight))
         );
         assert_eq!(kind("<p:dissolve/>"), (TransitionKind::Dissolve, None));
+        // The ones that go through space, each the way the file says.
+        assert_eq!(
+            kind(r#"<p14:pan dir="u"/>"#),
+            (TransitionKind::Pan, Some(Towards::Up))
+        );
+        assert_eq!(
+            kind(r#"<p14:ferris dir="r"/>"#),
+            (TransitionKind::FerrisWheel, Some(Towards::Right))
+        );
+        assert_eq!(
+            kind(r#"<p14:conveyor dir="l"/>"#),
+            (TransitionKind::Conveyor, Some(Towards::Left))
+        );
+        assert_eq!(kind("<p14:gallery/>"), (TransitionKind::Gallery, None));
+        assert_eq!(
+            kind(r#"<p14:flythrough dir="out"/>"#),
+            (TransitionKind::FlyThrough, Some(Towards::Out))
+        );
         // Reveal drifts the way the file says; through black, it is that.
         assert_eq!(
             kind(r#"<p14:reveal dir="r"/>"#),

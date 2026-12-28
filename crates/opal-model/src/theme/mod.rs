@@ -372,6 +372,26 @@ named_enum! {
         /// `vertical` line (the default), or one above the other, along a
         /// `horizontal` one.
         Doors = "doors",
+        /// The old slide moves out as the new one moves in behind it, the
+        /// way it points (`left` by default), with a soft join between
+        /// them rather than an edge.
+        Pan = "pan",
+        /// The two slides ride a great wheel, the way it points (`left`
+        /// by default): the old one swings away round it as the new one
+        /// swings in.
+        FerrisWheel = "ferris-wheel",
+        /// The slides step back and travel along, the way it points
+        /// (`left` by default), as on a conveyor belt, and the new one
+        /// comes forward.
+        Conveyor = "conveyor",
+        /// The slides hang side by side on a gallery wall that is walked
+        /// along, the way it points (`left` by default).
+        Gallery = "gallery",
+        /// The old slide flies out past the viewer as the new one comes
+        /// up from far away (`in`, the default); or the old one flies
+        /// off into the distance as the new one comes in from behind
+        /// the viewer (`out`).
+        FlyThrough = "fly-through",
     }
 }
 
@@ -425,8 +445,12 @@ impl TransitionType {
             | Self::Uncover
             | Self::Glitter
             | Self::Cube
-            | Self::Flip => &ACROSS,
-            Self::Zoom | Self::Shred => &INWARDS,
+            | Self::Flip
+            | Self::Pan
+            | Self::FerrisWheel
+            | Self::Conveyor
+            | Self::Gallery => &ACROSS,
+            Self::Zoom | Self::Shred | Self::FlyThrough => &INWARDS,
             Self::Split | Self::Circle | Self::Diamond | Self::Box | Self::Plus => &OUTWARDS,
             Self::Blinds | Self::Checkerboard | Self::Bars | Self::Comb | Self::Window => &LYING,
             Self::Doors => &STANDING,

@@ -6176,7 +6176,8 @@ pub(crate) fn parse_transition(
             "`{kind}` is not a transition (cut, fade, through-black, blur-in, drop-in, \
              fade-and-scale, rise, reveal, film-dissolve, slide, wipe, cover, uncover, split, zoom, \
              circle, diamond, box, plus, clock, wedge, wheel, blinds, checkerboard, bars, strips, \
-             comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, cube, flip or doors)"
+             comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, cube, flip, doors, \
+             pan, ferris-wheel, conveyor, gallery or fly-through)"
         )));
     }
     let duration = match seconds {

@@ -53,7 +53,7 @@ pub const MAX_POINTS: f64 = 405.0;
 pub const TRANSITION_GROUPS: [&str; 5] = ["subtle", "movement", "shapes", "patterns", "exciting"];
 
 /// Where each group after the first starts in [`TRANSITIONS`].
-const GROUP_STARTS: [usize; 4] = [9, 15, 22, 29];
+const GROUP_STARTS: [usize; 4] = [9, 16, 23, 30];
 
 /// Which of [`TRANSITION_GROUPS`] `kind` is offered under.
 #[must_use]
@@ -63,7 +63,7 @@ pub fn transition_group(kind: &TransitionType) -> usize {
 }
 
 /// The transitions offered, in order.
-pub const TRANSITIONS: [TransitionType; 38] = [
+pub const TRANSITIONS: [TransitionType; 43] = [
     TransitionType::Cut,
     TransitionType::Fade,
     TransitionType::ThroughBlack,
@@ -79,6 +79,7 @@ pub const TRANSITIONS: [TransitionType; 38] = [
     TransitionType::Uncover,
     TransitionType::Split,
     TransitionType::Zoom,
+    TransitionType::Pan,
     TransitionType::Circle,
     TransitionType::Diamond,
     TransitionType::Box,
@@ -102,6 +103,10 @@ pub const TRANSITIONS: [TransitionType; 38] = [
     TransitionType::Cube,
     TransitionType::Flip,
     TransitionType::Doors,
+    TransitionType::FerrisWheel,
+    TransitionType::Conveyor,
+    TransitionType::Gallery,
+    TransitionType::FlyThrough,
 ];
 
 /// The directions a slide or wipe can take, as they are written; the theme
@@ -1061,8 +1066,12 @@ pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
         | TransitionType::Uncover
         | TransitionType::Glitter
         | TransitionType::Cube
-        | TransitionType::Flip => &DIRECTIONS,
-        TransitionType::Zoom | TransitionType::Shred => &ZOOMS,
+        | TransitionType::Flip
+        | TransitionType::Pan
+        | TransitionType::FerrisWheel
+        | TransitionType::Conveyor
+        | TransitionType::Gallery => &DIRECTIONS,
+        TransitionType::Zoom | TransitionType::Shred | TransitionType::FlyThrough => &ZOOMS,
         TransitionType::Split
         | TransitionType::Circle
         | TransitionType::Diamond
@@ -1089,12 +1098,14 @@ mod tests {
         assert_eq!(group(T::FilmDissolve), "subtle");
         assert_eq!(group(T::Slide), "movement");
         assert_eq!(group(T::Zoom), "movement");
+        assert_eq!(group(T::Pan), "movement");
         assert_eq!(group(T::Circle), "shapes");
         assert_eq!(group(T::Wheel), "shapes");
         assert_eq!(group(T::Blinds), "patterns");
         assert_eq!(group(T::Dissolve), "patterns");
         assert_eq!(group(T::Flash), "exciting");
         assert_eq!(group(T::Doors), "exciting");
+        assert_eq!(group(T::FlyThrough), "exciting");
     }
 
     use super::*;

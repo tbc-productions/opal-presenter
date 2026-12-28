@@ -197,6 +197,24 @@ pub enum TransitionKind {
     /// comes forward between them: side by side, where they meet along a
     /// vertical line, or one above the other, along a horizontal one.
     Doors(Axis),
+    /// The old picture moves out as the new one moves in behind it, the
+    /// way it points, with a soft join between them rather than an edge.
+    Pan(Direction),
+    /// The two pictures ride a great wheel the way it points: the old one
+    /// swings away round it as the new one swings in.
+    FerrisWheel(Direction),
+    /// The pictures step back and travel along the way it points, as on a
+    /// conveyor belt, and the new one comes forward.
+    Conveyor(Direction),
+    /// The pictures hang side by side on a wall that is walked along, the
+    /// way it points.
+    Gallery(Direction),
+    /// The old picture flies out past the viewer as the new one comes up
+    /// from far away.
+    FlyThroughIn,
+    /// The old picture flies off into the distance as the new one comes in
+    /// from behind the viewer.
+    FlyThroughOut,
 }
 
 /// The shape a [`TransitionKind::Shape`] opens.
@@ -251,7 +269,7 @@ impl Corner {
 
 impl TransitionKind {
     /// Every kind, for tests, tools and pickers.
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 96] = [
         Self::Cut,
         Self::Fade,
         Self::ThroughBlack,
@@ -354,6 +372,24 @@ impl TransitionKind {
         Self::Flip(Direction::Down),
         Self::Doors(Axis::Horizontal),
         Self::Doors(Axis::Vertical),
+        Self::Pan(Direction::Left),
+        Self::Pan(Direction::Right),
+        Self::Pan(Direction::Up),
+        Self::Pan(Direction::Down),
+        Self::FerrisWheel(Direction::Left),
+        Self::FerrisWheel(Direction::Right),
+        Self::FerrisWheel(Direction::Up),
+        Self::FerrisWheel(Direction::Down),
+        Self::Conveyor(Direction::Left),
+        Self::Conveyor(Direction::Right),
+        Self::Conveyor(Direction::Up),
+        Self::Conveyor(Direction::Down),
+        Self::Gallery(Direction::Left),
+        Self::Gallery(Direction::Right),
+        Self::Gallery(Direction::Up),
+        Self::Gallery(Direction::Down),
+        Self::FlyThroughIn,
+        Self::FlyThroughOut,
     ];
 
     /// A short name such as `push-left`, for files and command lines.
@@ -425,6 +461,12 @@ impl TransitionKind {
             Self::Cube(d) => format!("cube-{}", direction(d)),
             Self::Flip(d) => format!("flip-{}", direction(d)),
             Self::Doors(a) => format!("doors-{}", axis(a)),
+            Self::Pan(d) => format!("pan-{}", direction(d)),
+            Self::FerrisWheel(d) => format!("ferris-wheel-{}", direction(d)),
+            Self::Conveyor(d) => format!("conveyor-{}", direction(d)),
+            Self::Gallery(d) => format!("gallery-{}", direction(d)),
+            Self::FlyThroughIn => "fly-through-in".into(),
+            Self::FlyThroughOut => "fly-through-out".into(),
         }
     }
 

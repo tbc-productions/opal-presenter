@@ -631,7 +631,8 @@ pub struct EntryTransition {
     /// `zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,
     /// `blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
     /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,
-    /// `window`, `cube`, `flip` or `doors`.
+    /// `window`, `cube`, `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`,
+    /// `gallery` or `fly-through`.
     pub kind: String,
     /// How long it takes, in seconds, or null for the default (half a
     /// second).

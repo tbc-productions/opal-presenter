@@ -677,6 +677,12 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         TransitionType::Cube => K::Cube(direction),
         TransitionType::Flip => K::Flip(direction),
         TransitionType::Doors => K::Doors(axis),
+        TransitionType::Pan => K::Pan(direction),
+        TransitionType::FerrisWheel => K::FerrisWheel(direction),
+        TransitionType::Conveyor => K::Conveyor(direction),
+        TransitionType::Gallery => K::Gallery(direction),
+        TransitionType::FlyThrough if t.direction == Direction::Out => K::FlyThroughOut,
+        TransitionType::FlyThrough => K::FlyThroughIn,
         _ => K::Fade,
     };
     if kind == K::Cut {

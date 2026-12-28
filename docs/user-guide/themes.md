@@ -306,6 +306,11 @@ does.
 | **Cube** | The two slides are faces of a cube that turns |
 | **Flip** | The old slide turns over like a card, with the new one on its back |
 | **Doors** | The old slide’s halves swing away like doors and the new one comes forward between them |
+| **Pan** | The old slide moves out as the new one moves in behind it, with a soft join between them rather than an edge |
+| **Ferris wheel** | The two slides ride a great wheel: the old one swings away round it as the new one swings in |
+| **Conveyor** | The slides step back and travel along as on a conveyor belt, and the new one comes forward |
+| **Gallery** | The slides hang side by side on a wall, and the view walks along it from one to the other |
+| **Fly through** | The old slide flies out past you as the new one comes up from far away (**In**), or flies off into the distance as the new one comes in from behind you (**Out**) |
 
 The footer (the copyright line) stays still while the slide changes: when
 the next slide’s footer is different, it fades in over the old one as the

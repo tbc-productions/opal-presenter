@@ -5825,6 +5825,11 @@ fn slide_transition(from: opal_pptx::SlideTransition) -> opal_model::theme::Tran
         TransitionKind::Cube => TransitionType::Cube,
         TransitionKind::Flip => TransitionType::Flip,
         TransitionKind::Doors => TransitionType::Doors,
+        TransitionKind::Pan => TransitionType::Pan,
+        TransitionKind::FerrisWheel => TransitionType::FerrisWheel,
+        TransitionKind::Conveyor => TransitionType::Conveyor,
+        TransitionKind::Gallery => TransitionType::Gallery,
+        TransitionKind::FlyThrough => TransitionType::FlyThrough,
     };
     let seconds = if from.seconds.is_finite() {
         (from.seconds.clamp(0.0, 10.0) * 10.0).round() / 10.0
@@ -5913,6 +5918,31 @@ mod presentation_tests {
         assert_eq!(
             mapped(TransitionKind::Doors, Some(Towards::Vertical), 1.4),
             (TransitionType::Doors, Some(Direction::Vertical), Some(1.4))
+        );
+        // The ones that go through space keep their kind and their way.
+        assert_eq!(
+            mapped(TransitionKind::Pan, Some(Towards::Up), 1.0),
+            (TransitionType::Pan, Some(Direction::Up), Some(1.0))
+        );
+        assert_eq!(
+            mapped(TransitionKind::FerrisWheel, Some(Towards::Right), 1.6),
+            (
+                TransitionType::FerrisWheel,
+                Some(Direction::Right),
+                Some(1.6)
+            )
+        );
+        assert_eq!(
+            mapped(TransitionKind::Conveyor, None, 1.6).0,
+            TransitionType::Conveyor
+        );
+        assert_eq!(
+            mapped(TransitionKind::Gallery, None, 1.6).0,
+            TransitionType::Gallery
+        );
+        assert_eq!(
+            mapped(TransitionKind::FlyThrough, Some(Towards::Out), 0.8),
+            (TransitionType::FlyThrough, Some(Direction::Out), Some(0.8))
         );
         // One Opal has no like of fades.
         assert_eq!(
