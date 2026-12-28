@@ -249,8 +249,7 @@ def text():
             + art(12, xfrm(838200, 3505200, 3200400, 1371600), "textTriangle", ["Two lines that", "come to a point"], filled("2E6FDE"))
             + art(13, xfrm(4419600, 3505200, 3200400, 1371600), "textChevronInverted", ["Bent in the middle"], filled("1F2A44"), '<a:gd name="adj" fmla="val 60000"/>')
             + art(14, xfrm(8001000, 3505200, 3200400, 1371600), "textFadeRight", ["Shorter at the end"], hollow)
-            + art(15, xfrm(838200, 5257800, 3200400, 685800), "textPlain", ["Stretched to fit"], filled("F2B134"))
-            + art(16, xfrm(4419600, 5257800, 6781800, 685800), "textButton", ["A button is not bent yet"], filled("1F2A44")))
+            + art(15, xfrm(838200, 5257800, 3200400, 685800), "textPlain", ["Stretched to fit"], filled("F2B134")))
     eight = slide(title("Bent words") + bent)
     curved = (art(10, xfrm(838200, 1676400, 2438400, 1066800), "textInflate", ["Swelling in the middle"], filled("2E6FDE"))
               + art(11, xfrm(3505200, 1676400, 2438400, 1066800), "textDeflate", ["Pinched in the middle"], filled("1F2A44"))
@@ -270,7 +269,14 @@ def text():
               + art(12, xfrm(838200, 3505200, 4800600, 2286000), "textDeflateInflate", ["Pinched above", "and swollen below"], filled("1F2A44"))
               + art(13, xfrm(6400800, 3505200, 4800600, 2286000), "textDeflateInflateDeflate", ["Pinched above,", "swollen between", "and pinched below"], hollow))
     ten = slide(title("Words in bands") + banded)
-    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, []), (ten, 2, [])]
+    button = ["Over the top", "across", "and underneath"]
+    hoop = ["Round the far side and back along the near "]
+    ringed = (art(10, xfrm(838200, 1752600, 3200400, 3200400), "textButton", button, filled("1F2A44"))
+              + art(11, xfrm(4495800, 1752600, 3200400, 3200400), "textButtonPour", button, filled("2E6FDE"))
+              + art(12, xfrm(8153400, 1752600, 3200400, 1447800), "textRingInside", hoop, filled("D7263D"))
+              + art(13, xfrm(8153400, 3505200, 3200400, 1447800), "textRingOutside", hoop, hollow))
+    eleven = slide(title("Buttons and hoops") + ringed)
+    return [(one, 0, []), (two, 1, []), (three, 2, []), (four, 2, []), (five, 2, []), (six, 2, []), (seven, 2, []), (eight, 2, []), (nine, 2, []), (ten, 2, []), (eleven, 2, [])]
 
 
 def shapes():

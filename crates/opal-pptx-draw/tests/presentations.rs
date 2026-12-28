@@ -95,7 +95,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
     };
     let mut failures = Vec::new();
     for (name, slides) in [
-        ("text", 10),
+        ("text", 11),
         ("shapes", 11),
         ("pictures", 5),
         ("tables", 1),

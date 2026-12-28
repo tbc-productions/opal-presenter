@@ -10,7 +10,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 
 | In the file | Opal | PowerPoint | Still pictures |
 |---|---|---|---|
-| Text, fonts and layout | Yes, with outlined, hollow and gradient-filled letters. WordArt is stretched and bent into most of PowerPoint’s shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch and circle); the button and ring shapes are drawn straight. See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
+| Text, fonts and layout | Yes, with outlined, hollow and gradient-filled letters. WordArt is stretched and bent into PowerPoint’s shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch, circle, button and ring). See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
 | Pictures and tables | Yes, with their frames, edges and transparency. Pictures recoloured in greys, two colours or black and white, made brighter or washed out, or with a colour made clear show that way; artistic effects don’t | Yes | Yes |
 | Shapes | All of PowerPoint’s shapes, with solid, gradient, picture and pattern fills, dashed lines and arrowheads | Yes | Yes |
 | Graphs | Column, bar, line, area, pie, doughnut, scatter, bubble, radar and stock graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. A pie with a second pie or bar beside it has both, joined by two lines. Surface graphs: not yet | Yes | Yes |
