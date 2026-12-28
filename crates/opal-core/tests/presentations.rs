@@ -1793,6 +1793,37 @@ async fn opal_draws_the_powerpoint_files_it_can_read_with_no_app() {
     an_apps_picture_stands_in_for_a_chart(&setup, &talk).await;
 }
 
+#[tokio::test]
+async fn opal_draws_a_powerpoint_files_pictures_where_no_app_can() {
+    let drawn = TempDir::new("drawn-fallback");
+    let drawer = Arc::new(FakeDrawer {
+        root: drawn.0.clone(),
+        asked: Mutex::new(Vec::new()),
+        fonts: Mutex::default(),
+    });
+    // No app is installed.
+    let setup = Setup::with("fallback", false, Some(drawer.clone())).await;
+    let file = pptx(&[None, None], &[]);
+    let receipt = setup.import("talk.pptx", &file).await.unwrap();
+    let talk = receipt
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::LibraryItemAdded { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    // Shown as pictures, it still shows: Opal draws them.
+    setup.as_pictures(&talk).await;
+    setup.preview(&talk).await.unwrap();
+    let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+    assert_eq!(preview.slides.len(), 2);
+    // Those pictures aren't kept with the item: an app's are made once
+    // one can.
+    let item = setup.item(&talk).await.item;
+    assert_eq!(item["content"].get("images"), None);
+}
+
 /// Added where there is an app, a slide with a chart shows the app's
 /// picture of it, kept with the item, and the other is still Opal's.
 async fn an_apps_picture_stands_in_for_a_chart(setup: &Setup, talk: &str) {

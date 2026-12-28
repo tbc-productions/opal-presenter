@@ -4,7 +4,7 @@ Opal shows a PowerPoint file in one of three ways. This page says what each keep
 
 - **Opal**: Opal reads the file and draws each slide itself, on every screen. No other app is needed. This is how `.pptx` and `.ppsx` files show unless you choose otherwise.
 - **PowerPoint**: PowerPoint runs the slide show on the audience screen, and Opal moves through it. On a Mac, Keynote can show the file when PowerPoint isn’t installed.
-- **Pictures**: PowerPoint, Keynote or LibreOffice makes a picture of each slide once, and Opal shows the pictures.
+- **Pictures**: PowerPoint, Keynote or LibreOffice makes a picture of each slide once, and Opal shows the pictures. Where none of those apps can make them, Opal draws a `.pptx` file’s pictures itself, each slide as it looks once its animations have played.
 
 Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in PowerPoint first, or show them in PowerPoint or as pictures.
 

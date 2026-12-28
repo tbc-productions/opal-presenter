@@ -195,23 +195,47 @@ const NOTHING_SAVED: &str =
 #[cfg(target_os = "macos")]
 const SHOW_POWERPOINT_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Where `PowerPoint` is given files to export: in its own sandbox
-/// container, where it reads and writes without asking, else (an older,
-/// unsandboxed copy) Opal's data folder.
+/// Where `PowerPoint` is given files to export, best first: its own
+/// sandbox container, where it reads and writes without asking, then
+/// Opal's data folder (for an older, unsandboxed copy, or when macOS
+/// keeps Opal out of the container; `PowerPoint` then asks for the folder).
 #[cfg(target_os = "macos")]
-fn powerpoint_folder() -> PathBuf {
-    let container = std::env::var_os("HOME").map(|home| {
-        PathBuf::from(home)
-            .join("Library/Containers")
-            .join(crate::apple::POWERPOINT_ID)
-            .join("Data/Library/Caches")
-    });
-    match container.filter(|caches| caches.is_dir()) {
-        Some(caches) => caches.join("Opal Presenter"),
-        None => opal_dirs::data_dir()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("PowerPoint export"),
+fn powerpoint_folders() -> Vec<PathBuf> {
+    let container = std::env::var_os("HOME")
+        .map(|home| {
+            PathBuf::from(home)
+                .join("Library/Containers")
+                .join(crate::apple::POWERPOINT_ID)
+                .join("Data/Library/Caches")
+        })
+        .filter(|caches| caches.is_dir())
+        .map(|caches| caches.join("Opal Presenter"));
+    let own = opal_dirs::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("PowerPoint export");
+    container.into_iter().chain([own]).collect()
+}
+
+/// Copies `file` into a new folder named `name` under the first of
+/// `places` that lets it, beside an empty `export.pdf` (`PowerPoint` saves
+/// only over a file that is there already). Returns the folder.
+#[cfg(any(target_os = "macos", test))]
+fn staged_for_export(file: &Path, places: &[PathBuf], name: &str) -> std::io::Result<PathBuf> {
+    let mut last = std::io::Error::from(std::io::ErrorKind::NotFound);
+    for place in places {
+        let folder = place.join(name);
+        let staged = std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::copy(file, folder.join(file.file_name().unwrap_or_default())))
+            .and_then(|_| std::fs::write(folder.join("export.pdf"), b""));
+        match staged {
+            Ok(()) => return Ok(folder),
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&folder);
+                last = error;
+            }
+        }
     }
+    Err(last)
 }
 
 /// `PowerPoint` on macOS is sandboxed: it may write only to folders the
@@ -230,17 +254,15 @@ fn powerpoint_pages(
     let scripts = crate::apple::scripts_for(app).ok_or_else(|| ApiError::NoPresentationApp {
         kind: "powerpoint".to_owned(),
     })?;
-    let folder = powerpoint_folder().join(format!(
+    let name = format!(
         "{}-{}",
         std::process::id(),
         blake3::hash(file.as_os_str().as_encoded_bytes()).to_hex()
-    ));
-    std::fs::create_dir_all(&folder).map_err(|e| failed("Opal", e.to_string()))?;
+    );
+    let folder = staged_for_export(file, &powerpoint_folders(), &name)
+        .map_err(|e| failed("Opal", e.to_string()))?;
     let copy = folder.join(file.file_name().unwrap_or_default());
-    std::fs::copy(file, &copy).map_err(|e| failed("Opal", e.to_string()))?;
     let out = folder.join("export.pdf");
-    // PowerPoint saves only over a file that is there already.
-    std::fs::write(&out, b"").map_err(|e| failed("Opal", e.to_string()))?;
     let result = (|| {
         let opened = std::process::Command::new("/usr/bin/open")
             .args(["-g", "-b", crate::apple::POWERPOINT_ID])
@@ -718,6 +740,25 @@ fn slide_number(path: &Path) -> (u64, String) {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_file_is_staged_in_the_first_place_that_takes_it() {
+        let dir = std::env::temp_dir().join(format!("opal-staged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("deck.pptx");
+        std::fs::write(&file, b"deck").unwrap();
+        // A file stands where the first place's folder would go.
+        let closed = dir.join("closed");
+        std::fs::write(&closed, b"").unwrap();
+        let open = dir.join("open");
+        let folder = staged_for_export(&file, &[closed.clone(), open.clone()], "1-a").unwrap();
+        assert_eq!(folder, open.join("1-a"));
+        assert_eq!(std::fs::read(folder.join("deck.pptx")).unwrap(), b"deck");
+        assert_eq!(std::fs::read(folder.join("export.pdf")).unwrap(), b"");
+        assert!(staged_for_export(&file, &[closed], "1-a").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn exported_slides_sort_by_their_numbers() {
