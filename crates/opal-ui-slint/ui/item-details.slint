@@ -92,6 +92,13 @@ export global ItemDetailsModel {
     in property <[string]> timings-ways;
     in property <int> timings;
     callback timings-chosen(way: int);
+    // Whether a presentation's speaker notes show beside its slides: as
+    // the setting says, shown or hidden (the same three ways).
+    in property <bool> has-notes-choice;
+    in property <string> notes-label;
+    in property <string> notes-help;
+    in property <int> notes;
+    callback notes-chosen(way: int);
 
     callback title-edited(text: string);
     callback show-in-folder();
@@ -374,6 +381,32 @@ export component ItemDetailsDialog inherits DialogFrame {
                     label: ItemDetailsModel.timings-label;
                     chosen(way) => {
                         ItemDetailsModel.timings-chosen(way);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.has-notes-choice: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: ItemDetailsModel.notes-label;
+                    }
+
+                    HelpButton {
+                        text: ItemDetailsModel.notes-help;
+                    }
+
+                    Rectangle { }
+                }
+
+                Segmented {
+                    items: ItemDetailsModel.timings-ways;
+                    current: ItemDetailsModel.notes;
+                    enabled: !ItemDetailsModel.read-only;
+                    label: ItemDetailsModel.notes-label;
+                    chosen(way) => {
+                        ItemDetailsModel.notes-chosen(way);
                     }
                 }
             }

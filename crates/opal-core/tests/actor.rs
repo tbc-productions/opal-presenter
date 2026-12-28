@@ -126,6 +126,7 @@ impl Mirror {
             | Event::LibraryColumnsChanged { .. }
             | Event::LibraryViewChanged { .. }
             | Event::AdvanceChanged { .. }
+            | Event::SlideNotesShown { .. }
             | Event::LoopChanged { .. }
             | Event::AlertChanged { .. }
             | Event::AlertsChanged { .. }

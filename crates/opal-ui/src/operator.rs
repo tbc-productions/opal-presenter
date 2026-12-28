@@ -1967,6 +1967,12 @@ impl Operator {
         }
         {
             let with = with.clone();
+            let with_notes = with.clone();
+            live.on_toggle_notes(move || {
+                opal_crash::guard(|| {
+                    with_notes(&|o| o.dispatch(opal_api::ShowLiveNotes { on: None }.into()));
+                });
+            });
             live.on_toggle_timings(move || {
                 opal_crash::guard(|| {
                     with(&|o| o.dispatch(opal_api::SetLiveTimings { on: None }.into()));
@@ -2915,10 +2921,18 @@ impl Operator {
             }
             | Event::TrackChanged { .. }
             | Event::AdvanceChanged { .. }
+            | Event::SlideNotesShown { preview: false, .. }
             | Event::AlertChanged { .. } => {
                 if let Ok(live) = self.core.live_state().await {
                     self.show_live(live);
                 }
+            }
+            // The setting for speaker notes reaches both lists.
+            Event::PresentationSettingsChanged { .. } => {
+                if let Ok(live) = self.core.live_state().await {
+                    self.show_live(live);
+                }
+                self.refresh_preview().await;
             }
             Event::LayoutChanged { tree } => {
                 if let Ok(layout) = serde_json::from_value::<Layout>(tree) {
@@ -3054,7 +3068,9 @@ impl Operator {
                 self.refresh_bibles_table().await;
                 self.setup_event(&event);
             }
-            Event::PreviewChanged { .. } => self.refresh_preview().await,
+            Event::PreviewChanged { .. } | Event::SlideNotesShown { preview: true, .. } => {
+                self.refresh_preview().await;
+            }
             // Moving through media, or changing its volume, shows only
             // where it is.
             Event::MediaControlled { .. } | Event::PreviewMediaControlled { .. } => {
@@ -3109,7 +3125,6 @@ impl Operator {
             }
             Event::AlertStyleChanged { .. }
             | Event::ReopenChanged { .. }
-            | Event::PresentationSettingsChanged { .. }
             | Event::UsageTrackingChanged { .. }
             | Event::SetupFinished {}
             | Event::McpTokenCreated { .. }
@@ -3275,6 +3290,7 @@ impl Operator {
                         .filter(|_| *slide == number)
                         .map_or_else(SharedString::new, |notes| notes.as_str().into()),
                     noted: !notes.is_empty(),
+                    notes_hidden: false,
                     notes_styled: styled_notes(notes, marks, index).unwrap_or_default(),
                     notes_formatted: *slide == number
                         && styled_notes(notes, marks, index).is_some(),
@@ -3330,6 +3346,10 @@ impl Operator {
             live.index,
             live.item.as_ref(),
         );
+        hide_notes(&mut rows, live.notes_on);
+        model.set_has_notes(live.notes.iter().any(|notes| !notes.is_empty()));
+        model.set_notes_on(live.notes_on);
+        model.set_notes_text(notes_text(&self.text, live.notes_on).into());
         // The live slide counts down the clicks it has left.
         if let Some(row) = live.index.and_then(|index| rows.get_mut(index)) {
             let left = live.builds.saturating_sub(live.build);
@@ -4615,6 +4635,31 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
 /// Marks the rows of slides that move on by themselves with how long each
 /// stays: "8s" under a minute (a part of a second as "4.5s"), "1:05" from
 /// one.
+/// Takes the speaker notes off `rows` unless they are `shown`, leaving a
+/// mark on each slide that has some: without notes a presentation's
+/// slides sit in a grid.
+pub(crate) fn hide_notes(rows: &mut [SlideRow], shown: bool) {
+    if shown {
+        return;
+    }
+    for row in rows {
+        row.notes_hidden = !row.notes.is_empty();
+        row.notes = SharedString::new();
+        row.notes_tip = SharedString::new();
+        row.noted = false;
+        row.notes_formatted = false;
+    }
+}
+
+/// What the button that shows and hides speaker notes is called.
+pub(crate) fn notes_text(text: &Localiser, on: bool) -> String {
+    text.text(if on {
+        "slides-notes-on"
+    } else {
+        "slides-notes-off"
+    })
+}
+
 pub(crate) fn slide_timings(
     text: &opal_i18n::Localiser,
     rows: &mut [SlideRow],

@@ -146,6 +146,38 @@ define_api! {
             },
         }
 
+        /// Shows or hides speaker notes beside the live item's slides in
+        /// the interface, until another item goes live. Without `on`, it
+        /// changes to the other. Stage displays are not changed.
+        ShowLiveNotes {
+            id: "live.show_notes",
+            fluent: "command-live-show-notes",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// Shown or hidden; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
+        /// Shows or hides speaker notes beside the slides in Preview,
+        /// until another item comes to Preview. Without `on`, it changes
+        /// to the other.
+        ShowPreviewNotes {
+            id: "preview.show_notes",
+            fluent: "command-preview-show-notes",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// Shown or hidden; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
         /// Starts or stops the presentation in Preview moving through its
         /// slides after the times its file sets, to try them out. Without
         /// `on`, it changes to the other. It stops by itself when another
@@ -2394,6 +2426,10 @@ define_api! {
                 /// files set.
                 #[serde(default)]
                 timings_off: Option<bool>,
+                /// Speaker notes stay hidden beside the slides in Preview
+                /// and Live.
+                #[serde(default)]
+                notes_off: Option<bool>,
                 /// PowerPoint shows its Presenter View on the operator's
                 /// screen.
                 #[serde(default)]
@@ -3466,6 +3502,25 @@ define_api! {
                 /// On or off; null to follow the computer's setting.
                 #[serde(default)]
                 timings: Option<bool>,
+            },
+        }
+
+        /// Says whether a presentation's speaker notes show beside its
+        /// slides in Preview and Live: shown or hidden for this
+        /// presentation, or, without `notes`, as the computer's setting
+        /// says (`settings.set_presentations`).
+        SetPresentationNotes {
+            id: "library.set_presentation_notes",
+            fluent: "command-library-set-presentation-notes",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// Shown or hidden; null to follow the computer's setting.
+                #[serde(default)]
+                notes: Option<bool>,
             },
         }
 

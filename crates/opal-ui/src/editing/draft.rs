@@ -357,6 +357,17 @@ impl Draft {
         });
     }
 
+    /// Says whether a presentation's speaker notes show beside its
+    /// slides: shown, hidden, or as the computer's setting says. Does
+    /// nothing for other kinds.
+    pub fn set_presentation_notes(&mut self, notes: Option<bool>) {
+        self.change(|item| {
+            if let Body::Presentation { content, .. } = &mut item.body {
+                content.notes = notes;
+            }
+        });
+    }
+
     /// Marks the item as a favourite, or not.
     pub fn set_favourite(&mut self, favourite: bool) {
         self.change(|item| item.favourite = favourite);

@@ -138,6 +138,15 @@ Opal reads the notes from the file itself, so they show whether or not PowerPoin
 
 Notes keep their bold, italic, underlined and struck-through words, and their bullets and numbers, in Preview, Live and on stage displays. Their fonts, sizes and colours are left behind, so they read the same as the rest of Opal. The service’s slides show them on one line, without the formatting.
 
+To see more slides at once, hide the notes: choose the notes button in Preview’s or Live’s toolbar. The slides then sit in a grid, where the panel is wide enough, and a slide that has notes keeps a small notes mark under it. Choose the button again to bring the notes back. The button is there only for a presentation with notes, and it lasts until another item takes its place.
+
+To choose for good:
+
+- **Settings › Presentations › Show speaker notes** is for every presentation. It starts on.
+- **Speaker notes** in a presentation’s properties says **On** or **Off** for that presentation, or **Default** to follow Settings.
+
+Stage displays show notes either way.
+
 A slide marked with a sparkle has animations that wait for a click, so it takes more than one press of **Next** when shown in PowerPoint.
 
 On a stage display, a presentation with notes shows the live slide with the next slide under it, and the live slide’s notes beside them. Long notes shrink to fit. A presentation without notes fills the stage display with the slide.

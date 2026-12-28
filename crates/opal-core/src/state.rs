@@ -43,6 +43,10 @@ pub(crate) struct State {
     /// whether its slides keep their file's times. `None` until it is
     /// used, and again when another item goes live.
     live_timings: Option<bool>,
+    /// What `live.show_notes` and `preview.show_notes` last said, for
+    /// the item live and the one in Preview.
+    live_notes: Option<bool>,
+    preview_notes: Option<bool>,
     /// While Preview plays its presentation's timings
     /// (`preview.play_timings`): when its slide came up.
     preview_timed: Option<std::time::Instant>,
@@ -158,6 +162,8 @@ impl State {
             blank: None,
             advance: None,
             live_timings: None,
+            live_notes: None,
+            preview_notes: None,
             preview_timed: None,
             preview_build: None,
             shown_at: std::time::Instant::now(),
@@ -1526,6 +1532,24 @@ impl State {
                 }
                 None
             }
+            Command::ShowLiveNotes(opal_api::ShowLiveNotes { on }) => {
+                let was = self.notes_on(self.live_notes, self.deck.item.as_deref());
+                let on = on.unwrap_or(!was);
+                if on != was {
+                    self.live_notes = Some(on);
+                    events.push(Event::SlideNotesShown { preview: false, on });
+                }
+                None
+            }
+            Command::ShowPreviewNotes(opal_api::ShowPreviewNotes { on }) => {
+                let was = self.notes_on(self.preview_notes, self.preview.item.as_deref());
+                let on = on.unwrap_or(!was);
+                if on != was {
+                    self.preview_notes = Some(on);
+                    events.push(Event::SlideNotesShown { preview: true, on });
+                }
+                None
+            }
             Command::PlayPreviewTimings(opal_api::PlayPreviewTimings { on }) => {
                 let timed = self
                     .preview
@@ -2271,6 +2295,7 @@ impl State {
             | Command::RenameItem(_)
             | Command::SetPresentationShow(_)
             | Command::SetPresentationTimings(_)
+            | Command::SetPresentationNotes(_)
             | Command::SetPresentationFont(_)
             | Command::NewTheme(_)
             | Command::SetFavourite(_)
@@ -2561,6 +2586,7 @@ impl State {
         self.preview = deck;
         self.preview_timed = None;
         self.preview_build = None;
+        self.preview_notes = None;
         self.preview_from = entry.map_or(PreviewFrom::Item, PreviewFrom::Entry);
         self.preview_item.send_replace(self.preview.item.clone());
         events.push(self.preview_event());
@@ -2686,6 +2712,7 @@ impl State {
                 .item
                 .as_ref()
                 .is_some_and(|item| self.timings_on(item)),
+            notes_on: self.notes_on(self.preview_notes, self.preview.item.as_deref()),
             timings_playing: self.preview_timed.is_some(),
             timing_left: self.preview_timing_due().map(|due| {
                 due.saturating_duration_since(std::time::Instant::now())
@@ -3830,6 +3857,7 @@ impl State {
                 .as_ref()
                 .map_or_default(|item| item.advance_after.clone()),
             timings_on: self.live_timings_on(),
+            notes_on: self.notes_on(self.live_notes, self.deck.item.as_deref()),
             timing_left: (self.advance.is_none() && self.live_loop.is_none())
                 .then(|| self.advance_due())
                 .flatten()
@@ -4390,6 +4418,14 @@ impl State {
             before: Box::new(before),
             after: Box::new(after),
         })
+    }
+
+    /// Whether speaker notes show beside an item's slides: as `said` for
+    /// it while it is there, else as it says for itself, else as the
+    /// computer's setting does.
+    fn notes_on(&self, said: Option<bool>, item: Option<&ItemSlides>) -> bool {
+        said.or_else(|| item.and_then(|item| item.notes_shown))
+            .unwrap_or(!self.settings.presentations.notes_off)
     }
 
     /// Whether `item`'s slides keep the times its file sets: as it says
@@ -5089,6 +5125,7 @@ impl State {
         let flags = [
             (change.slide_timings, &mut presentations.slide_timings),
             (change.timings_off, &mut presentations.timings_off),
+            (change.notes_off, &mut presentations.notes_off),
             (change.presenter_view, &mut presentations.presenter_view),
             (
                 change.click_plays_builds,
@@ -5258,6 +5295,7 @@ impl State {
     fn replace_deck(&mut self, deck: Deck, events: &mut Vec<Event>) -> Deck {
         self.set_advance(None, events);
         self.live_timings = None;
+        self.live_notes = None;
         // A new item plays from its start, and a song's track stops.
         self.media_paused = false;
         if self.track.take().is_some() {
