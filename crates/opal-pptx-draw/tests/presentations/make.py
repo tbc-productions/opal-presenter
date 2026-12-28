@@ -494,7 +494,25 @@ def pictures():
         + hazy(10, "ellipse", 838200, "accent1") + label(11, 838200, "A blurred ellipse")
         + hazy(12, "rect", 3505200, "accent2") + label(13, 3505200, "A blurred box")
         + framed(14, xfrm(6172200, 1981200, 2438400, 2133600), "rect", blurred) + label(15, 6172200, "A blurred picture"))
-    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image)]
+    # Solid shapes: a raised edge, depth, and faces turned by a camera.
+    camera = lambda prst, light="t": f'<a:scene3d><a:camera prst="{prst}"/><a:lightRig rig="threePt" dir="{light}"/></a:scene3d>'
+    words = lambda t: f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>{run(t, ">" + solid("FFFFFF"))}</a:p></p:txBody>'
+    made = lambda pid, preset, frame, colour, extra, text="": shape(pid, "Solid", preset, frame, solid(colour), "", text, "", None).replace("</p:spPr>", extra + "</p:spPr>")
+    edge = '<a:sp3d><a:bevelT w="165100" h="76200"/></a:sp3d>'
+    side = 1371600
+    six = slide(
+        title("Bevels and 3D")
+        + made(10, "roundRect", xfrm(838200, 1828800, 2133600, 1066800), "accent1", camera("orthographicFront", "tl") + edge, words("Raised"))
+        + made(11, "ellipse", xfrm(838200, 3200400, 2133600, 1371600), "accent2", camera("orthographicFront") + edge)
+        + made(12, "rect", xfrm(3505200, 2133600, 1828800, 1066800), "accent3", camera("obliqueTopRight") + '<a:sp3d extrusionH="762000"/>', words("Deep"))
+        + made(13, "star5", xfrm(3505200, 3581400, 1371600, 1371600), "accent4", camera("obliqueBottomRight") + '<a:sp3d extrusionH="508000"><a:extrusionClr><a:srgbClr val="7F6000"/></a:extrusionClr></a:sp3d>')
+        # Three faces of a box, each turned by its camera.
+        + made(14, "rect", xfrm(6400800, 2743200, side, side), "accent1", camera("isometricLeftDown"), words("Left"))
+        + made(15, "rect", xfrm(7370445, 2743200, side, side), "accent2", camera("isometricRightUp"), words("Right"))
+        + made(16, "rect", xfrm(6885622, 1903445, side, side), "accent5", camera("isometricTopUp"), words("Top"))
+        + made(17, "rect", xfrm(9296400, 1828800, 1828800, 1066800), "accent6", camera("isometricOffAxis2Left") + '<a:sp3d extrusionH="381000"><a:bevelT/></a:sp3d>', words("Turned"))
+        + framed(18, xfrm(9296400, 3505200, 1828800, 1600200), "rect", camera("perspectiveContrastingRightFacing") + '<a:sp3d extrusionH="190500"/>'))
+    return [(one, 2, image), (two, 2, image), (three, 2, image), (four, 2, image), (five, 2, image), (six, 2, image)]
 
 
 def morph():

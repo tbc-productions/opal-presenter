@@ -17,7 +17,7 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | Diagrams | Yes, as PowerPoint last drew them, when the file keeps that drawing (PowerPoint’s own files do) | Yes | Yes |
 | Shadows (behind and inside a shape), glows, soft edges and reflections | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
 | Blur | A shape in one colour and a picture, nearly as PowerPoint draws them, though a picture’s blur doesn’t spread past its edge. A shape filled another way has only its edge softened | Yes | Yes |
-| Bevels, 3D and other effects | Not yet | Yes | Yes |
+| Bevels and 3D | A shape’s or a picture’s raised edge, its depth and the way its camera turns it, more simply than PowerPoint: lit from one side, in one colour of depth, and seen from far away, so nearer parts look no larger. Materials, contours, a bevel’s style and 3D text aren’t drawn | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | A click at a time: **Next** brings in or takes out what each click does, then moves on, and **Previous** undoes them. Most effects play as they do in PowerPoint; the rest come in at once. See [Animations](#animations) | Yes, a click at a time | No: each slide shows as it ends up |
 | Videos and sound | Yes. See [Videos and sound](#videos-and-sound) | Yes | No |

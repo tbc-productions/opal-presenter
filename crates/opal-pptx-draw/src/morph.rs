@@ -462,6 +462,7 @@ mod tests {
             soft: 0.0,
             blur: 0.0,
             reflection: None,
+            solid: None,
         }
     }
 

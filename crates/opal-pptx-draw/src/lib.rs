@@ -1931,6 +1931,10 @@ impl Painter<'_> {
     /// Draws one shape: `onto` places the slide on the output, and
     /// `scale` is how many pixels a point is.
     fn shape(&mut self, shape: &opal_pptx::Shape, frame: Frame, onto: Affine, scale: f64) {
+        if let Some(solid) = shape.solid {
+            self.solid(shape, &solid, frame, onto, scale);
+            return;
+        }
         let own = Rect::new(0.0, 0.0, frame.width, frame.height);
         if let Some(reflection) = &shape.reflection {
             // Itself upside down beneath it, fading away as it goes.
@@ -2022,6 +2026,91 @@ impl Painter<'_> {
             return;
         }
         self.whole(shape, frame, onto, scale);
+    }
+
+    /// Draws a shape made solid: its depth behind it, then itself as its
+    /// camera turns it, then the raised edge of its face. It is seen from
+    /// far away, so its nearer parts look no larger.
+    fn solid(
+        &mut self,
+        shape: &opal_pptx::Shape,
+        solid: &opal_pptx::Solid,
+        frame: Frame,
+        onto: Affine,
+        scale: f64,
+    ) {
+        let flat = opal_pptx::Shape {
+            solid: None,
+            ..shape.clone()
+        };
+        let centre = Vec2::new(frame.x + frame.width / 2.0, frame.y + frame.height / 2.0);
+        let [across, down, _] = solid.seen();
+        let turn = Affine::translate(centre)
+            * Affine::new([across.0, across.1, down.0, down.1, 0.0, 0.0])
+            * Affine::translate(-centre);
+        let own = Rect::new(0.0, 0.0, frame.width, frame.height);
+        let (face, filled) = match &shape.kind {
+            ShapeKind::Geometry { outlines, fill, .. } => (paths(outlines).0, fill.as_ref()),
+            ShapeKind::Picture { outlines, .. } => (paths(outlines).0, None),
+            ShapeKind::Chart(_) => (BezPath::new(), None),
+        };
+        let pictured = matches!(shape.kind, ShapeKind::Picture { .. });
+        let face = if face.is_empty() && pictured {
+            own.to_path(0.1)
+        } else {
+            face
+        };
+        let body = self.seen.as_ref().is_none_or(|seen| seen.body);
+        let has_face = !face.is_empty() && (pictured || filled.is_some());
+        let back = solid.back();
+        let back = Vec2::new(back.0 / POINT, back.1 / POINT);
+        if body && has_face && back.hypot() * scale >= 0.5 {
+            // Its face again and again from the back forward, a pixel
+            // apart, in a darker colour than the face.
+            let side = solid.side.unwrap_or_else(|| match filled {
+                Some(SlideFill::Solid([red, green, blue, alpha])) => {
+                    let dark = |part: &u8| u8::try_from(u16::from(*part) * 7 / 10).unwrap_or(0);
+                    [dark(red), dark(green), dark(blue), *alpha]
+                }
+                _ => [110, 110, 110, 255],
+            });
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let steps = ((back.hypot() * scale).ceil() as usize).clamp(1, 400);
+            for step in (1..=steps).rev() {
+                #[allow(clippy::cast_precision_loss)]
+                let far = back * (step as f64 / steps as f64);
+                let at = onto * Affine::translate(far) * turn * placed(frame, true);
+                self.scene
+                    .fill(Fill::NonZero, at, colour(side), None, &face);
+            }
+        }
+        self.shape(&flat, frame, onto * turn, scale);
+        let wide = (solid.bevel / POINT).min(frame.width.min(frame.height) / 2.0);
+        if body && has_face && wide * scale >= 0.5 {
+            // Lit on the side the light comes from and dark on the other,
+            // more so towards the edge.
+            let at = onto * turn * placed(frame, true);
+            let long = solid.light.0.hypot(solid.light.1).max(1e-9);
+            let light = Vec2::new(solid.light.0 / long, solid.light.1 / long);
+            let reach = light.x.abs() * frame.width / 2.0 + light.y.abs() * frame.height / 2.0;
+            let middle = Vec2::new(frame.width / 2.0, frame.height / 2.0);
+            let lit = Gradient::new_linear(
+                (middle + light * reach).to_point(),
+                (middle - light * reach).to_point(),
+            )
+            .with_stops([
+                (0.0, Color::WHITE.with_alpha(0.16)),
+                (0.5, Color::WHITE.with_alpha(0.0)),
+                (0.5, Color::BLACK.with_alpha(0.0)),
+                (1.0, Color::BLACK.with_alpha(0.16)),
+            ]);
+            self.scene.push_clip_layer(Fill::NonZero, at, &face);
+            for band in 1..=4 {
+                let line = Stroke::new(2.0 * wide * f64::from(band) / 4.0).with_join(Join::Round);
+                self.scene.stroke(&line, at, &lit, None, &face);
+            }
+            self.scene.pop_layer();
+        }
     }
 
     /// Draws `shape` with a sharp edge and no reflection.
