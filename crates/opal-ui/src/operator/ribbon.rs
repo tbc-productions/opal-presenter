@@ -185,14 +185,18 @@ pub(super) fn searched(mut items: Vec<GalleryItem>, typed: &str) -> (Vec<Gallery
 }
 
 /// As [`searched`], for choices under headings: each one's place is
-/// counted among those shown in its own group.
+/// counted among those shown in its own group, in alphabetical order,
+/// after the first choice of all (the plainest, such as Cut).
 pub(super) fn searched_in_groups(
     mut items: Vec<GalleryItem>,
     typed: &str,
 ) -> (Vec<GalleryItem>, i32) {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_cached_key(|&i| (i != 0, items[i].name.to_lowercase()));
     let mut slots = std::collections::BTreeMap::new();
     let mut shown = 0;
-    for item in &mut items {
+    for i in order {
+        let item = &mut items[i];
         item.shown = found_by(&item.name, typed);
         let slot = slots.entry(item.group).or_insert(0);
         item.slot = *slot;
@@ -927,6 +931,30 @@ fn transition_at<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_choices_run_alphabetically_after_the_first() {
+        let item = |name: &str, group: i32| crate::GalleryItem {
+            name: name.into(),
+            group,
+            ..Default::default()
+        };
+        let items = vec![
+            item("Cut", 0),
+            item("Fade", 0),
+            item("Blur", 0),
+            item("Wipe", 1),
+            item("Cover", 1),
+        ];
+        let (items, shown) = super::searched_in_groups(items, "");
+        let slots: Vec<i32> = items.iter().map(|item| item.slot).collect();
+        assert_eq!(slots, [0, 2, 1, 1, 0]);
+        assert_eq!(shown, 5);
+        // The search closes the gaps.
+        let (items, shown) = super::searched_in_groups(items, "e");
+        assert_eq!(shown, 3);
+        assert_eq!((items[1].slot, items[3].slot, items[4].slot), (0, 1, 0));
+    }
 
     #[test]
     fn finds_every_match_whatever_the_case() {

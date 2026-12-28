@@ -226,7 +226,7 @@ component SlideFrame inherits Rectangle {
     if EditorModel.has-slide-picture: Image {
         width: 100%;
         height: 100%;
-        source: SlideModel.frame >= 0 && SlideModel.frame < SlideModel.frames.length ? SlideModel.frames[SlideModel.frame] : EditorModel.slide-picture;
+        source: SlideModel.frame >= 0 && SlideModel.frames.length > 0 ? SlideModel.frames[min(SlideModel.frame, SlideModel.frames.length - 1)] : EditorModel.slide-picture;
         image-fit: contain;
     }
 
@@ -235,7 +235,8 @@ component SlideFrame inherits Rectangle {
         interval: SlideModel.frame-time;
         running: SlideModel.frame >= 0;
         triggered => {
-            if SlideModel.frame + 1 >= SlideModel.frames.length {
+            // It rests on the new slide for a moment before going back.
+            if SlideModel.frame + 1 >= SlideModel.frames.length + ceil(900ms / SlideModel.frame-time) {
                 SlideModel.frame = -1;
             } else {
                 SlideModel.frame += 1;
