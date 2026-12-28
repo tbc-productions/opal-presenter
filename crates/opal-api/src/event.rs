@@ -147,6 +147,9 @@ pub enum Event {
         count: usize,
         /// The chosen slide, or null when Preview is empty.
         index: Option<usize>,
+        /// How many clicks of that slide's animations have played.
+        #[serde(default)]
+        build: usize,
     },
     /// A different service entry is live, or none.
     LiveEntryChanged {

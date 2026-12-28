@@ -73,7 +73,7 @@ Timings can be turned off in three places, and the most specific wins:
 
 While timings are off the slides wait for you and the clocks are hidden.
 
-To try a presentation’s timings before it goes live, choose the clock button in Preview’s toolbar. Preview then moves through the slides at the file’s times, counting down on the chosen slide, and stops on the last. Choose the button again to stop. Nothing goes live, and it works whether or not timings are turned on.
+To try a presentation’s timings before it goes live, choose the clock button in Preview’s toolbar. Preview then moves through the slides at the file’s times, counting down on the chosen slide, and stops on the last. As in Live, a slide’s time starts after its last click. Choose the button again to stop. Nothing goes live, and it works whether or not timings are turned on.
 
 ## Animations
 
@@ -99,9 +99,11 @@ An effect set to repeat plays that many times, and one set to auto-reverse plays
 
 Any other effect that brings a shape in or takes it out does so at once.
 
-Thumbnails and Preview show a slide as it ends up, after every click.
+Thumbnails show a slide as it ends up, after every click.
 
-A slide with animations has a pointer in the top right corner of its thumbnail, with how many clicks it takes. On the live slide the number counts down as they play.
+A slide with animations has a pointer in the top right corner of its thumbnail, with how many clicks it takes. On the live slide, and the slide chosen in Preview, the number counts down as they play.
+
+Preview plays a presentation as Live does, so you can try it first. With Preview in use, the next and previous slide keys play the chosen slide’s clicks one at a time, then move to the next slide, which comes in by its transition. A slide you click in Preview starts before its first click. **Go live** sends the slide from its start, wherever Preview had reached.
 
 A stage display showing notes shows the slide as it is after each click, without the movement.
 

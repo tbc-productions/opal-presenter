@@ -442,6 +442,137 @@ pub fn main_output_deck(item: &ItemSlides) -> Vec<Arc<Slide>> {
     )
 }
 
+/// How Preview's slide is playing, so the operator's Preview draws a
+/// presentation as Live would: the clicks of its animations, and how it
+/// came in (its file's transition, or Morph).
+#[derive(Debug, Clone, Default)]
+pub struct PreviewPlay {
+    live: Live,
+    /// The transition the slide is coming in by, and when it started.
+    coming: Option<(opal_render::Transition, std::time::Instant)>,
+    /// When the step that is playing ends.
+    until: Option<std::time::Instant>,
+}
+
+impl PreviewPlay {
+    /// Takes in Preview's chosen slide of `item` and how many clicks of
+    /// its animations have played. Nothing plays unless it `moves`: the
+    /// slide shows as it ends up.
+    pub fn changed(
+        &mut self,
+        item: Option<&ItemSlides>,
+        index: Option<usize>,
+        build: usize,
+        moves: bool,
+    ) {
+        let before = self.live.at.as_ref().map(|(index, _)| *index);
+        let text = item.zip(index).and_then(|(item, at)| item.texts.get(at));
+        self.live.slide_changed(index, text, build, moves);
+        (self.coming, self.until, self.live.morph) = (None, None, None);
+        let (Some(item), Some(index), true) = (item, index, moves) else {
+            self.live.playing = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let another = before != Some(index);
+        let morph = before
+            .filter(|_| another && build == 0)
+            .and_then(|before| morph_length(item, index, before));
+        self.live.morph = morph.map(|(from, length)| (from, now, length));
+        if another && morph.is_none() {
+            self.coming = slides_transition(item, Some(index))
+                .filter(|coming| !coming.duration.is_zero())
+                .map(|coming| (coming, now));
+        }
+        let length = self
+            .live
+            .playing
+            .and_then(|(step, _)| build_length(item, index, step));
+        if length.is_none() {
+            self.live.playing = None;
+        }
+        // What starts with a slide waits for the slide to come in.
+        let wait = morph.map(|(_, length)| length).or_else(|| {
+            self.coming
+                .map(|(coming, _)| coming.duration.min(Duration::from_secs(10)))
+        });
+        if let (Some((0, since)), Some(wait)) = (&mut self.live.playing, wait) {
+            *since += wait;
+        }
+        self.until = self
+            .live
+            .playing
+            .zip(length)
+            .map(|((_, since), length)| since + length);
+    }
+
+    /// Whether anything is still moving at `now`.
+    #[must_use]
+    pub fn moving(&self, now: std::time::Instant) -> bool {
+        self.until.is_some_and(|until| now < until)
+            || self
+                .live
+                .morph
+                .is_some_and(|(_, since, length)| now < since + length)
+            || self.coming(now).is_some()
+    }
+
+    /// Slide `index` of `item` as it looks now, from `whole`, the slide
+    /// with everything on it.
+    #[must_use]
+    pub fn slide(&self, item: &ItemSlides, index: usize, whole: Arc<Slide>) -> Arc<Slide> {
+        let mut live = self.live.clone();
+        if self
+            .until
+            .is_none_or(|until| std::time::Instant::now() >= until)
+        {
+            live.playing = None;
+            live.backwards = false;
+        }
+        let safe = item
+            .outputs
+            .get(&api::OutputId::main())
+            .map_or(SafeArea::NONE, |look| safe_area(&look.safe_area));
+        let mut slide = Some(Arc::clone(&whole));
+        before_click(&mut slide, item, index, &live, safe);
+        slide.unwrap_or(whole)
+    }
+
+    /// The transition the slide is coming in by at `now`, and how far
+    /// through it is (eased, from 0 to 1). `None` once it is in.
+    #[must_use]
+    pub fn coming(&self, now: std::time::Instant) -> Option<(opal_render::Transition, f32)> {
+        let (coming, since) = self.coming?;
+        let passed = now.saturating_duration_since(since).as_secs_f32();
+        let whole = coming.duration.as_secs_f32();
+        (passed < whole).then(|| (coming, coming.easing.apply(passed / whole)))
+    }
+}
+
+impl opal_ui::operator::PreviewPlayer for PreviewPlay {
+    fn changed(
+        &mut self,
+        item: Option<&ItemSlides>,
+        index: Option<usize>,
+        build: usize,
+        moves: bool,
+    ) {
+        Self::changed(self, item, index, build, moves);
+    }
+
+    fn moving(&self, now: std::time::Instant) -> bool {
+        Self::moving(self, now)
+    }
+
+    fn slide(&self, item: &ItemSlides, index: usize, whole: Arc<Slide>) -> Arc<Slide> {
+        Self::slide(self, item, index, whole)
+    }
+
+    fn coming(&self, now: std::time::Instant) -> Option<(opal_render::Transition, f32)> {
+        Self::coming(self, now)
+    }
+}
+
 /// The pictures of a presentation's slides: the files kept in its
 /// folder, and, for a slide Opal draws that has none yet, its picture
 /// drawn now.
@@ -852,14 +983,19 @@ fn chosen_transition(
         .as_ref()
         .filter(|_| between)
         .map(opal_render::transition_of);
-    entering.or_else(|| {
-        at.and_then(|index| current.member_at(index))
-            .unwrap_or(current)
-            .transition
-            .as_ref()
-            .or_else(|| at.and_then(|index| current.slide_transition(index)))
-            .map(opal_render::transition_of)
-    })
+    entering.or_else(|| slides_transition(current, at))
+}
+
+/// The transition slide `at` of `item` comes in by among the item's own
+/// slides: the one chosen for the item, else the slide's own from its
+/// file.
+fn slides_transition(item: &ItemSlides, at: Option<usize>) -> Option<opal_render::Transition> {
+    at.and_then(|index| item.member_at(index))
+        .map_or(item, |member| member.as_ref())
+        .transition
+        .as_ref()
+        .or_else(|| at.and_then(|index| item.slide_transition(index)))
+        .map(opal_render::transition_of)
 }
 
 /// The transition a slide brings when nothing chose one: its theme's, or

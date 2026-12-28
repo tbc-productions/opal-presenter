@@ -45,7 +45,7 @@ mod system;
 
 pub use drawn::SlideDrawer;
 pub use fitting::VerseFit;
-pub use link::{HeadlessOutputs, LinkConfig, OutputLink, main_output_deck};
+pub use link::{HeadlessOutputs, LinkConfig, OutputLink, PreviewPlay, main_output_deck};
 pub use media::{MediaFiles, MediaThumbnails, PdfPageDrawer, PdfTextReader};
 pub use preview::PreviewFrames;
 pub use printing::OrderPrinter;

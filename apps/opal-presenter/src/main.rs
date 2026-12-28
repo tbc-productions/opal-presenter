@@ -228,6 +228,7 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     window.set_deck_builder(std::rc::Rc::new(|item: &opal_core::items::ItemSlides| {
         opal_output::main_output_deck(item)
     }));
+    window.set_preview_player(Box::new(opal_output::PreviewPlay::default()));
     window.set_preview_picture(link.preview_picture());
     {
         // Opening a device can take seconds: off the interface's thread.

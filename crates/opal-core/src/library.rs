@@ -492,6 +492,8 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::SetPreviewBackground(_)
         | Command::SetLiveBackground(_)
         | Command::PreviewGoToSlide(_)
+        | Command::PreviewNextSlide(_)
+        | Command::PreviewPreviousSlide(_)
         | Command::GoLive(_)
         | Command::NextItem(_)
         | Command::PreviousItem(_) => false,

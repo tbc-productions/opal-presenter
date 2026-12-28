@@ -233,6 +233,14 @@ pub struct PreviewState {
     /// The zero-based index of the chosen slide, or null when Preview is
     /// empty.
     pub index: Option<usize>,
+    /// How many clicks of the chosen slide's animations have played
+    /// (`preview.next_slide`); 0 before the first.
+    #[serde(default)]
+    pub build: usize,
+    /// How many clicks the chosen slide's animations take in all; 0 for a
+    /// slide without any.
+    #[serde(default)]
+    pub builds: usize,
     /// The item in Preview, or null.
     pub item: Option<LiveItem>,
     /// The service entry it came from (`preview.load_entry`), or null.

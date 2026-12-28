@@ -20795,6 +20795,58 @@
       "title_key": "command-preview-load-item",
       "undoable": false
     },
+    "preview.next_slide": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Moves Preview on as `live.next_slide` moves Live: the next click\nof the chosen slide's animations when it has one left (a\npresentation Opal draws), otherwise the next slide. It stays at\nthe last slide.\n\nCommand id: `preview.next_slide`.",
+        "title": "PreviewNextSlide",
+        "type": "object"
+      },
+      "description_key": "command-preview-next-slide.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-next-slide",
+      "undoable": false
+    },
     "preview.play_timings": {
       "area": "preview",
       "args_schema": {
@@ -20855,6 +20907,58 @@
       "scope": "control",
       "shortcuts": [],
       "title_key": "command-preview-play-timings",
+      "undoable": false
+    },
+    "preview.previous_slide": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Moves Preview back as `live.previous_slide` moves Live: undoes\nthe chosen slide's last click, otherwise goes to the slide\nbefore, shown whole. It stays at the first slide.\n\nCommand id: `preview.previous_slide`.",
+        "title": "PreviewPreviousSlide",
+        "type": "object"
+      },
+      "description_key": "command-preview-previous-slide.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-previous-slide",
       "undoable": false
     },
     "preview.set_background": {
@@ -21540,6 +21644,20 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "What is in Preview: an item waiting to go live, and the slide it will\nstart at.",
         "properties": {
+          "build": {
+            "default": 0,
+            "description": "How many clicks of the chosen slide's animations have played\n(`preview.next_slide`); 0 before the first.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "builds": {
+            "default": 0,
+            "description": "How many clicks the chosen slide's animations take in all; 0 for a\nslide without any.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "entry": {
             "default": null,
             "description": "The service entry it came from (`preview.load_entry`), or null.",
@@ -21679,6 +21797,8 @@
           "revision",
           "slides",
           "index",
+          "build",
+          "builds",
           "item",
           "entry",
           "library_item",
@@ -38142,6 +38262,13 @@
       {
         "description": "Something else is in Preview, or a different slide is chosen there.",
         "properties": {
+          "build": {
+            "default": 0,
+            "description": "How many clicks of that slide's animations have played.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "count": {
             "description": "How many slides are in Preview.",
             "format": "uint",
@@ -38165,7 +38292,8 @@
         "required": [
           "type",
           "count",
-          "index"
+          "index",
+          "build"
         ],
         "type": "object"
       },
