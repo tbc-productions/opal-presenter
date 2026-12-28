@@ -270,12 +270,31 @@ fn a_slide_is_drawn_part_way_through_a_clicks_effects() {
 }
 
 #[test]
+fn a_file_on_the_web_plays_and_a_page_or_a_midi_sound_does_not() {
+    let deck = opal_pptx_draw::deck(&file("linked"), 1, &FontChoices::default()).unwrap();
+    // The video file plays from its address, with nothing kept.
+    let video = deck.media[3].as_ref().unwrap();
+    assert!(video.video);
+    assert_eq!(
+        video.link.as_deref().and_then(opal_pptx::linked_address),
+        Some("https://example.com/clips/welcome.mp4?size=large")
+    );
+    assert_eq!(deck.missing[3].len(), 0);
+    // The online video and the MIDI sound don't, and the slide names both.
+    assert!(deck.media[4].is_none());
+    assert!(deck.sounds[4].is_none() && deck.others[4].is_empty());
+    assert_eq!(deck.missing[4], ["online video", "MIDI sound"]);
+    // Only a file on this computer is looked for when the item is added.
+    assert_eq!(opal_pptx::linked_media(&file("linked")).len(), 3);
+}
+
+#[test]
 fn a_linked_sound_plays_when_its_item_has_the_file() {
     const LINK: &str = "file:///D:/Music/Opening%20song.mp3";
-    assert_eq!(opal_pptx::linked_media(&file("linked")), [LINK]);
+    assert_eq!(opal_pptx::linked_media(&file("linked"))[0], LINK);
     // Without the file, nothing plays and the slide says so.
     let deck = opal_pptx_draw::deck(&file("linked"), 1, &FontChoices::default()).unwrap();
-    assert!(deck.media.iter().all(Option::is_none));
+    assert!(deck.media[..3].iter().all(Option::is_none));
     assert_eq!(deck.missing[0], ["linked media"]);
     assert_eq!(deck.missing[1].len(), 0);
     // With it, the sound plays for three slides.

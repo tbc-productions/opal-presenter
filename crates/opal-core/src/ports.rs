@@ -314,14 +314,21 @@ impl DrawFonts {
 /// would not bring it back.
 pub const LINKED_MEDIA: &str = "linked media";
 
+/// What a slide is said to be missing when a video or sound of its own
+/// doesn't play: [`LINKED_MEDIA`], one on a web page, and a MIDI sound.
+/// A picture of the slide would bring none of them back.
+pub const NOT_PLAYED: [&str; 3] = [LINKED_MEDIA, "online video", "MIDI sound"];
+
 impl SlidePictures {
     /// Whether slide `index` has something Opal doesn't draw that a
     /// picture of the slide would show.
     #[must_use]
     pub fn wants_picture(&self, index: usize) -> bool {
-        self.missing
-            .get(index)
-            .is_some_and(|missing| missing.iter().any(|thing| thing != LINKED_MEDIA))
+        self.missing.get(index).is_some_and(|missing| {
+            missing
+                .iter()
+                .any(|thing| !NOT_PLAYED.contains(&thing.as_str()))
+        })
     }
 
     /// Whether any slide does (see [`Self::wants_picture`]).

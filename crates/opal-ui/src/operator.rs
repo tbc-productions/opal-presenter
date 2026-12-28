@@ -4752,6 +4752,8 @@ fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index:
             "object" => "presentation-undrawn-object",
             "picture" => "presentation-undrawn-picture",
             "linked media" => "presentation-undrawn-linked",
+            "online video" => "presentation-undrawn-online",
+            "MIDI sound" => "presentation-undrawn-midi",
             "pattern fill" => "presentation-undrawn-pattern",
             "effects" => "presentation-undrawn-effects",
             "3D" => "presentation-undrawn-3d",

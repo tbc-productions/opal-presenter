@@ -23,7 +23,7 @@ const MAX_WIDTH: u32 = 7680;
 
 /// Which round of drawing what is kept is from. Raise it when slides come
 /// out differently, so they are read again.
-const ROUND: u32 = 3;
+const ROUND: u32 = 4;
 
 /// How many presentations stay read, ready to draw: the ones in Preview
 /// and Live, and a couple just left.
@@ -108,17 +108,27 @@ fn keep_lengths(root: &Path, deck: &opal_pptx_draw::DrawnDeck) {
 
 /// Where a presentation's video or sound is kept for playing, beside the
 /// pictures under `root`: one in `part` of the file, or one the file
-/// reaches by `link`.
+/// reaches by `link`. One linked to on the web is kept nowhere: its
+/// address stands as its place, and the player takes an address as it is.
 pub(crate) fn media_file(root: &Path, part: &str, link: Option<&str>) -> Option<PathBuf> {
     let folder = root.join("media");
     let Some(link) = link else {
         return Some(folder.join(Path::new(part).file_name()?));
     };
+    if let Some(address) = opal_pptx::linked_address(link) {
+        return Some(PathBuf::from(address));
+    }
     // Two links can end in the same name, so each has its own.
     let name = opal_pptx::linked_name(link);
     let end = Path::new(&name).extension()?.to_str()?.to_ascii_lowercase();
     let known = blake3::hash(link.as_bytes()).to_hex();
     Some(folder.join(format!("linked-{}.{end}", &known[..16])))
+}
+
+/// Whether there is something to play at `file`, a place [`media_file`]
+/// gave: the file is there, or it is an address on the web.
+pub(crate) fn playable(file: &Path) -> bool {
+    file.exists() || file.to_str().is_some_and(opal_pptx::linked_on_web)
 }
 
 /// Copies out the videos and sounds the slides of `deck` play, from the
@@ -134,7 +144,7 @@ fn keep_media(
         .all_media()
         .map(|media| (media.part.clone(), media.link.clone()))
         .filter(|(part, link)| {
-            media_file(root, part, link.as_deref()).is_some_and(|file| !file.exists())
+            media_file(root, part, link.as_deref()).is_some_and(|file| !playable(&file))
         })
         .collect();
     wanted.sort_unstable();
@@ -841,6 +851,12 @@ mod tests {
             media_file(root, "ppt/media/media1.mp4", None),
             Some(root.join("media/media1.mp4"))
         );
+        // One on the web plays from its address.
+        let address = "https://example.com/clips/a.mp4?size=large";
+        let on_web = media_file(root, "", Some(address)).unwrap();
+        assert_eq!(on_web.to_str(), Some(address));
+        assert!(playable(&on_web));
+        assert!(!playable(&root.join("media/none.mp4")));
         let kept = media_file(root, "", Some("file:///D:/Music/Song.MP3")).unwrap();
         let name = kept.file_stem().unwrap().to_string_lossy().into_owned();
         assert!(name.starts_with("linked-") && name.len() == 23, "{name}");

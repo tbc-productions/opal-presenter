@@ -32,7 +32,7 @@ pub use drawing::{
     Shape, ShapeKind,
 };
 pub use geometry::{Outline, Segment};
-pub use linked::{linked_name, linked_places};
+pub use linked::{is_midi, linked_address, linked_name, linked_on_web, linked_places};
 pub use notes::NoteMark;
 pub use solid::Solid;
 pub use text::{
