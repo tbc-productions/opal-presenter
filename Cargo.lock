@@ -4900,8 +4900,8 @@ dependencies = [
 
 [[package]]
 name = "opal-fluent"
-version = "0.4.1"
-source = "git+https://github.com/tbc-productions/opal-fluent.git?tag=v0.4.1#92fae87f47cb14bd3db03b88a36f3357496e9b4b"
+version = "0.4.2"
+source = "git+https://github.com/tbc-productions/opal-fluent.git?tag=v0.4.2#64d48c07bb98b20a4ec047bb5cc3038e0b87f4e6"
 dependencies = [
  "windows",
 ]
