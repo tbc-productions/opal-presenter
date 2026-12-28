@@ -369,6 +369,8 @@ impl Operator {
         model.set_sheet_help(t("editor-sheet-help"));
         model.set_help_text(t("editor-help"));
         model.set_slide_picture_label(t("editor-slide-picture"));
+        model.set_sample_label(t("editor-sample-colour"));
+        model.on_sample_at(|picture, x, y| colour_at(&picture, x, y).into());
         model.set_words_width_label(t("editor-words-width"));
         model.set_insert_type_label(t("editor-insert-type"));
         model.set_insert_section_text(t("editor-insert-section"));
@@ -3909,6 +3911,38 @@ fn pasted_labels(
     })
 }
 
+/// The colour of `picture` at a point of it, each way 0 to 1, as
+/// `#rrggbb`: what the slide shows there, so a see-through point is over
+/// the frame's black. Empty outside the picture, or for one with no
+/// pixels to read.
+fn colour_at(picture: &slint::Image, x: f32, y: f32) -> String {
+    let Some(pixels) = picture.to_rgba8() else {
+        return String::new();
+    };
+    let (width, height) = (pixels.width(), pixels.height());
+    if width == 0 || height == 0 || !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+        return String::new();
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "a point inside the picture"
+    )]
+    let (column, row) = (
+        ((x * width as f32) as u32).min(width - 1),
+        ((y * height as f32) as u32).min(height - 1),
+    );
+    let pixel = pixels.as_slice()[(row * width + column) as usize];
+    let over_black = |part: u8| u16::from(part) * u16::from(pixel.a) / 255;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        over_black(pixel.r),
+        over_black(pixel.g),
+        over_black(pixel.b)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3984,5 +4018,22 @@ mod tests {
             pasted_labels("Verse 1\nThe chorus of angels\n[C]Sing", 3, &name),
             None
         );
+    }
+
+    #[test]
+    fn a_colour_is_read_from_a_point_of_a_picture() {
+        // Two pixels side by side: red, then half see-through white.
+        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &[255, 0, 0, 255, 255, 255, 255, 128],
+            2,
+            1,
+        );
+        let picture = slint::Image::from_rgba8(pixels);
+        assert_eq!(colour_at(&picture, 0.25, 0.5), "#ff0000");
+        // Over the frame's black, as the slide shows it.
+        assert_eq!(colour_at(&picture, 0.75, 0.5), "#808080");
+        // Beside the picture there is no colour.
+        assert_eq!(colour_at(&picture, 1.2, 0.5), "");
+        assert_eq!(colour_at(&picture, -0.1, 0.5), "");
     }
 }

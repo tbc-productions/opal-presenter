@@ -644,6 +644,8 @@ theme-editor-problem-change = Couldn’t make that change: { $problem }.
 ## The Words tab's slide picture, quick inserts, order and copyright.
 
 editor-slide-picture = Slide preview
+# The eyedropper in a colour picker, which takes a colour from that slide.
+editor-sample-colour = Pick a colour from the slide
 # In a corner of that slide when its words don't fit one slide and flow
 # onto more: which of them is shown (the one with the cursor).
 editor-slide-part = { $part } of { $parts }

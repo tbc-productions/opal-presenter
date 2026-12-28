@@ -1787,6 +1787,7 @@ impl Operator {
     /// The theme's six named colours, for every picker's first row.
     fn show_theme_colours(&self, content: &opal_model::theme::ThemeContent) {
         use opal_model::theme::PaletteKey;
+        use slint::Model as _;
         let model = self.theme_editor_model();
         let palette = content.palette_or_empty();
         let swatches: Vec<crate::NamedSwatch> = PaletteKey::ALL
@@ -1811,7 +1812,19 @@ impl Operator {
         } else {
             (Vec::new(), Vec::new())
         };
-        model.set_theme_colours(ModelRc::new(VecModel::from(swatches)));
+        // Changed in place where it can be: a new list would make the
+        // palette's rows again, and with them the picker whose flyout a
+        // colour is being dragged in.
+        let shown = model.get_theme_colours();
+        if shown.row_count() == swatches.len() {
+            for (row, swatch) in swatches.into_iter().enumerate() {
+                if shown.row_data(row).as_ref() != Some(&swatch) {
+                    shown.set_row_data(row, swatch);
+                }
+            }
+        } else {
+            model.set_theme_colours(ModelRc::new(VecModel::from(swatches)));
+        }
         model.set_theme_colour_keys(strings(keys));
         let palettes: Vec<crate::ThemePalette> = theme_palettes(&self.text)
             .into_iter()

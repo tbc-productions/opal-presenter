@@ -90,7 +90,9 @@ The editor always opens on **Home**.
   **Font** group, with the font, its size, **Larger** and **Smaller**,
   **Change case**, **Clear formatting**, **Bold**, **Italic**,
   **Underline**, **Strikethrough**, **Superscript**, **Subscript**, the
-  text colour and highlight; the **Styles** gallery (see
+  text colour and highlight (the eyedropper in the text colour’s picker
+  takes a colour from the slide: click it, then click the colour on the
+  slide, or press <kbd>Esc</kbd> to give up); the **Styles** gallery (see
   [Themes](themes.md#text-styles)): hover over a style to see it on the
   selected words; and **Find & Replace**
   (<kbd>Ctrl</kbd>+<kbd>F</kbd> or <kbd>Ctrl</kbd>+<kbd>H</kbd>).

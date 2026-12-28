@@ -241,6 +241,19 @@ export global EditorModel {
     in property <image> slide-picture;
     in property <bool> has-slide-picture;
     in property <string> slide-picture-label;
+    // A colour picker is taking a colour from the slide: the slide
+    // follows the pointer, shows the colour under it in `sample-hover`,
+    // and a click there puts it in `sample-taken` and counts `sample-takes`
+    // up (a click elsewhere on the slide's page counts `sample-cancels`).
+    in property <string> sample-label;
+    in-out property <bool> sampling;
+    in-out property <string> sample-hover;
+    in-out property <string> sample-taken;
+    in-out property <int> sample-takes;
+    in-out property <int> sample-cancels;
+    // The colour of `picture` at a point of it, each way 0 to 1, as
+    // "#rrggbb"; empty where it has none.
+    pure callback sample-at(picture: image, x: float, y: float) -> string;
     // When the slide's words flow onto more than one slide: which part is
     // drawn ("1 of 2"), and the same said in full for screen readers.
     in property <string> slide-part;

@@ -1,0 +1,37 @@
+// A colour picker whose eyedropper takes a colour from the editor's
+// slide: while it samples, the slide follows the pointer, a click there
+// takes the colour under it and Escape gives up.
+
+import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { EditorModel } from "editor-model.slint";
+
+export component SlidePicker inherits ColourPicker {
+    property <string> hover: EditorModel.sample-hover;
+    property <int> takes: EditorModel.sample-takes;
+    property <int> cancels: EditorModel.sample-cancels;
+
+    can-sample: EditorModel.has-slide-picture;
+    sample-label: EditorModel.sample-label;
+    sample-requested => {
+        EditorModel.sample-hover = "";
+        EditorModel.sampling = true;
+    }
+    sample-cancelled => {
+        EditorModel.sampling = false;
+    }
+    changed hover => {
+        if self.sampling {
+            self.preview-sample(self.hover);
+        }
+    }
+    changed takes => {
+        if self.sampling {
+            self.take-sample(EditorModel.sample-taken);
+        }
+    }
+    changed cancels => {
+        if self.sampling {
+            self.cancel-sample();
+        }
+    }
+}
