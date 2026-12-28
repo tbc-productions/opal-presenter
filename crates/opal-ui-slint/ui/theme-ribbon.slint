@@ -13,6 +13,7 @@ import { ComboBox } from "@opal-fluent/fields.slint";
 import { Button, LineEdit } from "std-widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { SlidePicker } from "slide-picker.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { WeightPicker } from "@opal-fluent/weight-picker.slint";
 import { Flyout, NumberField, TogglePanel, ToggleSwitch } from "@opal-fluent/widgets.slint";
@@ -243,7 +244,7 @@ component HomeTab inherits HorizontalLayout {
                     }
                 }
 
-                ColourPicker {
+                SlidePicker {
                     compact: true;
                     icon: Icons.text-colour;
                     hex: ThemeEditorModel.text.hex;

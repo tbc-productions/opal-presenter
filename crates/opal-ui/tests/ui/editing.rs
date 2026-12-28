@@ -78,6 +78,114 @@ fn item(core: &CoreHandle, runtime: &tokio::runtime::Runtime, id: &str) -> Value
         .item
 }
 
+/// A colour picker's eyedropper takes a colour from the slide: the
+/// picker shows the colour under the pointer, a click takes it and opens
+/// the flyout again, and a click of the other button gives up.
+fn sample_a_colour(editor_window: &opal_ui::EditorWindow) {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+
+    let editor = editor_window.global::<EditorModel<'_>>();
+    let window = editor_window.window();
+    // A slide of two colours, left and right, and words to colour.
+    let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &[255, 0, 0, 255, 0, 0, 255, 255],
+        2,
+        1,
+    );
+    // Shown afresh before each look at it: the editor draws the song's
+    // own slide over it whenever the words change.
+    let paint = || {
+        editor.set_slide_picture(slint::Image::from_rgba8(pixels.clone()));
+        editor.set_has_slide_picture(true);
+    };
+    paint();
+    editor.set_can_format(true);
+    pump(50);
+    let centre = |element: &ElementHandle| {
+        let (at, size) = (element.absolute_position(), element.size());
+        slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+    };
+    let click = |position: slint::LogicalPosition, button: PointerEventButton| {
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        pump(100);
+    };
+    let picker = || {
+        ElementHandle::find_by_element_type_name(editor_window, "SlidePicker")
+            .next()
+            .expect("the text colour picker")
+    };
+    let shown = || picker().accessible_label().unwrap_or_default().to_string();
+    let dropper = || {
+        ElementHandle::find_by_accessible_label(editor_window, "Pick a colour from the slide")
+            .next()
+    };
+    let slide = ElementHandle::find_by_accessible_label(editor_window, "Slide preview")
+        .next()
+        .expect("the slide");
+    let (at, size) = (slide.absolute_position(), slide.size());
+    let on_slide =
+        |x: f32| slint::LogicalPosition::new(at.x + size.width * x, at.y + size.height / 2.0);
+
+    // An element of the flyout says where it is in the flyout, which
+    // opens 4px under the picker.
+    let in_flyout = |element: &ElementHandle| {
+        let (at, size) = (picker().absolute_position(), picker().size());
+        let inside = centre(element);
+        slint::LogicalPosition::new(at.x + inside.x, at.y + size.height + 4.0 + inside.y)
+    };
+    click(centre(&picker()), PointerEventButton::Left);
+    click(
+        in_flyout(&dropper().expect("the eyedropper")),
+        PointerEventButton::Left,
+    );
+    assert!(editor.get_sampling());
+    assert!(dropper().is_none(), "the flyout closes while sampling");
+    // The picker shows the colour under the pointer, without taking it.
+    paint();
+    window.dispatch_event(WindowEvent::PointerMoved {
+        position: on_slide(0.25),
+    });
+    pump(50);
+    assert!(shown().ends_with("#ff0000"), "{}", shown());
+    paint();
+    window.dispatch_event(WindowEvent::PointerMoved {
+        position: on_slide(0.75),
+    });
+    pump(50);
+    assert!(shown().ends_with("#0000ff"), "{}", shown());
+    // The other button gives up: the flyout is back, as it was.
+    paint();
+    click(on_slide(0.75), PointerEventButton::Right);
+    assert!(!editor.get_sampling());
+    assert!(dropper().is_some(), "the flyout opens again");
+    // A click takes the colour, and the flyout opens again with it.
+    click(in_flyout(&dropper().unwrap()), PointerEventButton::Left);
+    paint();
+    click(on_slide(0.25), PointerEventButton::Left);
+    assert!(!editor.get_sampling());
+    assert_eq!(editor.get_sample_taken(), "#ff0000");
+    assert!(dropper().is_some(), "the flyout opens again");
+    let hex = ElementHandle::find_by_accessible_label(editor_window, "Hex")
+        .filter_map(|field| field.accessible_value())
+        .next();
+    assert_eq!(hex.as_deref(), Some("#ff0000"));
+    // Escape puts back the colour the flyout opened with and closes it.
+    window.dispatch_event(WindowEvent::KeyPressed {
+        text: slint::platform::Key::Escape.into(),
+    });
+    window.dispatch_event(WindowEvent::KeyReleased {
+        text: slint::platform::Key::Escape.into(),
+    });
+    pump(100);
+    assert!(dropper().is_none());
+    editor.set_has_slide_picture(false);
+    editor.set_can_format(false);
+    pump(50);
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one walk through the editor, step by step"
@@ -150,6 +258,7 @@ pub(super) fn editing_a_song_through_the_panels() {
     assert_eq!(editor.get_current_section(), 0);
     assert_eq!(editor.get_section_heading(), "Verse 1");
     assert!(!editor.get_can_save());
+    sample_a_colour(&editor_window);
     // Each heading has its section's band, on its line, once the words
     // are shown (the testing backend makes the box when it is looked at).
     let boxes = editor_window.global::<WordsBox<'_>>();

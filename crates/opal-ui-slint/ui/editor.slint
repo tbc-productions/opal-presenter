@@ -306,6 +306,31 @@ component SlideFrame inherits Rectangle {
         border-width: 1px;
         border-color: FluentTheme.divider;
     }
+
+    // A colour picker's eyedropper: the colour under the pointer, taken
+    // with a click. The picture is shown whole, so a point of the frame
+    // beside it has no colour.
+    if EditorModel.sampling && EditorModel.has-slide-picture: TouchArea {
+        property <float> shape: EditorModel.slide-picture.height > 0 ? EditorModel.slide-picture.width / EditorModel.slide-picture.height : 1;
+        property <length> shown-width: min(self.width, self.height * self.shape);
+        property <length> shown-height: self.shown-width / self.shape;
+        pure function here() -> string {
+            EditorModel.sample-at(EditorModel.slide-picture, (self.mouse-x - (self.width - self.shown-width) / 2) / self.shown-width, (self.mouse-y - (self.height - self.shown-height) / 2) / self.shown-height)
+        }
+        mouse-cursor: crosshair;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                EditorModel.sample-hover = self.here();
+            } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                EditorModel.sample-taken = self.here();
+                EditorModel.sampling = false;
+                EditorModel.sample-takes += 1;
+            } else if event.kind == PointerEventKind.down {
+                EditorModel.sampling = false;
+                EditorModel.sample-cancels += 1;
+            }
+        }
+    }
 }
 
 // The words page: under the ribbon, the words on the left (with, for a
