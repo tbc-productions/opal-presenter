@@ -680,7 +680,29 @@ impl TextLayout {
         blocks
     }
 
+    /// Makes the families `slide` asks for available where only another
+    /// app on this computer has them.
+    fn want_fonts(&mut self, slide: &Slide) {
+        let named = FontFamilyName::parse_css_list(&slide.style.font_family)
+            .filter_map(Result::ok)
+            .filter_map(|name| match name {
+                FontFamilyName::Named(name) => Some(name.into_owned()),
+                FontFamilyName::Generic(_) => None,
+            });
+        let blocks = std::iter::once(&slide.primary).chain(slide.secondary.as_ref());
+        let spans = blocks
+            .flat_map(|block| &block.lines)
+            .flat_map(|line| &line.spans)
+            .filter_map(|span| span.style.font.clone());
+        for family in named.chain(spans).collect::<BTreeSet<String>>() {
+            if self.fonts.scoped(slide.font_scope, &family).is_none() {
+                self.fonts.want(&mut self.font_cx, &family);
+            }
+        }
+    }
+
     fn shape(&mut self, slide: &Slide) -> Vec<Block> {
+        self.want_fonts(slide);
         let style = &slide.style;
         let families = self.fonts.families(&style.font_family, slide.font_scope);
         let font_size = style.font_size * CANVAS;

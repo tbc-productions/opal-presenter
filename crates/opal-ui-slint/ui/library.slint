@@ -140,6 +140,10 @@ export struct LibraryColumnChoice {
 // items are of it. None chosen shows every type.
 export struct LibraryToggle {
     title: string,
+    // Its type, such as "video" or "pdf", for its icon.
+    kind: string,
+    // Its place among the tab's types, to choose it by.
+    index: int,
     on: bool,
     count: string,
 }
@@ -307,6 +311,7 @@ export global LibraryModel {
     in property <string> preview-text;
     in property <string> delete-menu-text;
     in property <string> export-text;
+    in property <string> export-one-text;
     in property <string> export-pack-text;
     in property <string> export-openlyrics-text;
     in property <string> export-slides-text;
@@ -545,6 +550,31 @@ global KindIcons {
             return Icons.web;
         }
         return Icons.presentations;
+    }
+}
+
+// The icon for a type of item in the sidebar's Types.
+global TypeIcons {
+    pure public function of(type: string) -> image {
+        if type == "image" {
+            return Icons.blank-logo;
+        }
+        if type == "video" {
+            return Icons.media;
+        }
+        if type == "audio" {
+            return Icons.speaker;
+        }
+        if type == "live_feed" {
+            return Icons.record;
+        }
+        if type == "pdf" {
+            return Icons.pdf;
+        }
+        if type == "powerpoint" || type == "keynote" || type == "impress" {
+            return Icons.slide-files;
+        }
+        return KindIcons.of(type);
     }
 }
 
@@ -2100,21 +2130,20 @@ component LibrarySidebar inherits Rectangle {
             }
             }
 
-            // The kinds of item the table shows (Media): a click shows one
-            // kind (again, every kind), Command/Ctrl-click adds or takes
-            // one away. A chosen kind fills as a folder does.
+            // The types of item the table shows (Media and Presentations):
+            // a click shows one type (again, every type), Command/Ctrl-click
+            // adds or takes one away. A chosen type fills as a folder does.
             if state.toggles.length > 0: SidebarHeading {
                 text: LibraryModel.types-label;
             }
 
             for toggle[n] in state.toggles: SidebarRow {
-                // In MEDIA_TOGGLES' order: pictures, videos, sound, live feeds.
-                icon: n == 0 ? Icons.blank-logo : n == 1 ? Icons.media : n == 2 ? Icons.speaker : Icons.record;
+                icon: TypeIcons.of(toggle.kind);
                 text: toggle.title;
                 count: toggle.count;
                 selected: toggle.on;
                 clicked => {
-                    LibraryModel.toggle-chosen(tab, n, self.adding);
+                    LibraryModel.toggle-chosen(tab, toggle.index, self.adding);
                 }
             }
 
@@ -2415,7 +2444,10 @@ export component LibraryPanel inherits Rectangle {
             ],
             Menus.list(LibraryModel.copy-targets, 1, "copy:"),
             [
-                { id: "export", text: LibraryModel.export-text, icon: MenuIcons.export },
+                // One way to export is an item, not a menu of one. Slint's
+                // own menus also take no more than four submenus.
+                { id: "export-pack", text: LibraryModel.export-one-text, icon: MenuIcons.export, hidden: item-menu.lyrics },
+                { id: "export", text: LibraryModel.export-text, icon: MenuIcons.export, hidden: !item-menu.lyrics },
                 { id: "export-pack", text: LibraryModel.export-pack-text, level: 1 },
                 { id: "export-openlyrics", text: LibraryModel.export-openlyrics-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },
                 { id: "export-slides", text: LibraryModel.export-slides-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },

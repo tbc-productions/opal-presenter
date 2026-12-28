@@ -57,6 +57,7 @@ pub const COMMANDS: &[&str] = &[
     "live.blank_to_background",
     "live.blank_to_logo",
     "live.blank_to_desktop",
+    "live.clear",
     "live.set_display_output",
     "live.show_alert",
     "live.hide_alert",

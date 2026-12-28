@@ -21,9 +21,61 @@ pub(crate) struct Morph {
     pub(crate) length: u32,
 }
 
+/// The words in `shape`, when it has any.
+fn words(shape: &Shape) -> Option<String> {
+    let ShapeKind::Geometry {
+        text: Some(text), ..
+    } = &shape.kind
+    else {
+        return None;
+    };
+    let words: Vec<String> = text
+        .paragraphs
+        .iter()
+        .map(|paragraph| paragraph.runs.iter().map(|run| run.text.as_str()).collect())
+        .collect();
+    let words = words.join("\n");
+    (!words.trim().is_empty()).then_some(words)
+}
+
+/// Whether `new` is `old` again under another name: the same picture, the
+/// same words, or with no words the same drawn shape, of the same size
+/// and look.
+fn same_thing(old: &Shape, new: &Shape) -> bool {
+    match (&old.kind, &new.kind) {
+        (ShapeKind::Picture { part: old, .. }, ShapeKind::Picture { part: new, .. }) => old == new,
+        (
+            ShapeKind::Geometry {
+                outlines: old_outlines,
+                fill: old_fill,
+                line: old_line,
+                ..
+            },
+            ShapeKind::Geometry {
+                outlines,
+                fill,
+                line,
+                ..
+            },
+        ) => match (words(old), words(new)) {
+            (Some(old), Some(new)) => old == new,
+            (None, None) => {
+                !outlines.is_empty()
+                    && old_outlines == outlines
+                    && old_fill == fill
+                    && old_line == line
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// For each of the shapes `after`, which of the shapes `before` it comes
-/// from: the first not yet taken with its name and of its kind. A master's
-/// or a layout's shape comes from none.
+/// from: the first not yet taken with its name and of its kind; then, for
+/// one still with none, the nearest not yet taken that is the same thing
+/// (see [`same_thing`]), as a file whose shapes have a new name on every
+/// slide needs. A master's or a layout's shape comes from none.
 pub(crate) fn pairs(before: &[Shape], after: &[Shape]) -> Vec<Option<usize>> {
     let mut taken = vec![false; before.len()];
     let alike = |old: &Shape, new: &Shape| match (&old.kind, &new.kind) {
@@ -32,7 +84,7 @@ pub(crate) fn pairs(before: &[Shape], after: &[Shape]) -> Vec<Option<usize>> {
         | (ShapeKind::Chart(_), ShapeKind::Chart(_)) => true,
         _ => false,
     };
-    after
+    let mut pairs: Vec<Option<usize>> = after
         .iter()
         .map(|new| {
             if new.name.is_empty() || new.ids.is_empty() {
@@ -44,7 +96,31 @@ pub(crate) fn pairs(before: &[Shape], after: &[Shape]) -> Vec<Option<usize>> {
             taken[found] = true;
             Some(found)
         })
-        .collect()
+        .collect();
+    let centre = |shape: &Shape| {
+        let frame = shape.frame;
+        (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0)
+    };
+    for (new, pair) in after.iter().zip(&mut pairs) {
+        if pair.is_some() || new.ids.is_empty() {
+            continue;
+        }
+        let (x, y) = centre(new);
+        let nearest = before
+            .iter()
+            .enumerate()
+            .filter(|(at, old)| !taken[*at] && !old.ids.is_empty() && same_thing(old, new))
+            .map(|(at, old)| {
+                let (old_x, old_y) = centre(old);
+                (at, (old_x - x).hypot(old_y - y))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((found, _)) = nearest {
+            taken[found] = true;
+            *pair = Some(found);
+        }
+    }
+    pairs
 }
 
 /// The box `played` of the way (from 0 to 1) from `was` to `now`.
@@ -513,6 +589,43 @@ mod tests {
         // Two boxes come from the two before, in order; a layout's shape,
         // a new one and a third box come from none.
         assert_eq!(pairs(&before, &after), [Some(1), None, None, Some(2), None]);
+    }
+
+    #[test]
+    fn shapes_with_new_names_are_paired_by_what_they_are() {
+        let picture = |name: &str, id: u32, part: &str, x: f64| Shape {
+            frame: Frame {
+                x,
+                ..Frame::default()
+            },
+            kind: ShapeKind::Picture {
+                part: part.to_owned(),
+                recolour: None,
+                crop: [0.0; 4],
+                media: None,
+                outlines: Vec::new(),
+                line: None,
+                opacity: 1.0,
+            },
+            ..shape(name, id)
+        };
+        // Every shape has a name of its own on each slide, as in a file
+        // made by another app.
+        let before = [
+            picture("Shape;1;p1", 1, "a.png", 0.0),
+            picture("Shape;2;p1", 2, "a.png", 500.0),
+            picture("Shape;3;p1", 3, "b.png", 0.0),
+            shape("Shape;4;p1", 4),
+        ];
+        let after = [
+            picture("Shape;5;p2", 5, "b.png", 90.0),
+            picture("Shape;6;p2", 6, "a.png", 400.0),
+            picture("Shape;7;p2", 7, "c.png", 0.0),
+            shape("Shape;8;p2", 8),
+        ];
+        // The same picture pairs, with the nearer of two; a new picture
+        // and a plain box with nothing to tell it by come from none.
+        assert_eq!(pairs(&before, &after), [Some(2), Some(1), None, None]);
     }
 
     #[test]

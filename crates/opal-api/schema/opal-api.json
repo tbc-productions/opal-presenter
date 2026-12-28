@@ -13771,6 +13771,60 @@
       "title_key": "command-live-blank-to-logo",
       "undoable": false
     },
+    "live.clear": {
+      "area": "live",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Takes what is live off: Live is left with no item, as before\nanything went live, its video, sound or track stops, and a blank\nis lifted (outputs that have stepped aside for the desktop stay\naside). The service and Preview keep theirs. Refused when nothing\nis live.\n\nCommand id: `live.clear`.",
+        "title": "ClearLive",
+        "type": "object"
+      },
+      "description_key": "command-live-clear.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [
+        "C"
+      ],
+      "title_key": "command-live-clear",
+      "undoable": true
+    },
     "live.control_loop": {
       "area": "live",
       "args_schema": {

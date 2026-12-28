@@ -187,6 +187,9 @@ export global LiveModel {
     in property <string> alert-waiting;
     in property <bool> can-previous;
     in property <bool> can-next;
+    // Something is live, to take off.
+    in property <bool> can-clear;
+    in property <string> clear-text;
 
     // Where the main output is: index 0 is "In a window", then each monitor.
     in property <[string]> screens;
@@ -246,6 +249,8 @@ export global LiveModel {
     // themselves.
     callback toggle-timings();
     callback toggle-blank();
+    // Takes what is live off.
+    callback clear();
     // Blanks to mode `mode` straight away (or switches to it).
     callback blank-to(mode: int);
     callback stop-advance();
@@ -1773,7 +1778,8 @@ component BlankModes inherits HorizontalLayout {
 }
 
 // The Live panel's controls: previous and next, each way to blank (amber
-// while the audience sees it), the alert and where the output goes. In a
+// while the audience sees it), Clear live, the alert and where the output
+// goes. In a
 // narrow panel the blank modes get a row of their own.
 component LiveTools inherits VerticalLayout {
     in property <bool> two-rows;
@@ -1818,6 +1824,17 @@ component LiveTools inherits VerticalLayout {
         if !root.two-rows: ToolbarSeparator { }
 
         if !root.two-rows: BlankModes { }
+
+        ToolbarSeparator { }
+
+        IconButton {
+            icon: Icons.dismiss;
+            text: LiveModel.clear-text;
+            enabled: LiveModel.can-clear;
+            clicked => {
+                LiveModel.clear();
+            }
+        }
 
         Rectangle {
             horizontal-stretch: 1;
@@ -2114,7 +2131,7 @@ export component LivePanel inherits Rectangle {
         }
 
         tools := LiveTools {
-            two-rows: root.width < 340px;
+            two-rows: root.width < 380px;
             alert-clicked => {
                 root.place-alerts();
                 AlertsModel.open-requested();

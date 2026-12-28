@@ -53,8 +53,9 @@ videos show a grey frame until their thumbnail is ready.
 
 The **Media** and **Presentations** tabs can keep items in folders, give
 them tags, and save a search to come back to. They show in a column beside
-the list: **Folders**, then (in Media) the **Types** shown (Images, Videos,
-Audio and Live feeds, each ticked while shown), the **Tags** in use,
+the list: **Folders**, then the **Types** (in Media: Images, Videos, Audio
+and Live feeds; in Presentations: those the library has, such as Countdown,
+PDF, PowerPoint and Slides), the **Tags** in use,
 **Favourites**, and any saved filters. Drag the divider between the column
 and the list to resize them; Opal remembers where it is. In a very narrow
 tab the column is hidden.
@@ -191,6 +192,13 @@ It is in the same order for every kind of item:
 A deleted item goes to the library’s trash, where it stays for 30 days. Just
 after deleting, **Undo** beside the message brings it back. Services that
 used it will need it added again.
+
+The question says so when the item is live or in the service. A live item
+stays live until something else is; the service shows it as missing.
+
+The trash is a hidden folder, `.trash`, inside the library folder, with a
+folder for each day. To bring something back later, move its file from there
+to where it was in the library.
 
 ## Adding items
 

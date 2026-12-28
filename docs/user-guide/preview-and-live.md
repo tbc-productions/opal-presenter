@@ -160,6 +160,13 @@ unblank it. Change either in **Opal Presenter › Settings… › Service**: tic
 **Unblank when something goes live** or **Unblank when a Live slide is
 clicked**.
 
+### Clearing Live
+
+**Clear live** (the cross in Live’s toolbar, or <kbd>C</kbd>) takes what is
+live off: Live is left empty, as it was before anything went live, its video
+or sound stops, and a blank is lifted. **Undo** brings it back. The service
+and Preview keep what they have.
+
 ## Alerts
 
 An alert is a short message over the slides.

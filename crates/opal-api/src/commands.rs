@@ -302,6 +302,20 @@ define_api! {
             args: {},
         }
 
+        /// Takes what is live off: Live is left with no item, as before
+        /// anything went live, its video, sound or track stops, and a blank
+        /// is lifted (outputs that have stepped aside for the desktop stay
+        /// aside). The service and Preview keep theirs. Refused when nothing
+        /// is live.
+        ClearLive {
+            id: "live.clear",
+            fluent: "command-live-clear",
+            scope: Control,
+            undoable: true,
+            shortcuts: ["C"],
+            args: {},
+        }
+
         /// Shows or hides the audience outputs (View › Display output).
         /// Hiding steps them aside to show the computer's desktop, as
         /// `live.blank_to_desktop` does; showing brings them back with the
