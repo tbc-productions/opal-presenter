@@ -1066,8 +1066,11 @@ component SlideItem inherits Rectangle {
     in property <string> item-title;
     // The list is wide enough for a larger picture beside notes.
     in property <bool> roomy;
+    // Tooltips wait: the current slide has just changed.
+    in property <bool> tips-quiet;
     callback chosen();
     callback activated();
+    callback pointer-moved();
 
     property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
     // A presentation with notes, where there is room: a larger picture,
@@ -1221,6 +1224,11 @@ component SlideItem inherits Rectangle {
         double-clicked => {
             root.activated();
         }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved();
+            }
+        }
     }
 
     // Formatted notes cut short say so after their last line. (Plain
@@ -1245,7 +1253,7 @@ component SlideItem inherits Rectangle {
 
     // The whole of notes too long for the row, as they are formatted,
     // while the pointer rests on it. And what a marked slide is missing.
-    if slide.mark-tip != "" || root.long-notes: Tooltip {
+    if !root.tips-quiet && (slide.mark-tip != "" || root.long-notes): Tooltip {
         NotesTip {
             mark-tip: slide.mark-tip;
             shows-notes: root.long-notes;
@@ -1271,8 +1279,11 @@ component SlideTile inherits Rectangle {
     in property <bool> held;
     in property <length> picture-height;
     in property <string> item-title;
+    // Tooltips wait: the current slide has just changed.
+    in property <bool> tips-quiet;
     callback chosen();
     callback activated();
+    callback pointer-moved();
 
     property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
 
@@ -1291,6 +1302,11 @@ component SlideTile inherits Rectangle {
         }
         double-clicked => {
             root.activated();
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved();
+            }
         }
     }
 
@@ -1350,7 +1366,7 @@ component SlideTile inherits Rectangle {
             accessible-role: none;
         }
 
-        Tooltip {
+        if !root.tips-quiet: Tooltip {
             NotesTip {
                 shows-notes: true;
                 notes: slide.hidden-notes;
@@ -1472,6 +1488,12 @@ component SlideList inherits Rectangle {
     in property <bool> held;
     // The current slide's row, or -1.
     in property <int> current: -1;
+    // A tooltip left showing would cover the slide moved to: tooltips
+    // wait, once the current slide changes, until the pointer moves.
+    property <bool> tips-quiet;
+    changed current => {
+        root.tips-quiet = true;
+    }
     // How the list follows it: 0 not at all, 1 the current slide in view,
     // 2 the current and next slides in view, 3 the current slide at the
     // top, 4 in the middle.
@@ -1648,6 +1670,10 @@ component SlideList inherits Rectangle {
                 }
             }
             for slide[index] in root.slides: SlideTile {
+                tips-quiet: root.tips-quiet;
+                pointer-moved => {
+                    root.tips-quiet = false;
+                }
                 x: 6px + mod(index, root.columns) * (root.tile-width + 4px);
                 y: 4px + floor(index / root.columns) * (root.tile-height + 4px);
                 width: root.tile-width;
@@ -1727,6 +1753,10 @@ component SlideList inherits Rectangle {
         rows := VerticalLayout {
             min-height: scroll.visible-height;
             for slide[index] in root.slides: SlideItem {
+                tips-quiet: root.tips-quiet;
+                pointer-moved => {
+                    root.tips-quiet = false;
+                }
                 slide: slide;
                 index: index;
                 tally: root.tally;
