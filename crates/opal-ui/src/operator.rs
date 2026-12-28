@@ -3291,6 +3291,8 @@ impl Operator {
                         .map_or_else(SharedString::new, |notes| notes.as_str().into()),
                     noted: !notes.is_empty(),
                     notes_hidden: false,
+                    hidden_notes: SharedString::new(),
+                    hidden_formatted: false,
                     notes_styled: styled_notes(notes, marks, index).unwrap_or_default(),
                     notes_formatted: *slide == number
                         && styled_notes(notes, marks, index).is_some(),
@@ -4640,7 +4642,9 @@ pub(crate) fn hide_notes(rows: &mut [SlideRow], shown: bool) {
     }
     for row in rows {
         row.notes_hidden = !row.notes.is_empty();
-        row.notes = SharedString::new();
+        // Kept for the mark's tooltip.
+        row.hidden_notes = std::mem::take(&mut row.notes);
+        row.hidden_formatted = row.notes_formatted;
         row.noted = false;
         row.notes_formatted = false;
     }

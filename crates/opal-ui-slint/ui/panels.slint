@@ -79,6 +79,10 @@ export struct SlideRow {
     noted: bool,
     // The slide has notes that are hidden for now.
     notes-hidden: bool,
+    // Those hidden notes, for the mark's tooltip, and whether they are
+    // formatted (`notes-styled` has them then).
+    hidden-notes: string,
+    hidden-formatted: bool,
     // The notes with their author's bold, italic, underlined and struck
     // through words, when they have any (`notes-formatted`).
     notes-styled: styled-text,
@@ -1007,6 +1011,47 @@ component PictureCard inherits Rectangle {
     }
 }
 
+// What a slide's tooltip says: what its mark means, and its speaker notes
+// as they are formatted, wrapped at a width that reads well.
+component NotesTip inherits Rectangle {
+    in property <string> mark-tip;
+    in property <bool> shows-notes;
+    in property <string> notes;
+    in property <styled-text> styled;
+    in property <bool> formatted;
+    // A mark's few words are as wide as they are.
+    property <length> wide: root.shows-notes ? 460px : tip-layout.preferred-width;
+
+    preferred-width: self.wide;
+    min-width: self.wide;
+    max-width: self.wide;
+    background: Palette.alternate-background;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Palette.border;
+    tip-layout := VerticalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        if root.mark-tip != "": Text {
+            text: root.mark-tip;
+            color: Palette.foreground;
+            wrap: word-wrap;
+        }
+        if root.shows-notes && root.formatted: StyledText {
+            text: root.styled;
+            default-color: Palette.foreground;
+        }
+        if root.shows-notes && !root.formatted: Text {
+            text: root.notes;
+            color: Palette.foreground;
+            wrap: word-wrap;
+        }
+    }
+}
+
 component SlideItem inherits Rectangle {
     in property <SlideRow> slide;
     in property <int> index;
@@ -1201,38 +1246,12 @@ component SlideItem inherits Rectangle {
     // The whole of notes too long for the row, as they are formatted,
     // while the pointer rests on it. And what a marked slide is missing.
     if slide.mark-tip != "" || root.long-notes: Tooltip {
-        Rectangle {
-            // Notes wrap at a width that reads well; a mark's few words
-            // are as wide as they are.
-            property <length> wide: root.long-notes ? 460px : tip-layout.preferred-width;
-            preferred-width: self.wide;
-            min-width: self.wide;
-            max-width: self.wide;
-            background: Palette.alternate-background;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: Palette.border;
-            tip-layout := VerticalLayout {
-                padding-left: 9px;
-                padding-right: 9px;
-                padding-top: 6px;
-                padding-bottom: 6px;
-                spacing: 8px;
-                if slide.mark-tip != "": Text {
-                    text: slide.mark-tip;
-                    color: Palette.foreground;
-                    wrap: word-wrap;
-                }
-                if root.long-notes && slide.notes-formatted: StyledText {
-                    text: slide.notes-styled;
-                    default-color: Palette.foreground;
-                }
-                if root.long-notes && !slide.notes-formatted: Text {
-                    text: slide.notes;
-                    color: Palette.foreground;
-                    wrap: word-wrap;
-                }
-            }
+        NotesTip {
+            mark-tip: slide.mark-tip;
+            shows-notes: root.long-notes;
+            notes: slide.notes;
+            styled: slide.notes-styled;
+            formatted: slide.notes-formatted;
         }
     }
 
@@ -1317,14 +1336,28 @@ component SlideTile inherits Rectangle {
     }
 
     // The slide has speaker notes, hidden for now.
-    if slide.notes-hidden: Image {
-        x: parent.width - 6px - self.width;
-        y: picture.y + picture.height + 6px;
-        width: 16px;
-        height: 16px;
-        source: Icons.notes;
-        colorize: FluentTheme.text-muted;
-        accessible-role: none;
+    // The notes themselves show while the pointer rests on the mark.
+    if slide.notes-hidden: Rectangle {
+        x: parent.width - 4px - self.width;
+        y: picture.y + picture.height + 4px;
+        width: 20px;
+        height: 20px;
+        Image {
+            width: 16px;
+            height: 16px;
+            source: Icons.notes;
+            colorize: FluentTheme.text-muted;
+            accessible-role: none;
+        }
+
+        Tooltip {
+            NotesTip {
+                shows-notes: true;
+                notes: slide.hidden-notes;
+                styled: slide.notes-styled;
+                formatted: slide.hidden-formatted;
+            }
+        }
     }
 }
 
