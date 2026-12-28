@@ -97,7 +97,7 @@ fn each_test_presentation_draws_as_its_reference_pictures() {
     for (name, slides) in [
         ("text", 11),
         ("shapes", 11),
-        ("pictures", 5),
+        ("pictures", 6),
         ("tables", 1),
         ("graphs", 8),
         ("diagrams", 1),

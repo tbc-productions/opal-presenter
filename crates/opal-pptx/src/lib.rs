@@ -19,6 +19,7 @@ mod fonts;
 mod geometry;
 mod linked;
 mod notes;
+mod solid;
 mod table;
 mod text;
 mod timeline;
@@ -33,6 +34,7 @@ pub use drawing::{
 pub use geometry::{Outline, Segment};
 pub use linked::{linked_name, linked_places};
 pub use notes::NoteMark;
+pub use solid::Solid;
 pub use text::{
     Align, Anchor, Blend, Bullet, Capitals, Paragraph, Run, TabAlign, TextBody, Turn, Warp,
     WarpKind,

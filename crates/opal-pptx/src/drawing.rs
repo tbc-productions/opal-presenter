@@ -96,6 +96,8 @@ pub struct Shape {
     pub blur: f64,
     /// Its reflection beneath it, if it has one.
     pub reflection: Option<Reflection>,
+    /// How it is made solid, when it is: turned, deep or bevelled.
+    pub solid: Option<crate::Solid>,
 }
 
 /// A shape's reflection: itself upside down beneath it, fading away.
@@ -1407,6 +1409,7 @@ fn graph(node: Node<'_, '_>, context: &Context<'_>, placement: Placement) -> Opt
         soft: 0.0,
         blur: 0.0,
         reflection: None,
+        solid: None,
         kind: ShapeKind::Chart(Box::new(chart)),
     })
 }
@@ -1450,6 +1453,7 @@ fn picture(
         soft,
         blur,
         reflection,
+        solid: properties.and_then(|properties| crate::Solid::read(properties, palette)),
         kind: ShapeKind::Picture {
             part: picture_part(fill, source.links)?,
             recolour: child(fill, "blip").and_then(|blip| Recolour::read(blip, palette)),
@@ -1498,11 +1502,6 @@ fn shape(
     let mut said = Said::Nothing;
     let (shadow, glow, inner) = effects(properties, palette, &mut drawing.unknown);
     if let Some(properties) = properties {
-        for name in ["scene3d", "sp3d"] {
-            if child(properties, name).is_some_and(|node| node.has_children()) {
-                drawing.unknown.insert("3D".to_owned());
-            }
-        }
         said = fill(properties, palette, source.links, &mut drawing.unknown);
     }
     let fill = match said {
@@ -1547,6 +1546,7 @@ fn shape(
         soft,
         blur,
         reflection,
+        solid: properties.and_then(|properties| crate::Solid::read(properties, palette)),
         kind: ShapeKind::Geometry {
             outlines: outlines(node, properties, frame, &mut drawing.unknown),
             fill,
