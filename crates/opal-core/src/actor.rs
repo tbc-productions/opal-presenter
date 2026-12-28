@@ -2382,13 +2382,7 @@ impl CoreHandle {
         root: &std::path::Path,
         content: &opal_model::presentation::PresentationContent,
     ) -> Option<crate::ports::SlidePictures> {
-        let hashed = path.clone();
-        let hash = self
-            .runtime
-            .spawn_blocking(move || opal_library::file_hash(&hashed).ok())
-            .await
-            .ok()
-            .flatten()?;
+        let hash = self.file_hash(path.clone()).await?;
         let fonts = crate::ports::DrawFonts::of(root, content);
         let drawn = self
             .drawn_from(path, &hash, title, fonts, crate::ports::Progress::default())
@@ -2506,6 +2500,43 @@ impl CoreHandle {
         }
     }
 
+    /// The hash of the file at `path`, when it can be read.
+    async fn file_hash(&self, path: std::path::PathBuf) -> Option<opal_model::AssetRef> {
+        self.runtime
+            .spawn_blocking(move || opal_library::file_hash(&path).ok())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Opal's own pictures of the `PowerPoint` file at `path`, when
+    /// `error` is an app's that couldn't make them. They aren't kept with
+    /// the item, so an app's are made once one can.
+    async fn drawn_for_want_of_an_app(
+        &self,
+        error: &ApiError,
+        path: std::path::PathBuf,
+        item: &opal_model::Item,
+        root: &std::path::Path,
+        content: &opal_model::presentation::PresentationContent,
+    ) -> Option<crate::ports::SlidePictures> {
+        let title = &item.title;
+        let no_app = matches!(
+            error,
+            ApiError::NoPresentationApp { .. }
+                | ApiError::PresentationAppNotAllowed { .. }
+                | ApiError::PresentationAppFailed { .. }
+        );
+        if !no_app
+            || content.presentation_type != opal_model::presentation::PresentationType::Powerpoint
+        {
+            return None;
+        }
+        let pictures = self.drawn(path, title, root, content).await?;
+        eprintln!("[opal-core] drew “{title}” as pictures, as no app could: {error}");
+        Some(pictures)
+    }
+
     /// Gets a presentation ready to show, when `file` is one: its pictures,
     /// when it is shown as pictures, or its slide show started in its own
     /// app, so its slides can be counted.
@@ -2513,7 +2544,6 @@ impl CoreHandle {
         let opal_model::Body::Presentation { content, .. } = &file.item.body else {
             return Ok(file);
         };
-        let live = content.shown() == opal_model::presentation::PresentationShow::Live;
         let root = boxed(|| self.ask(opal_api::GetLibraryState {}))
             .await?
             .library
@@ -2542,7 +2572,7 @@ impl CoreHandle {
             file.pictures = Some(pictures);
             return Ok(file);
         }
-        if !live {
+        if content.shown() != opal_model::presentation::PresentationShow::Live {
             // Pictures kept with the item come from the library, while they
             // were made from the file as it is now; otherwise the file is
             // converted (once; the port keeps them), and the pictures are
@@ -2553,13 +2583,8 @@ impl CoreHandle {
                 file.pictures = Some(slide_pictures(stored.ok_or_else(missing)?));
                 return Ok(file);
             };
-            let hashed = path.clone();
-            let hash = self
-                .runtime
-                .spawn_blocking(move || opal_library::file_hash(&hashed).ok())
-                .await
-                .ok()
-                .flatten();
+            let file_path = path.clone();
+            let hash = self.file_hash(path.clone()).await;
             let current = match (&content.images_from, &hash) {
                 (Some(from), Some(hash)) => from == hash,
                 _ => true,
@@ -2594,9 +2619,17 @@ impl CoreHandle {
                     }
                     file.pictures = Some(pictures);
                 }
-                // Out-of-date pictures are better than none, where nothing
-                // here can make them again.
-                Err(error) => file.pictures = Some(slide_pictures(stored.ok_or(error)?)),
+                // Where no app can make them, Opal draws a PowerPoint file's
+                // itself; failing that, out-of-date ones are better than none.
+                Err(error) => {
+                    let drawn = self
+                        .drawn_for_want_of_an_app(&error, file_path, &file.item, &root, content)
+                        .await;
+                    file.pictures = Some(match drawn {
+                        Some(pictures) => slide_pictures(Vec::new()).drawn_as(pictures),
+                        None => slide_pictures(stored.ok_or(error)?),
+                    });
+                }
             }
             return Ok(file);
         }

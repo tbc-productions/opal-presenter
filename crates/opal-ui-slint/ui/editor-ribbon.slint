@@ -1628,7 +1628,8 @@ export component RibbonFlyoutHost inherits Rectangle {
     if RibbonFlyouts.open == "transitions": Flyout {
         anchor: RibbonFlyouts.anchor;
         anchor-width: RibbonFlyouts.anchor-width;
-        card-width: 440px;
+        card-width: 360px;
+        fitted: true;
         label: EditorModel.ribbon.all-transitions;
         dismissed => {
             SlideModel.transition-peek(-1);
@@ -1638,6 +1639,7 @@ export component RibbonFlyoutHost inherits Rectangle {
             query <=> RibbonFlyouts.search;
             items: SlideModel.transition-items;
             shown-count: SlideModel.transition-shown;
+            groups: EditorModel.transition-groups;
             label: EditorModel.ribbon.group-transition;
             search-label: EditorModel.ribbon.search-transitions;
             pictured: false;

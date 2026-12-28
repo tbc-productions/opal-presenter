@@ -262,7 +262,9 @@ library (into the folder showing) and chooses it.
 
 The **Transitions** tab chooses the effect between slides from a gallery:
 the arrows beside it page through the effects, and the last one shows them
-all, with a search box. Set its **Duration** in seconds (to a tenth of a
+all under headings (**Subtle**, **Movement**, **Shapes**, **Patterns** and
+**Exciting**), with a search box. Rest the pointer on an effect for a
+moment to see it play on the slide before choosing it. Set its **Duration** in seconds (to a tenth of a
 second) and, for an effect that can go more than one way, its
 **Direction**. **Preview** shows it on the slide as the audience screen
 does.

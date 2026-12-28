@@ -10,6 +10,14 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # zbus before 6.9 stops reading from D-Bus after a message with an
+    # unknown header field. Slint's accessibility support (accesskit) needs
+    # zbus 5, so Opal can't move until Slint does. Linux only: the worst a
+    # local program can do is stop the save dialog and screen-reader
+    # support answering. Remove this once Slint uses zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "Slint's accessibility support needs zbus 5; Linux only" },
+]
 
 [licenses]
 version = 2

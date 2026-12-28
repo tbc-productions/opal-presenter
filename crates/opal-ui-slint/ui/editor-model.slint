@@ -580,6 +580,8 @@ export global EditorModel {
     // The ribbon on the words page: its words, the tab showing, and the
     // galleries' choices.
     in property <RibbonLabels> ribbon;
+    // The headings the transitions are offered under, in every editor.
+    in property <[string]> transition-groups;
     in-out property <string> ribbon-tab: "home";
     in property <[GalleryItem]> style-items;
     in property <[GalleryItem]> theme-items;

@@ -4,11 +4,11 @@ Opal shows a PowerPoint file in one of three ways. This page says what each keep
 
 - **Opal**: Opal reads the file and draws each slide itself, on every screen. No other app is needed. This is how `.pptx` and `.ppsx` files show unless you choose otherwise.
 - **PowerPoint**: PowerPoint runs the slide show on the audience screen, and Opal moves through it. On a Mac, Keynote can show the file when PowerPoint isn’t installed.
-- **Pictures**: PowerPoint, Keynote or LibreOffice makes a picture of each slide once, and Opal shows the pictures.
+- **Still pictures**: PowerPoint, Keynote or LibreOffice makes a picture of each slide once, and Opal shows the pictures. Where none of those apps can make them, Opal draws a `.pptx` file’s pictures itself, each slide as it looks once its animations have played.
 
 Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in PowerPoint first, or show them in PowerPoint or as pictures.
 
-| In the file | Opal | PowerPoint | Pictures |
+| In the file | Opal | PowerPoint | Still pictures |
 |---|---|---|---|
 | Text, fonts and layout | Yes, with outlined, hollow and gradient-filled letters. WordArt is stretched and bent into most of PowerPoint’s shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch and circle); the button and ring shapes are drawn straight. See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
 | Pictures and tables | Yes, with their frames, edges and transparency. Pictures recoloured in greys, two colours or black and white, made brighter or washed out, or with a colour made clear show that way; artistic effects don’t | Yes | Yes |
@@ -34,7 +34,7 @@ Opal marks a slide that has something it doesn’t draw yet, in Preview, Live an
 - A circled **i** means the slide shows as a picture made by PowerPoint, Keynote or LibreOffice, so nothing is missing from it. Opal makes these pictures when the file is added, if one of those apps is installed.
 - A yellow warning means no app could make a picture, so Opal draws the rest of the slide without that part.
 
-If a presentation relies on something in the **Not yet** rows, show it in **PowerPoint** or as **Pictures** instead.
+If a presentation relies on something in the **Not yet** rows, show it in **PowerPoint** or as **Still pictures** instead.
 
 ## Fonts
 

@@ -48,6 +48,20 @@ pub const MIN_POINTS: f64 = 4.0;
 /// height).
 pub const MAX_POINTS: f64 = 405.0;
 
+/// The headings the transitions are offered under, in order: the ends
+/// of their Fluent ids (`ribbon-transitions-…`).
+pub const TRANSITION_GROUPS: [&str; 5] = ["subtle", "movement", "shapes", "patterns", "exciting"];
+
+/// Where each group after the first starts in [`TRANSITIONS`].
+const GROUP_STARTS: [usize; 4] = [8, 14, 21, 28];
+
+/// Which of [`TRANSITION_GROUPS`] `kind` is offered under.
+#[must_use]
+pub fn transition_group(kind: &TransitionType) -> usize {
+    let place = TRANSITIONS.iter().position(|k| k == kind).unwrap_or(0);
+    GROUP_STARTS.iter().filter(|start| place >= **start).count()
+}
+
 /// The transitions offered, in order.
 pub const TRANSITIONS: [TransitionType; 37] = [
     TransitionType::Cut,
@@ -1065,6 +1079,22 @@ pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transitions_go_under_their_headings() {
+        use opal_model::theme::TransitionType as T;
+        let group = |kind: T| super::TRANSITION_GROUPS[super::transition_group(&kind)];
+        assert_eq!(group(T::Cut), "subtle");
+        assert_eq!(group(T::FilmDissolve), "subtle");
+        assert_eq!(group(T::Slide), "movement");
+        assert_eq!(group(T::Zoom), "movement");
+        assert_eq!(group(T::Circle), "shapes");
+        assert_eq!(group(T::Wheel), "shapes");
+        assert_eq!(group(T::Blinds), "patterns");
+        assert_eq!(group(T::Dissolve), "patterns");
+        assert_eq!(group(T::Flash), "exciting");
+        assert_eq!(group(T::Doors), "exciting");
+    }
+
     use super::*;
 
     fn evening() -> Item {
