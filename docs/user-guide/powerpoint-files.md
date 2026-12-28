@@ -11,12 +11,12 @@ Older `.ppt` and `.pps` files can’t be shown in Opal. Save them as `.pptx` in 
 | In the file | Opal | PowerPoint | Still pictures |
 |---|---|---|---|
 | Text, fonts and layout | Yes, with outlined, hollow and gradient-filled letters. WordArt is stretched and bent into PowerPoint’s shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch, circle, button and ring). See [Fonts](#fonts) | Yes | Yes, as PowerPoint drew them |
-| Pictures and tables | Yes, with their frames, edges and transparency. Pictures recoloured in greys, two colours or black and white, made brighter or washed out, or with a colour made clear show that way; artistic effects don’t | Yes | Yes |
+| Pictures and tables | Yes, with their frames, edges and transparency. Pictures recoloured in greys, two colours or black and white, made brighter or washed out, or with a colour made clear show that way. So do artistic effects and corrections such as sharpen, saturation and colour tone, which PowerPoint keeps in the file as a finished picture | Yes | Yes |
 | Shapes | All of PowerPoint’s shapes, with solid, gradient, picture and pattern fills, dashed lines and arrowheads | Yes | Yes |
 | Graphs | Column, bar, line, area, pie, doughnut, scatter, bubble, radar and stock graphs, with their heading, key, axes and values. Opal lays them out itself, so sizes and spacing differ a little from PowerPoint. A pie with a second pie or bar beside it has both, joined by two lines. Surface graphs: not yet | Yes | Yes |
 | Diagrams | Yes, as PowerPoint last drew them, when the file keeps that drawing (PowerPoint’s own files do) | Yes | Yes |
 | Shadows (behind and inside a shape), glows, soft edges and reflections | Yes, a little softer or harder than PowerPoint draws them | Yes | Yes |
-| Blur | A shape in one colour, nearly as PowerPoint draws it. A picture or a shape filled another way has only its edge softened | Yes | Yes |
+| Blur | A shape in one colour and a picture, nearly as PowerPoint draws them, though a picture’s blur doesn’t spread past its edge. A shape filled another way has only its edge softened | Yes | Yes |
 | Bevels, 3D and other effects | Not yet | Yes | Yes |
 | Transitions between slides | The file’s own, as the nearest of Opal’s. See [Transitions and timings](#transitions-and-timings) | The file’s own | The file’s own, as in Opal |
 | Animations | A click at a time: **Next** brings in or takes out what each click does, then moves on, and **Previous** undoes them. Most effects play as they do in PowerPoint; the rest come in at once. See [Animations](#animations) | Yes, a click at a time | No: each slide shows as it ends up |

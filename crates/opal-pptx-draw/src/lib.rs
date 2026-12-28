@@ -2049,7 +2049,8 @@ impl Painter<'_> {
                     let places = (onto, placed(frame, true));
                     cast_shadow(self.scene, shadow, places, &within, None, scale);
                 }
-                let part = recolour::name(part, recolour.as_ref());
+                let blur = recolour::blur_of(shape, *crop);
+                let part = recolour::name(part, recolour.as_ref(), blur);
                 self.picture(&part, *crop, at, own, Some(&within), *opacity);
                 if let Some(inner) = &shape.inner {
                     inner_shadow(self.scene, inner, at, &within, scale);
