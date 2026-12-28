@@ -45,6 +45,7 @@ struct Side {
     // x: vignette amount, y: vignette size.
     vignette: vec4<f32>,
     // x: 0 none, 1 colour, 2 video, 3 image, 4 animated gradient.
+    // y: 1 when the image shows around a video in a box.
     kind: vec4<f32>,
     // Animated gradient: x (0 linear, 1 radial), y (1 wave, 2 flow, 3 swirl, 4 pulse),
     // z (linear angle in radians, or radial radius), w (cycle duration in seconds).
@@ -319,9 +320,13 @@ fn background(s: Side, ty: texture_2d<f32>, tuv: texture_2d<f32>, image: texture
     }
     if kind < 2.5 {
         // NV12, BT.709 limited range, to non-linear RGB. Outside the
-        // video (a contained one), its background colour.
+        // video (a contained one), its background colour, or the picture
+        // it plays over.
         let vuv = uv * s.crop.xy + s.crop.zw;
         if any(vuv < vec2<f32>(0.0)) || any(vuv > vec2<f32>(1.0)) {
+            if s.kind.y > 0.5 {
+                return premul(textureSampleLevel(image, samp, uv, 0.0));
+            }
             return premul(s.colour);
         }
         let y = (textureSampleLevel(ty, samp, vuv, 0.0).r - 16.0 / 255.0) * (255.0 / 219.0);
@@ -1216,6 +1221,9 @@ pub enum BackgroundRef<'a> {
     Colour(Rgba),
     /// The latest frame of a video, with filters whose cheap steps apply.
     Video(&'a VideoFrames, &'a FilterChain),
+    /// The latest frame of a video in its box, and a picture drawn at the
+    /// target's size everywhere around it: other videos, say.
+    VideoOver(&'a VideoFrames, &'a Layer),
     /// A still image layer, drawn at the target's size.
     Image(&'a Layer),
     /// A GPU-animated gradient, evaluated every frame in the shader.
@@ -1230,6 +1238,9 @@ impl BackgroundRef<'_> {
         match (self, other) {
             (Self::Colour(a), Self::Colour(b)) => a == b,
             (Self::Video(a, fa), Self::Video(b, fb)) => std::ptr::eq(*a, *b) && fa == fb,
+            (Self::VideoOver(a, under_a), Self::VideoOver(b, under_b)) => {
+                std::ptr::eq(*a, *b) && under_a.texture == under_b.texture
+            }
             (Self::Image(a), Self::Image(b)) => a.texture == b.texture,
             (Self::Gradient(a), Self::Gradient(b)) => a == b,
             _ => false,
@@ -1247,6 +1258,69 @@ impl crate::transition::Background {
             Self::Image(layer) => BackgroundRef::Image(layer),
             Self::Gradient(gradient) => BackgroundRef::Gradient(gradient),
         }
+    }
+}
+
+/// The videos that play beneath an output's top one, drawn together into
+/// one picture the size of the output, for the top one to play over
+/// ([`BackgroundRef::VideoOver`]).
+#[derive(Debug, Default)]
+pub struct VideosBeneath {
+    /// Two pictures, drawn in turn: each video goes over the one before.
+    layers: [Option<Layer>; 2],
+}
+
+impl VideosBeneath {
+    /// Draws the latest frame of each of `videos` in its place, the first
+    /// at the bottom, and gives the picture. `None` with no videos.
+    /// `room` is the safe area their slide keeps to, as for a
+    /// [`Side`]. Each is its own submission, made before the frame that
+    /// uses the picture is recorded.
+    pub fn draw(
+        &mut self,
+        compositor: &mut Compositor,
+        gpu: &crate::Gpu,
+        videos: &[&VideoFrames],
+        room: Option<opal_model::theme::SafeArea>,
+        (width, height): (u32, u32),
+    ) -> Option<Layer> {
+        let mut under: Option<Layer> = None;
+        for (at, video) in videos.iter().enumerate() {
+            let slot = &mut self.layers[at % 2];
+            if slot
+                .as_ref()
+                .is_none_or(|layer| layer.size() != (width, height))
+            {
+                *slot = Some(Layer::new(&gpu.device, width, height));
+            }
+            let target = slot.clone()?;
+            let background = match &under {
+                Some(under) => BackgroundRef::VideoOver(video, under),
+                None => BackgroundRef::Video(video, &NO_FILTERS),
+            };
+            let mut encoder = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("videos beneath"),
+                });
+            compositor.draw(
+                &mut encoder,
+                &Frame {
+                    to: Side {
+                        layer: None,
+                        background: Some(background),
+                        room,
+                    },
+                    mix: 1.0,
+                    ..Frame::default()
+                },
+                &[(&target.view, crate::renderer::LAYER_FORMAT)],
+                (width, height),
+            );
+            gpu.gate.submit(|| gpu.queue.submit([encoder.finish()]));
+            under = Some(target);
+        }
+        under
     }
 }
 
@@ -1626,8 +1700,20 @@ impl Compositor {
             self.no_video.uv.clone(),
             self.no_layer.view.clone(),
         );
-        match side.background {
-            None => {}
+        // A video over a picture is a video, with the picture around it.
+        let (background, around) = match side.background {
+            Some(BackgroundRef::VideoOver(video, around)) => {
+                (Some(BackgroundRef::Video(video, &NO_FILTERS)), Some(around))
+            }
+            other => (other, None),
+        };
+        if let Some(around) = around {
+            // Until the video has a picture, the one around it is all.
+            uniform.kind = [3.0, 1.0, 0.0, 0.0];
+            textures.2 = around.view.clone();
+        }
+        match background {
+            None | Some(BackgroundRef::VideoOver(..)) => {}
             Some(BackgroundRef::Colour(colour)) => {
                 uniform.kind[0] = 1.0;
                 uniform.colour = colour.0.map(|v| f32::from(v) / 255.0);
