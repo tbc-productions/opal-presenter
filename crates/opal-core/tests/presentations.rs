@@ -1992,6 +1992,39 @@ async fn next_plays_a_drawn_slides_builds_before_it_moves_on() {
     let again = opal_api::GoToSlide { index: 0 };
     setup.core.dispatch(again).await.unwrap();
     assert_eq!(at().await, (Some(0), 0));
+
+    // Preview steps through them the same way, on its own count.
+    setup.preview(&talk).await.unwrap();
+    let previewed = || async {
+        let preview = setup.core.ask(opal_api::GetPreviewState {}).await.unwrap();
+        (preview.index, preview.build, preview.builds)
+    };
+    let next = opal_api::PreviewNextSlide {};
+    let back = opal_api::PreviewPreviousSlide {};
+    assert_eq!(previewed().await, (Some(0), 0, 2));
+    let receipt = setup.core.dispatch(next.clone()).await.unwrap();
+    assert!(receipt.events.contains(&Event::PreviewChanged {
+        count: 2,
+        index: Some(0),
+        build: 1,
+    }));
+    setup.core.dispatch(next.clone()).await.unwrap();
+    setup.core.dispatch(next.clone()).await.unwrap();
+    assert_eq!(previewed().await, (Some(1), 0, 0));
+    // It stays at the last slide.
+    setup.core.dispatch(next).await.unwrap();
+    assert_eq!(previewed().await, (Some(1), 0, 0));
+    setup.core.dispatch(back.clone()).await.unwrap();
+    assert_eq!(previewed().await, (Some(0), 2, 2));
+    setup.core.dispatch(back).await.unwrap();
+    assert_eq!(previewed().await, (Some(0), 1, 2));
+    // A slide chosen by hand starts again, and Live kept its own place.
+    let other = opal_api::PreviewGoToSlide { index: 1 };
+    setup.core.dispatch(other).await.unwrap();
+    let first = opal_api::PreviewGoToSlide { index: 0 };
+    setup.core.dispatch(first).await.unwrap();
+    assert_eq!(previewed().await, (Some(0), 0, 2));
+    assert_eq!(at().await, (Some(0), 0));
 }
 
 fn asset_refs(item: &serde_json::Value) -> Vec<String> {

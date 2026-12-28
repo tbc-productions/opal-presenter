@@ -2012,6 +2012,31 @@ define_api! {
             },
         }
 
+        /// Moves Preview on as `live.next_slide` moves Live: the next click
+        /// of the chosen slide's animations when it has one left (a
+        /// presentation Opal draws), otherwise the next slide. It stays at
+        /// the last slide.
+        PreviewNextSlide {
+            id: "preview.next_slide",
+            fluent: "command-preview-next-slide",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {},
+        }
+
+        /// Moves Preview back as `live.previous_slide` moves Live: undoes
+        /// the chosen slide's last click, otherwise goes to the slide
+        /// before, shown whole. It stays at the first slide.
+        PreviewPreviousSlide {
+            id: "preview.previous_slide",
+            fluent: "command-preview-previous-slide",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {},
+        }
+
         /// Sends what is in Preview live, starting at the slide chosen there:
         /// the same as `live.go_to_entry` (or `live.load_item`) and then
         /// `live.go_to_slide`. Preview keeps its item.

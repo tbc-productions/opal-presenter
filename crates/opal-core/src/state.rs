@@ -51,6 +51,9 @@ pub(crate) struct State {
     /// and the item (by when it was loaded) they count for. See
     /// [`Self::build`].
     build: Option<(usize, std::time::Instant, usize)>,
+    /// How many clicks of Preview's slide's builds have played, with the
+    /// slide they count for. See [`Self::preview_build`].
+    preview_build: Option<(usize, usize)>,
     /// The loop showing live, and the one in Preview: where each is in its
     /// rounds.
     live_loop: Option<crate::loops::LoopPlayer>,
@@ -156,6 +159,7 @@ impl State {
             advance: None,
             live_timings: None,
             preview_timed: None,
+            preview_build: None,
             shown_at: std::time::Instant::now(),
             build: None,
             live_loop: None,
@@ -747,14 +751,17 @@ impl State {
                     return Err(ApiError::SlideOutOfRange { index, count });
                 }
                 if self.preview.index != Some(index) {
-                    self.preview.index = Some(index);
-                    // Played by its timings, the slide has its whole time.
-                    if self.preview_timed.is_some() {
-                        self.preview_timed = Some(std::time::Instant::now());
-                    }
-                    events.push(self.preview_event());
-                    self.loop_shown(true, std::time::Instant::now(), &mut events);
+                    self.preview_build = None;
+                    self.choose_preview_slide(index, &mut events);
                 }
+                None
+            }
+            Command::PreviewNextSlide(_) => {
+                self.step_preview(Direction::Forward, &mut events)?;
+                None
+            }
+            Command::PreviewPreviousSlide(_) => {
+                self.step_preview(Direction::Back, &mut events)?;
                 None
             }
             // `CoreHandle::dispatch` sends what is in Preview live as other
@@ -2553,6 +2560,7 @@ impl State {
     fn set_preview(&mut self, deck: Deck, entry: Option<String>, events: &mut Vec<Event>) {
         self.preview = deck;
         self.preview_timed = None;
+        self.preview_build = None;
         self.preview_from = entry.map_or(PreviewFrom::Item, PreviewFrom::Entry);
         self.preview_item.send_replace(self.preview.item.clone());
         events.push(self.preview_event());
@@ -2563,7 +2571,87 @@ impl State {
         Event::PreviewChanged {
             count: self.preview.slides.len(),
             index: self.preview.index,
+            build: self.preview_build(),
         }
+    }
+
+    /// Chooses slide `index` in Preview.
+    fn choose_preview_slide(&mut self, index: usize, events: &mut Vec<Event>) {
+        self.preview.index = Some(index);
+        // Played by its timings, the slide has its whole time.
+        if self.preview_timed.is_some() {
+            self.preview_timed = Some(std::time::Instant::now());
+        }
+        events.push(self.preview_event());
+        self.loop_shown(true, std::time::Instant::now(), events);
+    }
+
+    /// How many clicks Preview's slide's builds take.
+    fn preview_builds(&self) -> usize {
+        match (self.preview.index, &self.preview.item) {
+            (Some(index), Some(item)) => item.builds(index),
+            _ => 0,
+        }
+    }
+
+    /// How many clicks of Preview's slide's builds have played. A slide
+    /// nobody has stepped through starts with none, or with all of them
+    /// while its timings play, so nothing is left unseen.
+    pub fn preview_build(&self) -> usize {
+        let most = self.preview_builds();
+        match (self.preview_build, self.preview.index) {
+            (Some((at, played)), Some(index)) if at == index => played.min(most),
+            _ if self.preview_timed.is_some() => most,
+            _ => 0,
+        }
+    }
+
+    /// Moves Preview on or back: a click of its slide's builds first, then
+    /// a slide. It stays at either end.
+    fn step_preview(
+        &mut self,
+        direction: Direction,
+        events: &mut Vec<Event>,
+    ) -> Result<(), ApiError> {
+        if self.preview.slides.is_empty() {
+            return Err(ApiError::NoSlides);
+        }
+        // With no slide chosen yet, either way chooses the first.
+        let Some(index) = self.preview.index else {
+            self.choose_preview_slide(0, events);
+            return Ok(());
+        };
+        let (played, most) = (self.preview_build(), self.preview_builds());
+        let within = match direction {
+            Direction::Forward if played < most => Some(played + 1),
+            Direction::Back if played > 0 => Some(played - 1),
+            Direction::Forward | Direction::Back => None,
+        };
+        if let Some(played) = within {
+            self.preview_build = Some((index, played));
+            if self.preview_timed.is_some() {
+                self.preview_timed = Some(std::time::Instant::now());
+            }
+            events.push(self.preview_event());
+            return Ok(());
+        }
+        let next = match direction {
+            Direction::Forward if index + 1 < self.preview.slides.len() => index + 1,
+            Direction::Back if index > 0 => index - 1,
+            Direction::Forward | Direction::Back => return Ok(()),
+        };
+        // Going back, the slide before shows as it was left: all of it.
+        let built = match direction {
+            Direction::Back => self
+                .preview
+                .item
+                .as_ref()
+                .map_or(0, |item| item.builds(next)),
+            Direction::Forward => 0,
+        };
+        self.preview_build = Some((next, built));
+        self.choose_preview_slide(next, events);
+        Ok(())
     }
 
     /// What is in Preview, for `preview.state`.
@@ -2590,6 +2678,8 @@ impl State {
                 .filter(|item| item.texts == self.preview.slides)
                 .map_or_else(Vec::new, |item| item.notes_marks().to_vec()),
             index: self.preview.index,
+            build: self.preview_build(),
+            builds: self.preview_builds(),
             item: self.preview.item.as_ref().map(|item| item.info.clone()),
             entry: self.preview_entry().map(str::to_owned),
             library_item: self

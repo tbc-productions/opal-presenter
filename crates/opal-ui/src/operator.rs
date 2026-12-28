@@ -2182,22 +2182,13 @@ impl Operator {
         self.run_shortcut(&notation)
     }
 
-    /// Chooses the next (or previous) slide in Preview.
+    /// Moves Preview on (or back): a click of its slide's animations
+    /// first, then a slide.
     fn step_preview(&self, forward: bool) {
-        use slint::Model as _;
-        let rows = self.window.global::<crate::PreviewModel<'_>>().get_slides();
-        let count = rows.row_count();
-        if count == 0 {
-            return;
-        }
-        let at = (0..count).find(|&i| rows.row_data(i).is_some_and(|row| row.live));
-        let index = match (at, forward) {
-            (None, _) => 0,
-            (Some(at), true) => (at + 1).min(count - 1),
-            (Some(at), false) => at.saturating_sub(1),
-        };
-        if Some(index) != at {
-            self.dispatch(opal_api::PreviewGoToSlide { index }.into());
+        if forward {
+            self.dispatch(opal_api::PreviewNextSlide {}.into());
+        } else {
+            self.dispatch(opal_api::PreviewPreviousSlide {}.into());
         }
     }
 
@@ -2311,6 +2302,8 @@ impl Operator {
                     | Command::PreviousSlide(_)
                     | Command::GoToSlide(_)
                     | Command::PreviewGoToSlide(_)
+                    | Command::PreviewNextSlide(_)
+                    | Command::PreviewPreviousSlide(_)
                     | Command::GoToSection(_)
             );
             // How the command moves the undo history: +1 a change, -1 an
