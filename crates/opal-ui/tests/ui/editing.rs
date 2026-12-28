@@ -169,8 +169,7 @@ fn sample_a_colour(editor_window: &opal_ui::EditorWindow) {
     assert_eq!(editor.get_sample_taken(), "#ff0000");
     assert!(dropper().is_some(), "the flyout opens again");
     let hex = ElementHandle::find_by_accessible_label(editor_window, "Hex")
-        .filter_map(|field| field.accessible_value())
-        .next();
+        .find_map(|field| field.accessible_value());
     assert_eq!(hex.as_deref(), Some("#ff0000"));
     // Escape puts back the colour the flyout opened with and closes it.
     window.dispatch_event(WindowEvent::KeyPressed {
