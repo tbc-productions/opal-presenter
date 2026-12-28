@@ -184,6 +184,7 @@ def text():
             + para("A long first-level line that has to wrap onto a second line of the box, so the hanging indent shows under the bullet")
             + f'<a:p><a:pPr marL="457200" indent="-457200"><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/></a:pPr>{run("Numbered, one")}</a:p>'
             + f'<a:p><a:pPr marL="457200" indent="-457200"><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/></a:pPr>{run("Numbered, two")}</a:p>'
+            + f'<a:p><a:pPr marL="457200" indent="-457200" algn="ctr"><a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/></a:pPr>{run("Centred and bold, with its number", " b=\"1\"")}</a:p>'
             + f'<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>{run("No bullet, in a serif", ">" + "<a:latin typeface=\"Source Serif 4\"/>")}</a:p>')
     two = slide(title("Bullets, levels and runs") + ph(None, 1, "Content", 3, "", f'<p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody>') + number())
     edge = ln("tx2", 12700)

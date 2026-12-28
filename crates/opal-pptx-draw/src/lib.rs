@@ -1603,7 +1603,7 @@ impl Placed {
             to = to.max(f64::from(metrics.offset + metrics.advance));
         }
         if let Some((_, hang)) = &self.bullet {
-            from = from.min(-hang);
+            from = from.min(first_offset(&self.layout) - hang);
         }
         let high = f64::from(self.layout.height());
         Rect::new(from.min(to), 0.0, to.max(from), high)
@@ -1633,9 +1633,11 @@ impl Laid {
     fn bullet(&self, scene: &mut Scene, index: usize, at: Affine) {
         let paragraph = &self.placed[index];
         if let Some((bullet, hang)) = &paragraph.bullet {
-            // On the first line's baseline, hung to its left.
+            // On the first line's baseline, hung to the left of where its
+            // words start: in from the edge, for a centred line.
             let drop = first_baseline(&paragraph.layout) - first_baseline(bullet);
-            let place = at * self.place(index) * Affine::translate((-hang, f64::from(drop)));
+            let left = first_offset(&paragraph.layout) - hang;
+            let place = at * self.place(index) * Affine::translate((left, f64::from(drop)));
             let colour = paragraph
                 .colours
                 .first()
@@ -2648,7 +2650,7 @@ impl Painter<'_> {
                     Bullet::Number(number) => format!("{number}."),
                 };
                 (
-                    self.bullet(&mark, paragraph, body),
+                    self.bullet(&mark, matches!(bullet, Bullet::Number(_)), paragraph, body),
                     -paragraph.indent / POINT,
                 )
             });
@@ -2869,9 +2871,10 @@ impl Painter<'_> {
         let (font_cx, layout_cx, fonts) = self.text.parts();
         let mut builder = layout_cx.ranged_builder(font_cx, &words, 1.0, false);
         builder.push_default(StyleProperty::Brush(0));
-        builder.push_default(StyleProperty::FontSize(
-            (paragraph.size * body.scale) as f32,
-        ));
+        // The size of the paragraph's end is an empty paragraph's height
+        // only: it never makes lines of words taller.
+        let size = paragraph.runs.last().map_or(paragraph.size, |run| run.size);
+        builder.push_default(StyleProperty::FontSize((size * body.scale) as f32));
         builder.push_default(StyleProperty::LineHeight(match paragraph.line_height {
             Some(points) => LineHeight::Absolute((points * body.scale) as f32),
             None => LineHeight::MetricsRelative(spacing),
@@ -2939,7 +2942,14 @@ impl Painter<'_> {
 
     /// Lays out a paragraph's bullet, in the look of its first run.
     #[allow(clippy::cast_possible_truncation)]
-    fn bullet(&mut self, mark: &str, paragraph: &Paragraph, body: &TextBody) -> Layout<u32> {
+    /// A number is as bold and slanted as that run too.
+    fn bullet(
+        &mut self,
+        mark: &str,
+        number: bool,
+        paragraph: &Paragraph,
+        body: &TextBody,
+    ) -> Layout<u32> {
         let first = paragraph.runs.first();
         let size = first.map_or(paragraph.size, |run| run.size) * body.scale;
         let (font_cx, layout_cx, fonts) = self.text.parts();
@@ -2951,10 +2961,24 @@ impl Painter<'_> {
         builder.push_default(StyleProperty::FontFamily(FontFamily::List(Cow::Owned(
             fonts.families(&self.fonts.list(font), Some(self.fonts.scope)),
         ))));
+        if number && first.is_some_and(|run| run.bold) {
+            builder.push_default(StyleProperty::FontWeight(FontWeight::BOLD));
+        }
+        if number && first.is_some_and(|run| run.italic) {
+            builder.push_default(StyleProperty::FontStyle(FontStyle::Italic));
+        }
         let mut layout = builder.build(mark);
         layout.break_all_lines(None);
         layout
     }
+}
+
+/// How far in from the left a layout's first line starts.
+fn first_offset(layout: &Layout<u32>) -> f64 {
+    layout
+        .lines()
+        .next()
+        .map_or(0.0, |line| f64::from(line.metrics().offset))
 }
 
 /// How far down a layout its first line's baseline is.
