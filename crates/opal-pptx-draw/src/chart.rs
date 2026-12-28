@@ -251,7 +251,16 @@ impl Painter<'_> {
         };
         let pie = matches!(first.kind, ChartKind::Pie { .. });
         if let Some(side) = chart.legend {
-            let entries: Vec<(String, Color)> = if pie {
+            let entries: Vec<(String, Color)> = if first.kind == ChartKind::Surface {
+                // Each band of values the surface reaches, and its colour.
+                let scale = surface_scale(first);
+                let marks = scale.marks();
+                let bands = marks.windows(2).enumerate().map(|(band, ends)| {
+                    let name = format!("{}–{}", scale.name(ends[0]), scale.name(ends[1]));
+                    (name, band_colour(first, band))
+                });
+                bands.collect()
+            } else if pie {
                 first.series.first().map_or_else(Vec::new, |series| {
                     (0..series.values.len())
                         .map(|slot| {
@@ -279,6 +288,7 @@ impl Painter<'_> {
                 None => self.pie(first, hole, area, onto, (ink, font)),
             },
             ChartKind::Radar { filled } => self.radar(first, filled, area, onto, (ink, font)),
+            ChartKind::Surface => self.surface(first, area, onto, (ink, font)),
             _ => self.plotted(chart, area, onto),
         }
     }
@@ -357,6 +367,154 @@ impl Painter<'_> {
             }
         }
         area
+    }
+
+    /// Draws a surface from above: the categories across, the series up
+    /// the side, and the height between them in bands of colour.
+    fn surface(
+        &mut self,
+        group: &ChartGroup,
+        area: Rect,
+        onto: Affine,
+        (ink, font): (Color, Option<&str>),
+    ) {
+        /// How many pieces each way the space between four values is
+        /// coloured in.
+        const PIECES: usize = 24;
+        let scale = surface_scale(group);
+        let across = group
+            .series
+            .iter()
+            .map(|series| series.values.len())
+            .max()
+            .unwrap_or(0);
+        let up = group.series.len();
+        if across == 0 || up == 0 {
+            return;
+        }
+        let categories: Vec<Layout<u32>> = (0..across)
+            .map(|slot| {
+                let name = group
+                    .series
+                    .iter()
+                    .find_map(|series| series.categories.get(slot));
+                self.words(name.map_or("", String::as_str), WORDS, false, font)
+            })
+            .collect();
+        let names: Vec<Layout<u32>> = group
+            .series
+            .iter()
+            .map(|series| self.words(&series.name, WORDS, false, font))
+            .collect();
+        let beside = names
+            .iter()
+            .map(|name| f64::from(name.width()))
+            .fold(0.0, f64::max)
+            .min(area.width() / 3.0);
+        let below = categories
+            .iter()
+            .map(|name| f64::from(name.height()))
+            .fold(0.0, f64::max);
+        let within = Rect::new(
+            area.x0 + beside + PAD,
+            area.y0 + PAD,
+            area.x1 - PAD,
+            area.y1 - below - PAD,
+        );
+        if within.width() < 8.0 || within.height() < 8.0 {
+            return;
+        }
+        let height = |slot: usize, row: usize| {
+            let series = &group.series[row.min(up - 1)];
+            let value = series.values.get(slot.min(across - 1)).copied().flatten();
+            value.unwrap_or(scale.low)
+        };
+        // A lone row or column is a strip as wide as the plot.
+        let (columns, rows) = ((across - 1).max(1), (up - 1).max(1));
+        #[allow(clippy::cast_precision_loss)]
+        let (wide, tall) = (
+            within.width() / (columns * PIECES) as f64,
+            within.height() / (rows * PIECES) as f64,
+        );
+        let last = scale.marks().len().saturating_sub(2);
+        // The band at one piece: its four nearest values, mixed by how
+        // near each is.
+        let band_at = |x: usize, y: usize| {
+            let (column, row) = (x / PIECES, y / PIECES);
+            #[allow(clippy::cast_precision_loss)]
+            let (s, t) = (
+                ((x % PIECES) as f64 + 0.5) / PIECES as f64,
+                ((y % PIECES) as f64 + 0.5) / PIECES as f64,
+            );
+            let near = height(column, row) + (height(column + 1, row) - height(column, row)) * s;
+            let far = height(column, row + 1)
+                + (height(column + 1, row + 1) - height(column, row + 1)) * s;
+            let value = near + (far - near) * t;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let band = ((value - scale.low) / scale.step).floor().max(0.0) as usize;
+            band.min(last)
+        };
+        // Line by line from the bottom, where the first series is, each
+        // run of one band as one piece, so no seams show.
+        for y in 0..rows * PIECES {
+            #[allow(clippy::cast_precision_loss)]
+            let bottom = within.y1 - y as f64 * tall;
+            let mut from = 0;
+            for x in 1..=columns * PIECES {
+                let band = band_at(from, y);
+                if x < columns * PIECES && band_at(x, y) == band {
+                    continue;
+                }
+                #[allow(clippy::cast_precision_loss)]
+                let run = Rect::new(
+                    within.x0 + from as f64 * wide,
+                    // Up under the next line too: that one covers it.
+                    (bottom - tall * 2.0).max(within.y0),
+                    within.x0 + x as f64 * wide,
+                    bottom,
+                );
+                let fill = band_colour(group, band);
+                self.scene.fill(Fill::NonZero, onto, fill, None, &run);
+                from = x;
+            }
+        }
+        let edge = Stroke::new(0.75);
+        self.scene
+            .stroke(&edge, onto, ink.with_alpha(0.5), None, &within);
+        self.surface_names((&categories, &names), within, onto, ink);
+    }
+
+    /// Writes a surface's categories under it and its series beside it.
+    fn surface_names(
+        &mut self,
+        (categories, names): (&[Layout<u32>], &[Layout<u32>]),
+        within: Rect,
+        onto: Affine,
+        ink: Color,
+    ) {
+        let (across, up) = (categories.len(), names.len());
+        #[allow(clippy::cast_precision_loss)]
+        for (slot, name) in categories.iter().enumerate() {
+            let along = if across > 1 {
+                slot as f64 / (across - 1) as f64
+            } else {
+                0.5
+            };
+            let at = Point::new(within.x0 + along * within.width(), within.y1 + PAD / 2.0);
+            // The first and last keep inside the graph.
+            let anchor = if across > 1 { along } else { 0.5 };
+            self.write(name, at, (anchor, 0.0), onto, ink);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        for (row, name) in names.iter().enumerate() {
+            let along = if up > 1 {
+                row as f64 / (up - 1) as f64
+            } else {
+                0.5
+            };
+            let at = Point::new(within.x0 - PAD, within.y1 - along * within.height());
+            self.write(name, at, (1.0, 1.0 - along), onto, ink);
+        }
     }
 
     /// Draws a pie, or a ring when it has a `hole`, of a group's first
@@ -677,7 +835,7 @@ impl Painter<'_> {
             ChartKind::Scatter => self.points(group, xs, plot, onto),
             ChartKind::Bubble => self.bubbles(group, xs, plot, onto),
             ChartKind::Stock => self.stock(group, plot, onto, ink),
-            ChartKind::Pie { .. } | ChartKind::Radar { .. } => {}
+            ChartKind::Pie { .. } | ChartKind::Radar { .. } | ChartKind::Surface => {}
         }
     }
 
@@ -958,6 +1116,26 @@ impl Painter<'_> {
 }
 
 /// The step out from a circle's centre at an angle.
+/// The values a surface's bands divide, from its lowest to its highest.
+fn surface_scale(group: &ChartGroup) -> Scale {
+    let values = group
+        .series
+        .iter()
+        .flat_map(|series| series.values.iter().flatten().copied());
+    let (low, high) = values.fold((f64::MAX, f64::MIN), |(low, high), value| {
+        (low.min(value), high.max(value))
+    });
+    Scale::round(low, high, false)
+}
+
+/// The colour of one of a surface's bands of values, from the lowest.
+fn band_colour(group: &ChartGroup, band: usize) -> Color {
+    match group.bands.len() {
+        0 => Color::from_rgb8(128, 128, 128),
+        many => colour(group.bands[band % many]),
+    }
+}
+
 fn kurbo_unit(angle: f64) -> vello::kurbo::Vec2 {
     vello::kurbo::Vec2::new(angle.cos(), angle.sin())
 }
@@ -979,7 +1157,8 @@ fn value_scale(chart: &Chart, slots: usize) -> Scale {
             | ChartKind::Bubble
             | ChartKind::Stock
             | ChartKind::Pie { .. }
-            | ChartKind::Radar { .. } => Stacking::None,
+            | ChartKind::Radar { .. }
+            | ChartKind::Surface => Stacking::None,
         };
         shares &= stacking == Stacking::Percent;
         for (_, to) in stacked(&group.series, slots, stacking)

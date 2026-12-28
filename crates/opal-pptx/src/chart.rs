@@ -35,6 +35,9 @@ pub struct ChartGroup {
     pub percent: bool,
     /// For a pie with some of its slices drawn again beside it: which.
     pub beside: Option<Beside>,
+    /// For a surface: the colour of each band of values, from the
+    /// lowest, used again in turn when there are more bands.
+    pub bands: Vec<Rgba>,
 }
 
 /// The slices a pie draws again beside itself, as a smaller pie or a bar.
@@ -136,6 +139,9 @@ pub enum ChartKind {
     /// Prices: a line from each category's low to its high, with its
     /// close marked, and its open when there are four series.
     Stock,
+    /// A surface: the height at each category of each series, shown
+    /// from above in bands of colour.
+    Surface,
 }
 
 /// How the series of a group share a category.
@@ -338,6 +344,34 @@ fn stacking(node: Node<'_, '_>) -> Stacking {
     }
 }
 
+/// The colours of a surface's bands of values, from the lowest: the
+/// theme's six, each with the file's own where it gives one.
+fn bands(node: Node<'_, '_>, palette: &Palette) -> Vec<Rgba> {
+    let mut bands: Vec<Rgba> = (0..6).map(|place| palette.accent(place)).collect();
+    let own = child(node, "bandFmts")
+        .into_iter()
+        .flat_map(|all| all.children().filter(|band| band.has_tag_name("bandFmt")));
+    for band in own {
+        let place = val(band, "idx").and_then(crate::drawing::sound);
+        let colour = child(band, "spPr")
+            .and_then(|look| child(look, "solidFill"))
+            .and_then(|fill| palette.colour(fill));
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a band's place, checked"
+        )]
+        if let (Some(place), Some(colour)) = (place.filter(|at| (0.0..64.0).contains(at)), colour) {
+            let place = place as usize;
+            while bands.len() <= place {
+                bands.push(palette.accent(bands.len()));
+            }
+            bands[place] = colour;
+        }
+    }
+    bands
+}
+
 /// Reads the graph in a chart part. `None` when it has a kind that isn't
 /// drawn, or nothing to plot.
 pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
@@ -368,6 +402,7 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
                 filled: val(node, "radarStyle") == Some("filled"),
             },
             "stockChart" => ChartKind::Stock,
+            "surfaceChart" | "surface3DChart" => ChartKind::Surface,
             // The axes, the plot's own look and the like.
             name if !name.ends_with("Chart") => continue,
             _ => return None,
@@ -396,6 +431,11 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
         groups.push(ChartGroup {
             kind,
             beside,
+            bands: if kind == ChartKind::Surface {
+                bands(node, palette)
+            } else {
+                Vec::new()
+            },
             series: all,
             labels: values || shares,
             percent: shares && !values,
@@ -404,11 +444,14 @@ pub(crate) fn chart(space: Node<'_, '_>, palette: &Palette) -> Option<Chart> {
     if groups.is_empty() {
         return None;
     }
-    // A pie is drawn alone, and so is a web.
-    if let Some(pie) = groups
-        .iter()
-        .position(|group| matches!(group.kind, ChartKind::Pie { .. } | ChartKind::Radar { .. }))
-    {
+    // A pie is drawn alone, and so are a web and a surface.
+    let alone = |kind| {
+        matches!(
+            kind,
+            ChartKind::Pie { .. } | ChartKind::Radar { .. } | ChartKind::Surface
+        )
+    };
+    if let Some(pie) = groups.iter().position(|group| alone(group.kind)) {
         groups = vec![groups.swap_remove(pie)];
     }
     // A heading with no words of its own is the only series' name.
@@ -520,9 +563,24 @@ mod tests {
 
     #[test]
     fn a_graph_of_a_kind_that_is_not_drawn_is_not_read() {
-        let surface = SPACE.replace("barChart", "surfaceChart");
-        let xml = roxmltree::Document::parse(&surface).unwrap();
+        let odd = SPACE.replace("barChart", "treemapChart");
+        let xml = roxmltree::Document::parse(&odd).unwrap();
         assert_eq!(chart(xml.root_element(), &Palette::default()), None);
+    }
+
+    #[test]
+    fn a_surface_is_read_with_the_colours_of_its_bands() {
+        let surface = SPACE.replace("barChart", "surface3DChart").replace(
+            "</c:surface3DChart>",
+            r#"<c:bandFmts><c:bandFmt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="102030"/></a:solidFill></c:spPr></c:bandFmt></c:bandFmts></c:surface3DChart>"#,
+        );
+        let xml = roxmltree::Document::parse(&surface).unwrap();
+        let chart = chart(xml.root_element(), &Palette::default()).unwrap();
+        let group = &chart.groups[0];
+        assert_eq!(group.kind, ChartKind::Surface);
+        assert_eq!(group.bands.len(), 6);
+        assert_eq!(group.bands[1], [0x10, 0x20, 0x30, 255]);
+        assert_eq!(group.bands[0], Palette::default().accent(0));
     }
 
     #[test]

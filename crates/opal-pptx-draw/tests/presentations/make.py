@@ -798,6 +798,12 @@ def graphs():
                                   + ser(0, "Giving", ["Tithes", "Offerings", "Missions", "Building", "Youth"], [52, 23, 11, 9, 5])
                                   + '<c:dLbls><c:showVal val="1"/></c:dLbls><c:splitType val="val"/><c:splitPos val="12"/><c:secondPieSize val="60"/></c:ofPieChart>',
                                   "A bar of a pie", "r"),
+        # A surface seen from above, and one drawn in space: both show in bands of colour.
+        "chart16.xml": chart_part('<c:surfaceChart>' + ser(0, "Front", MONTHS, [2, 6, 9, 5]) + ser(1, "Middle", MONTHS, [5, 12, 18, 9])
+                                  + ser(2, "Back", MONTHS, [3, 8, 11, 6]) + '</c:surfaceChart>', "A surface", "r"),
+        "chart17.xml": chart_part('<c:surface3DChart><c:wireframe val="0"/>' + ser(0, "Week 1", ["Mon", "Wed", "Fri"], [10, 40, 25]) + ser(1, "Week 2", ["Mon", "Wed", "Fri"], [30, 55, 20])
+                                  + '<c:bandFmts><c:bandFmt><c:idx val="0"/><c:spPr>' + solid("1F3864") + '</c:spPr></c:bandFmt></c:bandFmts></c:surface3DChart>',
+                                  "A surface in space", "b"),
     }
     link = lambda *numbers: [(f"rId{n + 2}", "chart", f"../charts/chart{number}.xml") for n, number in enumerate(numbers)]
     slides = [
@@ -810,6 +816,7 @@ def graphs():
         (slide(graphic(2, "Web", left, "rId2") + graphic(3, "Bubbles", right, "rId3")), 0, link(10, 11)),
         (slide(graphic(2, "Prices", left, "rId2") + graphic(3, "Lines web", right, "rId3")), 0, link(12, 13)),
         (slide(graphic(2, "Pie of pie", left, "rId2") + graphic(3, "Bar of pie", right, "rId3")), 0, link(14, 15)),
+        (slide(graphic(2, "Surface", left, "rId2") + graphic(3, "Surface in space", right, "rId3")), 0, link(16, 17)),
     ]
     return slides, parts
 
