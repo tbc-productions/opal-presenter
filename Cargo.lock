@@ -5187,6 +5187,7 @@ version = "0.1.2"
 dependencies = [
  "bytemuck",
  "flate2",
+ "guillotiere",
  "opal-i18n",
  "opal-model",
  "parley",

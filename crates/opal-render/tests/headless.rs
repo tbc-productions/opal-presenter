@@ -309,3 +309,104 @@ fn keys_are_white_where_the_picture_is() {
         "no background: black corners"
     );
 }
+
+/// A slide that draws plain-coloured pictures side by side, one to a
+/// column.
+#[derive(Debug)]
+struct Columns {
+    key: u64,
+    pictures: Vec<vello::peniko::ImageData>,
+}
+
+impl Columns {
+    fn slide(key: u64, pictures: &[((u32, u32), [u8; 4])]) -> Slide {
+        let pictures = pictures
+            .iter()
+            .map(|&((width, height), colour)| vello::peniko::ImageData {
+                data: vello::peniko::Blob::new(Arc::new(
+                    colour.repeat(width as usize * height as usize),
+                )),
+                format: vello::peniko::ImageFormat::Rgba8,
+                alpha_type: vello::peniko::ImageAlphaType::Alpha,
+                width,
+                height,
+            })
+            .collect();
+        Slide {
+            drawn: Some(opal_render::DrawnSlide::new(Arc::new(Self {
+                key,
+                pictures,
+            }))),
+            ..Slide::default()
+        }
+    }
+}
+
+impl opal_render::Drawn for Columns {
+    fn key(&self) -> u64 {
+        self.key
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn scene(
+        &self,
+        _text: &mut opal_render::text::TextLayout,
+        width: u32,
+        height: u32,
+    ) -> vello::Scene {
+        use vello::kurbo::Affine;
+
+        let mut scene = vello::Scene::new();
+        let column = f64::from(width) / self.pictures.len() as f64;
+        for (at, picture) in self.pictures.iter().enumerate() {
+            let place = Affine::translate((column * at as f64, 0.0))
+                * Affine::scale_non_uniform(
+                    column / f64::from(picture.width),
+                    f64::from(height) / f64::from(picture.height),
+                );
+            scene.draw_image(&vello::peniko::ImageBrush::new(picture.clone()), place);
+        }
+        scene
+    }
+}
+
+/// A slide's pictures are all drawn whatever was drawn before it: a wide
+/// picture is not left out because another presentation's pictures have
+/// left it no room.
+#[test]
+fn a_wide_picture_is_drawn_after_another_presentations_pictures() {
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+    let mut renderer = renderer_or_skip!();
+    let first = Columns::slide(
+        1,
+        &[
+            ((1799, 2048), RED),
+            ((1784, 1462), RED),
+            ((944, 1204), RED),
+            ((1358, 2048), RED),
+            ((1730, 2048), RED),
+        ],
+    );
+    let second = Columns::slide(
+        2,
+        &[
+            ((1760, 992), BLUE),
+            ((1760, 992), BLUE),
+            ((1760, 992), BLUE),
+            ((1760, 992), BLUE),
+            ((4096, 2304), GREEN),
+        ],
+    );
+    renderer.render_slide(&first, 500, 100).unwrap();
+    for _ in 0..2 {
+        let image = renderer.render_slide(&second, 500, 100).unwrap();
+        assert_eq!(image.pixel(50, 50), BLUE);
+        assert_eq!(image.pixel(450, 50), GREEN, "the wide picture is drawn");
+    }
+    // And the first slide's again, after the second's.
+    let image = renderer.render_slide(&first, 500, 100).unwrap();
+    assert_eq!(image.pixel(450, 50), RED);
+}
