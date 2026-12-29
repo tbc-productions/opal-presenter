@@ -1849,7 +1849,9 @@ fn preview_slide(
             within: Some(within),
             ..opal_model::media::VideoPlacement::default()
         };
-        (placement, deck.aspect)
+        // On a screen-shaped picture, as Preview shows every other slide:
+        // a page of another shape sits whole in its middle.
+        (placement, PREVIEW_ASPECT)
     });
     let backdrop = deck
         .slides
@@ -1858,7 +1860,7 @@ fn preview_slide(
         .and_then(|slide| {
             let width = opal_render::LatestPicture::WIDTH;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let height = ((f64::from(width) / deck.aspect).round() as u32).max(1);
+            let height = ((f64::from(width) / PREVIEW_ASPECT).round() as u32).max(1);
             crate::media::with_slide_renderer(|renderer| {
                 renderer
                     .render_slide(slide, width, height)

@@ -586,6 +586,47 @@ mod tests {
         assert_eq!(picture.pixels[..4], [0, 0, 0, 255]);
     }
 
+    /// A video filling a 4:3 page is as wide as the page on a 16:9 screen,
+    /// with the slide's own picture at its sides.
+    #[test]
+    fn a_preview_picture_keeps_to_a_page_narrower_than_the_screen() {
+        use opal_model::media::{PageBox, VideoPlacement};
+        let slot = super::LatestPicture::new();
+        slot.set_placement(Some((
+            VideoPlacement {
+                within: Some(PageBox {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                    aspect: 4.0 / 3.0,
+                }),
+                ..VideoPlacement::default()
+            },
+            16.0 / 9.0,
+        )));
+        slot.set_backdrop(Some(crate::RgbaImage {
+            width: 2,
+            height: 2,
+            pixels: [255, 0, 0, 255].repeat(4),
+        }));
+        slot.put(crate::RgbaImage {
+            width: 4,
+            height: 3,
+            pixels: vec![255; 4 * 3 * 4],
+        });
+        let picture = slot.since(0).unwrap().1.unwrap();
+        assert_eq!((picture.width, picture.height), (640, 360));
+        let at = |x: u32, y: u32| {
+            let i = ((y * picture.width + x) * 4) as usize;
+            picture.pixels[i..i + 4].to_vec()
+        };
+        assert_eq!(at(40, 180), [255, 0, 0, 255]);
+        assert_eq!(at(100, 180), [255, 255, 255, 255]);
+        assert_eq!(at(540, 180), [255, 255, 255, 255]);
+        assert_eq!(at(600, 180), [255, 0, 0, 255]);
+    }
+
     #[test]
     fn latest_picture_says_when_it_changed() {
         let slot = super::LatestPicture::new();

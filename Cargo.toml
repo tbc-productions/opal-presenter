@@ -44,6 +44,10 @@ parley = "=0.12.0"
 # Letter outlines, for text bent into a shape (opal-render): the release
 # vello already uses. MIT or Apache-2.0.
 skrifa = "=0.49.0"
+# The packer vello keeps its pictures with (opal-render follows it, to know
+# when a picture would be left out): the release vello already uses.
+# MIT or Apache-2.0.
+guillotiere = { version = "=0.7.0", default-features = false, features = ["std"] }
 # Word boundaries for double clicks in the words box: the release Slint
 # already uses.
 unicode-segmentation = "=1.13.3"

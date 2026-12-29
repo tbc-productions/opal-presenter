@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::gpu::SubmitGate;
+use crate::pictures::{Pictures, Wanted};
 use crate::slide::Slide;
 use crate::text::TextLayout;
 
@@ -79,6 +80,9 @@ pub enum Pipeline {
 /// Lays slides out and draws them into layer textures.
 pub struct SlideRenderer {
     renderer: vello::Renderer,
+    pipeline: Pipeline,
+    /// The pictures `renderer` holds.
+    pictures: Pictures,
     filters: crate::Filters,
     text: TextLayout,
     device: wgpu::Device,
@@ -90,18 +94,10 @@ impl SlideRenderer {
     /// Creates the renderer on the shared device. vello submits work itself,
     /// so it goes through `gate`.
     pub fn new(gpu: &crate::Gpu, pipeline: Pipeline) -> Result<Self, RenderError> {
-        let renderer = vello::Renderer::new(
-            &gpu.device,
-            vello::RendererOptions {
-                use_cpu: pipeline == Pipeline::Cpu,
-                antialiasing_support: vello::AaSupport::area_only(),
-                num_init_threads: None,
-                pipeline_cache: None,
-            },
-        )
-        .map_err(|error| RenderError(format!("vello: {error}")))?;
         Ok(Self {
-            renderer,
+            renderer: vello_renderer(&gpu.device, pipeline)?,
+            pipeline,
+            pictures: Pictures::new(),
             filters: crate::Filters::new(gpu),
             text: TextLayout::new(),
             device: gpu.device.clone(),
@@ -164,6 +160,7 @@ impl SlideRenderer {
         let (width, height) = layer.size();
         let mut scene = self.text.scene(slide, width, height);
         keep_pictures(&mut scene);
+        self.make_room(&scene)?;
         self.gate
             .submit(|| {
                 self.renderer.render_to_texture(
@@ -181,6 +178,54 @@ impl SlideRenderer {
             })
             .map_err(|error| RenderError(format!("vello: {error}")))
     }
+}
+
+impl SlideRenderer {
+    /// Sees that every picture of `scene`, the next to be drawn, will be.
+    ///
+    /// vello leaves out a picture it finds no room for among those it holds
+    /// from earlier scenes (see [`Pictures`]). When that would happen, and
+    /// starting afresh avoids it, vello is started afresh.
+    fn make_room(&mut self, scene: &vello::Scene) -> Result<(), RenderError> {
+        use vello::low_level::vello_encoding::Patch;
+
+        let wanted: Vec<Wanted> = scene
+            .encoding()
+            .resources
+            .patches
+            .iter()
+            .filter_map(|patch| match patch {
+                Patch::Image { image, .. } => Some(Wanted {
+                    id: image.data.id(),
+                    width: image.width,
+                    height: image.height,
+                }),
+                _ => None,
+            })
+            .collect();
+        if !self.pictures.has_room(&wanted) && Pictures::new().has_room(&wanted) {
+            self.renderer = vello_renderer(&self.device, self.pipeline)?;
+            self.pictures = Pictures::new();
+        }
+        self.pictures.take(&wanted);
+        Ok(())
+    }
+}
+
+fn vello_renderer(
+    device: &wgpu::Device,
+    pipeline: Pipeline,
+) -> Result<vello::Renderer, RenderError> {
+    vello::Renderer::new(
+        device,
+        vello::RendererOptions {
+            use_cpu: pipeline == Pipeline::Cpu,
+            antialiasing_support: vello::AaSupport::area_only(),
+            num_init_threads: None,
+            pipeline_cache: None,
+        },
+    )
+    .map_err(|error| RenderError(format!("vello: {error}")))
 }
 
 /// Keeps the renderer's pictures for the next scene that draws them.

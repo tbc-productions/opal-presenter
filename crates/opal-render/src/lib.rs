@@ -38,6 +38,7 @@ pub mod fonts;
 pub mod gpu;
 pub mod headless;
 pub mod passage;
+mod pictures;
 pub mod print;
 pub mod readback;
 pub mod renderer;
