@@ -532,6 +532,12 @@ pub struct Slide {
     /// A Bible passage slide's footnotes, for the theme's `footnotes`
     /// placeholder (when it has none, they stay after the main text).
     pub footnotes: Option<TextBlock>,
+    /// A presentation slide's speaker notes, for a stage display's
+    /// `notes` placeholder.
+    pub notes: Option<TextBlock>,
+    /// A presentation's slide that Opal draws itself, in place of all the
+    /// above (see [`Drawn`]).
+    pub drawn: Option<DrawnSlide>,
 }
 
 /// Maximum colour stops evaluated by the GPU animated gradient shader.
@@ -650,6 +656,7 @@ impl Slide {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.theme.is_none()
+            && self.drawn.is_none()
             && self.primary.is_empty()
             && self.secondary.as_ref().is_none_or(TextBlock::is_empty)
     }
@@ -683,6 +690,134 @@ impl Slide {
 fn hash_floats<H: Hasher>(state: &mut H, values: &[f32]) {
     for value in values {
         value.to_bits().hash(state);
+    }
+}
+
+/// Something that draws a whole slide itself, such as a slide read from a
+/// presentation file. It lives outside this crate; a [`Slide`] carries it
+/// as a [`DrawnSlide`].
+pub trait Drawn: Send + Sync + std::fmt::Debug {
+    /// What tells this slide from every other: slides with equal keys are
+    /// taken as the same picture.
+    fn key(&self) -> u64;
+
+    /// Draws it for an output of `width` by `height` pixels. `text` has
+    /// the fonts and the layout contexts.
+    fn scene(&self, text: &mut crate::text::TextLayout, width: u32, height: u32) -> vello::Scene;
+
+    /// The safe area it is drawn inside, when it keeps to one: a video
+    /// on its page is placed inside the same.
+    fn room(&self) -> Option<opal_model::theme::SafeArea> {
+        None
+    }
+}
+
+/// A slide that draws itself (see [`Drawn`]).
+#[derive(Debug, Clone)]
+pub struct DrawnSlide(Arc<dyn Drawn>);
+
+impl DrawnSlide {
+    /// A slide drawn by `drawn`.
+    #[must_use]
+    pub fn new(drawn: Arc<dyn Drawn>) -> Self {
+        Self(drawn)
+    }
+
+    /// The same slide drawn whole inside `safe`, for an output that keeps
+    /// its edges clear. With no insets it is the slide itself.
+    #[must_use]
+    pub fn inside(&self, safe: opal_model::theme::SafeArea) -> Self {
+        if safe == opal_model::theme::SafeArea::NONE {
+            return self.clone();
+        }
+        Self(Arc::new(Inset {
+            slide: self.clone(),
+            safe,
+        }))
+    }
+
+    /// The safe area it is drawn inside (see [`Drawn::room`]).
+    #[must_use]
+    pub fn room(&self) -> Option<opal_model::theme::SafeArea> {
+        self.0.room()
+    }
+
+    /// Draws it (see [`Drawn::scene`]).
+    pub(crate) fn scene(
+        &self,
+        text: &mut crate::text::TextLayout,
+        width: u32,
+        height: u32,
+    ) -> vello::Scene {
+        self.0.scene(text, width, height)
+    }
+}
+
+/// A slide that draws itself, kept inside an output's safe area.
+#[derive(Debug)]
+struct Inset {
+    slide: DrawnSlide,
+    safe: opal_model::theme::SafeArea,
+}
+
+impl Drawn for Inset {
+    fn key(&self) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.slide.hash(&mut hasher);
+        let safe = self.safe;
+        for inset in [safe.top, safe.right, safe.bottom, safe.left] {
+            inset.to_bits().hash(&mut hasher);
+        }
+        "inset".hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn room(&self) -> Option<opal_model::theme::SafeArea> {
+        Some(self.safe)
+    }
+
+    fn scene(&self, text: &mut crate::text::TextLayout, width: u32, height: u32) -> vello::Scene {
+        use vello::kurbo::{Affine, Rect};
+        let whole = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+        let safe = self
+            .safe
+            .rect(opal_model::theme::Size::new(whole.width(), whole.height()));
+        // Nothing is drawn around it, as nothing is around a page that
+        // doesn't fill its screen: a hole left in it for a video still
+        // reaches what plays behind.
+        let mut scene = vello::Scene::new();
+        // Drawn for the room it has, so its words stay sharp.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (wide, tall) = (safe.width.round() as u32, safe.height.round() as u32);
+        if wide == 0 || tall == 0 {
+            return scene;
+        }
+        let inner = self.slide.scene(text, wide, tall);
+        let room = Rect::new(
+            safe.x,
+            safe.y,
+            safe.x + f64::from(wide),
+            safe.y + f64::from(tall),
+        );
+        // Nothing of it, such as a shape flying in, reaches past its room.
+        scene.push_clip_layer(vello::peniko::Fill::NonZero, Affine::IDENTITY, &room);
+        scene.append(&inner, Some(Affine::translate((safe.x, safe.y))));
+        scene.pop_layer();
+        scene
+    }
+}
+
+impl PartialEq for DrawnSlide {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.key() == other.0.key()
+    }
+}
+
+impl Eq for DrawnSlide {}
+
+impl Hash for DrawnSlide {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.key().hash(state);
     }
 }
 
@@ -720,6 +855,44 @@ mod tests {
         let mut two = plain.clone();
         two.secondary = Some(TextBlock::plain("Sublime gracia"));
         assert_ne!(plain.cache_key(), two.cache_key());
+    }
+
+    #[test]
+    fn a_drawn_slide_inside_a_safe_area_is_drawn_for_the_room_it_has() {
+        use opal_model::theme::SafeArea;
+        use std::sync::Mutex;
+
+        /// Remembers the sizes it was drawn at.
+        #[derive(Debug, Default)]
+        struct Sized(Mutex<Vec<(u32, u32)>>);
+        impl Drawn for Sized {
+            fn key(&self) -> u64 {
+                7
+            }
+            fn scene(
+                &self,
+                _: &mut crate::text::TextLayout,
+                width: u32,
+                height: u32,
+            ) -> vello::Scene {
+                self.0.lock().unwrap().push((width, height));
+                vello::Scene::new()
+            }
+        }
+        let sized = Arc::new(Sized::default());
+        let slide = DrawnSlide::new(Arc::clone(&sized) as Arc<dyn Drawn>);
+        // With no insets it is the slide itself.
+        assert_eq!(slide.inside(SafeArea::NONE), slide);
+        let inset = slide.inside(SafeArea::uniform(0.1));
+        assert_ne!(inset, slide);
+        // The same insets give the same slide; others, another.
+        assert_eq!(inset, slide.inside(SafeArea::uniform(0.1)));
+        assert_ne!(inset, slide.inside(SafeArea::uniform(0.2)));
+        assert_eq!(slide.room(), None);
+        assert_eq!(inset.room(), Some(SafeArea::uniform(0.1)));
+        let mut text = crate::text::TextLayout::new();
+        let _ = inset.scene(&mut text, 1000, 500);
+        assert_eq!(*sized.0.lock().unwrap(), [(800, 400)]);
     }
 
     #[test]

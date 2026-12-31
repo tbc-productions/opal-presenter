@@ -43,7 +43,7 @@ impl Mirror {
         self.revision = record.revision;
         match &record.event {
             Event::SlidesReplaced { count } => self.count = *count,
-            Event::LiveSlideChanged { index, text } => {
+            Event::LiveSlideChanged { index, text, .. } => {
                 self.index = *index;
                 self.text.clone_from(text);
             }
@@ -126,6 +126,7 @@ impl Mirror {
             | Event::LibraryColumnsChanged { .. }
             | Event::LibraryViewChanged { .. }
             | Event::AdvanceChanged { .. }
+            | Event::SlideNotesShown { .. }
             | Event::LoopChanged { .. }
             | Event::AlertChanged { .. }
             | Event::AlertsChanged { .. }

@@ -53,6 +53,7 @@ mod guide;
 mod history;
 mod hooks;
 mod integrations;
+mod presentation_fonts;
 mod whats_new;
 pub use documents::Document;
 pub use hooks::{KeepPointerOff, RemoteControl};
@@ -206,6 +207,7 @@ pub struct Operator {
     /// The open What's new.
     whats_new: RefCell<whats_new::WhatsNewView>,
     arrangement_choice: RefCell<arrangement_choice::ArrangementChoiceView>,
+    presentation_fonts: RefCell<presentation_fonts::PresentationFontsView>,
     /// The settings dialog's draft.
     settings: RefCell<settings::SettingsView>,
     /// The media picker's filters and items.
@@ -255,6 +257,11 @@ pub struct Operator {
     /// Builds an item's slides as the main output draws them, for the
     /// Preview picture. Set by the app, which links the outputs.
     deck_builder: RefCell<Option<DeckBuilder>>,
+    /// Plays Preview's slide as the outputs play the live one. Set by the
+    /// app, which links the outputs.
+    preview_player: RefCell<Option<Box<dyn PreviewPlayer>>>,
+    preview_playing: RefCell<PreviewPlaying>,
+    preview_play_timer: slint::Timer,
     /// The Window menu's list of open windows.
     windows: RefCell<windows::WindowList>,
     /// Spell checking in the text fields.
@@ -269,6 +276,9 @@ pub struct Operator {
     crash: RefCell<crash::CrashView>,
     /// The user guide's window, while it is open.
     guide: RefCell<Option<guide::GuideWindowView>>,
+    /// How many items are on their way to Preview, and to Live, whose
+    /// slides aren't ready yet.
+    opening: [std::cell::Cell<u32>; 2],
     this: Weak<Operator>,
 }
 
@@ -279,6 +289,51 @@ pub type LiveFrames = Rc<dyn Fn() -> u64>;
 /// Builds an item's slides as the main output draws them.
 pub type DeckBuilder =
     Rc<dyn Fn(&opal_core::items::ItemSlides) -> Vec<std::sync::Arc<opal_render::Slide>>>;
+
+/// Works out how Preview's slide looks while it plays, as the outputs
+/// play the live one: the clicks of a presentation's animations, and the
+/// transition or Morph a slide comes in by.
+pub trait PreviewPlayer {
+    /// Takes in Preview's chosen slide of `item` and how many clicks of
+    /// its animations have played. Nothing plays unless it `moves`.
+    fn changed(
+        &mut self,
+        item: Option<&opal_core::items::ItemSlides>,
+        index: Option<usize>,
+        build: usize,
+        moves: bool,
+    );
+    /// Whether anything is still moving at `now`.
+    fn moving(&self, now: Instant) -> bool;
+    /// Slide `index` of `item` as it looks now, from `whole`, the slide
+    /// with everything on it.
+    fn slide(
+        &self,
+        item: &opal_core::items::ItemSlides,
+        index: usize,
+        whole: std::sync::Arc<opal_render::Slide>,
+    ) -> std::sync::Arc<opal_render::Slide>;
+    /// The transition the slide is coming in by at `now`, and how far
+    /// through it is, from 0 to 1.
+    fn coming(&self, now: Instant) -> Option<(opal_render::Transition, f32)>;
+}
+
+/// What Preview's picture is playing.
+#[derive(Default)]
+struct PreviewPlaying {
+    /// The item (by when it was loaded), slide and clicks last taken in.
+    key: Option<(Instant, Option<usize>, usize)>,
+    item: Option<std::sync::Arc<opal_core::items::ItemSlides>>,
+    index: Option<usize>,
+    /// The chosen slide with everything on it.
+    whole: Option<std::sync::Arc<opal_render::Slide>>,
+    /// What showed before the slide changed, for its transition.
+    from: Option<std::sync::Arc<opal_render::Slide>>,
+    /// What was drawn last.
+    shown: Option<std::sync::Arc<opal_render::Slide>>,
+    size: (u32, u32),
+    aspect: f32,
+}
 
 /// What the window last heard from the core.
 #[derive(Default)]
@@ -403,6 +458,7 @@ impl Operator {
             compare: RefCell::default(),
             whats_new: RefCell::default(),
             arrangement_choice: RefCell::default(),
+            presentation_fonts: RefCell::default(),
             alerts: RefCell::new(alerts::AlertsView::default()),
             import_song: RefCell::new(None),
             language: RefCell::new(language_model::LanguageView::default()),
@@ -422,6 +478,9 @@ impl Operator {
             loop_bar: RefCell::default(),
             loop_timer: slint::Timer::default(),
             deck_builder: RefCell::new(None),
+            preview_player: RefCell::new(None),
+            preview_playing: RefCell::default(),
+            preview_play_timer: slint::Timer::default(),
             windows: RefCell::default(),
             spelling: RefCell::default(),
             words: RefCell::default(),
@@ -429,6 +488,7 @@ impl Operator {
             songselect: RefCell::new(None),
             crash: RefCell::default(),
             guide: RefCell::new(None),
+            opening: Default::default(),
             this: this.clone(),
         });
         operator.host_user_guide();
@@ -471,6 +531,14 @@ impl Operator {
                 }
             })
         });
+    }
+
+    /// How wide the Preview and Live pictures are drawn, in pixels: enough
+    /// for their panels on this window's screen, so they aren't stretched
+    /// on one that packs two pixels into a point.
+    #[must_use]
+    pub fn monitor_width(&self) -> u32 {
+        monitor_width(self.window.window().scale_factor())
     }
 
     /// The Slint window.
@@ -558,6 +626,12 @@ impl Operator {
     /// builds them.
     pub fn set_deck_builder(&self, builder: DeckBuilder) {
         *self.deck_builder.borrow_mut() = Some(builder);
+    }
+
+    /// Sets what plays Preview's slide: its animations and transitions,
+    /// as the outputs play them.
+    pub fn set_preview_player(&self, player: Box<dyn PreviewPlayer>) {
+        *self.preview_player.borrow_mut() = Some(player);
     }
 
     /// Shows `texture` as the live picture: the main output's render thread
@@ -725,9 +799,15 @@ impl Operator {
     pub fn dev_import(&self, paths: &str) {
         self.dev_panel("presentations");
         let paths = paths.split(';').map(str::to_owned).collect();
-        let core = self.core.clone();
+        let operator = self.rc();
         spawn(async move {
-            let _ = core.dispatch(opal_api::AddPresentation { paths }).await;
+            let added = operator
+                .core
+                .dispatch(opal_api::AddPresentation { paths })
+                .await;
+            if let Ok(receipt) = added {
+                operator.added_presentations(&receipt.events);
+            }
         });
     }
 
@@ -1527,6 +1607,45 @@ impl Operator {
         self.saved.borrow_mut().save_now();
     }
 
+    /// Notes that an item has set off for Preview (or Live, when `live`),
+    /// or has arrived there (`on` false). One that takes a while, as a
+    /// presentation whose slides are still being drawn does, shows the
+    /// panel's slides as loading until it arrives.
+    pub(crate) fn opening(&self, live: bool, on: bool) {
+        /// How long an item may take before the panel says so.
+        const PATIENCE: std::time::Duration = std::time::Duration::from_millis(400);
+        let count = &self.opening[usize::from(live)];
+        let show = move |operator: &Self, loading: bool| {
+            if live {
+                operator
+                    .window
+                    .global::<LiveModel<'_>>()
+                    .set_loading(loading);
+            } else {
+                operator
+                    .window
+                    .global::<opal_ui_slint::PreviewModel<'_>>()
+                    .set_loading(loading);
+            }
+        };
+        if on {
+            count.set(count.get() + 1);
+            let this = self.this.clone();
+            slint::Timer::single_shot(PATIENCE, move || {
+                if let Some(operator) = this.upgrade()
+                    && operator.opening[usize::from(live)].get() > 0
+                {
+                    show(&operator, true);
+                }
+            });
+        } else {
+            count.set(count.get().saturating_sub(1));
+            if count.get() == 0 {
+                show(self, false);
+            }
+        }
+    }
+
     fn rc(&self) -> Rc<Self> {
         self.this
             .upgrade()
@@ -1666,6 +1785,7 @@ impl Operator {
         live.set_monitors_label(text.text("live-monitors-label").into());
         live.set_slides_label(text.text("preview-slides").into());
         live.set_empty_label(text.text("live-panel-empty").into());
+        live.set_loading_label(text.text("slides-loading").into());
         live.set_screens(strings(vec![text.text("live-screen-window")]));
 
         let model = self.window.global::<OperatorModel<'_>>();
@@ -1847,6 +1967,20 @@ impl Operator {
         }
         {
             let with = with.clone();
+            let with_notes = with.clone();
+            live.on_toggle_notes(move || {
+                opal_crash::guard(|| {
+                    with_notes(&|o| o.dispatch(opal_api::ShowLiveNotes { on: None }.into()));
+                });
+            });
+            live.on_toggle_timings(move || {
+                opal_crash::guard(|| {
+                    with(&|o| o.dispatch(opal_api::SetLiveTimings { on: None }.into()));
+                });
+            });
+        }
+        {
+            let with = with.clone();
             live.on_next(move || {
                 opal_crash::guard(|| with(&|o| o.dispatch(opal_api::NextSlide {}.into())));
             });
@@ -1854,6 +1988,12 @@ impl Operator {
         {
             let with = with.clone();
             live.on_toggle_blank(move || opal_crash::guard(|| with(&Operator::toggle_blank)));
+        }
+        {
+            let with = with.clone();
+            live.on_clear(move || {
+                opal_crash::guard(|| with(&|o| o.dispatch(opal_api::ClearLive {}.into())));
+            });
         }
         {
             let with = with.clone();
@@ -2045,6 +2185,7 @@ impl Operator {
         self.connect_compare_libraries();
         self.connect_whats_new();
         self.connect_arrangement_choice();
+        self.connect_presentation_fonts();
         self.connect_access();
         self.connect_tidy();
         self.connect_source();
@@ -2106,22 +2247,13 @@ impl Operator {
         self.run_shortcut(&notation)
     }
 
-    /// Chooses the next (or previous) slide in Preview.
+    /// Moves Preview on (or back): a click of its slide's animations
+    /// first, then a slide.
     fn step_preview(&self, forward: bool) {
-        use slint::Model as _;
-        let rows = self.window.global::<crate::PreviewModel<'_>>().get_slides();
-        let count = rows.row_count();
-        if count == 0 {
-            return;
-        }
-        let at = (0..count).find(|&i| rows.row_data(i).is_some_and(|row| row.live));
-        let index = match (at, forward) {
-            (None, _) => 0,
-            (Some(at), true) => (at + 1).min(count - 1),
-            (Some(at), false) => at.saturating_sub(1),
-        };
-        if Some(index) != at {
-            self.dispatch(opal_api::PreviewGoToSlide { index }.into());
+        if forward {
+            self.dispatch(opal_api::PreviewNextSlide {}.into());
+        } else {
+            self.dispatch(opal_api::PreviewPreviousSlide {}.into());
         }
     }
 
@@ -2235,6 +2367,8 @@ impl Operator {
                     | Command::PreviousSlide(_)
                     | Command::GoToSlide(_)
                     | Command::PreviewGoToSlide(_)
+                    | Command::PreviewNextSlide(_)
+                    | Command::PreviewPreviousSlide(_)
                     | Command::GoToSection(_)
             );
             // How the command moves the undo history: +1 a change, -1 an
@@ -2246,7 +2380,19 @@ impl Operator {
                 _ => 0,
             };
             let retry = Box::new(command.clone());
-            match core.dispatch(command).await {
+            let opening = match &command {
+                Command::PreviewItem(_) => Some(false),
+                Command::LoadItem(_) | Command::GoLive(_) => Some(true),
+                _ => None,
+            };
+            if let Some(live) = opening {
+                operator.opening(live, true);
+            }
+            let answer = core.dispatch(command).await;
+            if let Some(live) = opening {
+                operator.opening(live, false);
+            }
+            match answer {
                 // Reaching either end, or there being nothing to move
                 // through, is not a problem for the operator.
                 Err(ApiError::SlideOutOfRange { .. } | ApiError::NoSlides) if moving => {}
@@ -2429,37 +2575,39 @@ impl Operator {
         );
     }
 
-    /// The Live panel's blank buttons' tooltips: what each does, with its
-    /// keys as this computer has them.
+    /// The Live panel's blank and Clear live buttons' tooltips: what each
+    /// does, with its keys as this computer has them.
     fn show_blank_tips(&self) {
+        let tip = |id: &str| {
+            let action = registry()
+                .get(id)
+                .map_or_else(String::new, |found| text::title(&self.text, found.meta()));
+            let keys = self.keymap.borrow().keys_for(id).first().cloned();
+            match keys {
+                Some(keys) => self.text.text_with(
+                    "live-with-keys",
+                    &[
+                        ("action", &action),
+                        ("keys", &shortcuts::display_notation(&self.text, &keys)),
+                    ],
+                ),
+                None => action,
+            }
+        };
         let tips = opal_api::BlankMode::ALL
             .iter()
             .map(|mode| {
-                let id = match mode {
+                tip(match mode {
                     opal_api::BlankMode::Black => "live.blank_to_black",
                     opal_api::BlankMode::Background => "live.blank_to_background",
                     opal_api::BlankMode::Logo => "live.blank_to_logo",
                     opal_api::BlankMode::Desktop => "live.blank_to_desktop",
-                };
-                let action = registry()
-                    .get(id)
-                    .map_or_else(String::new, |found| text::title(&self.text, found.meta()));
-                let keys = self.keymap.borrow().keys_for(id).first().cloned();
-                match keys {
-                    Some(keys) => self.text.text_with(
-                        "live-with-keys",
-                        &[
-                            ("action", &action),
-                            ("keys", &shortcuts::display_notation(&self.text, &keys)),
-                        ],
-                    ),
-                    None => action,
-                }
+                })
             })
             .collect();
-        self.window
-            .global::<LiveModel<'_>>()
-            .set_blank_modes(strings(tips));
+        let model = self.window.global::<LiveModel<'_>>();
+        model.set_blank_modes(strings(tips));
+        model.set_clear_text(tip("live.clear").into());
     }
 
     /// Plays video and sound through choice `choice` in the Live panel's
@@ -2773,10 +2921,18 @@ impl Operator {
             }
             | Event::TrackChanged { .. }
             | Event::AdvanceChanged { .. }
+            | Event::SlideNotesShown { preview: false, .. }
             | Event::AlertChanged { .. } => {
                 if let Ok(live) = self.core.live_state().await {
                     self.show_live(live);
                 }
+            }
+            // The setting for speaker notes reaches both lists.
+            Event::PresentationSettingsChanged { .. } => {
+                if let Ok(live) = self.core.live_state().await {
+                    self.show_live(live);
+                }
+                self.refresh_preview().await;
             }
             Event::LayoutChanged { tree } => {
                 if let Ok(layout) = serde_json::from_value::<Layout>(tree) {
@@ -2830,8 +2986,24 @@ impl Operator {
                 if let Event::LibraryItemChanged { id, .. } | Event::LibraryItemRemoved { id, .. } =
                     &event
                 {
-                    self.forget_thumbs(&std::iter::once(id.clone()).collect());
+                    // Its old pictures show while the new ones are drawn.
+                    let keep = matches!(event, Event::LibraryItemChanged { .. });
+                    self.forget_thumbs(&std::iter::once(id.clone()).collect(), keep);
                     self.theme_changed(id);
+                }
+                // A presentation in Preview whose file was saved again in
+                // its app shows the file as it is now. What is live stays
+                // until it is put live again.
+                if let Event::LibraryItemChanged {
+                    id,
+                    kind,
+                    path,
+                    external: true,
+                    ..
+                } = &event
+                    && kind == "presentation"
+                {
+                    self.preview_saved_again(id, path);
                 }
                 self.library_event(&event);
                 self.history_event(&event);
@@ -2896,7 +3068,9 @@ impl Operator {
                 self.refresh_bibles_table().await;
                 self.setup_event(&event);
             }
-            Event::PreviewChanged { .. } => self.refresh_preview().await,
+            Event::PreviewChanged { .. } | Event::SlideNotesShown { preview: true, .. } => {
+                self.refresh_preview().await;
+            }
             // Moving through media, or changing its volume, shows only
             // where it is.
             Event::MediaControlled { .. } | Event::PreviewMediaControlled { .. } => {
@@ -2951,7 +3125,6 @@ impl Operator {
             }
             Event::AlertStyleChanged { .. }
             | Event::ReopenChanged { .. }
-            | Event::PresentationSettingsChanged { .. }
             | Event::UsageTrackingChanged { .. }
             | Event::SetupFinished {}
             | Event::McpTokenCreated { .. }
@@ -3030,6 +3203,8 @@ impl Operator {
         &self,
         slides: &[String],
         raised: &[Vec<[usize; 2]>],
+        notes: &[String],
+        marks: &[Vec<opal_api::TextMark>],
         current: Option<usize>,
         item: Option<&opal_api::LiveItem>,
     ) -> Vec<SlideRow> {
@@ -3082,7 +3257,7 @@ impl Operator {
                     } else {
                         slide.as_str().into()
                     },
-                    number: number.into(),
+                    number: number.as_str().into(),
                     live: current == Some(index),
                     section: first
                         .map_or_else(String::new, |s| section_heading(&self.text, &names, s))
@@ -3096,20 +3271,89 @@ impl Operator {
                     pictured: false,
                     thumbnail: slint::Image::default(),
                     no_picture: false,
+                    redrawing: false,
                     animated: item.is_some_and(|item| item.animated.contains(&index)),
+                    clicks: item
+                        .and_then(|item| item.builds.get(index))
+                        .map_or(0, |clicks| i32::try_from(*clicks).unwrap_or(i32::MAX)),
+                    timing: SharedString::new(),
+                    timing_tip: SharedString::new(),
                     time: times.get(index).map_or_else(SharedString::new, |time| {
                         service_loops::slide_time(&self.text, time).into()
                     }),
                     feed: feed.is_some(),
                     feed_name: feed.unwrap_or_default().into(),
+                    // A presentation's speaker notes go where a slide's
+                    // words would: its slides have only their numbers.
+                    notes: notes
+                        .get(index)
+                        .filter(|_| *slide == number)
+                        .map_or_else(SharedString::new, |notes| notes.as_str().into()),
+                    noted: !notes.is_empty(),
+                    notes_hidden: false,
+                    hidden_notes: SharedString::new(),
+                    hidden_formatted: false,
+                    notes_styled: styled_notes(notes, marks, index).unwrap_or_default(),
+                    notes_formatted: *slide == number
+                        && styled_notes(notes, marks, index).is_some(),
+                    mark: item.map_or(0, |item| slide_mark(item, index)),
+                    mark_tip: item
+                        .map_or_else(String::new, |item| slide_mark_tip(&self.text, item, index))
+                        .into(),
                 }
             })
             .collect()
     }
 
+    /// Marks Live's timed slides, and says whether their timings run and
+    /// how long the live slide has left.
+    fn show_live_timings(&self, live: &LiveState, rows: &mut [SlideRow]) {
+        let model = self.window.global::<LiveModel<'_>>();
+        if live.timings_on {
+            slide_timings(&self.text, rows, &live.timings);
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "seconds left on a slide: far below what fits"
+        )]
+        model.set_timing_left(
+            live.timing_left
+                .map_or(0, |left| left.ceil().min(1e6) as i32),
+        );
+        let timed = live.timings.iter().any(Option::is_some);
+        model.set_timed(timed);
+        model.set_timings_on(timed && live.timings_on);
+        model.set_timings_text(
+            self.text
+                .text(if live.timings_on {
+                    "live-timings-on"
+                } else {
+                    "live-timings-off"
+                })
+                .into(),
+        );
+    }
+
     fn show_live(&self, live: LiveState) {
         let model = self.window.global::<LiveModel<'_>>();
-        let mut rows = self.deck_rows(&live.slides, &live.raised, live.index, live.item.as_ref());
+        let mut rows = self.deck_rows(
+            &live.slides,
+            &live.raised,
+            &live.notes,
+            &live.notes_marks,
+            live.index,
+            live.item.as_ref(),
+        );
+        hide_notes(&mut rows, live.notes_on);
+        model.set_has_notes(live.notes.iter().any(|notes| !notes.is_empty()));
+        model.set_notes_on(live.notes_on);
+        model.set_notes_text(notes_text(&self.text, live.notes_on).into());
+        // The live slide counts down the clicks it has left.
+        if let Some(row) = live.index.and_then(|index| rows.get_mut(index)) {
+            let left = live.builds.saturating_sub(live.build);
+            row.clicks = i32::try_from(left).unwrap_or(i32::MAX);
+        }
+        self.show_live_timings(&live, &mut rows);
         self.picture_rows(
             thumbs::SlideList::Live,
             &mut rows,
@@ -3123,6 +3367,8 @@ impl Operator {
                 .as_ref()
                 .map_or_else(SharedString::new, |item| item.title.as_str().into()),
         );
+        model.set_position(slide_position(&self.text, live.index, live.slides.len()).into());
+        model.set_warning(fonts_warning(&self.text, live.item.as_ref()).into());
         model.set_blanked(live.blank.is_some());
         self.show_output_shown(live.blank);
         model.set_alert(live.alert.clone().unwrap_or_default().into());
@@ -3156,10 +3402,13 @@ impl Operator {
                 view.blank_mode = mode;
             }
         }
-        model.set_can_previous(live.index.is_some_and(|index| index > 0));
+        model.set_can_clear(live.item.is_some() || !live.slides.is_empty());
+        // A slide's builds are stepped through like slides.
+        model.set_can_previous(live.index.is_some_and(|index| index > 0) || live.build > 0);
         model.set_can_next(
             live.index
-                .is_some_and(|index| index + 1 < live.slides.len()),
+                .is_some_and(|index| index + 1 < live.slides.len())
+                || live.build < live.builds,
         );
         // What shows as it is has no theme to name (but a show in its own
         // app is named).
@@ -3934,6 +4183,131 @@ fn spawn(future: impl std::future::Future<Output = ()> + 'static) {
     }
 }
 
+/// `text` broken into lines of `width` characters at most (a longer word
+/// has a line to itself), keeping its own line breaks: for a tooltip,
+/// which doesn't wrap.
+pub(super) fn wrapped(text: &str, width: usize) -> String {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+/// Notes on one line, for a row with room for no more: each run of
+/// line breaks and spaces becomes one space.
+/// The width of the Preview and Live pictures on a screen of `scale`
+/// pixels a point.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to a picture's width"
+)]
+fn monitor_width(scale: f32) -> u32 {
+    let scale = if scale.is_finite() { scale } else { 1.0 };
+    (960.0 * scale).round().clamp(960.0, 1920.0) as u32
+}
+
+/// Slide `index`'s notes with their formatting, when they have any.
+fn styled_notes(
+    notes: &[String],
+    marks: &[Vec<opal_api::TextMark>],
+    index: usize,
+) -> Option<slint::StyledText> {
+    let marks = marks.get(index).filter(|marks| !marks.is_empty())?;
+    slint::StyledText::from_markdown(&notes_markdown(notes.get(index)?, marks)).ok()
+}
+
+/// `notes` as markdown, with `marks` (counted in characters) as bold,
+/// italic, underlined and struck through words. Everything else shows as
+/// written: a line's indent is kept, and "1." or "-" starts no list.
+fn notes_markdown(notes: &str, marks: &[opal_api::TextMark]) -> String {
+    let chars: Vec<char> = notes.chars().collect();
+    let piece = |from: usize, to: usize| -> String {
+        let raw: String = chars[from.min(chars.len())..to.min(chars.len())]
+            .iter()
+            .collect();
+        let mut out = String::new();
+        for (n, line) in raw.split('\n').enumerate() {
+            if n > 0 {
+                out.push('\n');
+            }
+            // Markdown drops spaces that start a line; these stay.
+            let words = line.trim_start_matches(' ');
+            let indent = line.len() - words.len();
+            let starts_line = n > 0 || from == 0 || chars.get(from - 1) == Some(&'\n');
+            if starts_line {
+                out.push_str(&"\u{a0}".repeat(indent));
+                out.push_str(&bible::escape(words));
+            } else {
+                out.push_str(&bible::escape(line));
+            }
+        }
+        out
+    };
+    let mut out = String::new();
+    let mut at = 0;
+    for mark in marks {
+        // The marks go round words, not the spaces beside them.
+        let (mut start, mut end) = (mark.start.max(at), mark.end.min(chars.len()));
+        while start < end && chars[start].is_whitespace() {
+            start += 1;
+        }
+        while end > start && chars[end - 1].is_whitespace() {
+            end -= 1;
+        }
+        if start >= end {
+            continue;
+        }
+        out.push_str(&piece(at, start));
+        // Marks that meet stay apart, so "**a***b*" can't be misread.
+        if start == at && at > 0 && !out.ends_with(char::is_whitespace) {
+            out.push('\u{200b}');
+        }
+        let (mut open, mut close) = (String::new(), String::new());
+        for (on, before, after) in [
+            (mark.underline, "<u>", "</u>"),
+            (mark.strike, "~~", "~~"),
+            (mark.bold, "**", "**"),
+            (mark.italic, "*", "*"),
+        ] {
+            if on {
+                open.push_str(before);
+                close.insert_str(0, after);
+            }
+        }
+        // A mark over several lines closes and opens again on each.
+        let lines: Vec<String> = piece(start, end)
+            .split('\n')
+            .map(|line| {
+                if line.trim().is_empty() {
+                    line.to_owned()
+                } else {
+                    format!("{open}{line}{close}")
+                }
+            })
+            .collect();
+        out.push_str(&lines.join("\n"));
+        at = end;
+    }
+    out.push_str(&piece(at, chars.len()));
+    out
+}
+
+pub(super) fn one_line(notes: &str) -> String {
+    notes.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// How a slide list names the section a slide starts: its label, a song's
 /// cover slide, or its type and number ("Verse 2").
 /// A slide's label at the left of a slide list: its own (where a
@@ -4253,9 +4627,213 @@ fn dev_select_all(weak: Weak<Operator>, tab: Option<i32>, tries: u32) {
     });
 }
 
+/// Which slide an item is on of how many, for beside its title: "4 of
+/// 166", or "166 slides" before one is chosen. Nothing for an item of one
+/// slide, where it says nothing its list doesn't.
+/// Marks the rows of slides that move on by themselves with how long each
+/// stays: "8s" under a minute (a part of a second as "4.5s"), "1:05" from
+/// one.
+/// Takes the speaker notes off `rows` unless they are `shown`, leaving a
+/// mark on each slide that has some: without notes a presentation's
+/// slides sit in a grid.
+pub(crate) fn hide_notes(rows: &mut [SlideRow], shown: bool) {
+    if shown {
+        return;
+    }
+    for row in rows {
+        row.notes_hidden = !row.notes.is_empty();
+        // Kept for the mark's tooltip.
+        row.hidden_notes = std::mem::take(&mut row.notes);
+        row.hidden_formatted = row.notes_formatted;
+        row.noted = false;
+        row.notes_formatted = false;
+    }
+}
+
+/// What the button that shows and hides speaker notes is called.
+pub(crate) fn notes_text(text: &Localiser, on: bool) -> String {
+    text.text(if on {
+        "slides-notes-on"
+    } else {
+        "slides-notes-off"
+    })
+}
+
+pub(crate) fn slide_timings(
+    text: &opal_i18n::Localiser,
+    rows: &mut [SlideRow],
+    timings: &[Option<f64>],
+) {
+    for (row, seconds) in rows.iter_mut().zip(timings) {
+        let Some(seconds) = seconds.filter(|seconds| seconds.is_finite() && *seconds >= 0.0) else {
+            continue;
+        };
+        let stays = slide_timing(seconds);
+        row.timing_tip = text
+            .text_with("slide-timing-tip", &[("time", &stays)])
+            .into();
+        row.timing = stays.into();
+    }
+}
+
+/// How long a timed slide stays, as its mark says it.
+fn slide_timing(seconds: f64) -> String {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a slide's time: not negative, and far below what fits"
+    )]
+    let tenths = (seconds * 10.0).round().min(1e9) as u64;
+    if tenths >= 600 {
+        let whole = (tenths + 5) / 10;
+        format!("{}:{:02}", whole / 60, whole % 60)
+    } else if tenths.is_multiple_of(10) {
+        format!("{}s", tenths / 10)
+    } else {
+        format!("{}.{}s", tenths / 10, tenths % 10)
+    }
+}
+
+fn slide_position(text: &opal_i18n::Localiser, index: Option<usize>, slides: usize) -> String {
+    if slides < 2 {
+        return String::new();
+    }
+    let count = slides.to_string();
+    match index.filter(|index| *index < slides) {
+        Some(index) => text.text_with(
+            "slides-position",
+            &[("slide", &(index + 1).to_string()), ("slides", &count)],
+        ),
+        None => text.text_with("slides-count", &[("count", &count)]),
+    }
+}
+
+/// What to say of an item with fonts nothing here has; nothing for any
+/// other.
+fn fonts_warning(text: &opal_i18n::Localiser, item: Option<&opal_api::LiveItem>) -> String {
+    match item.map(|item| item.fonts_missing.as_slice()) {
+        Some(fonts) if !fonts.is_empty() => {
+            text.text_with("live-fonts-missing", &[("fonts", &fonts.join(", "))])
+        }
+        _ => String::new(),
+    }
+}
+
+/// How slide `index` of a presentation Opal draws is marked: 1 when an
+/// app's picture of it shows instead, 2 when it shows without something
+/// Opal doesn't draw, 0 when it is drawn in full.
+fn slide_mark(item: &opal_api::LiveItem, index: usize) -> i32 {
+    if item.stand_ins.contains(&index) {
+        1
+    } else if item
+        .undrawn
+        .get(index)
+        .is_some_and(|things| !things.is_empty())
+    {
+        2
+    } else {
+        0
+    }
+}
+
+/// What to say of a marked slide (see [`slide_mark`]): what it has that
+/// Opal doesn't draw, and whether a picture stands in for it.
+fn slide_mark_tip(text: &opal_i18n::Localiser, item: &opal_api::LiveItem, index: usize) -> String {
+    let mark = slide_mark(item, index);
+    if mark == 0 {
+        return String::new();
+    }
+    let mut things: Vec<String> = Vec::new();
+    for thing in item.undrawn.get(index).into_iter().flatten() {
+        let name = text.text(match thing.as_str() {
+            "chart" => "presentation-undrawn-chart",
+            "diagram" => "presentation-undrawn-diagram",
+            "object" => "presentation-undrawn-object",
+            "picture" => "presentation-undrawn-picture",
+            "linked media" => "presentation-undrawn-linked",
+            "online video" => "presentation-undrawn-online",
+            "MIDI sound" => "presentation-undrawn-midi",
+            "pattern fill" => "presentation-undrawn-pattern",
+            "effects" => "presentation-undrawn-effects",
+            "3D" => "presentation-undrawn-3d",
+            "table style" => "presentation-undrawn-table-style",
+            _ => "presentation-undrawn-shape",
+        });
+        if !things.contains(&name) {
+            things.push(name);
+        }
+    }
+    let key = if mark == 1 {
+        "live-slide-stand-in"
+    } else {
+        "live-slide-undrawn"
+    };
+    text.text_with(key, &[("things", &things.join(", "))])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::monitor_map;
+    use super::{monitor_map, notes_markdown, styled_notes};
+
+    #[test]
+    fn monitor_pictures_are_sharp_on_dense_screens() {
+        assert_eq!(super::monitor_width(1.0), 960);
+        assert_eq!(super::monitor_width(1.5), 1440);
+        assert_eq!(super::monitor_width(2.0), 1920);
+        assert_eq!(super::monitor_width(3.0), 1920);
+        assert_eq!(super::monitor_width(f32::NAN), 960);
+    }
+
+    #[test]
+    fn notes_keep_their_formatting_as_markdown() {
+        let mark = |start, end| opal_api::TextMark {
+            start,
+            end,
+            ..opal_api::TextMark::default()
+        };
+        let notes = "Read slowly now\n  1. One *star*";
+        let marks = [
+            opal_api::TextMark {
+                bold: true,
+                ..mark(5, 9)
+            },
+            opal_api::TextMark {
+                italic: true,
+                ..mark(9, 12)
+            },
+            opal_api::TextMark {
+                underline: true,
+                strike: true,
+                ..mark(21, 24)
+            },
+        ];
+        let markdown = notes_markdown(notes, &marks);
+        assert_eq!(
+            markdown,
+            "Read **slow**\u{200b}*ly* now\n\u{a0}\u{a0}1\\. <u>~~One~~</u> \\*star\\*"
+        );
+        assert!(slint::StyledText::from_markdown(&markdown).is_ok());
+        // Notes without formatting stay plain text.
+        assert!(styled_notes(&[notes.to_owned()], &[Vec::new()], 0).is_none());
+        assert!(styled_notes(&[notes.to_owned()], &[marks.to_vec()], 0).is_some());
+    }
+
+    #[test]
+    fn notes_wrap_for_a_tooltip_and_join_for_a_row() {
+        assert_eq!(
+            super::wrapped("Welcome everyone, and mention the picnic\n\nPray", 20),
+            "Welcome everyone,\nand mention the\npicnic\n\nPray"
+        );
+        assert_eq!(
+            super::wrapped("Supercalifragilistic word", 5),
+            "Supercalifragilistic\nword"
+        );
+        assert_eq!(super::wrapped("", 20), "");
+        assert_eq!(
+            super::one_line(" Welcome\n\n everyone  \n"),
+            "Welcome everyone"
+        );
+    }
 
     #[test]
     fn raised_words_are_coloured_and_the_rest_kept_as_written() {

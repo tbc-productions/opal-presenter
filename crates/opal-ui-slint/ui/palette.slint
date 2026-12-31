@@ -229,7 +229,7 @@ component Row inherits Rectangle {
 
     // The pointer is on one of the row's buttons, or anywhere on the row.
     property <bool> on-button;
-    property <bool> pointed: touch.has-hover || root.on-button;
+    property <bool> pointed: touch.has-hover || over-words.has-hover || root.on-button;
     // Library items always show their second line; commands only when
     // chosen, so the list stays easy to scan.
     property <bool> describe: item.description != "" && (item.kind >= 0 || root.selected);
@@ -294,7 +294,7 @@ component Row inherits Rectangle {
             accessible-role: none;
         }
 
-        VerticalLayout {
+        words := VerticalLayout {
             horizontal-stretch: 1;
             alignment: item.tall ? start : center;
             spacing: 2px;
@@ -354,6 +354,16 @@ component Row inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
             }
+        }
+    }
+
+    // Over the words: styled text takes any click on it.
+    over-words := TouchArea {
+        x: words.x;
+        width: words.width;
+        enabled: !item.group;
+        clicked => {
+            root.chosen();
         }
     }
 }

@@ -136,6 +136,27 @@
     }
   ],
   "$defs": {
+    "fontFamily": {
+      "type": "object",
+      "required": ["family"],
+      "properties": {
+        "family": { "type": "string", "minLength": 1 },
+        "faces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["asset"],
+            "properties": {
+              "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
+              "weight": { "type": "number", "minimum": 1, "maximum": 1000 },
+              "italic": { "type": "boolean" },
+              "embeddable": { "type": "boolean" }
+            }
+          }
+        },
+        "fallbacks": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "loopContent": {
       "type": "object",
       "properties": {
@@ -180,9 +201,23 @@
         "type": { "type": "string", "description": "pdf, powerpoint, keynote or impress" },
         "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
         "fileName": { "type": "string" },
-        "show": { "type": "string", "description": "images or live" },
+        "show": { "type": "string", "description": "drawn, images or live" },
         "images": { "type": "array", "items": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" } },
-        "imagesFrom": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$", "description": "The BLAKE3 hash of the file the images were made from" }
+        "imagesFrom": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$", "description": "The BLAKE3 hash of the file the images were made from" },
+        "fonts": { "type": "array", "items": { "$ref": "#/$defs/fontFamily" }, "description": "Font files added for fonts the file names" },
+        "fontReplacements": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The font used in place of one the file names, by that one's name" },
+        "linked": {
+          "type": "array",
+          "description": "Videos and sounds the file links to, kept with the item",
+          "items": {
+            "type": "object",
+            "required": ["link", "asset"],
+            "properties": {
+              "link": { "type": "string", "description": "The link as the file writes it" },
+              "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" }
+            }
+          }
+        }
       }
     },
     "webContent": {
@@ -694,9 +729,9 @@
       "type": "object",
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["cut", "fade", "through-black", "blur-in", "drop-in", "fade-and-scale", "rise", "film-dissolve", "slide", "wipe", "zoom"] },
+        "type": { "enum": ["cut", "fade", "through-black", "blur-in", "drop-in", "fade-and-scale", "rise", "film-dissolve", "slide", "wipe", "zoom", "cover", "uncover", "split", "circle", "diamond", "box", "plus", "clock", "wedge", "wheel", "blinds", "checkerboard", "bars", "strips", "comb", "newsflash", "dissolve", "flash", "ripple", "honeycomb", "glitter", "shred", "window", "reveal", "cube", "flip", "doors", "pan", "ferris-wheel", "conveyor", "gallery", "fly-through"] },
         "duration": { "type": "number", "minimum": 0 },
-        "direction": { "enum": ["left", "right", "up", "down", "in", "out"] },
+        "direction": { "enum": ["left", "right", "up", "down", "in", "out", "up-left", "up-right", "down-left", "down-right", "horizontal", "vertical"] },
         "animateFooter": { "type": "boolean" }
       }
     },
@@ -711,7 +746,7 @@
         "blend": { "enum": ["normal", "multiply", "screen", "overlay", "darken", "lighten"] },
         "filters": { "type": "array", "items": { "$ref": "#/$defs/filter" } },
         "placeholder": {
-          "enum": ["lyrics", "secondary", "title", "copyright", "slide-number", "custom", "next", "clock", "reference", "footnotes"]
+          "enum": ["lyrics", "secondary", "title", "copyright", "slide-number", "custom", "next", "clock", "reference", "footnotes", "notes"]
         },
         "text": { "type": "string" },
         "format": { "$ref": "#/$defs/textFormat" },
@@ -864,30 +899,7 @@
           "propertyNames": { "$ref": "#/$defs/uuid" },
           "additionalProperties": { "$ref": "#/$defs/marks" }
         },
-        "fonts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["family"],
-            "properties": {
-              "family": { "type": "string", "minLength": 1 },
-              "faces": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": ["asset"],
-                  "properties": {
-                    "asset": { "type": "string", "pattern": "^blake3:[0-9a-f]{64}$" },
-                    "weight": { "type": "number", "minimum": 1, "maximum": 1000 },
-                    "italic": { "type": "boolean" },
-                    "embeddable": { "type": "boolean" }
-                  }
-                }
-              },
-              "fallbacks": { "type": "array", "items": { "type": "string" } }
-            }
-          }
-        },
+        "fonts": { "type": "array", "items": { "$ref": "#/$defs/fontFamily" } },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/layer" } },
         "masters": { "type": "array", "items": { "$ref": "#/$defs/master" } }
       }

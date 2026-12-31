@@ -6,7 +6,7 @@
 // bus.
 
 import { ComboBox } from "@opal-fluent/fields.slint";
-import { Button, LineEdit, ScrollView, Slider } from "std-widgets.slint";
+import { Button, LineEdit, Palette, ProgressIndicator, ScrollView, Slider } from "std-widgets.slint";
 import { ClockText, EmptyState, IconButton, Link, ProgressBar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 import { OpalColours, SectionColours } from "theme.slint";
@@ -52,9 +52,19 @@ export struct SlideRow {
     pictured: bool,
     thumbnail: image,
     no-picture: bool,
+    // The picture is an old one, shown while it is drawn again.
+    redrawing: bool,
     // A presentation's slide that plays animations on a click, so it takes
     // more than one press: its thumbnail is marked.
     animated: bool,
+    // How many of its clicks are still to play, where that is known: all
+    // of them, or for the live slide the ones left. 0 shows no number.
+    clicks: int,
+    // A presentation's slide that moves on by itself, while its timings
+    // run: how long it stays ("8s", "1:05"), and that in words for a
+    // screen reader. Empty for a slide that waits.
+    timing: string,
+    timing-tip: string,
     // In a loop: how long the slide shows ("8 sec", "Until it ends").
     // Empty for anything else.
     time: string,
@@ -62,6 +72,26 @@ export struct SlideRow {
     // `feed-name` (the device's name or the stream's address).
     feed: bool,
     feed-name: string,
+    // A presentation's slide: its speaker notes, shown beside its picture
+    // (empty without); and whether any slide of the item has notes, so
+    // every row keeps the same shape.
+    notes: string,
+    noted: bool,
+    // The slide has notes that are hidden for now.
+    notes-hidden: bool,
+    // Those hidden notes, for the mark's tooltip, and whether they are
+    // formatted (`notes-styled` has them then).
+    hidden-notes: string,
+    hidden-formatted: bool,
+    // The notes with their author's bold, italic, underlined and struck
+    // through words, when they have any (`notes-formatted`).
+    notes-styled: styled-text,
+    notes-formatted: bool,
+    // A presentation's slide with something Opal doesn't draw: 1 when an
+    // app's picture of the slide shows instead, 2 when the slide shows
+    // without it; and what to say of it.
+    mark: int,
+    mark-tip: string,
     // Whether the words have raised or lowered parts (verse numbers,
     // footnote letters): they show from `styled` (light) or `styled-dark`,
     // in a quieter shade, as a list can't raise them.
@@ -103,6 +133,9 @@ export global LiveModel {
     in property <string> blank-modes-label;
     // Read out after a slide's number when it plays animations on a click.
     in property <string> animated-label;
+    // Something to know about the item on air, such as fonts it is
+    // missing.
+    in property <string> warning;
     // What is live shows as it is, without a theme (a presentation made
     // in another app, a picture, video or web page), so blanking to the
     // theme is off; the button's tooltip says why.
@@ -157,6 +190,9 @@ export global LiveModel {
     in property <string> alert-waiting;
     in property <bool> can-previous;
     in property <bool> can-next;
+    // Something is live, to take off.
+    in property <bool> can-clear;
+    in property <string> clear-text;
 
     // Where the main output is: index 0 is "In a window", then each monitor.
     in property <[string]> screens;
@@ -182,6 +218,28 @@ export global LiveModel {
     in property <string> unblank-text;
     in property <string> screen-label;
     in property <string> slides-label;
+    // An item is on its way here and its slides aren't ready yet; and
+    // what to call that.
+    in property <bool> loading;
+    in property <string> loading-label;
+    // Which slide the item is on of how many, beside its title.
+    in property <string> position;
+    // The live presentation times its slides: whether they move on by
+    // themselves, and what the button that says so is called.
+    in property <bool> timed;
+    in property <bool> timings-on;
+    // Seconds before the live slide moves on by its timing, counted down
+    // here between the core's reports; 0 when it won't.
+    in-out property <int> timing-left;
+    // That as the live slide's mark says it: "4s", or "1:05" from a minute up.
+    out property <string> timing-count: self.timing-left < 60 ? self.timing-left + "s" : Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
+    in property <string> timings-text;
+    // The live item has speaker notes, whether they show beside its
+    // slides, and what the button that says so is called.
+    in property <bool> has-notes;
+    in property <bool> notes-on;
+    in property <string> notes-text;
+    callback toggle-notes();
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
 
@@ -196,7 +254,12 @@ export global LiveModel {
 
     callback previous();
     callback next();
+    // Starts or stops the live presentation's slides moving on by
+    // themselves.
+    callback toggle-timings();
     callback toggle-blank();
+    // Takes what is live off.
+    callback clear();
     // Blanks to mode `mode` straight away (or switches to it).
     callback blank-to(mode: int);
     callback stop-advance();
@@ -223,6 +286,8 @@ export global PreviewModel {
     in property <[SlideRow]> slides;
     // The item's title, or empty.
     in property <string> title;
+    // Something to know about the item, such as fonts it is missing.
+    in property <string> warning;
     // The chosen slide's row in `slides`, or -1.
     in property <int> current: -1;
     in property <image> picture;
@@ -230,6 +295,12 @@ export global PreviewModel {
     in property <float> picture-aspect: 16 / 9;
     in property <string> go-live-text;
     in property <string> slides-label;
+    // An item is on its way here and its slides aren't ready yet; and
+    // what to call that.
+    in property <bool> loading;
+    in property <string> loading-label;
+    // Which slide the item is on of how many, beside its title.
+    in property <string> position;
     // What a screen reader hears while there are no slides.
     in property <string> empty-label;
     in property <string> picture-label;
@@ -264,8 +335,26 @@ export global PreviewModel {
     in property <string> media-title;
     in property <int> sound-index;
 
+    // The presentation in Preview has slides its file times; whether
+    // Preview is playing through them; and what the button that starts
+    // and stops that is called.
+    in property <bool> timed;
+    in property <bool> timings-playing;
+    in property <string> timings-text;
+    // Seconds before Preview's slide moves on by its file's time, or 0. It
+    // counts down here between the core's updates.
+    in-out property <int> timing-left;
+    out property <string> timing-count: self.timing-left < 60 ? self.timing-left + "s" : Math.floor(self.timing-left / 60) + ":" + (Math.mod(self.timing-left, 60) < 10 ? "0" : "") + Math.mod(self.timing-left, 60);
+
     // Chooses the slide going live starts at.
     callback select(index: int);
+    // Starts or stops playing the presentation's timings in Preview.
+    callback toggle-timings();
+    // As Live's, for what is in Preview.
+    in property <bool> has-notes;
+    in property <bool> notes-on;
+    in property <string> notes-text;
+    callback toggle-notes();
     // As Live's.
     callback thumbnail-wanted(index: int);
     // A double click on slide `index`: goes live from it, or adds the
@@ -922,6 +1011,47 @@ component PictureCard inherits Rectangle {
     }
 }
 
+// What a slide's tooltip says: what its mark means, and its speaker notes
+// as they are formatted, wrapped at a width that reads well.
+component NotesTip inherits Rectangle {
+    in property <string> mark-tip;
+    in property <bool> shows-notes;
+    in property <string> notes;
+    in property <styled-text> styled;
+    in property <bool> formatted;
+    // A mark's few words are as wide as they are.
+    property <length> wide: root.shows-notes ? 460px : tip-layout.preferred-width;
+
+    preferred-width: self.wide;
+    min-width: self.wide;
+    max-width: self.wide;
+    background: Palette.alternate-background;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Palette.border;
+    tip-layout := VerticalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        if root.mark-tip != "": Text {
+            text: root.mark-tip;
+            color: Palette.foreground;
+            wrap: word-wrap;
+        }
+        if root.shows-notes && root.formatted: StyledText {
+            text: root.styled;
+            default-color: Palette.foreground;
+        }
+        if root.shows-notes && !root.formatted: Text {
+            text: root.notes;
+            color: Palette.foreground;
+            wrap: word-wrap;
+        }
+    }
+}
+
 component SlideItem inherits Rectangle {
     in property <SlideRow> slide;
     in property <int> index;
@@ -934,34 +1064,38 @@ component SlideItem inherits Rectangle {
     in property <length> tag-width: 30px;
     // The item's title, for the thumbnail's label.
     in property <string> item-title;
+    // The list is wide enough for a larger picture beside notes.
+    in property <bool> roomy;
+    // Tooltips wait: the current slide has just changed.
+    in property <bool> tips-quiet;
     callback chosen();
     callback activated();
+    callback pointer-moved();
 
     property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
+    // A presentation with notes, where there is room: a larger picture,
+    // as the notes make each row tall anyway.
+    property <bool> large: slide.noted && root.roomy;
+    property <length> picture-width: root.large ? SlideMetrics.noted-width : SlideMetrics.thumbnail-width;
+    property <length> picture-height: root.large ? SlideMetrics.noted-height : SlideMetrics.thumbnail-height;
     // Where the words start: after the thumbnail, for a pictured slide.
-    property <length> words-x: root.tag-width + 10px + (slide.pictured ? SlideMetrics.thumbnail-width + 10px : 0);
+    property <length> words-x: root.tag-width + 10px + (slide.pictured ? root.picture-width + 10px : 0);
+    // The notes' height as drawn: three lines at most.
+    property <length> notes-cap: 74px;
+    property <length> notes-height: slide.notes == "" ? 0 : min(root.notes-cap, notes.preferred-height);
     // Room kept at the row's end for a loop slide's time.
     property <length> time-room: slide.time == "" ? 0 : time-text.preferred-width + 12px;
 
     // The words' height as drawn: four lines at most (`max-lines`).
     property <length> words-height: min(92px, slide.marked ? styled.preferred-height : words.preferred-height);
 
-    height: slide.pictured ? max(SlideMetrics.thumbnail-height + 12px, root.words-height + 16px) : max(40px, root.words-height + 16px);
+    height: slide.pictured ? max(root.picture-height + 12px, root.words-height + 16px, root.notes-height + 16px) : max(40px, root.words-height + 16px);
     background: slide.live ? (root.tally ? root.mark.with-alpha(0.2) : FluentTheme.selected) : touch.has-hover ? FluentTheme.tab-hover : transparent;
     accessible-role: list-item;
-    accessible-label: (slide.section != "" ? slide.section + ", " : "") + slide.tag + " " + slide.text + (slide.time != "" ? ", " + slide.time : "");
+    accessible-label: (slide.section != "" ? slide.section + ", " : "") + slide.tag + " " + slide.text + (slide.time != "" ? ", " + slide.time : "") + (slide.notes != "" ? ", " + slide.notes : "");
     accessible-item-selected: slide.live;
     accessible-action-default => {
         root.chosen();
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.chosen();
-        }
-        double-clicked => {
-            root.activated();
-        }
     }
 
     // The row header: the section's key on the section's colour (a shade
@@ -995,12 +1129,17 @@ component SlideItem inherits Rectangle {
     if slide.pictured: Thumbnail {
         x: root.tag-width + 10px;
         y: (parent.height - self.height) / 2;
-        width: SlideMetrics.thumbnail-width;
-        height: SlideMetrics.thumbnail-height;
+        width: root.picture-width;
+        height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
+        redrawing: slide.redrawing;
+        waits: true;
         animated: slide.animated;
-        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "");
+        clicks: slide.clicks;
+        timing: !slide.live || slide.timing == "" ? slide.timing : root.tally && LiveModel.timing-left > 0 ? LiveModel.timing-count : !root.tally && PreviewModel.timing-left > 0 ? PreviewModel.timing-count : slide.timing;
+        mark: slide.mark;
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.timing-tip != "" ? ", " + slide.timing-tip : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
 
     // In a loop, how long the slide shows, at the row's end.
@@ -1042,6 +1181,88 @@ component SlideItem inherits Rectangle {
         max-lines: 4;
     }
 
+    // A presentation's speaker notes, beside the slide's picture: quieter
+    // than a slide's words, as they are for the operator, not the screen.
+    // Notes too long for the row.
+    property <bool> long-notes: slide.notes != "" && notes.preferred-height > root.notes-cap;
+    // Room at the end of formatted notes cut short, for the mark that says so.
+    property <length> more-room: root.long-notes && slide.notes-formatted ? 18px : 0px;
+
+    if slide.notes-formatted: StyledText {
+        x: root.words-x;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room - root.more-room);
+        height: root.notes-height;
+        text: slide.notes-styled;
+        default-color: FluentTheme.text-muted;
+        default-font-size: TypeScale.body-compact;
+        max-lines: 3;
+    }
+
+    // Also measures formatted notes, which the styled text above draws.
+    notes := Text {
+        visible: slide.notes != "" && !slide.notes-formatted;
+        x: root.words-x;
+        y: (parent.height - self.height) / 2;
+        width: max(0px, parent.width - root.words-x - 8px - root.time-room);
+        height: root.notes-height;
+        text: slide.notes;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body-compact;
+        line-height-factor: 1.4;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+        accessible-role: none;
+    }
+
+    // Over the words and notes: styled text takes any click on it.
+    touch := TouchArea {
+        clicked => {
+            root.chosen();
+        }
+        double-clicked => {
+            root.activated();
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved();
+            }
+        }
+    }
+
+    // Formatted notes cut short say so after their last line. (Plain
+    // notes end in "…" themselves.)
+    // One line of the notes, to find their third.
+    notes-line := Text {
+        visible: false;
+        text: "X";
+        font-size: TypeScale.body-compact;
+        accessible-role: none;
+    }
+
+    if root.more-room > 0: Text {
+        x: parent.width - 8px - root.time-room - self.width;
+        y: (parent.height - root.notes-height) / 2 + 2 * notes-line.preferred-height;
+        text: "…";
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        font-weight: 600;
+        accessible-role: none;
+    }
+
+    // The whole of notes too long for the row, as they are formatted,
+    // while the pointer rests on it. And what a marked slide is missing.
+    if !root.tips-quiet && (slide.mark-tip != "" || root.long-notes): Tooltip {
+        NotesTip {
+            mark-tip: slide.mark-tip;
+            shows-notes: root.long-notes;
+            notes: slide.notes;
+            styled: slide.notes-styled;
+            formatted: slide.notes-formatted;
+        }
+    }
+
     // A line under each row.
     Rectangle {
         y: parent.height - 1px;
@@ -1058,8 +1279,11 @@ component SlideTile inherits Rectangle {
     in property <bool> held;
     in property <length> picture-height;
     in property <string> item-title;
+    // Tooltips wait: the current slide has just changed.
+    in property <bool> tips-quiet;
     callback chosen();
     callback activated();
+    callback pointer-moved();
 
     property <color> mark: root.tally ? (root.held ? OpalColours.held : OpalColours.on-air) : FluentTheme.accent;
 
@@ -1079,6 +1303,11 @@ component SlideTile inherits Rectangle {
         double-clicked => {
             root.activated();
         }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                root.pointer-moved();
+            }
+        }
     }
 
     picture := Thumbnail {
@@ -1088,8 +1317,13 @@ component SlideTile inherits Rectangle {
         height: root.picture-height;
         source: slide.thumbnail;
         no-picture: slide.no-picture;
+        redrawing: slide.redrawing;
+        waits: true;
         animated: slide.animated;
-        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "");
+        clicks: slide.clicks;
+        timing: !slide.live || slide.timing == "" ? slide.timing : root.tally && LiveModel.timing-left > 0 ? LiveModel.timing-count : !root.tally && PreviewModel.timing-left > 0 ? PreviewModel.timing-count : slide.timing;
+        mark: slide.mark;
+        label: root.item-title + " " + slide.number + (slide.animated ? ", " + LiveModel.animated-label : "") + (slide.timing-tip != "" ? ", " + slide.timing-tip : "") + (slide.mark-tip != "" ? ", " + slide.mark-tip : "");
     }
 
     // The current slide, ringed outside its picture.
@@ -1115,6 +1349,31 @@ component SlideTile inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    // The slide has speaker notes, hidden for now.
+    // The notes themselves show while the pointer rests on the mark.
+    if slide.notes-hidden: Rectangle {
+        x: parent.width - 4px - self.width;
+        y: picture.y + picture.height + 4px;
+        width: 20px;
+        height: 20px;
+        Image {
+            width: 16px;
+            height: 16px;
+            source: Icons.notes;
+            colorize: FluentTheme.text-muted;
+            accessible-role: none;
+        }
+
+        if !root.tips-quiet: Tooltip {
+            NotesTip {
+                shows-notes: true;
+                notes: slide.hidden-notes;
+                styled: slide.notes-styled;
+                formatted: slide.hidden-formatted;
+            }
+        }
     }
 }
 
@@ -1218,6 +1477,10 @@ component SlideList inherits Rectangle {
     // With no slides: the panel's icon alone, and its accessible name.
     in property <image> empty-icon;
     in property <string> empty-label;
+    // An item's slides are on their way: a moving bar along the top says
+    // so, over whatever is listed.
+    in property <bool> loading;
+    in property <string> loading-label;
     // The item's title, for its slides' thumbnails.
     in property <string> item-title;
     // Live's list: the current slide in the tally colours.
@@ -1225,6 +1488,12 @@ component SlideList inherits Rectangle {
     in property <bool> held;
     // The current slide's row, or -1.
     in property <int> current: -1;
+    // A tooltip left showing would cover the slide moved to: tooltips
+    // wait, once the current slide changes, until the pointer moves.
+    property <bool> tips-quiet;
+    changed current => {
+        root.tips-quiet = true;
+    }
     // How the list follows it: 0 not at all, 1 the current slide in view,
     // 2 the current and next slides in view, 3 the current slide at the
     // top, 4 in the middle.
@@ -1244,8 +1513,9 @@ component SlideList inherits Rectangle {
     property <length> tag-width: max(30px, tags.preferred-width + 10px);
 
     // A presentation (slides that are pictures, without words) in a panel
-    // wide enough for two tiles or more: the grid.
-    property <bool> grid: root.slides.length > 1 && root.slides[0].pictured && root.slides[0].text == "" && root.width >= 340px;
+    // wide enough for two tiles or more: the grid. One with speaker notes
+    // stays a list, where the notes have room beside each picture.
+    property <bool> grid: root.slides.length > 1 && root.slides[0].pictured && root.slides[0].text == "" && !root.slides[0].noted && root.width >= 340px;
     property <int> columns: max(2, floor((root.width - 12px) / 168px));
     property <length> tile-width: (root.width - 12px - (self.columns - 1) * 4px) / self.columns;
     property <length> picture-height: (self.tile-width - 12px) * 9 / 16;
@@ -1400,6 +1670,10 @@ component SlideList inherits Rectangle {
                 }
             }
             for slide[index] in root.slides: SlideTile {
+                tips-quiet: root.tips-quiet;
+                pointer-moved => {
+                    root.tips-quiet = false;
+                }
                 x: 6px + mod(index, root.columns) * (root.tile-width + 4px);
                 y: 4px + floor(index / root.columns) * (root.tile-height + 4px);
                 width: root.tile-width;
@@ -1479,12 +1753,17 @@ component SlideList inherits Rectangle {
         rows := VerticalLayout {
             min-height: scroll.visible-height;
             for slide[index] in root.slides: SlideItem {
+                tips-quiet: root.tips-quiet;
+                pointer-moved => {
+                    root.tips-quiet = false;
+                }
                 slide: slide;
                 index: index;
                 tally: root.tally;
                 held: root.held;
                 tag-width: root.tag-width;
                 item-title: root.item-title;
+                roomy: root.width >= 340px;
                 // Only rows that can be seen ask for their thumbnails, so a
                 // long presentation stays quick.
                 property <bool> on-screen: self.y + self.height >= -scroll.content-y && self.y <= -scroll.content-y + scroll.visible-height;
@@ -1549,6 +1828,15 @@ component SlideList inherits Rectangle {
         icon: root.empty-icon;
         title: root.empty-label;
         icon-only: true;
+    }
+
+    if root.loading: ProgressIndicator {
+        x: FluentTheme.control-radius;
+        y: 1px;
+        width: parent.width - 2 * FluentTheme.control-radius;
+        height: 3px;
+        indeterminate: true;
+        accessible-label: root.loading-label;
     }
 
     // Over the rows: a hairline. Which list the slide keys move shows in
@@ -1627,7 +1915,8 @@ component BlankModes inherits HorizontalLayout {
 }
 
 // The Live panel's controls: previous and next, each way to blank (amber
-// while the audience sees it), the alert and where the output goes. In a
+// while the audience sees it), Clear live, the alert and where the output
+// goes. In a
 // narrow panel the blank modes get a row of their own.
 component LiveTools inherits VerticalLayout {
     in property <bool> two-rows;
@@ -1659,9 +1948,40 @@ component LiveTools inherits VerticalLayout {
             }
         }
 
+        if LiveModel.timed: IconButton {
+            icon: Icons.clock;
+            text: LiveModel.timings-text;
+            checked: LiveModel.timings-on;
+            clicked => {
+                LiveModel.take-keys(false);
+                LiveModel.toggle-timings();
+            }
+        }
+
+        if LiveModel.has-notes: IconButton {
+            icon: Icons.notes;
+            text: LiveModel.notes-text;
+            checked: LiveModel.notes-on;
+            clicked => {
+                LiveModel.take-keys(false);
+                LiveModel.toggle-notes();
+            }
+        }
+
         if !root.two-rows: ToolbarSeparator { }
 
         if !root.two-rows: BlankModes { }
+
+        ToolbarSeparator { }
+
+        IconButton {
+            icon: Icons.dismiss;
+            text: LiveModel.clear-text;
+            enabled: LiveModel.can-clear;
+            clicked => {
+                LiveModel.clear();
+            }
+        }
 
         Rectangle {
             horizontal-stretch: 1;
@@ -1696,6 +2016,10 @@ component TitleRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> status;
     in property <bool> held;
+    // Something to know about the item, such as fonts it is missing.
+    in property <string> warning;
+    // Which slide it is on of how many, such as "4 of 166".
+    in property <string> position;
 
     height: 28px;
     spacing: 8px;
@@ -1708,6 +2032,33 @@ component TitleRow inherits HorizontalLayout {
         font-weight: 600;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    // Quieter than the title, and never the part that gives way to it.
+    if root.position != "": Text {
+        horizontal-stretch: 0;
+        text: root.position;
+        color: FluentTheme.text-muted;
+        font-size: TypeScale.caption;
+        vertical-alignment: center;
+    }
+
+    if root.warning != "": Rectangle {
+        width: 20px;
+        accessible-role: text;
+        accessible-label: root.warning;
+        Image {
+            width: 16px;
+            height: 16px;
+            source: Icons.error;
+            colorize: FluentTheme.caution;
+        }
+
+        TouchArea { }
+
+        Tooltip {
+            text: @markdown("\{root.warning}");
+        }
     }
 
     if root.status != "": OnAirBadge {
@@ -1742,6 +2093,24 @@ export component LivePanel inherits Rectangle {
     }
     init => {
         root.place-alerts();
+    }
+
+    // Preview's slide's time runs down too, while its timings play.
+    Timer {
+        interval: 1s;
+        running: PreviewModel.timing-left > 0;
+        triggered => {
+            PreviewModel.timing-left -= 1;
+        }
+    }
+
+    // The live slide's time runs down a second at a time.
+    Timer {
+        interval: 1s;
+        running: LiveModel.timing-left > 0;
+        triggered => {
+            LiveModel.timing-left -= 1;
+        }
     }
 
     // A click anywhere in the panel makes the slide keys move Live.
@@ -1779,6 +2148,8 @@ export component LivePanel inherits Rectangle {
 
         TitleRow {
             title: LiveModel.title;
+            position: LiveModel.position;
+            warning: LiveModel.warning;
             status: LiveModel.status;
             held: LiveModel.blanked;
         }
@@ -1797,6 +2168,8 @@ export component LivePanel inherits Rectangle {
                 label: LiveModel.slides-label;
                 empty-icon: Icons.live;
                 empty-label: LiveModel.empty-label;
+                loading: LiveModel.loading;
+                loading-label: LiveModel.loading-label;
                 item-title: LiveModel.title;
                 current: LiveModel.current;
                 follow: LiveModel.follow;
@@ -1905,7 +2278,7 @@ export component LivePanel inherits Rectangle {
         }
 
         tools := LiveTools {
-            two-rows: root.width < 340px;
+            two-rows: root.width < 380px;
             alert-clicked => {
                 root.place-alerts();
                 AlertsModel.open-requested();
@@ -1961,6 +2334,8 @@ export component PreviewPanel inherits Rectangle {
 
         TitleRow {
             title: PreviewModel.title;
+            position: PreviewModel.position;
+            warning: PreviewModel.warning;
         }
 
         // The slides, then the strip for a video or sound in Preview, which
@@ -1976,6 +2351,8 @@ export component PreviewPanel inherits Rectangle {
                 label: PreviewModel.slides-label;
                 empty-icon: Icons.preview;
                 empty-label: PreviewModel.empty-text == "" ? PreviewModel.empty-label : "";
+                loading: PreviewModel.loading;
+                loading-label: PreviewModel.loading-label;
                 item-title: PreviewModel.title;
                 current: PreviewModel.current;
                 follow: LiveModel.follow;
@@ -2079,6 +2456,24 @@ export component PreviewPanel inherits Rectangle {
                 enabled: PreviewModel.can-add;
                 clicked => {
                     PreviewModel.add-to-service();
+                }
+            }
+
+            if PreviewModel.timed: IconButton {
+                icon: PreviewModel.timings-playing ? Icons.stop : Icons.clock;
+                text: PreviewModel.timings-text;
+                checked: PreviewModel.timings-playing;
+                clicked => {
+                    PreviewModel.toggle-timings();
+                }
+            }
+
+            if PreviewModel.has-notes: IconButton {
+                icon: Icons.notes;
+                text: PreviewModel.notes-text;
+                checked: PreviewModel.notes-on;
+                clicked => {
+                    PreviewModel.toggle-notes();
                 }
             }
 

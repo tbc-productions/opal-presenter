@@ -41,9 +41,6 @@ use slint::ComponentHandle;
 
 use crate::args::{Args, MonitorChoice};
 
-/// How wide the live picture in the operator window is drawn, in pixels.
-const PREVIEW_WIDTH: u32 = 960;
-
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
@@ -201,9 +198,13 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         .thumbnail_port(Arc::new(opal_output::MediaThumbnails {
             pdf: Some(opal_present::pictures::pdf_page),
             pdf_text: Some(opal_present::pictures::pdf_text),
+            cache: opal_dirs::cache_dir(),
         }))
         .print_port(Arc::new(opal_output::OrderPrinter))
         .slides_port(Arc::new(opal_output::SlidesWriter))
+        .draw_port(Arc::new(opal_output::SlideDrawer {
+            cache: opal_dirs::cache_dir(),
+        }))
         .text_fit(Arc::new(opal_output::VerseFit::with_sizes({
             let link = link.clone();
             Arc::new(move || link.open_sizes())
@@ -227,6 +228,7 @@ fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     window.set_deck_builder(std::rc::Rc::new(|item: &opal_core::items::ItemSlides| {
         opal_output::main_output_deck(item)
     }));
+    window.set_preview_player(Box::new(opal_output::PreviewPlay::default()));
     window.set_preview_picture(link.preview_picture());
     {
         // Opening a device can take seconds: off the interface's thread.
@@ -459,7 +461,7 @@ fn on_output_event(
     match event {
         OutputEvent::Opened { size } | OutputEvent::Resized { size } if is_main => {
             // The live picture keeps the output's shape.
-            let texture = opal_output::preview_texture(gpu, PREVIEW_WIDTH, *size);
+            let texture = opal_output::preview_texture(gpu, operator.monitor_width(), *size);
             let frames = opal_output::PreviewFrames::new();
             if link
                 .system()
@@ -582,9 +584,13 @@ fn run_headless(args: &Args) -> Result<(), Box<dyn Error>> {
         .thumbnail_port(Arc::new(opal_output::MediaThumbnails {
             pdf: Some(opal_present::pictures::pdf_page),
             pdf_text: Some(opal_present::pictures::pdf_text),
+            cache: opal_dirs::cache_dir(),
         }))
         .print_port(Arc::new(opal_output::OrderPrinter))
         .slides_port(Arc::new(opal_output::SlidesWriter))
+        .draw_port(Arc::new(opal_output::SlideDrawer {
+            cache: opal_dirs::cache_dir(),
+        }))
         .text_fit(Arc::new(opal_output::VerseFit::with_sizes({
             let size = args.headless_size;
             Arc::new(move || vec![(ApiOutputId::main(), size)])

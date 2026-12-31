@@ -38,6 +38,7 @@ pub mod fonts;
 pub mod gpu;
 pub mod headless;
 pub mod passage;
+mod pictures;
 pub mod print;
 pub mod readback;
 pub mod renderer;
@@ -66,9 +67,9 @@ pub use headless::{HeadlessError, HeadlessRenderer};
 pub use readback::{READBACK_FORMAT, Readback, ReadbackError, RgbaImage};
 pub use renderer::{LAYER_FORMAT, Layer, Pipeline, RenderError, SlideRenderer};
 pub use slide::{
-    AnimatedGradient, Chord, ChordDisplay, ChordStyle, GradientEffect, MAX_GRADIENT_STOPS, Rgba,
-    Script, SecondaryStyle, ShadowStyle, Slide, SlideStyle, Span, SpanStyle, TextAlign, TextBlock,
-    TextLine, TextRole,
+    AnimatedGradient, Chord, ChordDisplay, ChordStyle, Drawn, DrawnSlide, GradientEffect,
+    MAX_GRADIENT_STOPS, Rgba, Script, SecondaryStyle, ShadowStyle, Slide, SlideStyle, Span,
+    SpanStyle, TextAlign, TextBlock, TextLine, TextRole,
 };
 pub use theme::{
     AssetSource, BackgroundFeed, BackgroundVideo, DeckSource, ExportText, FolderAssets, NoAssets,
@@ -77,7 +78,8 @@ pub use theme::{
     loop_place, screen_number_slide, transition_of,
 };
 pub use transition::{
-    Background, DEFAULT_FADE, Direction, Easing, Picture, ScreenState, Transition, TransitionKind,
+    Axis, Background, Corner, DEFAULT_FADE, Direction, Easing, Picture, RevealShape, ScreenState,
+    Transition, TransitionKind,
 };
 pub use video::{LatestPicture, Nv12Frame, TestPattern, VideoFrames};
 

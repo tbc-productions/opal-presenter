@@ -91,6 +91,71 @@ fn pixel(image: &RgbaImage, x: u32, y: u32) -> [u8; 4] {
     image.pixels[at..at + 4].try_into().unwrap()
 }
 
+/// A slide that draws itself as plain red.
+#[derive(Debug)]
+struct Red;
+
+impl opal_render::Drawn for Red {
+    fn key(&self) -> u64 {
+        7
+    }
+
+    fn scene(&self, _text: &mut TextLayout, width: u32, height: u32) -> vello::Scene {
+        use vello::kurbo::{Affine, Rect};
+        let mut scene = vello::Scene::new();
+        scene.fill(
+            vello::peniko::Fill::NonZero,
+            Affine::IDENTITY,
+            vello::peniko::Color::from_rgba8(255, 0, 0, 255),
+            None,
+            &Rect::new(0.0, 0.0, f64::from(width), f64::from(height)),
+        );
+        scene
+    }
+}
+
+#[test]
+fn stage_notes_draw_over_a_slide_drawn_where_its_picture_goes() {
+    use opal_model::theme::{SafeArea, ThemeContent};
+    let Some(renderer) = renderer() else {
+        return;
+    };
+    let mut renderer = renderer.lock().unwrap();
+    let (width, height) = (640, 360);
+    // The stage layout with no picture of the slide and nothing behind.
+    let around = ThemeContent::stage_notes_around(None, "Pause here.", "2 / 5");
+    let spec = ThemeSpec::new(
+        None,
+        "Slide picture",
+        around,
+        ThemeSource::Output,
+        Arc::new(NoAssets),
+    );
+    let item = example("amazing-grace.opal");
+    let around = renderer
+        .text(|text| deck(text, &spec, &item, (width, height)))
+        .remove(0);
+    // The slide draws itself where the picture would be.
+    let room = ThemeContent::stage_notes_room(SafeArea::NONE);
+    let slide = Slide {
+        drawn: Some(opal_render::DrawnSlide::new(Arc::new(Red)).inside(room)),
+        footer: Some(Arc::new(around)),
+        ..Slide::default()
+    };
+    let image = renderer.render_slide(&slide, width, height).unwrap();
+    save("stage-notes-around", &image);
+    // The slide shows in its frame, uncovered; the notes are beside it;
+    // and nothing else is drawn.
+    assert_eq!(pixel(&image, 153, 122), [255, 0, 0, 255]);
+    assert_eq!(pixel(&image, 30, 56), [255, 0, 0, 255]);
+    assert_eq!(pixel(&image, 620, 350), [0, 0, 0, 255]);
+    assert_eq!(pixel(&image, 290, 122), [0, 0, 0, 255]);
+    let notes = (55..140)
+        .flat_map(|y| (310..610).map(move |x| (x, y)))
+        .any(|(x, y)| pixel(&image, x, y)[1] > 200);
+    assert!(notes, "the notes are drawn beside the slide");
+}
+
 #[test]
 fn every_slide_has_a_theme_and_a_shared_backdrop() {
     let mut text = TextLayout::new();

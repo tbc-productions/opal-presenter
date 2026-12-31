@@ -48,8 +48,22 @@ pub const MIN_POINTS: f64 = 4.0;
 /// height).
 pub const MAX_POINTS: f64 = 405.0;
 
+/// The headings the transitions are offered under, in order: the ends
+/// of their Fluent ids (`ribbon-transitions-…`).
+pub const TRANSITION_GROUPS: [&str; 5] = ["subtle", "movement", "shapes", "patterns", "exciting"];
+
+/// Where each group after the first starts in [`TRANSITIONS`].
+const GROUP_STARTS: [usize; 4] = [9, 16, 23, 30];
+
+/// Which of [`TRANSITION_GROUPS`] `kind` is offered under.
+#[must_use]
+pub fn transition_group(kind: &TransitionType) -> usize {
+    let place = TRANSITIONS.iter().position(|k| k == kind).unwrap_or(0);
+    GROUP_STARTS.iter().filter(|start| place >= **start).count()
+}
+
 /// The transitions offered, in order.
-pub const TRANSITIONS: [TransitionType; 11] = [
+pub const TRANSITIONS: [TransitionType; 43] = [
     TransitionType::Cut,
     TransitionType::Fade,
     TransitionType::ThroughBlack,
@@ -57,10 +71,42 @@ pub const TRANSITIONS: [TransitionType; 11] = [
     TransitionType::DropIn,
     TransitionType::FadeAndScale,
     TransitionType::Rise,
+    TransitionType::Reveal,
     TransitionType::FilmDissolve,
     TransitionType::Slide,
     TransitionType::Wipe,
+    TransitionType::Cover,
+    TransitionType::Uncover,
+    TransitionType::Split,
     TransitionType::Zoom,
+    TransitionType::Pan,
+    TransitionType::Circle,
+    TransitionType::Diamond,
+    TransitionType::Box,
+    TransitionType::Plus,
+    TransitionType::Clock,
+    TransitionType::Wedge,
+    TransitionType::Wheel,
+    TransitionType::Blinds,
+    TransitionType::Checkerboard,
+    TransitionType::Bars,
+    TransitionType::Strips,
+    TransitionType::Comb,
+    TransitionType::Newsflash,
+    TransitionType::Dissolve,
+    TransitionType::Flash,
+    TransitionType::Ripple,
+    TransitionType::Honeycomb,
+    TransitionType::Glitter,
+    TransitionType::Shred,
+    TransitionType::Window,
+    TransitionType::Cube,
+    TransitionType::Flip,
+    TransitionType::Doors,
+    TransitionType::FerrisWheel,
+    TransitionType::Conveyor,
+    TransitionType::Gallery,
+    TransitionType::FlyThrough,
 ];
 
 /// The directions a slide or wipe can take, as they are written; the theme
@@ -69,6 +115,16 @@ pub const DIRECTIONS: [&str; 4] = ["left", "right", "up", "down"];
 
 /// The ways a zoom can go.
 pub const ZOOMS: [&str; 2] = ["in", "out"];
+/// The ways a split goes, as they are written: the default first.
+pub const SPLITS: [&str; 2] = ["out", "in"];
+/// Whether slats, squares, bars and strips lie or move across or up and
+/// down.
+pub const LYING: [&str; 2] = ["horizontal", "vertical"];
+/// Whether doors meet along an upright line or one lying flat: the
+/// default first.
+pub const STANDING: [&str; 2] = ["vertical", "horizontal"];
+/// The corners a stepped edge can cross to.
+pub const CORNERS: [&str; 4] = ["down-right", "down-left", "up-right", "up-left"];
 
 /// Each weight's name in Fluent (`theme-editor-weight-…`), from 100 to
 /// 900.
@@ -1003,14 +1059,55 @@ fn merge_into(target: &mut Value, from: &Value) {
 #[must_use]
 pub fn directions(kind: &TransitionType) -> &'static [&'static str] {
     match kind {
-        TransitionType::Slide | TransitionType::Wipe => &DIRECTIONS,
-        TransitionType::Zoom => &ZOOMS,
+        TransitionType::Slide
+        | TransitionType::Reveal
+        | TransitionType::Wipe
+        | TransitionType::Cover
+        | TransitionType::Uncover
+        | TransitionType::Glitter
+        | TransitionType::Cube
+        | TransitionType::Flip
+        | TransitionType::Pan
+        | TransitionType::FerrisWheel
+        | TransitionType::Conveyor
+        | TransitionType::Gallery => &DIRECTIONS,
+        TransitionType::Zoom | TransitionType::Shred | TransitionType::FlyThrough => &ZOOMS,
+        TransitionType::Split
+        | TransitionType::Circle
+        | TransitionType::Diamond
+        | TransitionType::Box
+        | TransitionType::Plus => &SPLITS,
+        TransitionType::Blinds
+        | TransitionType::Checkerboard
+        | TransitionType::Bars
+        | TransitionType::Comb
+        | TransitionType::Window => &LYING,
+        TransitionType::Doors => &STANDING,
+        TransitionType::Strips => &CORNERS,
         _ => &[],
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transitions_go_under_their_headings() {
+        use opal_model::theme::TransitionType as T;
+        let group = |kind: T| super::TRANSITION_GROUPS[super::transition_group(&kind)];
+        assert_eq!(group(T::Cut), "subtle");
+        assert_eq!(group(T::FilmDissolve), "subtle");
+        assert_eq!(group(T::Slide), "movement");
+        assert_eq!(group(T::Zoom), "movement");
+        assert_eq!(group(T::Pan), "movement");
+        assert_eq!(group(T::Circle), "shapes");
+        assert_eq!(group(T::Wheel), "shapes");
+        assert_eq!(group(T::Blinds), "patterns");
+        assert_eq!(group(T::Dissolve), "patterns");
+        assert_eq!(group(T::Flash), "exciting");
+        assert_eq!(group(T::Doors), "exciting");
+        assert_eq!(group(T::FlyThrough), "exciting");
+    }
+
     use super::*;
 
     fn evening() -> Item {

@@ -3,6 +3,7 @@
 
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { SlidePicker } from "slide-picker.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { NumberField } from "@opal-fluent/widgets.slint";
 import { WeightPicker } from "@opal-fluent/weight-picker.slint";
@@ -239,7 +240,7 @@ component HomeTab inherits HorizontalLayout {
                     }
                 }
 
-                ColourPicker {
+                SlidePicker {
                     compact: true;
                     icon: Icons.text-colour;
                     hex: EditorModel.colour;

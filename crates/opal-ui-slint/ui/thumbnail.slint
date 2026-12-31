@@ -3,9 +3,13 @@
 // keeps its picture's shape inside a fixed frame (letterboxed), with the
 // interface's control corners; a neutral placeholder of the same size
 // shows until the picture arrives, so nothing moves when it does, and
-// the picture fades in over it.
+// the picture fades in over it. Where pictures are drawn one at a time,
+// as a presentation's slides are, a ring turns in the placeholder once
+// the wait has been more than a moment. A picture being drawn again,
+// because its file changed, stays under a ring until the new one is here.
 
 import { FluentTheme, Motion } from "@opal-fluent/theme.slint";
+import { ProgressRing } from "@opal-fluent/widgets.slint";
 import { Icons } from "icons.slint";
 
 // Sizes thumbnails are shown at, 16:9.
@@ -13,6 +17,9 @@ export global SlideMetrics {
     // Beside each slide's number in Preview and Live.
     out property <length> thumbnail-width: 64px;
     out property <length> thumbnail-height: 36px;
+    // Beside a presentation's speaker notes, where the list has room.
+    out property <length> noted-width: 112px;
+    out property <length> noted-height: 63px;
 }
 
 export component Thumbnail inherits Rectangle {
@@ -24,9 +31,25 @@ export component Thumbnail inherits Rectangle {
     in property <image> icon;
     // What it shows, for screen readers.
     in property <string> label;
-    // A slide that plays animations on a click: a sparkle in its top
-    // right corner.
+    // Its picture is drawn when it is asked for, which can take a while:
+    // a ring says it is on its way.
+    in property <bool> waits;
+    // Its picture is an old one, being drawn again since its file
+    // changed: it shows dimmed under a ring until the new one arrives.
+    in property <bool> redrawing;
+    // A slide that plays animations on a click: a pointer in its top
+    // right corner, with how many clicks are still to play when that is
+    // known (`clicks` above 0).
     in property <bool> animated;
+    in property <int> clicks;
+    // A slide that moves on by itself: a clock in its top right corner
+    // (left of the pointer, when it has both) with how long it stays.
+    // Empty for a slide that waits.
+    in property <string> timing;
+    // A presentation's slide with something Opal doesn't draw, marked in
+    // its top left corner: 1 when an app's picture of the slide shows
+    // instead, 2 when the slide shows without it.
+    in property <int> mark;
 
     border-radius: FluentTheme.control-radius;
     clip: true;
@@ -59,6 +82,41 @@ export component Thumbnail inherits Rectangle {
         accessible-role: none;
     }
 
+    // Only after a moment, so pictures that are ready don't flash a ring
+    // as a list scrolls. The frame's label already names the slide.
+    if root.waits && !root.no-picture && root.source.width == 0: Rectangle {
+        property <duration> started;
+        init => {
+            self.started = animation-tick();
+        }
+        ProgressRing {
+            size: clamp(root.height * 0.4, 12px, 24px);
+            visible: animation-tick() - parent.started > 400ms;
+            accessible-role: none;
+        }
+    }
+
+    // After a moment too, so a picture drawn again quickly just swaps.
+    if root.redrawing && root.source.width > 0: Rectangle {
+        property <duration> started;
+        property <bool> late: animation-tick() - self.started > 400ms;
+        init => {
+            self.started = animation-tick();
+        }
+        background: #00000080;
+        opacity: self.late ? 1 : 0;
+        animate opacity {
+            duration: Motion.fade;
+            easing: ease-out;
+        }
+        accessible-role: none;
+        ProgressRing {
+            size: clamp(root.height * 0.4, 12px, 24px);
+            visible: parent.late;
+            accessible-role: none;
+        }
+    }
+
     // A hairline edge, so a dark picture stays a shape on a dark panel.
     Rectangle {
         border-radius: FluentTheme.control-radius;
@@ -68,9 +126,72 @@ export component Thumbnail inherits Rectangle {
 
     // On a scrim, so it reads over any slide, light or dark; it grows a
     // little with larger thumbnails.
+    if root.timing != "": Rectangle {
+        property <length> size: clamp(root.height * 0.36, 13px, 20px);
+        // The pointer mark's room, which is 3px wider with a count.
+        property <length> pointer: !root.animated ? 0 : self.size + 2px + (root.clicks > 0 ? self.size * 0.5 + 3px : 0);
+        x: parent.width - self.width - 2px - self.pointer;
+        y: 2px;
+        width: self.size + stays.width + 3px;
+        height: self.size;
+        border-radius: 3px;
+        background: #000000a6;
+        accessible-role: none;
+        Image {
+            x: 1.5px;
+            width: parent.size - 3px;
+            height: self.width;
+            source: Icons.clock;
+            colorize: #ffffff;
+            accessible-role: none;
+        }
+
+        stays := Text {
+            x: parent.size - 1px;
+            height: parent.height;
+            text: root.timing;
+            color: #ffffff;
+            font-size: parent.size * 0.62;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
     if root.animated: Rectangle {
         property <length> size: clamp(root.height * 0.36, 13px, 20px);
         x: parent.width - self.width - 2px;
+        y: 2px;
+        width: count.visible ? self.size + count.width + 3px : self.size;
+        height: self.size;
+        border-radius: 3px;
+        background: #000000a6;
+        accessible-role: none;
+        Image {
+            x: 1.5px;
+            width: parent.size - 3px;
+            height: self.width;
+            source: Icons.click;
+            colorize: #ffffff;
+            accessible-role: none;
+        }
+
+        count := Text {
+            visible: root.clicks > 0;
+            x: parent.size - 1px;
+            height: parent.height;
+            text: root.clicks;
+            color: #ffffff;
+            font-size: parent.size * 0.62;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    if root.mark > 0: Rectangle {
+        property <length> size: clamp(root.height * 0.36, 13px, 20px);
+        x: 2px;
         y: 2px;
         width: self.size;
         height: self.size;
@@ -80,8 +201,8 @@ export component Thumbnail inherits Rectangle {
         Image {
             width: parent.width - 3px;
             height: self.width;
-            source: Icons.sparkle;
-            colorize: #ffffff;
+            source: root.mark == 1 ? Icons.info : Icons.error;
+            colorize: root.mark == 1 ? #ffffff : #ffd166;
             accessible-role: none;
         }
     }

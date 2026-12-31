@@ -226,7 +226,7 @@ component SlideFrame inherits Rectangle {
     if EditorModel.has-slide-picture: Image {
         width: 100%;
         height: 100%;
-        source: SlideModel.frame >= 0 && SlideModel.frame < SlideModel.frames.length ? SlideModel.frames[SlideModel.frame] : EditorModel.slide-picture;
+        source: SlideModel.frame >= 0 && SlideModel.frames.length > 0 ? SlideModel.frames[min(SlideModel.frame, SlideModel.frames.length - 1)] : EditorModel.slide-picture;
         image-fit: contain;
     }
 
@@ -235,7 +235,8 @@ component SlideFrame inherits Rectangle {
         interval: SlideModel.frame-time;
         running: SlideModel.frame >= 0;
         triggered => {
-            if SlideModel.frame + 1 >= SlideModel.frames.length {
+            // It rests on the new slide for a moment before going back.
+            if SlideModel.frame + 1 >= SlideModel.frames.length + ceil(900ms / SlideModel.frame-time) {
                 SlideModel.frame = -1;
             } else {
                 SlideModel.frame += 1;
@@ -305,6 +306,31 @@ component SlideFrame inherits Rectangle {
         border-radius: parent.border-radius;
         border-width: 1px;
         border-color: FluentTheme.divider;
+    }
+
+    // A colour picker's eyedropper: the colour under the pointer, taken
+    // with a click. The picture is shown whole, so a point of the frame
+    // beside it has no colour.
+    if EditorModel.sampling && EditorModel.has-slide-picture: TouchArea {
+        property <float> shape: EditorModel.slide-picture.height > 0 ? EditorModel.slide-picture.width / EditorModel.slide-picture.height : 1;
+        property <length> shown-width: min(self.width, self.height * self.shape);
+        property <length> shown-height: self.shown-width / self.shape;
+        pure function here() -> string {
+            EditorModel.sample-at(EditorModel.slide-picture, (self.mouse-x - (self.width - self.shown-width) / 2) / self.shown-width, (self.mouse-y - (self.height - self.shown-height) / 2) / self.shown-height)
+        }
+        mouse-cursor: crosshair;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move {
+                EditorModel.sample-hover = self.here();
+            } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                EditorModel.sample-taken = self.here();
+                EditorModel.sampling = false;
+                EditorModel.sample-takes += 1;
+            } else if event.kind == PointerEventKind.down {
+                EditorModel.sampling = false;
+                EditorModel.sample-cancels += 1;
+            }
+        }
     }
 }
 

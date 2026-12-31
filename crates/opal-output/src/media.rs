@@ -36,12 +36,15 @@ pub type PdfTextReader = fn(&std::path::Path) -> Result<String, String>;
 /// PDF pages with what it is given (`opal-present`'s pdfium), and custom
 /// slides with an offscreen renderer. Plug it
 /// into the core with `CoreBuilder::thumbnail_port`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Default)]
 pub struct MediaThumbnails {
     /// Draws PDF pages, when something can.
     pub pdf: Option<PdfPageDrawer>,
     /// Reads PDFs' text, when something can.
     pub pdf_text: Option<PdfTextReader>,
+    /// The cache folder, where the pictures of presentations Opal draws
+    /// are kept (see [`crate::SlideDrawer`]).
+    pub cache: Option<std::path::PathBuf>,
 }
 
 impl ThumbnailPort for MediaThumbnails {
@@ -68,6 +71,9 @@ impl ThumbnailPort for MediaThumbnails {
                     },
                     longest,
                 )
+            }
+            ThumbnailSource::DrawnSlide { path, slide, fonts } => {
+                drawn_slide(self.cache.as_deref(), path, *slide, fonts, longest)?
             }
             ThumbnailSource::Slide(slide) => slide_picture(slide, longest)?,
         };
@@ -101,6 +107,106 @@ impl MediaProbe for MediaFiles {
             duration,
         }
     }
+}
+
+/// One slide of a presentation Opal draws, drawn from the file itself
+/// with its longest side `longest`: the one slide, whatever else of the
+/// presentation has been drawn.
+fn drawn_slide(
+    cache: Option<&std::path::Path>,
+    path: &std::path::Path,
+    slide: u32,
+    fonts: &opal_core::ports::DrawFonts,
+    longest: u32,
+) -> Result<RgbaImage, String> {
+    let hash = file_hash(path)?;
+    let (_, deck) =
+        crate::drawn::open(cache, path, &hash, fonts, true).map_err(|error| error.to_string())?;
+    let drawn = deck
+        .slides
+        .get(slide as usize)
+        .ok_or("the presentation has no such slide")?;
+    let (width, height) = fitted(deck.aspect, longest);
+    with_slide_renderer(|renderer| {
+        renderer
+            .render_slide(drawn, width, height)
+            .map_err(|error| error.to_string())
+    })
+}
+
+/// How big a picture `aspect` times as wide as it is tall is, with its
+/// longest side `longest`.
+fn fitted(aspect: f64, longest: u32) -> (u32, u32) {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        16.0 / 9.0
+    };
+    let longest = longest.max(2);
+    let side = |scale: f64| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "between 1 and `longest`"
+        )]
+        let side = (f64::from(longest) * scale)
+            .round()
+            .clamp(1.0, f64::from(longest)) as u32;
+        side
+    };
+    if aspect >= 1.0 {
+        (longest, side(1.0 / aspect))
+    } else {
+        (side(aspect), longest)
+    }
+}
+
+/// The hash of the contents of the file at `path`. A file is read for it
+/// once while it stays as it is, not once for each of its slides.
+fn file_hash(path: &std::path::Path) -> Result<String, String> {
+    type Seen = (
+        std::path::PathBuf,
+        u64,
+        Option<std::time::SystemTime>,
+        String,
+    );
+    static HASHES: Mutex<Vec<Seen>> = Mutex::new(Vec::new());
+    let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    let (size, changed) = (meta.len(), meta.modified().ok());
+    let mut seen = HASHES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((.., hash)) = seen
+        .iter()
+        .find(|(file, was, at, _)| file == path && *was == size && *at == changed)
+    {
+        return Ok(hash.clone());
+    }
+    let mut hasher = blake3::Hasher::new();
+    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    std::io::copy(&mut file, &mut hasher).map_err(|error| error.to_string())?;
+    let hash = hasher.finalize().to_hex().to_string();
+    seen.retain(|(file, ..)| file != path);
+    seen.push((path.to_owned(), size, changed, hash.clone()));
+    let extra = seen.len().saturating_sub(32);
+    seen.drain(..extra);
+    Ok(hash)
+}
+
+/// Runs `draw` with the offscreen renderer thumbnails are drawn with.
+pub(crate) fn with_slide_renderer<T>(
+    draw: impl FnOnce(&mut opal_render::HeadlessRenderer) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut held = SLIDE_RENDERER
+        .lock()
+        .map_err(|_| "the slide renderer stopped")?;
+    let renderer = held
+        .get_or_insert_with(|| {
+            opal_render::HeadlessRenderer::new().map_err(|error| error.to_string())
+        })
+        .as_mut()
+        .map_err(|error| error.clone())?;
+    draw(renderer)
 }
 
 /// The offscreen renderer custom slides' thumbnails are drawn with: made

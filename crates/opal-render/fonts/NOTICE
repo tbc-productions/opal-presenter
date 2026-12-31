@@ -8,7 +8,8 @@ redistributed with any software, as long as each font keeps its licence and
 is not sold on its own. The full licence text for each
 font is in the file named beside it.
 
-Italics are not bundled: Opal slants the upright faces instead.
+For Inter, Noto Sans and Source Serif 4, italics are not bundled: Opal
+slants the upright faces instead.
 
 Inter (Inter-Variable.ttf)
   Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
@@ -31,6 +32,39 @@ Source Serif 4 (SourceSerif4-Regular.ttf, SourceSerif4-Bold.ttf)
   Licence: OFL-1.1. See SourceSerif4-OFL.txt. The files are unmodified, so
   the Reserved Font Name does not restrict their use here.
   Source: https://github.com/adobe-fonts/source-serif (release branch, TTF/)
+
+Carlito, Caladea and the Liberation fonts stand in for fonts that
+presentations often name and a computer may not have. Each has the same
+letter widths as the font it replaces.
+
+Carlito, in place of Calibri (Carlito-Regular.ttf, Carlito-Bold.ttf,
+Carlito-Italic.ttf, Carlito-BoldItalic.ttf)
+  Copyright 2013 The Carlito Project Authors
+  (https://github.com/googlefonts/carlito), with Reserved Font Name
+  "Carlito".
+  Licence: OFL-1.1. See Carlito-OFL.txt. The files are unmodified, so the
+  Reserved Font Name does not restrict their use here.
+  Source: https://github.com/google/fonts (ofl/carlito)
+
+Caladea, in place of Cambria (Caladea-Regular.ttf, Caladea-Bold.ttf,
+Caladea-Italic.ttf, Caladea-BoldItalic.ttf)
+  Copyright 2012 The Caladea Project Authors
+  (https://github.com/huertatipografica/Caladea)
+  Licence: OFL-1.1, no Reserved Font Name. See Caladea-OFL.txt.
+  Source: unmodified files from
+  https://github.com/huertatipografica/Caladea (fonts/ttf)
+
+Liberation Sans, Liberation Serif and Liberation Mono 2.1.5, in place of
+Arial, Times New Roman and Courier New (LiberationSans-*.ttf,
+LiberationSerif-*.ttf, LiberationMono-*.ttf: Regular, Bold, Italic and
+BoldItalic of each)
+  Digitized data copyright (c) 2010 Google Corporation, with Reserved Font
+  Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc., with Reserved
+  Font Name Liberation.
+  Licence: OFL-1.1. See Liberation-OFL.txt. The files are unmodified, so
+  the Reserved Font Names do not restrict their use here.
+  Source: liberation-fonts-ttf-2.1.5.tar.gz from
+  https://github.com/liberationfonts/liberation-fonts (release 2.1.5)
 
 The test font in crates/opal-render/tests/fonts/ (Tuffy) is in the public
 domain and is used only by tests; see Tuffy-LICENSE.txt there.

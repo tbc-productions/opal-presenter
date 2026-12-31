@@ -147,6 +147,8 @@ Every user-visible action is a typed `Command` (changes something) or `Query`
 | `opal-ui` | The Slint operator interface: its logic in Rust. |
 | `opal-ui-slint` | The operator interface’s Slint files (`ui/`) and their icons, compiled to Rust and re-exported by `opal-ui`. Kept apart so changing `opal-ui`’s Rust doesn’t recompile the generated code. |
 | `opal-present` | PDF rendering, conversion of presentations to images, and live control of PowerPoint, Keynote and Impress. |
+| `opal-pptx` | Reads PowerPoint (`.pptx`) files without PowerPoint: their slides in show order, which are hidden, which wait for a click, each slide's speaker notes, and each slide's shapes, text, pictures and tables ready to draw, with the fonts the file carries. It draws nothing and knows nothing of the library. |
+| `opal-pptx-draw` | Draws the slides `opal-pptx` reads: each one as a vello scene at any size, laid out with the renderer's fonts and text. `opal-render` knows it only as a slide that draws itself (`Drawn`). |
 | `opal-web` | Web page items and the SongSelect sign-in window. |
 | `opal-bible` | Bible files (OSIS, Zefania, OpenSong, USX, USFM, JSON, CSV, SWORD and WordProject), reference parsing, search, and downloads of freely licensed translations from fetch.bible. |
 | `opal-import` | Importers for other programs and formats, one module per format (OpenLyrics, ChordPro, SongSelect, OpenSong, SongShow Plus, EasyWorship and OpenLP). Each turns source files into `opal-model` items plus a report of warnings, skipped items and assets; source fields with no core field go to `opal.import:` metadata. It also writes songs as OpenLyrics. See [the importers](format/importers.md). |
@@ -292,7 +294,10 @@ live commands for it (`live.go_to_entry` or `live.load_item`, then
 `live.go_to_slide`), so it also marks the service entry live and logs CCLI
 use. The interface draws the chosen slide as the main output would, through
 a deck builder the app hands it (the outputs crate builds decks and depends
-on the interface). In the interface, clicking a service entry or choosing a
+on the interface). Preview keeps its own count of the chosen slide's
+animation clicks (`preview.next_slide`, `preview.previous_slide`), and the
+interface plays them, and the transition a slide comes in by, with the
+outputs' own code, handed over the same way. In the interface, clicking a service entry or choosing a
 song or slides item previews it; double-clicking a service entry previews
 it whatever that setting says, and Return sends it straight live.
 
@@ -372,7 +377,11 @@ the theme's placeholder.
   when casing changes the text's length.
 - **Fonts** (`opal_render::fonts`). System fonts come through fontique.
   Inter, Noto Sans and Source Serif 4 are bundled (OFL-1.1; licences in
-  `crates/opal-render/fonts/`) and tried after a slide's own families. `embed_font` loads a theme's
+  `crates/opal-render/fonts/`) and tried after a slide's own families.
+  Carlito, Caladea and the Liberation fonts are bundled too, and stand in
+  for Calibri, Cambria, Arial, Times New Roman and Courier New in a
+  presentation where those aren't installed: same letter widths, so lines
+  break where they did. `embed_font` loads a theme's
   font into a `FontScope` under a private family name, so two themes with
   different fonts of the same name never clash; a slide's `font_scope`
   picks its theme's fonts. `font_report` lists the font that drew each run
@@ -735,13 +744,69 @@ How a media item goes live today:
 
 ## Presentations
 
-A presentation is shown one of two ways (`show` in the item):
+A presentation is shown one of three ways (`show` in the item):
 
+- **Drawn** (the default for `.pptx` and `.ppsx`): Opal reads the file and
+  draws each slide itself.
 - **As pictures** (the default for PDFs): each slide is a picture Opal
   draws, so transitions, every output and NDI work as usual.
 - **Live control** (the default for the rest): PowerPoint (Windows and
   macOS), Keynote (macOS) or LibreOffice Impress shows it, for animations
   and embedded video.
+
+**Drawn** (`opal-pptx`, `opal-pptx-draw`,
+`opal-output/src/drawn.rs`):
+
+- `opal-pptx` reads the file into a `Deck`: each slide's shapes, text,
+  pictures and tables with the theme, master and layout already applied,
+  the fonts the file carries, and a list of what it met and doesn't draw.
+  `opal-pptx-draw` lays the text out with parley and paints each slide with
+  vello, as a `Drawn` slide that `opal-render` shows like any other.
+- The core asks its `DrawPort` for the slides. `opal-output`'s
+  `SlideDrawer` reads the file and draws nothing: it keeps the
+  presentation in memory, and in the cache folder, under the file's hash
+  and the item's font choices, a name for each slide with what each is
+  missing and the fonts it uses. From there a drawn presentation travels
+  as pictures do (`ItemSlides.pictures`), each page naming a slide, so
+  every stage display and transition works unchanged.
+- The outputs, Preview and Live draw each slide from its shapes at the
+  output's own size (sharp on a 4K screen, and ready for video and
+  animation): `SlideDrawer` keeps the last few presentations it read, and
+  reads one again from its file if it has been put aside. On an output
+  with a safe area the slide is drawn whole inside it
+  (`DrawnSlide::inside`), and its video is placed inside the same.
+- A thumbnail is one slide drawn small, when it is asked for, so a slide
+  list fills in a picture at a time and a library row draws only the
+  first slide. A slide's full-size picture is made, and then kept in the
+  cache, only for what needs a picture file: a stage display's notes
+  layout. A slide an app's picture stands in for shows that picture.
+- Each slide's transition and the time after which it moves on by itself
+  are read with the notes (`opal-pptx`'s `Timing`), turned into Opal's own
+  transitions, and kept beside the slides (`ItemSlides::slide_transition`,
+  `advance_after`). An output uses the entry's transition, then the
+  slide's own, then the theme's; a slide Opal draws with none cuts. With
+  no `advance` set, the core moves on from a timed slide (`advance_due`),
+  unless its timings are off: for what is live (`live.set_timings`), else
+  for the presentation (its `timings`), else for the computer (the
+  `timings_off` setting).
+- A video or sound kept in the file is read with its picture (`opal-pptx`'s
+  `Media`) and copied out beside the slides' pictures when the file is
+  read. While its slide is live the output link plays it as it plays a
+  media item's file. A video is the output's video, placed in its box on
+  the page (`VideoPlacement::within`), behind a copy of the slide with a
+  hole where its picture was (`SlideMedia::playing`).
+- A slide with something Opal doesn't draw shows the picture an app made of
+  it when the item keeps one (made when the file is added, where an app is
+  installed), and is marked in the slide lists either way.
+- Fonts come from the file, then the item's own (`fonts`, added with
+  Locate and kept in the library by family and hash), then the computer,
+  with `fontReplacements` naming another family for one that is missing.
+  They are scoped to the presentation, so they never leak into themes.
+  `library.presentation_fonts` says where each font comes from, and
+  `library.set_presentation_font` changes the item's choice.
+  `library.missing_fonts` answers for a whole list at once, from what
+  was found the last time each presentation was drawn (it draws nothing),
+  for the warning mark in the library and the service.
 
 **Pictures** (`opal-present/src/pictures.rs`):
 
@@ -800,6 +865,14 @@ A presentation is shown one of two ways (`show` in the item):
 - pdfium is a separate library, not linked at build time. Opal looks for it
   in `OPAL_PDFIUM`, next to the executable (and in `../Frameworks` and
   `../lib`), in `<data>/pdfium/`, then on the system. Installers bundle it.
+
+**Speaker notes** (`opal-pptx`):
+
+- When a PowerPoint file is got ready to show (`open_show`), the core reads it with `opal-pptx` on a blocking thread: the slides that wait for a click (`LiveItem.animated`) and each slide's speaker notes. Both count only the slides a show shows, as the pictures do. Nothing is kept in the item: the file travels with it, so the notes are read wherever it is shown, with no app installed.
+- Notes are plain text, a line for each paragraph of the notes page's body, a bulleted paragraph after "• " and a numbered one after its number, indented two spaces a level. Their bold, italic, underlined and struck-through words travel beside them as `notes_marks`: character ranges into each slide's notes, so anything that wants plain text ignores them. The Preview and Live rows draw them as styled text; a stage display draws them through the `notes` placeholder of its built-in notes theme. `preview.state`, `live.state` and `service.entry_slides` carry them as `notes`, one for each slide, empty when no slide has any. When the file's shown slides and the slides Opal shows don't match one for one (the pictures are out of date, or an app counted differently), there are no notes rather than notes beside the wrong slides.
+- In a loop, each item's notes stay beside its own slides.
+- The Preview and Live lists show a presentation with notes as rows (a larger picture with its notes beside it, three lines at most, the rest in a tooltip) instead of the grid; the service's slide rows show them on one line.
+- On a stage display, a presentation with notes is drawn with a built-in layout (`ThemeContent::stage_notes`, built in `opal-output`'s `picture_deck`): the live slide's picture, the next slide's smaller under it with the slide's number, the notes beside them shrunk to fit, and the stage theme's title and clock in their usual places. A presentation without notes fills the stage display with the slide, as it does every other output.
 
 **Live control** (`opal-present`):
 

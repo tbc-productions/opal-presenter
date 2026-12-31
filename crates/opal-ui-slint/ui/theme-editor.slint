@@ -486,6 +486,9 @@ export global ThemeEditorModel {
     in property <[GalleryItem]> transition-items;
     in property <int> transition-shown;
     callback transitions-searched(string);
+    // Resting on a transition in the gallery: play it on the canvas (-1
+    // shows the slide again).
+    callback transition-peek(int);
     in property <float> seconds;
     in property <[string]> directions;
     // Whether the transition has a direction (a slide, wipe or zoom).
@@ -1063,7 +1066,7 @@ component Stage inherits Rectangle {
         drop-shadow-color: FluentTheme.dark ? #00000080 : #00000033;
 
         Image {
-            source: ThemeEditorModel.frame >= 0 && ThemeEditorModel.frame < ThemeEditorModel.frames.length ? ThemeEditorModel.frames[ThemeEditorModel.frame] : ThemeEditorModel.canvas;
+            source: ThemeEditorModel.frame >= 0 && ThemeEditorModel.frames.length > 0 ? ThemeEditorModel.frames[min(ThemeEditorModel.frame, ThemeEditorModel.frames.length - 1)] : ThemeEditorModel.canvas;
             width: parent.width;
             height: parent.height;
             image-fit: fill;
@@ -2020,7 +2023,8 @@ export component ThemeTab inherits Rectangle {
         interval: ThemeEditorModel.frame-time;
         running: ThemeEditorModel.frame >= 0;
         triggered => {
-            if ThemeEditorModel.frame + 1 >= ThemeEditorModel.frames.length {
+            // It rests on the new slide for a moment before going back.
+            if ThemeEditorModel.frame + 1 >= ThemeEditorModel.frames.length + ceil(900ms / ThemeEditorModel.frame-time) {
                 ThemeEditorModel.frame = -1;
             } else {
                 ThemeEditorModel.frame += 1;

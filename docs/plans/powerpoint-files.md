@@ -1,6 +1,6 @@
 # PowerPoint files without PowerPoint
 
-Status: agreed 2026-12-26. Nothing is built.
+Status: agreed 2026-12-26. Phase 1 (speaker notes) is built. Phase 2 (still slides and fonts) is built except for surface graphs, diagrams whose file keeps no drawn shapes and blur inside a picture. Phase 3 (media, transitions and timings) has slide transitions, slides that advance by themselves, and video and sound kept in the file, which start with their slide; linked video and sound (copied in when the file is added), sound across slides (carrying on beneath a slide's video), video and sound that start on a click, trims at both ends, clicks that pause a video or sound, carry on with it or stop it, a sound beside a slide's video, the cube, flip and doors transitions, Morph between slides, a slide's video or sound in Preview, every sound on a slide, and a second video that takes over on its click; and a stage output plays the slide's video, whole or beside its notes; still to come is two videos playing at once. Phase 4 (animations) has builds a click at a time, with most effects' movement and delays, effects that play with the slide, lasting grow, spin, transparency and colour changes, and motion paths; a stage output showing notes shows the slide as it is after each click, and effects started by clicking a shape play on further clicks after the slide's own. An output with a safe area draws the slide, its builds and its video inside it. Presentations are drawn from their shapes at each output's size, by a crate of their own (`opal-pptx-draw`).
 
 Opal draws PowerPoint (`.pptx`) presentations itself, the way it draws songs and Bible passages: with wgpu, vello and parley, on every output, with no other app running. PowerPoint doesn't need to be installed.
 
@@ -37,15 +37,15 @@ Aim for what most presentations in a church use, done properly, before anything 
 | Part | Drawn | Left out or later |
 |---|---|---|
 | Layout | Slide size, the theme → master → layout → slide chain, placeholders, groups, rotation and flips, hidden slides skipped | |
-| Text | Runs, fonts, sizes, colours (theme colours and their tints), bold, italic, underline, strike, super and subscript, spacing, alignment, indents, bullets and numbering, tabs, columns, insets, vertical anchoring, shrink-to-fit, fields (slide number, date, footer), right-to-left text | Warped WordArt, text outlines with 3D |
+| Text | Runs, fonts, sizes, colours (theme colours and their tints), bold, italic, underline, strike, super and subscript, spacing, alignment, indents, bullets and numbering, tabs, columns, insets, vertical anchoring, shrink-to-fit, fields (slide number, date, footer), right-to-left text, outlined, hollow and gradient-filled letters, WordArt bent into most shapes (fade, slant, cascade, triangle, chevron, inflate, deflate, wave, can, curve, stop, arch, circle) | WordArt's button and ring shapes, 3D text |
 | Shapes | The preset shapes with their adjustments, custom paths, lines and connectors with arrowheads and dashes; solid, gradient, picture and pattern fills | 3D bevels and rotation |
 | Pictures | Cropping, transparency, recolouring, rounded and shaped frames; SVG, EMF where it converts cleanly | Artistic filters |
 | Tables | Cell fills, borders, merged cells, margins, table styles | |
-| Graphs | Bar, column, line, area, pie, doughnut and scatter, with titles, axes, legends and data labels, from the data kept in the file | Other chart types fall back to a picture |
+| Graphs | Bar, column, line, area, pie, doughnut, scatter, bubble, radar and stock, with titles, axes, legends and data labels, from the data kept in the file | Surface graphs fall back to a picture; a pie's second plot is left out |
 | Diagrams, equations, embedded objects | The ready-drawn version the file carries for each | Editing them |
-| Effects | Shadow, glow, soft edges, reflection | 3D |
-| Transitions | Cut, fade, push, wipe, split, reveal, cover, uncover, zoom, with their directions and durations | The rest play as a fade. Morph comes last, if at all. |
-| Animations | Builds on click, with and after the previous one; delays, durations and repeats; by paragraph. Entrance and exit: appear, fade, fly, wipe, zoom, float, split. Emphasis: pulse, grow or shrink, spin, colour change. | Other effects play as appear or disappear, so nothing goes missing. Motion paths are later. |
+| Effects | Shadow behind and inside a shape, glow, soft edges, reflection | Blur, 3D |
+| Transitions | Every flat one, with its directions and durations: cut, fade, push, wipe, split, reveal, cover, uncover, shape, clock, wedge, wheel, blinds, checkerboard, random bars, strips, comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, zoom; and cube (also for rotate, box and orbit), flip (also for switch) and doors | The others that turn the slide through space play as the nearest flat one or a fade. Morph moves, turns and resizes the shapes two slides share by name, and fades the rest. |
+| Animations | Builds on click, with and after the previous one; delays, durations and repeats; by paragraph, and coming in by letter or by word. Entrance and exit: appear, fade, fly, wipe, zoom, float, split. Emphasis: pulse, grow or shrink, spin, colour change. | Other effects play as appear or disappear, so nothing goes missing. Motion paths are later. |
 | Video and sound | Embedded and linked files through Opal's player: start on click or automatically, trim, loop, volume, poster frame; sound that plays across slides | |
 | Timings | Slides that advance by themselves after a set time | Recorded narration |
 | Not planned | | Links and action buttons, macros, comments, ink, editing the presentation in Opal |
@@ -69,7 +69,7 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 - **Replacements are kept in the item** (`fontReplacements`: a font's name to the name of the one used instead), never on one computer. They can be changed later from the item's properties.
 - **Fonts that match by width.** Some open fonts have the same letter widths as common Office fonts, so text doesn't reflow: Carlito for Calibri, Caladea for Cambria, Liberation Sans, Serif and Mono for Arial, Times New Roman and Courier New. Opal bundles them and uses them without asking, so those fonts never raise the dialog. Each must pass `cargo deny`'s licence rules and be listed in the About box's licences.
 - **Aptos**, PowerPoint's default font since 2023, comes only with Microsoft 365 and has no open font of matching widths. Presentations made in a recent PowerPoint will often raise the dialog on a computer without Office, and a replacement shifts line breaks a little.
-- **Skipped.** If the dialog is cancelled, the presentation is still added, Opal uses its closest font, and the item carries a warning in the library and the service until the fonts are dealt with.
+- **Skipped.** If the dialog is cancelled, the presentation is still added, Opal uses its closest font, and the item carries a warning in the library and the service until the fonts are dealt with: the lists' warning mark after its title, naming the fonts, with **Fonts…** in the item's menu to deal with them (built). The mark comes from what was found the last time the presentation was drawn on this computer, so one never drawn here has none until its thumbnail or first slide is drawn.
 - **Exporting** an Opal file or a service warns when a font's licence doesn't allow embedding, as themes already do.
 
 ## Speaker notes
@@ -77,7 +77,7 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 - Notes are plain text kept with each slide in the file, so Opal reads them when the file is added, whichever way the presentation is shown.
 - They show under each slide in the Preview, Live and service slide lists, in the smaller secondary text, up to a few lines, with the rest in a help tip. A slide with no notes shows nothing extra.
 - `preview.state`, `live.state` and the service's slides carry each slide's `notes`, so the web remote, MCP and plugins get them too.
-- A stage display can show the live slide's notes: notes are one of the things a stage display layout can include, off by default.
+- A stage display shows the live slide's notes whenever the presentation has any: the slide's picture with the next slide's smaller under it, and the notes beside them, shrunk to fit. A presentation without notes fills the stage display with the slide.
 - Keynote presentations' notes can be read the same way when Keynote is installed. That is not part of this plan.
 
 ## How it fits the architecture
@@ -104,7 +104,9 @@ A presentation only looks right in its own fonts, so the fonts travel with the i
 3. **Media, transitions and timings.** Video and sound, slide transitions, slides that advance by themselves.
 4. **Animations.** The timeline, builds as steps, the entrance, exit and emphasis effects above.
 5. **Graphs and effects.** Charts, shadow, glow, soft edges and reflection, diagrams' and equations' ready-drawn versions.
-6. **Later, if wanted.** Motion paths, Morph, more chart types, Impress (`.odp`) files drawn the same way.
+6. **Later, if wanted.** Motion paths (built), Morph (built for whole shapes), more chart types, Impress (`.odp`) files drawn the same way.
+
+Each phase also updates the user guide's [What works in PowerPoint files](../user-guide/powerpoint-files.md), which lists for people using Opal what each way of showing a file keeps. When `drawn` arrives in phase 2 it gains a column for Opal's own drawing, kept current from then on.
 
 Each phase is one branch and one pull request. `drawn` becomes the default for PowerPoint files at the end of phase 2. Mockups (the missing-fonts dialog, notes in the slide lists, the choice in properties, the slide marks) start on their own canvas, and go to `opal-design` once agreed.
 
@@ -113,5 +115,5 @@ Each phase is one branch and one pull request. `drawn` becomes the default for P
 Agreed with the owner on 2026-12-26:
 
 - Opal bundles Carlito, Caladea and the Liberation fonts.
-- A stage display can show the live slide's notes, as part of this plan.
+- A stage display can show the live slide's notes, as part of this plan: notes beside the slide (the first of the two layouts mocked up), and notes shrink to fit.
 - The choice in properties is **Show in**, with **Opal**, **PowerPoint** and **Pictures**.

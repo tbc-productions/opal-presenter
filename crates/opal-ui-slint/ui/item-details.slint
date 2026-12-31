@@ -15,6 +15,11 @@ import { Segmented } from "theme-editor.slint";
 import { ClockFormat } from "clock-format.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 
+export struct DetailRow {
+    name: string,
+    value: string,
+}
+
 export global ItemDetailsModel {
     in-out property <bool> open;
     // "media", "presentation", "web", "camera" or "other".
@@ -40,6 +45,11 @@ export global ItemDetailsModel {
     in property <bool> has-tags;
     in property <string> show-in-folder-text;
     in property <bool> can-show-in-folder;
+    // A presentation Opal draws: its fonts open from here, once there is
+    // nothing to save.
+    in property <string> fonts-text;
+    in property <bool> has-fonts;
+    callback fonts();
     in property <string> cancel-text;
     in property <string> save-text;
     in property <string> close-text;
@@ -69,6 +79,34 @@ export global ItemDetailsModel {
     // A countdown field changed: "countdown-length", "-until", "-heading"
     // or "-finished".
     callback countdown-edited(field: string, text: string);
+
+    // A presentation that can be shown more than one way: the ways (Opal,
+    // its own app, pictures), which one it is shown in, and what each
+    // means, for a help tip.
+    in property <string> show-in-label;
+    in property <string> show-in-help;
+    in property <[string]> show-in-ways;
+    in property <int> show-in;
+    callback show-in-chosen(way: int);
+    // A presentation Opal draws: whether its slides move on after the
+    // times its file sets. The choices are the settings' way, on and off;
+    // `timings` is the one chosen.
+    in property <bool> has-timings;
+    in property <string> timings-label;
+    in property <string> timings-help;
+    in property <[string]> timings-ways;
+    in property <int> timings;
+    callback timings-chosen(way: int);
+    // Whether a presentation's speaker notes show beside its slides: as
+    // the setting says, shown or hidden (the same three ways).
+    in property <bool> has-notes-choice;
+    in property <string> notes-label;
+    in property <string> notes-help;
+    in property <int> notes;
+    callback notes-chosen(way: int);
+    // What the item's file says about itself, and when it was added: a
+    // name and a value to a row, only the rows that apply.
+    in property <[DetailRow]> details;
 
     callback title-edited(text: string);
     callback show-in-folder();
@@ -303,6 +341,84 @@ export component ItemDetailsDialog inherits DialogFrame {
 
             if ItemDetailsModel.kind == "countdown": CountdownFields { }
 
+            if ItemDetailsModel.show-in-ways.length > 1: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: ItemDetailsModel.show-in-label;
+                    }
+
+                    HelpButton {
+                        text: ItemDetailsModel.show-in-help;
+                    }
+
+                    Rectangle { }
+                }
+
+                Segmented {
+                    items: ItemDetailsModel.show-in-ways;
+                    current: ItemDetailsModel.show-in;
+                    enabled: !ItemDetailsModel.read-only;
+                    label: ItemDetailsModel.show-in-label;
+                    chosen(way) => {
+                        ItemDetailsModel.show-in-chosen(way);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.has-timings: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: ItemDetailsModel.timings-label;
+                    }
+
+                    HelpButton {
+                        text: ItemDetailsModel.timings-help;
+                    }
+
+                    Rectangle { }
+                }
+
+                Segmented {
+                    items: ItemDetailsModel.timings-ways;
+                    current: ItemDetailsModel.timings;
+                    enabled: !ItemDetailsModel.read-only;
+                    label: ItemDetailsModel.timings-label;
+                    chosen(way) => {
+                        ItemDetailsModel.timings-chosen(way);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.has-notes-choice: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: ItemDetailsModel.notes-label;
+                    }
+
+                    HelpButton {
+                        text: ItemDetailsModel.notes-help;
+                    }
+
+                    Rectangle { }
+                }
+
+                Segmented {
+                    items: ItemDetailsModel.timings-ways;
+                    current: ItemDetailsModel.notes;
+                    enabled: !ItemDetailsModel.read-only;
+                    label: ItemDetailsModel.notes-label;
+                    chosen(way) => {
+                        ItemDetailsModel.notes-chosen(way);
+                    }
+                }
+            }
+
             if ItemDetailsModel.has-tags: VerticalLayout {
                 spacing: 2px;
                 Label {
@@ -315,6 +431,36 @@ export component ItemDetailsDialog inherits DialogFrame {
                     label: MediaDetailsModel.tags-label;
                     edited(tags) => {
                         MediaDetailsModel.text-edited("tags", tags);
+                    }
+                }
+            }
+
+            if ItemDetailsModel.details.length > 0: VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                Rectangle {
+                    height: 2px;
+                }
+
+                for row in ItemDetailsModel.details: HorizontalLayout {
+                    spacing: 16px;
+                    Label {
+                        width: 96px;
+                        text: row.name;
+                        accessible-role: none;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: row.value;
+                        font-size: TypeScale.body;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: row.name + ": " + row.value;
                     }
                 }
             }
@@ -335,6 +481,14 @@ export component ItemDetailsDialog inherits DialogFrame {
             text: ItemDetailsModel.show-in-folder-text;
             clicked => {
                 ItemDetailsModel.show-in-folder();
+            }
+        }
+
+        if ItemDetailsModel.has-fonts && !ItemDetailsModel.read-only: DialogButton {
+            text: ItemDetailsModel.fonts-text;
+            enabled: !ItemDetailsModel.can-save;
+            clicked => {
+                ItemDetailsModel.fonts();
             }
         }
 

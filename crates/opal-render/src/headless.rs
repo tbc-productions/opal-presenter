@@ -72,9 +72,16 @@ pub struct HeadlessRenderer {
     gpu: Gpu,
     cache: SlideCache,
     compositor: Compositor,
+    beneath: crate::compositor::VideosBeneath,
     filters: Filters,
     /// Draw keys instead of pictures ([`Frame::key`]).
     key: bool,
+}
+
+/// The safe area a slide that draws itself keeps to, for placing the
+/// video on its page.
+fn room_of(slide: Option<&Arc<Slide>>) -> Option<opal_model::theme::SafeArea> {
+    slide?.drawn.as_ref()?.room()
 }
 
 impl HeadlessRenderer {
@@ -90,6 +97,7 @@ impl HeadlessRenderer {
         Ok(Self {
             cache: SlideCache::new(renderer, 64 << 20),
             compositor: Compositor::new(&gpu),
+            beneath: crate::compositor::VideosBeneath::default(),
             filters: Filters::new(&gpu),
             gpu,
             key: false,
@@ -209,6 +217,50 @@ impl HeadlessRenderer {
         Ok(readback.wait(&self.gpu.device)?)
     }
 
+    /// Renders any picture with several videos playing behind it, each
+    /// in its place: the last of `videos` over the ones before it.
+    pub fn render_over(
+        &mut self,
+        picture: &Picture,
+        videos: &[&VideoFrames],
+        width: u32,
+        height: u32,
+    ) -> Result<RgbaImage, HeadlessError> {
+        let Some((top, rest)) = videos.split_last() else {
+            return self.render(picture, None, width, height);
+        };
+        self.check_size(width, height)?;
+        let room = room_of(picture.to.as_ref());
+        let under = self
+            .beneath
+            .draw(&mut self.compositor, &self.gpu, rest, room, (width, height));
+        let target = readable_target(&self.gpu.device, width, height);
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("headless frame"),
+            });
+        let fallback = match &under {
+            Some(under) => BackgroundRef::VideoOver(top, under),
+            None => BackgroundRef::Video(top, &NO_FILTERS),
+        };
+        self.record_with(
+            &mut encoder,
+            picture,
+            Some(fallback),
+            0.0,
+            (&view, target.format()),
+            (width, height),
+        )?;
+        let readback = Readback::record(&self.gpu.device, &mut encoder, &target);
+        self.gpu
+            .gate
+            .submit(|| self.gpu.queue.submit([encoder.finish()]));
+        Ok(readback.wait(&self.gpu.device)?)
+    }
+
     /// Records `picture` into `target` (of `size`) without submitting, for
     /// timing many frames.
     pub fn record(
@@ -229,6 +281,21 @@ impl HeadlessRenderer {
         encoder: &mut wgpu::CommandEncoder,
         picture: &Picture,
         video: Option<&VideoFrames>,
+        time: f32,
+        target: (&wgpu::TextureView, wgpu::TextureFormat),
+        (width, height): (u32, u32),
+    ) -> Result<(), HeadlessError> {
+        let fallback = video.map(|video| BackgroundRef::Video(video, &NO_FILTERS));
+        self.record_with(encoder, picture, fallback, time, target, (width, height))
+    }
+
+    /// Records `picture` with `fallback` behind any side that has no
+    /// background of its own.
+    fn record_with(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        picture: &Picture,
+        fallback: Option<BackgroundRef<'_>>,
         time: f32,
         target: (&wgpu::TextureView, wgpu::TextureFormat),
         (width, height): (u32, u32),
@@ -280,7 +347,6 @@ impl HeadlessRenderer {
                     band: *band,
                     left: *left,
                 });
-        let fallback = video.map(|video| BackgroundRef::Video(video, &NO_FILTERS));
         self.compositor.draw(
             encoder,
             &Frame {
@@ -290,6 +356,7 @@ impl HeadlessRenderer {
                         .or(from_gradient)
                         .or(from_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(fallback),
+                    room: room_of(picture.from.as_ref()),
                 },
                 to: Side {
                     layer: to.as_deref(),
@@ -297,6 +364,7 @@ impl HeadlessRenderer {
                         .or(to_gradient)
                         .or(to_backdrop.as_deref().map(BackgroundRef::Image))
                         .or(fallback),
+                    room: room_of(picture.to.as_ref()),
                 },
                 footer: footer.as_deref(),
                 from_footer: from_footer.as_deref(),

@@ -119,6 +119,13 @@ pub(crate) enum Job {
         library: Option<String>,
         reply: oneshot::Sender<Result<crate::thumbnails::ThumbnailPlan, ApiError>>,
     },
+    /// Which of the items `ids` are presentations Opal draws
+    /// (`library.missing_fonts`): each one's id, its file's hash and what
+    /// its item says about its fonts.
+    DrawnFiles {
+        ids: Vec<String>,
+        reply: oneshot::Sender<Vec<(String, String, crate::ports::DrawFonts)>>,
+    },
     /// The theme a library item is shown with on its own, at `level`
     /// (`library.theme_for`).
     ItemTheme {
@@ -259,6 +266,10 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::TrashUnreadableFiles(_)
         | Command::DuplicateItem(_)
         | Command::RenameItem(_)
+        | Command::SetPresentationShow(_)
+        | Command::SetPresentationTimings(_)
+        | Command::SetPresentationNotes(_)
+        | Command::SetPresentationFont(_)
         | Command::NewTheme(_)
         | Command::SetFavourite(_)
         | Command::ChangeTheme(_)
@@ -333,6 +344,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::BlankToLogo(_)
         | Command::BlankToDesktop(_)
         | Command::Unblank(_)
+        | Command::ClearLive(_)
         | Command::LoadSlides(_)
         | Command::LoadItem(_)
         | Command::ShowPassage(_)
@@ -418,6 +430,7 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::MoveLibrary(_)
         | Command::ConvertToPdf(_)
         | Command::SetUpSlideShow(_)
+        | Command::EditPresentationFile(_)
         | Command::DeleteUsage(_)
         | Command::SetLibraryColumns(_)
         | Command::SetLibraryView(_)
@@ -454,6 +467,10 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::SaveLoopToLibrary(_)
         | Command::SetServiceDetails(_)
         | Command::ControlLoop(_)
+        | Command::SetLiveTimings(_)
+        | Command::PlayPreviewTimings(_)
+        | Command::ShowLiveNotes(_)
+        | Command::ShowPreviewNotes(_)
         | Command::PreviewControlLoop(_)
         | Command::AddLoopItems(_)
         | Command::RemoveLoopItems(_)
@@ -480,6 +497,8 @@ pub(crate) const fn handles(command: &Command) -> bool {
         | Command::SetPreviewBackground(_)
         | Command::SetLiveBackground(_)
         | Command::PreviewGoToSlide(_)
+        | Command::PreviewNextSlide(_)
+        | Command::PreviewPreviousSlide(_)
         | Command::GoLive(_)
         | Command::NextItem(_)
         | Command::PreviousItem(_) => false,
@@ -627,6 +646,12 @@ impl Lane {
                 });
                 let _ = reply.send(plan);
             }
+            Job::DrawnFiles { ids, reply } => {
+                let files = self
+                    .library()
+                    .map_or_default(|library| Self::drawn_files_of(library, &ids));
+                let _ = reply.send(files);
+            }
             Job::KeepPictures {
                 id,
                 from,
@@ -703,13 +728,18 @@ impl Lane {
         let Some(open) = current else {
             return; // From a library that has since been closed.
         };
+        // Presentations whose files were saved again in their apps.
+        let saved;
         let (changes, folders) = match batch {
             Batch::Paths(paths) => {
                 let folders = folder_tabs(open.root(), &paths);
-                (open.refresh(&paths), folders)
+                let changes = open.refresh(&paths);
+                saved = open.follow_saved_files(Some(&paths));
+                (changes, folders)
             }
             Batch::Rescan => {
                 let (report, changes) = open.rescan();
+                saved = open.follow_saved_files(None);
                 self.report = report;
                 (
                     changes,
@@ -721,6 +751,7 @@ impl Lane {
             }
         };
         let mut events = events(changes);
+        events.extend(saved_events(saved));
         events.extend(folders.into_iter().map(|tab| Event::LibraryFoldersChanged {
             tab,
             external: true,
@@ -1081,6 +1112,100 @@ impl Lane {
                     .map_err(|error| api_error(error, id))?
                     .item;
                 title.clone_into(&mut read.title);
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationShow(opal_api::SetPresentationShow { id: item, show }) => {
+                let item = parse_id(&item, id)?;
+                let invalid = |problem: &str| ApiError::InvalidArguments {
+                    command: id.into(),
+                    problem: problem.into(),
+                };
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                let opal_model::Body::Presentation { content, .. } = &mut read.body else {
+                    return Err(invalid("the item isn't a presentation"));
+                };
+                content.choose_show(show.as_deref()).map_err(invalid)?;
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationTimings(opal_api::SetPresentationTimings {
+                id: item,
+                timings,
+            }) => {
+                let item = parse_id(&item, id)?;
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                let opal_model::Body::Presentation { content, .. } = &mut read.body else {
+                    return Err(ApiError::InvalidArguments {
+                        command: id.into(),
+                        problem: "the item isn't a presentation".into(),
+                    });
+                };
+                content.timings = timings;
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationNotes(opal_api::SetPresentationNotes { id: item, notes }) => {
+                let item = parse_id(&item, id)?;
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                let opal_model::Body::Presentation { content, .. } = &mut read.body else {
+                    return Err(ApiError::InvalidArguments {
+                        command: id.into(),
+                        problem: "the item isn't a presentation".into(),
+                    });
+                };
+                content.notes = notes;
+                let outcome = library
+                    .save_item(read)
+                    .map_err(|error| api_error(error, id))?;
+                self.commit(id, outcome)
+            }
+            Command::SetPresentationFont(change) => {
+                let item = parse_id(&change.id, id)?;
+                let library = self.library_mut()?;
+                let mut read = library
+                    .read_item(&item)
+                    .map_err(|error| api_error(error, id))?
+                    .item;
+                // Whether its maker lets it be sent on is kept with it.
+                let embeddable = change
+                    .file
+                    .as_deref()
+                    .and_then(|path| std::fs::read(path).ok())
+                    .and_then(|font| opal_model::theme::font_embeddable(&font));
+                // The font's file goes in the library first.
+                let file = match change.file.as_deref() {
+                    Some(path) => Some(
+                        library
+                            .add_asset(Path::new(path))
+                            .map_err(|error| api_error(error, id))?,
+                    ),
+                    None => None,
+                };
+                set_presentation_font(&mut read, &change, file, embeddable).map_err(|problem| {
+                    ApiError::InvalidArguments {
+                        command: id.into(),
+                        problem: problem.into(),
+                    }
+                })?;
                 let outcome = library
                     .save_item(read)
                     .map_err(|error| api_error(error, id))?;
@@ -1515,9 +1640,13 @@ impl Lane {
                 self.commit(id, outcome)
             }
             Command::Rescan(_) => {
-                let (report, changes) = self.library_mut()?.rescan();
+                let library = self.library_mut()?;
+                let (report, changes) = library.rescan();
+                let saved = library.follow_saved_files(None);
                 self.report = report;
-                self.send(None, events(changes), None)
+                let mut events = events(changes);
+                events.extend(saved_events(saved));
+                self.send(None, events, None)
             }
             Command::ExportSongList(opal_api::ExportSongList { path }) => {
                 let csv = self.song_list()?;
@@ -1861,15 +1990,63 @@ impl Lane {
         }
     }
 
+    /// The fonts the items `items` carry that may not be embedded
+    /// (`library.list_restricted_fonts`), by name, each once.
+    fn restricted_fonts(&self, items: &[String]) -> Result<QueryResponse, ApiError> {
+        const ID: &str = "library.list_restricted_fonts";
+        let library = self.library()?;
+        let mut fonts = Vec::new();
+        for item in items {
+            let read = library
+                .read_item(&parse_id(item, ID)?)
+                .map_err(|error| api_error(error, ID))?;
+            fonts.extend(restricted_fonts(&read.item));
+        }
+        fonts.sort_unstable();
+        fonts.dedup();
+        Ok(QueryResponse::ListRestrictedFonts(
+            opal_api::RestrictedFonts { fonts },
+        ))
+    }
+
+    /// `library.get_state`: the open library, if there is one.
+    fn library_state(&self) -> LibraryState {
+        LibraryState {
+            revision: self.revision,
+            library: self
+                .library
+                .as_ref()
+                .map(|library| library_info(library, &self.report)),
+        }
+    }
+
+    /// `library.file_details`: what the item's file says about itself.
+    fn file_details(&self, item: &str) -> Result<opal_api::FileDetails, ApiError> {
+        let id = query_id(item)?;
+        let library = self.library()?;
+        let read = library
+            .read_item(&id)
+            .map_err(|error| api_error(error, "library.file_details"))?;
+        let (asset, pages) = match &read.item.body {
+            opal_model::Body::Media { content, .. } => (Some(&content.asset), 0),
+            opal_model::Body::Presentation { content, .. } => {
+                (Some(&content.asset), content.images.len())
+            }
+            _ => (None, 0),
+        };
+        let mut details = asset
+            .and_then(|asset| opal_library::asset_path(library.root(), asset))
+            .map_or_default(|path| crate::file_details::read(&path));
+        // A file Opal doesn't read has the pictures made of it.
+        if details.slides.is_none() && pages > 0 {
+            details.slides = u32::try_from(pages).ok();
+        }
+        Ok(details)
+    }
+
     fn query(&mut self, query: Query) -> Result<QueryResponse, ApiError> {
         match query {
-            Query::GetLibraryState(_) => Ok(QueryResponse::GetLibraryState(LibraryState {
-                revision: self.revision,
-                library: self
-                    .library
-                    .as_ref()
-                    .map(|library| library_info(library, &self.report)),
-            })),
+            Query::GetLibraryState(_) => Ok(QueryResponse::GetLibraryState(self.library_state())),
             query @ (Query::ListBibles(_)
             | Query::GetBibleBooks(_)
             | Query::GetPassage(_)
@@ -1889,6 +2066,9 @@ impl Lane {
             | Query::GetVersion(_)
             | Query::DifferingArrangements(_)
             | Query::GetItemPreview(_)) => self.versions_query(query),
+            Query::GetFileDetails(opal_api::GetFileDetails { id }) => {
+                self.file_details(&id).map(QueryResponse::GetFileDetails)
+            }
             Query::GetItem(GetItem { id: item }) => {
                 let id = query_id(&item)?;
                 let library = self.library()?;
@@ -1950,6 +2130,7 @@ impl Lane {
                         .collect(),
                 }))
             }
+            Query::ListRestrictedFonts(ask) => self.restricted_fonts(&ask.items),
             Query::ListConflicts(_) => {
                 let library = self.library()?;
                 Ok(QueryResponse::ListConflicts(opal_api::ConflictList {
@@ -2655,6 +2836,33 @@ impl Lane {
             json["content"]["images"] = serde_json::Value::Array(images);
             json["content"]["imagesFrom"] = from.as_str().into();
         }
+        // The videos and sounds the file only links to come with it, so
+        // the item plays on any computer. One that can't be found is left
+        // out, and its slide says so.
+        let mut linked = Vec::new();
+        let beside = path.parent().unwrap_or(Path::new(""));
+        for link in opal_pptx::linked_media(path) {
+            let found = opal_pptx::linked_places(&link, beside)
+                .into_iter()
+                .find(|place| place.is_file());
+            let Some(found) = found else { continue };
+            let Ok(kept) = library.add_asset_named(&found, &opal_pptx::linked_name(&link)) else {
+                continue;
+            };
+            let entry = serde_json::json!({
+                "path": kept.path,
+                "blake3": kept.asset.hash().unwrap_or_default(),
+            });
+            if let Some(assets) = json["assets"].as_array_mut()
+                && !assets.contains(&entry)
+            {
+                assets.push(entry);
+            }
+            linked.push(serde_json::json!({ "link": link, "asset": kept.asset.as_str() }));
+        }
+        if !linked.is_empty() {
+            json["content"]["linked"] = serde_json::Value::Array(linked);
+        }
         // Opal made this item, so nothing the operator can change would
         // make it one that saves.
         let fault = |error: ApiError| match error {
@@ -3251,6 +3459,29 @@ impl Lane {
     /// What item `id`'s thumbnail pictures: a picture, a frame of a
     /// video, or slide `index` of a presentation (a PDF's page, or the
     /// picture kept for another kind of file).
+    /// The presentations Opal draws among `ids`: each with its file's hash
+    /// and what its item says about its fonts. Anything else, and
+    /// anything that can't be read, is left out.
+    fn drawn_files_of(
+        library: &Library,
+        ids: &[String],
+    ) -> Vec<(String, String, crate::ports::DrawFonts)> {
+        use opal_model::presentation::{PresentationShow, PresentationType};
+        let root = library.root();
+        ids.iter()
+            .filter_map(|id| {
+                let read = library.read_item(&query_id(id).ok()?).ok()?;
+                let opal_model::Body::Presentation { content, .. } = &read.item.body else {
+                    return None;
+                };
+                let drawn = content.presentation_type != PresentationType::Pdf
+                    && content.shown() == PresentationShow::Drawn;
+                let hash = content.asset.hash().filter(|_| drawn)?.to_owned();
+                Some((id.clone(), hash, crate::ports::DrawFonts::of(root, content)))
+            })
+            .collect()
+    }
+
     fn thumbnail_plan_of(
         library: &Library,
         id: &str,
@@ -3294,6 +3525,14 @@ impl Lane {
                         .map_or(ThumbnailPlan::None(ThumbnailMissing::FileMissing), |path| {
                             ThumbnailPlan::Draw(ThumbnailSource::PdfPage { path, page: index })
                         })
+                } else if content.shown() == opal_model::presentation::PresentationShow::Drawn
+                    && let Some(path) = file(&content.asset)
+                {
+                    ThumbnailPlan::Draw(ThumbnailSource::DrawnSlide {
+                        path,
+                        slide: index,
+                        fonts: crate::ports::DrawFonts::of(root, content),
+                    })
                 } else {
                     // Other kinds show the pictures kept with them.
                     match usize::try_from(index)
@@ -3766,6 +4005,85 @@ fn bible_themes(library: &Library) -> Vec<(opal_model::ItemId, String)> {
         .collect()
 }
 
+/// The fonts `item` carries (a presentation's added fonts, a theme's)
+/// whose files say they may not be embedded, by name.
+fn restricted_fonts(item: &Item) -> Vec<String> {
+    let fonts = match &item.body {
+        opal_model::Body::Presentation { content, .. } => &content.fonts,
+        opal_model::Body::Theme { content, .. } => &content.fonts,
+        _ => return Vec::new(),
+    };
+    fonts
+        .iter()
+        .filter(|family| {
+            family
+                .faces
+                .iter()
+                .any(|face| face.embeddable == Some(false))
+        })
+        .map(|family| family.family.clone())
+        .collect()
+}
+
+/// Changes what the presentation `item` does about one of its fonts, as
+/// `library.set_presentation_font` asks: `file` is the font file the
+/// command named, once it is in the library.
+fn set_presentation_font(
+    item: &mut Item,
+    change: &opal_api::SetPresentationFont,
+    file: Option<opal_library::StoredAsset>,
+    embeddable: Option<bool>,
+) -> Result<(), &'static str> {
+    let font = change.font.trim();
+    if font.is_empty() {
+        return Err("font is the name of a font the presentation uses");
+    }
+    let opal_model::Body::Presentation { content, .. } = &mut item.body else {
+        return Err("the item isn't a presentation");
+    };
+    let same = |name: &str| name.trim().eq_ignore_ascii_case(font);
+    content.font_replacements.retain(|from, _| !same(from));
+    let dropped: Vec<String> = content
+        .fonts
+        .iter()
+        .filter(|family| same(&family.family))
+        .flat_map(|family| &family.faces)
+        .filter_map(|face| face.asset.hash().map(str::to_owned))
+        .collect();
+    content.fonts.retain(|family| !same(&family.family));
+    let replacement = change.replacement.as_deref().map(str::trim);
+    if let Some(replacement) = replacement.filter(|other| !other.is_empty()) {
+        content
+            .font_replacements
+            .insert(font.to_owned(), replacement.to_owned());
+    }
+    if let Some(stored) = &file {
+        content.fonts.push(opal_model::theme::FontFamily {
+            family: font.to_owned(),
+            faces: vec![opal_model::theme::FontFace {
+                asset: stored.asset.clone(),
+                weight: None,
+                italic: None,
+                embeddable,
+                extra: opal_model::Extra::default(),
+            }],
+            ..opal_model::theme::FontFamily::default()
+        });
+    }
+    let kept: Vec<&str> = content
+        .fonts
+        .iter()
+        .flat_map(|family| &family.faces)
+        .filter_map(|face| face.asset.hash())
+        .collect();
+    item.assets
+        .retain(|entry| !dropped.contains(&entry.blake3) || kept.contains(&entry.blake3.as_str()));
+    if let Some(stored) = file {
+        item.add_asset(&stored.asset);
+    }
+    Ok(())
+}
+
 fn new_theme(command: &str, title: &str, starter: Option<&str>) -> Result<Item, ApiError> {
     let title = title.trim();
     if title.is_empty() {
@@ -4213,6 +4531,19 @@ fn skip(skipped: &opal_import::Skipped) -> opal_api::ImportSkip {
             message: skipped.reason.to_string(),
         },
     }
+}
+
+/// The events for presentations that followed their files, saved again in
+/// their apps ([`opal_library::Library::follow_saved_files`]): Opal wrote
+/// those items, but for a change made outside it.
+fn saved_events(changes: Vec<opal_library::Change>) -> Vec<Event> {
+    let mut events = events(changes);
+    for event in &mut events {
+        if let Event::LibraryItemChanged { external, .. } = event {
+            *external = true;
+        }
+    }
+    events
 }
 
 /// An imported item or Bible the library would not take.

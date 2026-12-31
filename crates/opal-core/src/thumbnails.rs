@@ -36,7 +36,7 @@ pub const DEFAULT_CAP: u64 = 256 * 1024 * 1024;
 
 /// Changes when the way thumbnails are drawn changes, so old ones are
 /// drawn again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// How many thumbnails are drawn at once: half the computer's cores
 /// (between 2 and 6), so a screenful of new ones arrives quickly while
@@ -248,6 +248,9 @@ pub(crate) fn cache_key(source: &ThumbnailSource) -> Option<String> {
         ThumbnailSource::Picture(path) => ("picture", path, String::new()),
         ThumbnailSource::Video { path, at } => ("video", path, format!("{at:.3}")),
         ThumbnailSource::PdfPage { path, page } => ("pdf", path, page.to_string()),
+        ThumbnailSource::DrawnSlide { path, slide, fonts } => {
+            ("drawn", path, format!("{slide} {fonts:?}"))
+        }
         ThumbnailSource::Slide(slide) => return Some(slide_key(slide)),
     };
     let meta = std::fs::metadata(path)

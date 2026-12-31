@@ -525,9 +525,14 @@ Impress file kept beside its item (`library.add_presentation`). Its
 | `type` | string | `pdf`, `powerpoint`, `keynote` or `impress`. Unknown types are kept and warned about. |
 | `asset` | asset reference | The file. It must also be in the item's `assets`. |
 | `fileName` | string | The file's name when it was added. Optional. |
-| `show` | string | `images`: converted to pictures that Opal shows itself, with its transitions, on every output; or `live`: opened in its own application, which Opal moves through (keeping its animations and video). Optional: PDFs default to `images`, the rest to `live`. |
+| `show` | string | `drawn`: Opal reads the file and draws its slides itself, on every output, with no other application (PowerPoint `.pptx` and `.ppsx` files only; for any other file it is taken as `live`); `images`: converted to pictures that Opal shows itself, with its transitions, on every output; or `live`: opened in its own application, which Opal moves through (keeping its animations and video). Optional: PowerPoint `.pptx` and `.ppsx` files default to `drawn`, PDFs to `images`, the rest to `live`. |
+| `timings` | boolean | For a presentation Opal draws: `true` or `false` says whether its slides move on by themselves after the times the file sets, whatever the computer's setting. Without it, the setting decides. |
+| `notes` | boolean | `true` or `false` says whether its speaker notes show beside its slides in Preview and Live, whatever the computer's setting. Without it, the setting decides. |
 | `images` | asset references | The slides as pictures, once converted, in order; each also in the item's `assets`. Optional. |
 | `imagesFrom` | asset reference | The file the pictures were made from: the BLAKE3 hash of its contents when they were made. Optional. |
+| `fonts` | font families | Font files added for fonts the file names, as [a theme's `fonts`](theme.md#fonts): each family with its faces, each face's file also in the item's `assets`. Used only when Opal draws the file. Optional. |
+| `fontReplacements` | object | The font to use in place of one the file names: that font's name to the other's. Used only when Opal draws the file. Optional. |
+| `linked` | array | The videos and sounds the file links to instead of keeping, copied in when the file was added: each an object with `link` (the link as the file writes it) and `asset` (the file it named, also in the item's `assets`). Used only when Opal draws the file. Optional. |
 
 **Pictures kept with the item.** A PowerPoint, Keynote or Impress file is
 converted to pictures when it is added (by the app, or LibreOffice), and is
@@ -539,7 +544,7 @@ there, even without the app. Before using kept pictures Opal hashes the file:
 if it no longer matches `imagesFrom` (it was changed in place, for example
 saved again in PowerPoint), the pictures are made again where an app can, and
 the old ones, no longer used, go to the trash with other unused files. Where
-no app can make them, the out-of-date pictures still show. Without
+no app can make them, the out-of-date pictures still show. The item itself follows a file changed in place: `asset` and the file's entry in `assets` are set to the hash the file has now, as soon as Opal notices the change (or when the library next opens), so the file stays the item's. Without
 `imagesFrom`, `images` are used as they are. A PDF's pages are not kept:
 Opal draws PDFs itself on every computer.
 

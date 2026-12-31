@@ -7195,6 +7195,67 @@
       "title_key": "command-library-duplicate-item",
       "undoable": true
     },
+    "library.edit_presentation_file": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Opens a presentation's file, the library's own copy, in the app\nthe computer uses for it, to be edited there. When the file is\nsaved, Opal reads it again: the item follows its file, and its\nslides are drawn afresh. The file the presentation was added\nfrom is not changed.\n\nCommand id: `library.edit_presentation_file`.",
+        "properties": {
+          "id": {
+            "description": "The presentation item's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "EditPresentationFile",
+        "type": "object"
+      },
+      "description_key": "command-library-edit-presentation-file.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-library-edit-presentation-file",
+      "undoable": false
+    },
     "library.export_openlyrics": {
       "area": "library",
       "args_schema": {
@@ -7405,6 +7466,100 @@
       "scope": "edit",
       "shortcuts": [],
       "title_key": "command-library-export-slides",
+      "undoable": false
+    },
+    "library.file_details": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Reads what the file of a picture, video, sound or presentation\nsays about itself: its size and type, a video's codec, and a\npresentation's slides, their shape and when it was last\nchanged. An item without a file has none of them.\n\nQuery id: `library.file_details`.",
+        "properties": {
+          "id": {
+            "description": "The item's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetFileDetails",
+        "type": "object"
+      },
+      "description_key": "command-library-file-details.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.file_details`: what an item's file says about\nitself. Each is absent when it doesn't apply or couldn't be read.",
+        "properties": {
+          "codec": {
+            "description": "How a video's pictures are packed, such as `HEVC`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "The name its type goes by, such as `JPEG` or `MP4`. A presentation\nor PDF has none: its kind already says.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modified": {
+            "description": "When a presentation or PDF says it was last changed (RFC 3339).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "Its size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slide_size": {
+            "description": "A presentation's slide width and height, in the file's own units;\nonly their ratio means anything here.",
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slides": {
+            "description": "How many slides a presentation shows, or pages a PDF has.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "size",
+          "format",
+          "codec",
+          "slides",
+          "slide_size",
+          "modified"
+        ],
+        "title": "FileDetails",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-file-details",
       "undoable": false
     },
     "library.find_duplicates": {
@@ -8902,6 +9057,50 @@
       "title_key": "command-library-list-conflicts",
       "undoable": false
     },
+    "library.list_restricted_fonts": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Lists the fonts items carry whose files say they may not be\nembedded, to warn before the items are sent to someone else\n(`library.export_pack`): the fonts added for a presentation,\nand a theme's.\n\nQuery id: `library.list_restricted_fonts`.",
+        "properties": {
+          "items": {
+            "default": [],
+            "description": "The ids of the items to look in.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "title": "ListRestrictedFonts",
+        "type": "object"
+      },
+      "description_key": "command-library-list-restricted-fonts.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.list_restricted_fonts`.",
+        "properties": {
+          "fonts": {
+            "description": "The fonts' names, in order, each once.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fonts"
+        ],
+        "title": "RestrictedFonts",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-list-restricted-fonts",
+      "undoable": false
+    },
     "library.list_shared_values": {
       "area": "library",
       "args_schema": {
@@ -9031,14 +9230,14 @@
             "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
             "properties": {
               "direction": {
-                "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+                "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`,\n`gallery` or `fly-through`.",
                 "type": "string"
               },
               "seconds": {
@@ -9558,6 +9757,55 @@
       "scope": "read",
       "shortcuts": [],
       "title_key": "command-library-match-songs",
+      "undoable": false
+    },
+    "library.missing_fonts": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says which of some presentations Opal draws, and the fonts each\nnames that this computer doesn't have: the ones its item\nneither added nor replaced. It reads what was found the last\ntime each was drawn here, and draws nothing itself, so it is\nquick enough to ask for a whole list.\n\nQuery id: `library.missing_fonts`.",
+        "properties": {
+          "items": {
+            "description": "The items' ids. Anything but a presentation Opal draws\nis left out of the answer.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GetMissingFonts",
+        "type": "object"
+      },
+      "description_key": "command-library-missing-fonts.description",
+      "kind": "query",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.missing_fonts`: the presentations asked about\nthat Opal draws.",
+        "properties": {
+          "presentations": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Each one, by id, with the fonts it names that nothing here has:\nnone when it has them all, or while it hasn't been drawn on this\ncomputer.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "presentations"
+        ],
+        "title": "MissingFonts",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-missing-fonts",
       "undoable": false
     },
     "library.move": {
@@ -10148,6 +10396,83 @@
       "scope": "read",
       "shortcuts": [],
       "title_key": "command-library-prepare-song",
+      "undoable": false
+    },
+    "library.presentation_fonts": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Lists the fonts a presentation Opal draws names, each with how\nmany slides use it and where it comes from on this computer:\ninstalled, carried in the file, added or replaced by the item,\nor missing. Empty for a presentation Opal doesn't draw.\n\nQuery id: `library.presentation_fonts`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetPresentationFonts",
+        "type": "object"
+      },
+      "description_key": "command-library-presentation-fonts.description",
+      "kind": "query",
+      "output_schema": {
+        "$defs": {
+          "PresentationFont": {
+            "description": "A font a presentation names, and where it comes from on this\ncomputer.",
+            "properties": {
+              "name": {
+                "description": "Its family name, as the file has it.",
+                "type": "string"
+              },
+              "other": {
+                "description": "The font used instead, for `stand_in` and `replaced`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "slides": {
+                "description": "How many of the slides shown use it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "description": "`installed` (this computer or Opal has it), `stand_in` (a font\nwith the same letter widths, `other`, is used), `in_file` (the\npresentation carries it), `added` (the item added its file),\n`replaced` (the item uses `other` in its place) or `missing`\n(nothing has it, and Opal's own font shows).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "slides",
+              "source"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer to `library.presentation_fonts`: the fonts a presentation\nnames.",
+        "properties": {
+          "fonts": {
+            "description": "Each font, by name.",
+            "items": {
+              "$ref": "#/$defs/PresentationFont"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fonts"
+        ],
+        "title": "PresentationFonts",
+        "type": "object"
+      },
+      "scope": "read",
+      "shortcuts": [],
+      "title_key": "command-library-presentation-fonts",
       "undoable": false
     },
     "library.read_item_file": {
@@ -11623,6 +11948,295 @@
       "shortcuts": [],
       "title_key": "command-library-set-history",
       "undoable": false
+    },
+    "library.set_presentation_font": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Deals with a font a presentation Opal draws names. With\n`file`, that font file is copied into the library and used\nfor the font; with `replacement`, that font is used in its\nplace; with neither, the font goes back to being looked for\non each computer. The choice is kept in the item, so it goes\nwherever the item goes.\n\nCommand id: `library.set_presentation_font`.",
+        "properties": {
+          "file": {
+            "default": null,
+            "description": "A font file (`.ttf`, `.otf` or `.ttc`) to use for it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "font": {
+            "description": "The font's name, as the file has it.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "replacement": {
+            "default": null,
+            "description": "The font to use in its place.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "font"
+        ],
+        "title": "SetPresentationFont",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-font.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-font",
+      "undoable": true
+    },
+    "library.set_presentation_notes": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says whether a presentation's speaker notes show beside its\nslides in Preview and Live: shown or hidden for this\npresentation, or, without `notes`, as the computer's setting\nsays (`settings.set_presentations`).\n\nCommand id: `library.set_presentation_notes`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "notes": {
+            "default": null,
+            "description": "Shown or hidden; null to follow the computer's setting.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SetPresentationNotes",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-notes.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-notes",
+      "undoable": true
+    },
+    "library.set_presentation_show": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Chooses how a presentation file is shown: `drawn` (Opal reads\nthe file and draws its slides itself; `PowerPoint` `.pptx` and\n`.ppsx` files only), `live` (in its own app, which Opal moves\nthrough) or `images` (as pictures an app makes of its slides).\nWithout one it goes back to the usual way for its kind of\nfile.\n\nCommand id: `library.set_presentation_show`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "show": {
+            "default": null,
+            "description": "`drawn`, `live` or `images`; null for the usual way.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SetPresentationShow",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-show.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-show",
+      "undoable": true
+    },
+    "library.set_presentation_timings": {
+      "area": "library",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Says whether a presentation's slides move on by themselves\nafter the times its file sets, when Opal draws it: on or off\nfor this presentation, or, without `timings`, as the\ncomputer's setting says (`settings.set_presentations`).\n\nCommand id: `library.set_presentation_timings`.",
+        "properties": {
+          "id": {
+            "description": "The presentation's id.",
+            "type": "string"
+          },
+          "timings": {
+            "default": null,
+            "description": "On or off; null to follow the computer's setting.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SetPresentationTimings",
+        "type": "object"
+      },
+      "description_key": "command-library-set-presentation-timings.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "edit",
+      "shortcuts": [],
+      "title_key": "command-library-set-presentation-timings",
+      "undoable": true
     },
     "library.set_tags": {
       "area": "library",
@@ -13320,6 +13934,60 @@
       "title_key": "command-live-blank-to-logo",
       "undoable": false
     },
+    "live.clear": {
+      "area": "live",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Takes what is live off: Live is left with no item, as before\nanything went live, its video, sound or track stops, and a blank\nis lifted (outputs that have stepped aside for the desktop stay\naside). The service and Preview keep theirs. Refused when nothing\nis live.\n\nCommand id: `live.clear`.",
+        "title": "ClearLive",
+        "type": "object"
+      },
+      "description_key": "command-live-clear.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [
+        "C"
+      ],
+      "title_key": "command-live-clear",
+      "undoable": true
+    },
     "live.control_loop": {
       "area": "live",
       "args_schema": {
@@ -14467,6 +15135,68 @@
       "title_key": "command-live-set-theme",
       "undoable": false
     },
+    "live.set_timings": {
+      "area": "live",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Starts or stops the live presentation's slides moving on by\nthemselves after the times its file sets, until another item\ngoes live. Without `on`, it changes to the other. Turning it\non gives the live slide its whole time again. Refused when what\nis live has no timed slides.\n\nCommand id: `live.set_timings`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "On or off; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "SetLiveTimings",
+        "type": "object"
+      },
+      "description_key": "command-live-set-timings.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-live-set-timings",
+      "undoable": false
+    },
     "live.show_alert": {
       "area": "live",
       "args_schema": {
@@ -14549,6 +15279,68 @@
       "scope": "control",
       "shortcuts": [],
       "title_key": "command-live-show-alert",
+      "undoable": false
+    },
+    "live.show_notes": {
+      "area": "live",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Shows or hides speaker notes beside the live item's slides in\nthe interface, until another item goes live. Without `on`, it\nchanges to the other. Stage displays are not changed.\n\nCommand id: `live.show_notes`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "Shown or hidden; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "ShowLiveNotes",
+        "type": "object"
+      },
+      "description_key": "command-live-show-notes.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-live-show-notes",
       "undoable": false
     },
     "live.show_passage": {
@@ -14844,6 +15636,15 @@
                 },
                 "type": "array"
               },
+              "builds": {
+                "description": "For a presentation Opal draws itself: how many clicks each slide's\nanimations take, a count for each slide. Empty when no slide has\nany.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "feed": {
                 "default": null,
                 "description": "For a live feed: the camera or capture device's name, the stream's\naddress, or the NDI source's name (empty when it names none). Null\nfor anything else.",
@@ -14862,6 +15663,13 @@
                   }
                 ],
                 "description": "For a live feed: what `feed` names. Null for anything else, or a\nfeed that names nothing."
+              },
+              "fonts_missing": {
+                "description": "For a presentation Opal draws itself: the fonts it names that\nnothing here has, so Opal's own font shows in their place.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "languages": {
                 "description": "The languages shown: the main one first. Empty when the item does\nnot say what language it is in.",
@@ -14916,6 +15724,15 @@
                   "null"
                 ]
               },
+              "stand_ins": {
+                "description": "For a presentation Opal draws itself: the slides (from 0) that\nshow as a picture an app made of them instead, because they have\nsomething Opal doesn't draw. Such a slide is whole, but still.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "theme": {
                 "default": null,
                 "description": "The title of the theme it is shown with, or null for Opal's\nbuilt-in theme.",
@@ -14933,6 +15750,16 @@
                 "description": "A song's tracks (backing, guide, rehearsal), by name; empty names\nfor tracks without one. `live.play_track` plays one.",
                 "items": {
                   "type": "string"
+                },
+                "type": "array"
+              },
+              "undrawn": {
+                "description": "For a presentation Opal draws itself: what each slide has that\nOpal doesn't draw (such as `chart`), a list for each slide, empty\nfor a slide drawn in full. Empty when every slide is drawn in full.",
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "type": "array"
               },
@@ -15216,6 +16043,44 @@
               "number"
             ],
             "type": "object"
+          },
+          "TextMark": {
+            "description": "A stretch of text with formatting of its own.",
+            "properties": {
+              "bold": {
+                "description": "Bold.",
+                "type": "boolean"
+              },
+              "end": {
+                "description": "The character after its last.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "italic": {
+                "description": "Italic.",
+                "type": "boolean"
+              },
+              "start": {
+                "description": "Its first character, counted in characters from 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strike": {
+                "description": "Struck through.",
+                "type": "boolean"
+              },
+              "underline": {
+                "description": "Underlined.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15272,6 +16137,18 @@
             ],
             "description": "How the output is blanked, or null when the slide is showing."
           },
+          "build": {
+            "description": "How many clicks of the live slide's builds have played, when it is\na presentation's slide with animations: `live.next_slide` plays the\nnext before it moves on. 0 for a slide as it comes up.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "builds": {
+            "description": "How many clicks the live slide's builds take in all; 0 for a slide\nwith none.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "index": {
             "description": "The zero-based index of the live slide, or null when no slides are\nloaded.",
             "format": "uint",
@@ -15321,6 +16198,28 @@
             "description": "Whether the live video or sound is paused.",
             "type": "boolean"
           },
+          "notes": {
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph, a bulleted or\nnumbered one after its bullet or number: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notes_marks": {
+            "description": "Where each slide's notes are bold, italic, underlined or struck\nthrough: one list for each slide, as `notes` has. Empty when no\nslide's notes have any formatting.",
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TextMark"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "notes_on": {
+            "default": false,
+            "description": "Whether speaker notes show beside the slides in the interface: as\n`live.show_notes` last said for what is live, else the\npresentation's own choice, else the computer's setting.",
+            "type": "boolean"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -15351,6 +16250,29 @@
             },
             "type": "array"
           },
+          "timing_left": {
+            "description": "How many seconds are left before the live slide moves on by its\ntiming, as this snapshot was taken; null when it won't (it waits,\nits timings are off, it has clicks left to play, it is the last\nslide or the output is blanked).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "timings": {
+            "description": "For a presentation Opal draws whose file times its slides: how\nmany seconds each slide stays before it moves on by itself, null\nfor a slide that waits. Empty when no slide is timed.",
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "timings_on": {
+            "description": "Whether those timings run: the presentation's own choice, else\nthe computer's setting, else what `live.set_timings` last said for what is live.",
+            "type": "boolean"
+          },
           "track": {
             "default": null,
             "description": "The live song's track playing (its place in the item's `tracks`),\nor null.",
@@ -15369,6 +16291,7 @@
           "blank",
           "item",
           "advance",
+          "notes_on",
           "alert",
           "alert_shown",
           "alerts_waiting",
@@ -16006,7 +16929,7 @@
           },
           "transition": {
             "default": null,
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`,\n`wipe` or `zoom`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`,\n`cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,\n`box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,\n`checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,\n`shred`, `window`, `cube`, `flip`, `doors`, `pan`,\n`ferris-wheel`, `conveyor`, `gallery` or `fly-through`.",
             "type": [
               "string",
               "null"
@@ -16014,7 +16937,7 @@
           },
           "transition_direction": {
             "default": null,
-            "description": "With `transition`: `left`, `right`, `up` or `down`.",
+            "description": "With `transition`: the way it goes, for a kind that goes one:\n`left`, `right`, `up` or `down`; `in` or `out`; `horizontal`\nor `vertical`; or a corner such as `down-right`.",
             "type": [
               "string",
               "null"
@@ -20103,6 +21026,172 @@
       "title_key": "command-preview-load-item",
       "undoable": false
     },
+    "preview.next_slide": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Moves Preview on as `live.next_slide` moves Live: the next click\nof the chosen slide's animations when it has one left (a\npresentation Opal draws), otherwise the next slide. It stays at\nthe last slide.\n\nCommand id: `preview.next_slide`.",
+        "title": "PreviewNextSlide",
+        "type": "object"
+      },
+      "description_key": "command-preview-next-slide.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-next-slide",
+      "undoable": false
+    },
+    "preview.play_timings": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Starts or stops the presentation in Preview moving through its\nslides after the times its file sets, to try them out. Without\n`on`, it changes to the other. It stops by itself when another\nitem comes to Preview. Refused when what is in Preview has no\ntimed slides.\n\nCommand id: `preview.play_timings`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "On or off; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "PlayPreviewTimings",
+        "type": "object"
+      },
+      "description_key": "command-preview-play-timings.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-play-timings",
+      "undoable": false
+    },
+    "preview.previous_slide": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Moves Preview back as `live.previous_slide` moves Live: undoes\nthe chosen slide's last click, otherwise goes to the slide\nbefore, shown whole. It stays at the first slide.\n\nCommand id: `preview.previous_slide`.",
+        "title": "PreviewPreviousSlide",
+        "type": "object"
+      },
+      "description_key": "command-preview-previous-slide.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-previous-slide",
+      "undoable": false
+    },
     "preview.set_background": {
       "area": "preview",
       "args_schema": {
@@ -20226,6 +21315,68 @@
       "scope": "control",
       "shortcuts": [],
       "title_key": "command-preview-set-theme",
+      "undoable": false
+    },
+    "preview.show_notes": {
+      "area": "preview",
+      "args_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Shows or hides speaker notes beside the slides in Preview,\nuntil another item comes to Preview. Without `on`, it changes\nto the other.\n\nCommand id: `preview.show_notes`.",
+        "properties": {
+          "on": {
+            "default": null,
+            "description": "Shown or hidden; null for the other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "ShowPreviewNotes",
+        "type": "object"
+      },
+      "description_key": "command-preview-show-notes.description",
+      "kind": "command",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every successful command returns.",
+        "properties": {
+          "events": {
+            "description": "What changed, in order. Empty if the command changed nothing, such as\nmoving forward on the last slide.",
+            "items": {
+              "additionalProperties": true,
+              "description": "One change. `type` names it; the other fields depend on the type, and match the same event on the `/events` stream.",
+              "properties": {
+                "type": {
+                  "description": "The event's name, such as `slides_replaced` or `live_slide_changed`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "The state revision after the command. Revisions go up by one for each\ncommand that changed something, and every event carries the revision\nit produced.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "events"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
+      "scope": "control",
+      "shortcuts": [],
+      "title_key": "command-preview-show-notes",
       "undoable": false
     },
     "preview.show_passage": {
@@ -20386,6 +21537,15 @@
                 },
                 "type": "array"
               },
+              "builds": {
+                "description": "For a presentation Opal draws itself: how many clicks each slide's\nanimations take, a count for each slide. Empty when no slide has\nany.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "feed": {
                 "default": null,
                 "description": "For a live feed: the camera or capture device's name, the stream's\naddress, or the NDI source's name (empty when it names none). Null\nfor anything else.",
@@ -20404,6 +21564,13 @@
                   }
                 ],
                 "description": "For a live feed: what `feed` names. Null for anything else, or a\nfeed that names nothing."
+              },
+              "fonts_missing": {
+                "description": "For a presentation Opal draws itself: the fonts it names that\nnothing here has, so Opal's own font shows in their place.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "languages": {
                 "description": "The languages shown: the main one first. Empty when the item does\nnot say what language it is in.",
@@ -20458,6 +21625,15 @@
                   "null"
                 ]
               },
+              "stand_ins": {
+                "description": "For a presentation Opal draws itself: the slides (from 0) that\nshow as a picture an app made of them instead, because they have\nsomething Opal doesn't draw. Such a slide is whole, but still.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "theme": {
                 "default": null,
                 "description": "The title of the theme it is shown with, or null for Opal's\nbuilt-in theme.",
@@ -20475,6 +21651,16 @@
                 "description": "A song's tracks (backing, guide, rehearsal), by name; empty names\nfor tracks without one. `live.play_track` plays one.",
                 "items": {
                   "type": "string"
+                },
+                "type": "array"
+              },
+              "undrawn": {
+                "description": "For a presentation Opal draws itself: what each slide has that\nOpal doesn't draw (such as `chart`), a list for each slide, empty\nfor a slide drawn in full. Empty when every slide is drawn in full.",
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "type": "array"
               },
@@ -20708,11 +21894,63 @@
               "looped"
             ],
             "type": "object"
+          },
+          "TextMark": {
+            "description": "A stretch of text with formatting of its own.",
+            "properties": {
+              "bold": {
+                "description": "Bold.",
+                "type": "boolean"
+              },
+              "end": {
+                "description": "The character after its last.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "italic": {
+                "description": "Italic.",
+                "type": "boolean"
+              },
+              "start": {
+                "description": "Its first character, counted in characters from 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strike": {
+                "description": "Struck through.",
+                "type": "boolean"
+              },
+              "underline": {
+                "description": "Underlined.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "What is in Preview: an item waiting to go live, and the slide it will\nstart at.",
         "properties": {
+          "build": {
+            "default": 0,
+            "description": "How many clicks of the chosen slide's animations have played\n(`preview.next_slide`); 0 before the first.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "builds": {
+            "default": 0,
+            "description": "How many clicks the chosen slide's animations take in all; 0 for a\nslide without any.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "entry": {
             "default": null,
             "description": "The service entry it came from (`preview.load_entry`), or null.",
@@ -20773,6 +22011,28 @@
             "default": null,
             "description": "How far the video or sound in Preview has got, or null when none\nis playing (it stops when it goes live)."
           },
+          "notes": {
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph, a bulleted or\nnumbered one after its bullet or number: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notes_marks": {
+            "description": "Where each slide's notes are bold, italic, underlined or struck\nthrough: one list for each slide, as `notes` has. Empty when no\nslide's notes have any formatting.",
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TextMark"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "notes_on": {
+            "default": false,
+            "description": "Whether speaker notes show beside the slides: as\n`preview.show_notes` last said for what is in Preview, else the\npresentation's own choice, else the computer's setting.",
+            "type": "boolean"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -20802,16 +22062,46 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "timing_left": {
+            "description": "While it is, the seconds before Preview's slide moves on, or null\nfor a slide that waits and for the last.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "timings": {
+            "description": "For a presentation Opal draws whose file times its slides: how\nmany seconds each slide stays before it moves on by itself, null\nfor a slide that waits. Empty when no slide is timed.",
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "timings_on": {
+            "description": "Whether those timings run: the presentation's own choice, else\nthe computer's setting.",
+            "type": "boolean"
+          },
+          "timings_playing": {
+            "description": "Whether Preview is moving through the slides by those timings\n(`preview.play_timings`).",
+            "type": "boolean"
           }
         },
         "required": [
           "revision",
           "slides",
           "index",
+          "build",
+          "builds",
           "item",
           "entry",
           "library_item",
           "media",
+          "notes_on",
           "looping"
         ],
         "title": "PreviewState",
@@ -21650,11 +22940,66 @@
               "count"
             ],
             "type": "object"
+          },
+          "TextMark": {
+            "description": "A stretch of text with formatting of its own.",
+            "properties": {
+              "bold": {
+                "description": "Bold.",
+                "type": "boolean"
+              },
+              "end": {
+                "description": "The character after its last.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "italic": {
+                "description": "Italic.",
+                "type": "boolean"
+              },
+              "start": {
+                "description": "Its first character, counted in characters from 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "strike": {
+                "description": "Struck through.",
+                "type": "boolean"
+              },
+              "underline": {
+                "description": "Underlined.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "An entry's slides (`service.entry_slides`), as they would show live.",
         "properties": {
+          "notes": {
+            "description": "Each slide's speaker notes (a presentation's, as its author wrote\nthem), as plain text with a line for each paragraph, a bulleted or\nnumbered one after its bullet or number: one for each\nslide, empty for a slide without. Empty when no slide has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "notes_marks": {
+            "description": "Where each slide's notes are bold, italic, underlined or struck\nthrough: one list for each slide, as `notes` has. Empty when no\nslide's notes have any formatting.",
+            "items": {
+              "items": {
+                "$ref": "#/$defs/TextMark"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
           "raised": {
             "description": "For each slide, where its text is raised or lowered (superscript or\nsubscript, such as verse numbers and footnote letters): each part's\nfirst character and the one after its last. Empty when no slide has\nany.",
             "items": {
@@ -23313,7 +24658,7 @@
           },
           "transition": {
             "default": null,
-            "description": "The transition between this entry's slides, in place of\nits theme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,\n`slide`, `wipe` or `zoom`; empty for the theme's own.",
+            "description": "The transition between this entry's slides, in place of its\ntheme's: `cut`, `fade`, `through-black`, `blur-in`,\n`drop-in`, `fade-and-scale`, `rise`, `reveal`, `film-dissolve`,\n`slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,\n`circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,\n`wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,\n`newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,\n`glitter`, `shred`, `window`, `cube`, `flip`, `doors`, `pan`,\n`ferris-wheel`, `conveyor`, `gallery` or `fly-through`; empty\nfor the theme's own.",
             "type": [
               "string",
               "null"
@@ -23321,7 +24666,7 @@
           },
           "transition_direction": {
             "default": null,
-            "description": "With `transition`: `left`, `right`, `up` or `down`\n(slide).",
+            "description": "With `transition`: the way it goes, for a kind that goes one:\n`left`, `right`, `up` or `down`; `in` or `out`; `horizontal`\nor `vertical`; or a corner such as `down-right`.",
             "type": [
               "string",
               "null"
@@ -23629,6 +24974,14 @@
                 "default": null,
                 "description": "The transition into this entry when it replaces the item before it\nlive, or null for the computer's default (Settings › Service)."
               },
+              "item_type": {
+                "default": null,
+                "description": "What sort of presentation or media its item is, such as\n`powerpoint`, `pdf` or `video`; null for other items.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "kind": {
                 "description": "`item`, `heading`, `passage`, or `loop` for a loop kept in the\nservice alone (a library loop is an `item`).",
                 "type": "string"
@@ -23760,6 +25113,7 @@
               "id",
               "kind",
               "item_kind",
+              "item_type",
               "passage",
               "item",
               "title",
@@ -23897,14 +25251,14 @@
             "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
             "properties": {
               "direction": {
-                "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+                "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`,\n`gallery` or `fly-through`.",
                 "type": "string"
               },
               "seconds": {
@@ -24752,14 +26106,14 @@
             "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
             "properties": {
               "direction": {
-                "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+                "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "kind": {
-                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+                "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`,\n`gallery` or `fly-through`.",
                 "type": "string"
               },
               "seconds": {
@@ -25498,12 +26852,20 @@
                 "description": "Choosing the slide already showing plays its next animation, if it\nhas one left (PowerPoint on Windows).",
                 "type": "boolean"
               },
+              "notes_off": {
+                "description": "Speaker notes stay hidden beside the slides in Preview and Live.\nA presentation can say otherwise for itself\n(`library.set_presentation_notes`).",
+                "type": "boolean"
+              },
               "presenter_view": {
                 "description": "PowerPoint shows its Presenter View (notes and the next slide) on the\noperator's screen while the slide show runs.",
                 "type": "boolean"
               },
               "slide_timings": {
                 "description": "PowerPoint moves on by itself as each slide's own timings say, rather\nthan waiting for the operator.",
+                "type": "boolean"
+              },
+              "timings_off": {
+                "description": "The slides of a presentation Opal draws wait for the operator,\nrather than moving on after the times its file sets. A\npresentation can say otherwise for itself\n(`library.set_presentation_timings`).",
                 "type": "boolean"
               }
             },
@@ -27086,7 +28448,7 @@
           },
           "item_transition": {
             "default": null,
-            "description": "The transition when one item replaces another live,\nunless a service entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `film-dissolve`, `slide`, `wipe` or `zoom`; empty\nfor the new item's theme's own.",
+            "description": "The transition when one item replaces another live, unless a\nservice entry chooses its own: `cut`, `fade`,\n`through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`,\n`uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,\n`plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,\n`bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,\n`ripple`, `honeycomb`, `glitter`, `shred`, `window`, `cube`,\n`flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`, `gallery`\nor `fly-through`; empty\nfor the new item's theme's own.",
             "type": [
               "string",
               "null"
@@ -28244,6 +29606,14 @@
               "null"
             ]
           },
+          "notes_off": {
+            "default": null,
+            "description": "Speaker notes stay hidden beside the slides in Preview\nand Live.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "powerpoint": {
             "default": null,
             "description": "Use PowerPoint, where it is installed.",
@@ -28263,6 +29633,14 @@
           "slide_timings": {
             "default": null,
             "description": "PowerPoint moves on by itself as each slide's own\ntimings say.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "timings_off": {
+            "default": null,
+            "description": "The slides of presentations Opal draws wait for the\noperator, rather than moving on after the times their\nfiles set.",
             "type": [
               "boolean",
               "null"
@@ -35048,14 +36426,14 @@
         "description": "A transition chosen for a service entry, or the computer's default\nbetween items.",
         "properties": {
           "direction": {
-            "description": "`left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`\n(zoom); null for the default.",
+            "description": "The way it goes, for a kind that goes one: `left`, `right`, `up` or\n`down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,\n`down-left`, `up-right` or `up-left`. Null for the kind's default.",
             "type": [
               "string",
               "null"
             ]
           },
           "kind": {
-            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`,\n`fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or\n`zoom`.",
+            "description": "`cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,\n`rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,\n`zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,\n`blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,\n`dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,\n`window`, `cube`, `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`,\n`gallery` or `fly-through`.",
             "type": "string"
           },
           "seconds": {
@@ -36145,12 +37523,20 @@
             "description": "Choosing the slide already showing plays its next animation, if it\nhas one left (PowerPoint on Windows).",
             "type": "boolean"
           },
+          "notes_off": {
+            "description": "Speaker notes stay hidden beside the slides in Preview and Live.\nA presentation can say otherwise for itself\n(`library.set_presentation_notes`).",
+            "type": "boolean"
+          },
           "presenter_view": {
             "description": "PowerPoint shows its Presenter View (notes and the next slide) on the\noperator's screen while the slide show runs.",
             "type": "boolean"
           },
           "slide_timings": {
             "description": "PowerPoint moves on by itself as each slide's own timings say, rather\nthan waiting for the operator.",
+            "type": "boolean"
+          },
+          "timings_off": {
+            "description": "The slides of a presentation Opal draws wait for the operator,\nrather than moving on after the times its file sets. A\npresentation can say otherwise for itself\n(`library.set_presentation_timings`).",
             "type": "boolean"
           }
         },
@@ -36760,6 +38146,12 @@
       {
         "description": "A different slide is live, or the live slide's content changed.",
         "properties": {
+          "build": {
+            "description": "How many clicks of the slide's builds have played: 0 for a\nslide as it comes up, and for one with no builds.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "index": {
             "description": "The zero-based index of the live slide, or null when none is.",
             "format": "uint",
@@ -37185,6 +38577,13 @@
       {
         "description": "Something else is in Preview, or a different slide is chosen there.",
         "properties": {
+          "build": {
+            "default": 0,
+            "description": "How many clicks of that slide's animations have played.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "count": {
             "description": "How many slides are in Preview.",
             "format": "uint",
@@ -37208,7 +38607,8 @@
         "required": [
           "type",
           "count",
-          "index"
+          "index",
+          "build"
         ],
         "type": "object"
       },
@@ -37602,7 +39002,7 @@
         "type": "object"
       },
       {
-        "description": "Moving on by itself started, changed or stopped.",
+        "description": "Moving on by itself started, changed or stopped. Also sent, with\n`advance` as it was, when a presentation's own slide timings are\nstarted or stopped (`live.set_timings`, or the setting).",
         "properties": {
           "advance": {
             "anyOf": [
@@ -37623,6 +39023,29 @@
         "required": [
           "type",
           "advance"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Speaker notes were shown or hidden beside the slides in Live or\nPreview (`live.show_notes`, `preview.show_notes`).",
+        "properties": {
+          "on": {
+            "description": "Whether they show now.",
+            "type": "boolean"
+          },
+          "preview": {
+            "description": "Preview's slides; otherwise Live's.",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "slide_notes_shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "preview",
+          "on"
         ],
         "type": "object"
       },

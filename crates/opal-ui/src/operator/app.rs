@@ -26,6 +26,9 @@ use crate::{
 pub(super) enum Question {
     /// Quit while something is live?
     Quit,
+    /// Save these items as an Opal file (suggesting this name), though
+    /// some of their fonts don't allow embedding?
+    ExportWithFonts(Vec<String>, Option<String>),
     /// Import the settings file at this path?
     Import(String),
     /// Start a new service, leaving the open one's unsaved changes?
@@ -374,16 +377,8 @@ impl Operator {
         let showing = live
             .as_ref()
             .filter(|live| !live.slides.is_empty() && live.blank != Some(BlankMode::Desktop));
-        if self.app.borrow().general.confirm_quit
-            && let Some(live) = showing
-        {
-            let body = live.item.as_ref().map_or_else(
-                || self.text.text("quit-body"),
-                |item| {
-                    self.text
-                        .text_with("quit-body-item", &[("title", &item.title)])
-                },
-            );
+        if self.app.borrow().general.confirm_quit && showing.is_some() {
+            let body = self.text.text("quit-body");
             self.ask_question(
                 Question::Quit,
                 &self.text.text("quit-heading"),
@@ -493,6 +488,7 @@ impl Operator {
         self.close_question();
         match question {
             Question::Quit => self.quit_now(),
+            Question::ExportWithFonts(ids, name) => self.export_packed_now(ids, name),
             Question::QuitService => {
                 let operator = self.rc();
                 spawn(async move {

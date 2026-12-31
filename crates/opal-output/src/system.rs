@@ -686,6 +686,16 @@ impl OutputSystem {
         self.send(id, Command::Video(video))
     }
 
+    /// Plays `beneath` under the output's video, each in its place, the
+    /// first at the bottom: the other videos of a slide with several.
+    pub fn set_videos_beneath(
+        &self,
+        id: OutputId,
+        beneath: Vec<Arc<VideoFrames>>,
+    ) -> Result<(), OutputError> {
+        self.send(id, Command::Beneath(beneath))
+    }
+
     /// Also draws every frame of the output into `texture`, so the operator
     /// window can show what the audience sees without a copy (`None` stops).
     /// Make it with [`preview_texture`] at the output's aspect ratio, and

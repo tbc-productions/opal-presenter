@@ -31,7 +31,7 @@ use parley::{
     FontWeight, Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
     VerticalAlign as ParleyVerticalAlign,
 };
-use vello::kurbo::{Affine, Diagonal2, Join, Point, Rect, Stroke, Vec2};
+use vello::kurbo::{Affine, BezPath, Diagonal2, Join, Point, Rect, Shape as _, Stroke, Vec2};
 use vello::peniko::{Color, Fill};
 
 use crate::caps::{self, Caps, SYNTHETIC_SMALL_CAPS};
@@ -54,7 +54,7 @@ const FIT_SLACK: f32 = 0.01;
 /// The brush parley carries for each span: its index in the block's span
 /// list. [`NO_SPAN`] is text with the placeholder's formatting (line breaks
 /// and chords).
-type SpanIndex = u32;
+pub type SpanIndex = u32;
 
 /// Text drawn with the placeholder's formatting.
 const NO_SPAN: SpanIndex = SpanIndex::MAX;
@@ -433,6 +433,8 @@ pub struct TextLayout {
     clock: u64,
     /// Decoded images and embedded fonts for themes.
     theme: crate::theme::DrawState,
+    /// The presentations whose own fonts are loaded, by their scope.
+    decks: std::collections::HashSet<FontScope>,
 }
 
 impl Default for TextLayout {
@@ -454,7 +456,46 @@ impl TextLayout {
             shaped: Vec::new(),
             clock: 0,
             theme: crate::theme::DrawState::default(),
+            decks: std::collections::HashSet::new(),
         }
+    }
+
+    /// Loads a presentation's own font `files` into `scope`, the first
+    /// time it is asked. A file that isn't a font is passed over.
+    pub fn embed_once<'a>(
+        &mut self,
+        scope: FontScope,
+        files: impl Iterator<Item = &'a Vec<u8>>,
+        named: impl Iterator<Item = (&'a str, &'a Vec<u8>)>,
+    ) {
+        if self.decks.insert(scope) {
+            for file in files {
+                let _ = self.embed_font(scope, file.clone());
+            }
+            for (name, file) in named {
+                let _ = self.embed_font_as(scope, file.clone(), name);
+            }
+        }
+    }
+
+    /// Loads a font into `scope` under `name`, for a file that calls its
+    /// font something other than the family name inside it. Slides whose
+    /// [`Slide::font_scope`] is `scope` find it by that name too.
+    pub fn embed_font_as(
+        &mut self,
+        scope: FontScope,
+        data: Vec<u8>,
+        name: &str,
+    ) -> Result<(), FontError> {
+        self.fonts.embed_as(&mut self.font_cx, scope, data, name)?;
+        self.shaped.clear();
+        Ok(())
+    }
+
+    /// True if some font provides `family`: one loaded into `scope`,
+    /// bundled, registered or installed.
+    pub fn has_family(&mut self, family: &str, scope: Option<FontScope>) -> bool {
+        self.fonts.has_family(&mut self.font_cx, family, scope)
     }
 
     /// Makes the fonts in `data` (a TrueType or OpenType file or
@@ -565,8 +606,17 @@ impl TextLayout {
         })
     }
 
+    /// The font and layout contexts and the fonts, for laying out text
+    /// that isn't a slide's own blocks.
+    pub fn parts(&mut self) -> (&mut FontContext, &mut LayoutContext<SpanIndex>, &Fonts) {
+        (&mut self.font_cx, &mut self.layout_cx, &self.fonts)
+    }
+
     /// Builds the vello scene for `slide` at the given output size.
     pub fn scene(&mut self, slide: &Slide, width: u32, height: u32) -> vello::Scene {
+        if let Some(drawn) = &slide.drawn {
+            return drawn.scene(self, width, height);
+        }
         if let Some(theme) = &slide.theme {
             let mut state = std::mem::take(&mut self.theme);
             let scene = crate::theme::scene(self, &mut state, slide, theme, width, height);
@@ -652,7 +702,29 @@ impl TextLayout {
         blocks
     }
 
+    /// Makes the families `slide` asks for available where only another
+    /// app on this computer has them.
+    fn want_fonts(&mut self, slide: &Slide) {
+        let named = FontFamilyName::parse_css_list(&slide.style.font_family)
+            .filter_map(Result::ok)
+            .filter_map(|name| match name {
+                FontFamilyName::Named(name) => Some(name.into_owned()),
+                FontFamilyName::Generic(_) => None,
+            });
+        let blocks = std::iter::once(&slide.primary).chain(slide.secondary.as_ref());
+        let spans = blocks
+            .flat_map(|block| &block.lines)
+            .flat_map(|line| &line.spans)
+            .filter_map(|span| span.style.font.clone());
+        for family in named.chain(spans).collect::<BTreeSet<String>>() {
+            if self.fonts.scoped(slide.font_scope, &family).is_none() {
+                self.fonts.want(&mut self.font_cx, &family);
+            }
+        }
+    }
+
     fn shape(&mut self, slide: &Slide) -> Vec<Block> {
+        self.want_fonts(slide);
         let style = &slide.style;
         let families = self.fonts.families(&style.font_family, slide.font_scope);
         let font_size = style.font_size * CANVAS;
@@ -1330,7 +1402,7 @@ fn draw_piece(
                 continue;
             }
 
-            let glyphs = positioned_glyphs(&glyph_run);
+            let glyphs = positioned_glyphs(&glyph_run, None);
             let coords: Vec<i16> = run
                 .normalized_coords()
                 .iter()
@@ -1454,20 +1526,229 @@ fn shadow_copies(spec: &ShadowStyle) -> Vec<(f32, f32, f32)> {
     copies
 }
 
-/// A glyph run's glyphs at their places in the layout.
-fn positioned_glyphs(glyph_run: &parley::GlyphRun<'_, SpanIndex>) -> Vec<vello::Glyph> {
+/// Draws one glyph run filled with `colour`, with its underline and
+/// strikethrough.
+pub fn draw_run(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+) {
+    inked_run(scene, glyph_run, transform, colour, None, None);
+}
+
+/// Draws the letters of one glyph run that start from `within.0` up to
+/// `within.1` along its line, filled with `colour`, with as much of its
+/// underline and strikethrough: for one word or letter drawn apart from
+/// the rest.
+pub fn draw_run_between(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    within: (f32, f32),
+) {
+    inked_run(scene, glyph_run, transform, colour, None, Some(within));
+}
+
+/// Draws a line `width` wide in `colour` round the letters of one glyph
+/// run that start from `within.0` up to `within.1` along its line.
+pub fn outline_run_between(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    width: f64,
+    within: (f32, f32),
+) {
+    let line = Stroke::new(width).with_join(Join::Round);
+    inked_run(
+        scene,
+        glyph_run,
+        transform,
+        colour,
+        Some(&line),
+        Some(within),
+    );
+}
+
+/// Draws a line `width` wide in `colour` round the letters of one glyph
+/// run, and round its underline and strikethrough.
+pub fn outline_run(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    width: f64,
+) {
+    let line = Stroke::new(width).with_join(Join::Round);
+    inked_run(scene, glyph_run, transform, colour, Some(&line), None);
+}
+
+/// Draws one glyph run in `colour`: filled, or as `line` round it. With
+/// `within`, only the letters that start from its first place up to its
+/// second along the line, and as much of what is drawn under or through
+/// them.
+fn inked_run(
+    scene: &mut vello::Scene,
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    transform: Affine,
+    colour: Color,
+    line: Option<&Stroke>,
+    within: Option<(f32, f32)>,
+) {
+    let run = glyph_run.run();
+    let font_size = f64::from(run.font_size());
+    let coords: Vec<i16> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| c.to_bits())
+        .collect();
+    let synthesis = run.synthesis();
+    let skew = synthesis
+        .skew()
+        .map(|angle| Affine::skew(f64::from(angle.to_radians().tan()), 0.0));
+    let embolden = if synthesis.embolden() {
+        vello::FontEmbolden::new(Diagonal2::new(font_size * EMBOLDEN, font_size * EMBOLDEN))
+    } else {
+        vello::FontEmbolden::default()
+    };
+    let glyphs_drawn = scene
+        .draw_glyphs(run.font())
+        .font_size(run.font_size())
+        .normalized_coords(&coords)
+        .transform(transform)
+        .glyph_transform(skew)
+        .font_embolden(embolden)
+        .brush(colour)
+        .hint(false);
+    let glyphs = positioned_glyphs(glyph_run, within).into_iter();
+    match line {
+        Some(line) => glyphs_drawn.draw(line, glyphs),
+        None => glyphs_drawn.draw(Fill::NonZero, glyphs),
+    }
+    for rect in decorations(glyph_run) {
+        let rect = match within {
+            Some((from, to)) => rect.intersect(Rect::new(
+                f64::from(from),
+                f64::NEG_INFINITY,
+                f64::from(to),
+                f64::INFINITY,
+            )),
+            None => rect,
+        };
+        if rect.width() <= 0.0 {
+            continue;
+        }
+        match line {
+            Some(line) => scene.stroke(line, transform, colour, None, &rect),
+            None => scene.fill(Fill::NonZero, transform, colour, None, &rect),
+        }
+    }
+}
+
+/// The outlines of one glyph run's letters, with its underline and
+/// strikethrough, where the layout puts them: for letters drawn as shapes
+/// rather than as text. `None` if the font can't be read.
+#[must_use]
+pub fn run_path(glyph_run: &parley::GlyphRun<'_, SpanIndex>) -> Option<BezPath> {
+    use skrifa::MetadataProvider as _;
+    let run = glyph_run.run();
+    let font = run.font();
+    let face = skrifa::FontRef::from_index(font.data.as_ref(), font.index).ok()?;
+    let coords: Vec<skrifa::instance::NormalizedCoord> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| skrifa::instance::NormalizedCoord::from_bits(c.to_bits()))
+        .collect();
+    let outlines = face.outline_glyphs();
+    let size = skrifa::instance::Size::new(run.font_size());
+    let slant = run
+        .synthesis()
+        .skew()
+        .map_or(0.0, |angle| f64::from(angle.to_radians().tan()));
+    let mut path = BezPath::new();
+    for glyph in positioned_glyphs(glyph_run, None) {
+        let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.id)) else {
+            continue;
+        };
+        let mut pen = Letter {
+            path: &mut path,
+            x: f64::from(glyph.x),
+            y: f64::from(glyph.y),
+            slant,
+        };
+        let settings = skrifa::outline::DrawSettings::unhinted(size, coords.as_slice());
+        // A glyph that can't be outlined is left out.
+        let _ = outline.draw(settings, &mut pen);
+    }
+    for rect in decorations(glyph_run) {
+        path.extend(rect.path_elements(0.1));
+    }
+    Some(path)
+}
+
+/// Writes one glyph's outline into a path at its place in the layout. A
+/// font's outlines run up the page, and a layout runs down it.
+struct Letter<'a> {
+    path: &'a mut BezPath,
+    x: f64,
+    y: f64,
+    /// How far a point leans across for each unit it is above the
+    /// baseline, for a slanted face made from an upright one.
+    slant: f64,
+}
+
+impl Letter<'_> {
+    fn at(&self, x: f32, y: f32) -> Point {
+        let (x, y) = (f64::from(x), f64::from(y));
+        Point::new(self.x + x - self.slant * y, self.y - y)
+    }
+}
+
+impl skrifa::outline::OutlinePen for Letter<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.path.move_to(self.at(x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.path.line_to(self.at(x, y));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        self.path.quad_to(self.at(cx0, cy0), self.at(x, y));
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.path
+            .curve_to(self.at(cx0, cy0), self.at(cx1, cy1), self.at(x, y));
+    }
+
+    fn close(&mut self) {
+        self.path.close_path();
+    }
+}
+
+/// A glyph run's glyphs at their places in the layout: with `within`,
+/// only those that start from its first place up to its second.
+fn positioned_glyphs(
+    glyph_run: &parley::GlyphRun<'_, SpanIndex>,
+    within: Option<(f32, f32)>,
+) -> Vec<vello::Glyph> {
     let mut pen_x = glyph_run.offset();
     let baseline = glyph_run.baseline();
     glyph_run
         .glyphs()
-        .map(|glyph| {
+        .filter_map(|glyph| {
             let positioned = vello::Glyph {
                 id: glyph.id,
                 x: pen_x + glyph.x,
                 y: baseline - glyph.y,
             };
+            // A little slack, for places that were added up another way.
+            let wanted = within.is_none_or(|(from, to)| pen_x >= from - 0.01 && pen_x < to - 0.01);
             pen_x += glyph.advance;
-            positioned
+            wanted.then_some(positioned)
         })
         .collect()
 }

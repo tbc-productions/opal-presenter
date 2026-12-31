@@ -39,7 +39,25 @@ pub(crate) struct State {
     /// Moving on by itself, and when the live slide was last shown (or
     /// unblanked), which the next move counts from.
     advance: Option<opal_api::AutoAdvance>,
+    /// What `live.set_timings` last said for the item that is live:
+    /// whether its slides keep their file's times. `None` until it is
+    /// used, and again when another item goes live.
+    live_timings: Option<bool>,
+    /// What `live.show_notes` and `preview.show_notes` last said, for
+    /// the item live and the one in Preview.
+    live_notes: Option<bool>,
+    preview_notes: Option<bool>,
+    /// While Preview plays its presentation's timings
+    /// (`preview.play_timings`): when its slide came up.
+    preview_timed: Option<std::time::Instant>,
     shown_at: std::time::Instant,
+    /// How many clicks of a slide's builds have played, with the slide
+    /// and the item (by when it was loaded) they count for. See
+    /// [`Self::build`].
+    build: Option<(usize, std::time::Instant, usize)>,
+    /// How many clicks of Preview's slide's builds have played, with the
+    /// slide they count for. See [`Self::preview_build`].
+    preview_build: Option<(usize, usize)>,
     /// The loop showing live, and the one in Preview: where each is in its
     /// rounds.
     live_loop: Option<crate::loops::LoopPlayer>,
@@ -143,7 +161,13 @@ impl State {
             },
             blank: None,
             advance: None,
+            live_timings: None,
+            live_notes: None,
+            preview_notes: None,
+            preview_timed: None,
+            preview_build: None,
             shown_at: std::time::Instant::now(),
+            build: None,
             live_loop: None,
             preview_loop: None,
             alerts: crate::alerts::AlertDesk::default(),
@@ -585,12 +609,12 @@ impl State {
                 seconds,
                 volume,
             }) => {
-                if !self
-                    .preview
-                    .item
-                    .as_ref()
-                    .is_some_and(|item| item.info.plays)
-                {
+                // A slide of a presentation Opal draws may have a video
+                // or sound of its own.
+                let index = self.preview.index.unwrap_or(0);
+                if !self.preview.item.as_ref().is_some_and(|item| {
+                    item.info.plays || item.own_slide(index).0.pictures.is_some()
+                }) {
                     return Err(ApiError::InvalidArguments {
                         command: meta.id.into(),
                         problem: "the item in Preview is not a video or sound".into(),
@@ -652,6 +676,7 @@ impl State {
                 self.set_blank(None, &mut events);
                 None
             }
+            Command::ClearLive(_) => Some(self.clear_live(&mut events)?),
             Command::LoadSlides(LoadSlides { slides }) => {
                 let after = Deck {
                     index: (!slides.is_empty()).then_some(0),
@@ -732,10 +757,17 @@ impl State {
                     return Err(ApiError::SlideOutOfRange { index, count });
                 }
                 if self.preview.index != Some(index) {
-                    self.preview.index = Some(index);
-                    events.push(self.preview_event());
-                    self.loop_shown(true, std::time::Instant::now(), &mut events);
+                    self.preview_build = None;
+                    self.choose_preview_slide(index, &mut events);
                 }
+                None
+            }
+            Command::PreviewNextSlide(_) => {
+                self.step_preview(Direction::Forward, &mut events)?;
+                None
+            }
+            Command::PreviewPreviousSlide(_) => {
+                self.step_preview(Direction::Back, &mut events)?;
                 None
             }
             // `CoreHandle::dispatch` sends what is in Preview live as other
@@ -1476,6 +1508,67 @@ impl State {
                 self.set_editing(id, entry, &mut events);
                 None
             }
+            Command::SetLiveTimings(opal_api::SetLiveTimings { on }) => {
+                let timed = self
+                    .deck
+                    .item
+                    .as_ref()
+                    .is_some_and(|item| item.advance_after.iter().any(Option::is_some));
+                if !timed {
+                    return Err(ApiError::InvalidArguments {
+                        command: meta.id.into(),
+                        problem: "what is live has no timed slides".into(),
+                    });
+                }
+                let was = self.live_timings_on();
+                let on = on.unwrap_or(!was);
+                if on != was {
+                    self.live_timings = Some(on);
+                    // The live slide has its whole time again.
+                    self.shown_at = std::time::Instant::now();
+                    events.push(Event::AdvanceChanged {
+                        advance: self.advance,
+                    });
+                }
+                None
+            }
+            Command::ShowLiveNotes(opal_api::ShowLiveNotes { on }) => {
+                let was = self.notes_on(self.live_notes, self.deck.item.as_deref());
+                let on = on.unwrap_or(!was);
+                if on != was {
+                    self.live_notes = Some(on);
+                    events.push(Event::SlideNotesShown { preview: false, on });
+                }
+                None
+            }
+            Command::ShowPreviewNotes(opal_api::ShowPreviewNotes { on }) => {
+                let was = self.notes_on(self.preview_notes, self.preview.item.as_deref());
+                let on = on.unwrap_or(!was);
+                if on != was {
+                    self.preview_notes = Some(on);
+                    events.push(Event::SlideNotesShown { preview: true, on });
+                }
+                None
+            }
+            Command::PlayPreviewTimings(opal_api::PlayPreviewTimings { on }) => {
+                let timed = self
+                    .preview
+                    .item
+                    .as_ref()
+                    .is_some_and(|item| item.advance_after.iter().any(Option::is_some));
+                if !timed {
+                    return Err(ApiError::InvalidArguments {
+                        command: meta.id.into(),
+                        problem: "what is in Preview has no timed slides".into(),
+                    });
+                }
+                let was = self.preview_timed.is_some();
+                if on.unwrap_or(!was) != was {
+                    self.preview_timed = (!was).then(std::time::Instant::now);
+                    events.push(self.preview_event());
+                }
+                None
+            }
             Command::ControlLoop(opal_api::ControlLoop { action, on }) => {
                 let control = loop_control(meta.id, action, on)?;
                 self.control_loop(meta.id, false, control, &mut events)?;
@@ -1957,6 +2050,7 @@ impl State {
             | Command::ShowLibraryFiles(_)
             | Command::ShowLibraryFolder(_)
             | Command::SetUpSlideShow(_)
+            | Command::EditPresentationFile(_)
             | Command::OpenUserGuide(_)
             | Command::OpenDownloadPage(_)
             | Command::ShowCrashReport(_)
@@ -2199,6 +2293,10 @@ impl State {
             | Command::DeleteItem(_)
             | Command::DuplicateItem(_)
             | Command::RenameItem(_)
+            | Command::SetPresentationShow(_)
+            | Command::SetPresentationTimings(_)
+            | Command::SetPresentationNotes(_)
+            | Command::SetPresentationFont(_)
             | Command::NewTheme(_)
             | Command::SetFavourite(_)
             | Command::ChangeTheme(_)
@@ -2486,6 +2584,9 @@ impl State {
     /// Puts `deck` in Preview, from `entry` if it came from the service.
     fn set_preview(&mut self, deck: Deck, entry: Option<String>, events: &mut Vec<Event>) {
         self.preview = deck;
+        self.preview_timed = None;
+        self.preview_build = None;
+        self.preview_notes = None;
         self.preview_from = entry.map_or(PreviewFrom::Item, PreviewFrom::Entry);
         self.preview_item.send_replace(self.preview.item.clone());
         events.push(self.preview_event());
@@ -2496,7 +2597,71 @@ impl State {
         Event::PreviewChanged {
             count: self.preview.slides.len(),
             index: self.preview.index,
+            build: self.preview_build(),
         }
+    }
+
+    /// Chooses slide `index` in Preview.
+    fn choose_preview_slide(&mut self, index: usize, events: &mut Vec<Event>) {
+        self.preview.index = Some(index);
+        // Played by its timings, the slide has its whole time.
+        if self.preview_timed.is_some() {
+            self.preview_timed = Some(std::time::Instant::now());
+        }
+        events.push(self.preview_event());
+        self.loop_shown(true, std::time::Instant::now(), events);
+    }
+
+    /// How many clicks Preview's slide's builds take.
+    fn preview_builds(&self) -> usize {
+        match (self.preview.index, &self.preview.item) {
+            (Some(index), Some(item)) => item.builds(index),
+            _ => 0,
+        }
+    }
+
+    /// How many clicks of Preview's slide's builds have played: none for
+    /// a slide nobody has stepped through.
+    pub fn preview_build(&self) -> usize {
+        match (self.preview_build, self.preview.index) {
+            (Some((at, played)), Some(index)) if at == index => played.min(self.preview_builds()),
+            _ => 0,
+        }
+    }
+
+    /// Moves Preview on or back: a click of its slide's builds first, then
+    /// a slide. It stays at either end.
+    fn step_preview(
+        &mut self,
+        direction: Direction,
+        events: &mut Vec<Event>,
+    ) -> Result<(), ApiError> {
+        if self.preview.slides.is_empty() {
+            return Err(ApiError::NoSlides);
+        }
+        // With no slide chosen yet, either way chooses the first.
+        let Some(index) = self.preview.index else {
+            self.choose_preview_slide(0, events);
+            return Ok(());
+        };
+        let count = self.preview.slides.len();
+        let played = (self.preview_build(), self.preview_builds());
+        match stepped(direction, (index, count), played, false) {
+            Stepped::Click(played) => {
+                self.preview_build = Some((index, played));
+                if self.preview_timed.is_some() {
+                    self.preview_timed = Some(std::time::Instant::now());
+                }
+                events.push(self.preview_event());
+            }
+            Stepped::Slide(next) => {
+                let built = built_coming(direction, self.preview.item.as_deref(), next);
+                self.preview_build = Some((next, built));
+                self.choose_preview_slide(next, events);
+            }
+            Stepped::Stay => {}
+        }
+        Ok(())
     }
 
     /// What is in Preview, for `preview.state`.
@@ -2510,7 +2675,21 @@ impl State {
                 .as_ref()
                 .filter(|item| item.texts == self.preview.slides)
                 .map_or_else(Vec::new, |item| item.raised()),
+            notes: self
+                .preview
+                .item
+                .as_ref()
+                .filter(|item| item.texts == self.preview.slides)
+                .map_or_else(Vec::new, |item| item.notes().to_vec()),
+            notes_marks: self
+                .preview
+                .item
+                .as_ref()
+                .filter(|item| item.texts == self.preview.slides)
+                .map_or_else(Vec::new, |item| item.notes_marks().to_vec()),
             index: self.preview.index,
+            build: self.preview_build(),
+            builds: self.preview_builds(),
             item: self.preview.item.as_ref().map(|item| item.info.clone()),
             entry: self.preview_entry().map(str::to_owned),
             library_item: self
@@ -2523,6 +2702,22 @@ impl State {
                 })
                 .map(|item| item.item.id.to_string()),
             media: None,
+            timings: self
+                .preview
+                .item
+                .as_ref()
+                .map_or_default(|item| item.advance_after.clone()),
+            timings_on: self
+                .preview
+                .item
+                .as_ref()
+                .is_some_and(|item| self.timings_on(item)),
+            notes_on: self.notes_on(self.preview_notes, self.preview.item.as_deref()),
+            timings_playing: self.preview_timed.is_some(),
+            timing_left: self.preview_timing_due().map(|due| {
+                due.saturating_duration_since(std::time::Instant::now())
+                    .as_secs_f64()
+            }),
             looping: self.loop_status(true, std::time::Instant::now()),
         }
     }
@@ -3007,6 +3202,7 @@ impl State {
                             .then(|| entry.snapshot_item())
                             .flatten()
                             .map(|item| item.kind().as_str().to_owned()),
+                        item_type: None,
                         passage: entry.passage.as_ref().map(|p| opal_api::EntryPassage {
                             bible: p.bible.clone(),
                             reference: p.reference.clone(),
@@ -3637,10 +3833,38 @@ impl State {
                 .as_ref()
                 .filter(|item| item.texts == self.deck.slides)
                 .map_or_else(Vec::new, |item| item.raised()),
+            notes: self
+                .deck
+                .item
+                .as_ref()
+                .filter(|item| item.texts == self.deck.slides)
+                .map_or_else(Vec::new, |item| item.notes().to_vec()),
+            notes_marks: self
+                .deck
+                .item
+                .as_ref()
+                .filter(|item| item.texts == self.deck.slides)
+                .map_or_else(Vec::new, |item| item.notes_marks().to_vec()),
             index: self.deck.index,
+            build: self.build(),
+            builds: self.builds(),
             blank: self.blank,
             item: self.deck.item.as_ref().map(|item| item.info.clone()),
             advance: self.advance,
+            timings: self
+                .deck
+                .item
+                .as_ref()
+                .map_or_default(|item| item.advance_after.clone()),
+            timings_on: self.live_timings_on(),
+            notes_on: self.notes_on(self.live_notes, self.deck.item.as_deref()),
+            timing_left: (self.advance.is_none() && self.live_loop.is_none())
+                .then(|| self.advance_due())
+                .flatten()
+                .map(|due| {
+                    due.saturating_duration_since(std::time::Instant::now())
+                        .as_secs_f64()
+                }),
             alert: self.alerts.shown().map(|shown| shown.text.clone()),
             alert_shown: self.alerts.shown().cloned(),
             alerts_waiting: self.alerts.waiting(),
@@ -3657,6 +3881,7 @@ impl State {
         [
             self.advance_due(),
             self.preview_loop_due(),
+            self.preview_timing_due(),
             self.alerts.due(),
         ]
         .into_iter()
@@ -3679,6 +3904,13 @@ impl State {
         }
         if self.preview_loop_due().is_some_and(|due| due <= now) {
             self.loop_step(true, now, &mut events);
+        }
+        if self.preview_timing_due().is_some_and(|due| due <= now)
+            && let Some(index) = self.preview.index
+        {
+            self.preview.index = Some(index + 1);
+            self.preview_timed = Some(now);
+            events.push(self.preview_event());
         }
         self.finish(events)
     }
@@ -3870,6 +4102,18 @@ impl State {
             events.push(self.loop_event(preview, now));
             self.restart_member(preview, index);
         }
+    }
+
+    /// When Preview's slide should move on by itself: while its
+    /// presentation's timings play there, for a slide its file times,
+    /// once its builds have played, and no further than the last.
+    fn preview_timing_due(&self) -> Option<std::time::Instant> {
+        let since = self.preview_timed?;
+        let index = self.preview.index?;
+        let seconds = self.preview.item.as_ref()?.advance_after(index)?;
+        // As in Live, it counts from the slide's last build.
+        (index + 1 < self.preview.slides.len() && self.preview_build() >= self.preview_builds())
+            .then(|| since + std::time::Duration::from_secs_f64(seconds))
     }
 
     /// When the loop in Preview should move on by itself.
@@ -4176,6 +4420,32 @@ impl State {
         })
     }
 
+    /// Whether speaker notes show beside an item's slides: as `said` for
+    /// it while it is there, else as it says for itself, else as the
+    /// computer's setting does.
+    fn notes_on(&self, said: Option<bool>, item: Option<&ItemSlides>) -> bool {
+        said.or_else(|| item.and_then(|item| item.notes_shown))
+            .unwrap_or(!self.settings.presentations.notes_off)
+    }
+
+    /// Whether `item`'s slides keep the times its file sets: as it says
+    /// for itself, else as the computer's setting does.
+    fn timings_on(&self, item: &ItemSlides) -> bool {
+        item.timings
+            .unwrap_or(!self.settings.presentations.timings_off)
+    }
+
+    /// Whether the live item's slides keep the times its file sets: as
+    /// `live.set_timings` last said for it, else as [`Self::timings_on`].
+    fn live_timings_on(&self) -> bool {
+        self.live_timings.unwrap_or_else(|| {
+            self.deck
+                .item
+                .as_ref()
+                .is_some_and(|item| self.timings_on(item))
+        })
+    }
+
     /// When the live slide should move on by itself, if it should: as a
     /// loop says, or as the entry's `advance` does. Never while blanked.
     pub fn advance_due(&self) -> Option<std::time::Instant> {
@@ -4185,8 +4455,17 @@ impl State {
         if let Some(player) = &self.live_loop {
             return player.due();
         }
-        let advance = self.advance?;
         let index = self.deck.index?;
+        let Some(advance) = self.advance else {
+            // A presentation's slide that its file times: on to the next,
+            // and no further than the last.
+            // It counts from the slide's last build.
+            let seconds = self.deck.item.as_ref()?.advance_after(index)?;
+            return (self.live_timings_on()
+                && index + 1 < self.deck.slides.len()
+                && self.build() >= self.builds())
+            .then(|| self.shown_at + std::time::Duration::from_secs_f64(seconds));
+        };
         // A video in a loop plays to its end first.
         let seconds = self
             .deck
@@ -4200,6 +4479,15 @@ impl State {
     /// Moves on by itself: the next slide, or the first after the last
     /// when looping. Otherwise it stops on the last slide.
     fn advance_step(&mut self, events: &mut Vec<Event>) {
+        if self.advance.is_none()
+            && let Some(index) = self.deck.index
+        {
+            // A slide its presentation's file times (see `advance_due`).
+            if index + 1 < self.deck.slides.len() {
+                self.set_index(Some(index + 1), events);
+            }
+            return;
+        }
         if let (Some(advance), Some(index)) = (self.advance, self.deck.index) {
             if index + 1 < self.deck.slides.len() {
                 self.set_index(Some(index + 1), events);
@@ -4532,16 +4820,52 @@ impl State {
         };
         let count = self.deck.slides.len();
         let wrap = self.settings.live.at_end == opal_api::EndOfItem::Wrap;
-        let next = match direction {
-            Direction::Forward if index + 1 < count => index + 1,
-            Direction::Forward if wrap => 0,
-            Direction::Back if index > 0 => index - 1,
-            Direction::Back if wrap => count.saturating_sub(1),
-            Direction::Forward | Direction::Back => return,
-        };
-        if next != index && next < count {
-            self.set_index(Some(next), events);
+        let played = (self.build(), self.builds());
+        match stepped(direction, (index, count), played, wrap) {
+            Stepped::Click(played) => {
+                self.set_build(index, played);
+                self.shown_at = std::time::Instant::now();
+                events.push(self.live_slide_event());
+            }
+            Stepped::Slide(next) => {
+                let built = built_coming(direction, self.deck.item.as_deref(), next);
+                self.set_build(next, built);
+                self.set_index(Some(next), events);
+            }
+            Stepped::Stay => {}
         }
+    }
+
+    /// How many clicks the live slide's builds take.
+    fn builds(&self) -> usize {
+        match (self.deck.index, &self.deck.item) {
+            (Some(index), Some(item)) => item.builds(index),
+            _ => 0,
+        }
+    }
+
+    /// How many clicks of the live slide's builds have played. A slide
+    /// nobody has stepped through starts with none, or with all of them
+    /// while slides move on by themselves, so nothing is left unseen.
+    pub fn build(&self) -> usize {
+        let (Some(index), Some(item)) = (self.deck.index, &self.deck.item) else {
+            return 0;
+        };
+        let most = item.builds(index);
+        match self.build {
+            Some((at, loaded, played)) if at == index && loaded == item.started => played.min(most),
+            _ if self.advance.is_some() || self.live_loop.is_some() => most,
+            _ => 0,
+        }
+    }
+
+    /// Notes that `played` clicks of slide `index`'s builds have played.
+    fn set_build(&mut self, index: usize, played: usize) {
+        self.build = self
+            .deck
+            .item
+            .as_ref()
+            .map(|item| (index, item.started, played));
     }
 
     /// Whether moving on (or back) from the live slide would leave the
@@ -4556,8 +4880,9 @@ impl State {
         }
         let count = self.deck.slides.len();
         match self.deck.index {
-            Some(index) if forward => index + 1 >= count,
-            Some(index) => index == 0,
+            // The last slide's builds play before the item is left.
+            Some(index) if forward => index + 1 >= count && self.build() >= self.builds(),
+            Some(index) => index == 0 && self.build() == 0,
             None => false,
         }
     }
@@ -4799,6 +5124,8 @@ impl State {
         presentations.apps_off.sort();
         let flags = [
             (change.slide_timings, &mut presentations.slide_timings),
+            (change.timings_off, &mut presentations.timings_off),
+            (change.notes_off, &mut presentations.notes_off),
             (change.presenter_view, &mut presentations.presenter_view),
             (
                 change.click_plays_builds,
@@ -4824,8 +5151,16 @@ impl State {
                 problem: format!("could not save settings to {}: {error}", file.display()),
             })?;
         }
+        let timings = settings.presentations.timings_off != self.settings.presentations.timings_off;
         self.settings = settings;
         events.push(Event::PresentationSettingsChanged { presentations });
+        if timings {
+            // What is live starts or stops keeping its slides' times.
+            self.shown_at = std::time::Instant::now();
+            events.push(Event::AdvanceChanged {
+                advance: self.advance,
+            });
+        }
         Ok(())
     }
 
@@ -4891,7 +5226,13 @@ impl State {
             return Err(ApiError::SlideOutOfRange { index, count });
         }
         if self.deck.index != Some(index) {
+            self.set_build(index, 0);
             self.set_index(Some(index), events);
+        } else if self.build() > 0 && self.advance.is_none() && self.live_loop.is_none() {
+            // The slide again, from its start.
+            self.set_build(index, 0);
+            self.shown_at = std::time::Instant::now();
+            events.push(self.live_slide_event());
         }
         Ok(())
     }
@@ -4953,6 +5294,8 @@ impl State {
     /// stops: it belonged to the slides before.
     fn replace_deck(&mut self, deck: Deck, events: &mut Vec<Event>) -> Deck {
         self.set_advance(None, events);
+        self.live_timings = None;
+        self.live_notes = None;
         // A new item plays from its start, and a song's track stops.
         self.media_paused = false;
         if self.track.take().is_some() {
@@ -4986,6 +5329,26 @@ impl State {
         events.push(self.live_slide_event());
         self.start_loop(false, events);
         before
+    }
+
+    /// `live.clear`: leaves nothing live, and says what was, for Undo.
+    fn clear_live(&mut self, events: &mut Vec<Event>) -> Result<Change, ApiError> {
+        if self.deck.slides.is_empty() && self.deck.item.is_none() {
+            return Err(ApiError::NoSlides);
+        }
+        let after = Deck {
+            index: None,
+            slides: Vec::new(),
+            item: None,
+        };
+        let before = self.replace_deck(after.clone(), events);
+        self.set_live_entry(None, events);
+        // Nothing is left to hide; outputs that stepped aside stay.
+        if self.blank.is_some_and(|mode| mode != BlankMode::Desktop) {
+            self.set_blank(None, events);
+        }
+        self.media_stop_blanked = false;
+        Ok(Change::ReplaceSlides { before, after })
     }
 
     fn revert(&mut self, change: &Change, events: &mut Vec<Event>) {
@@ -5193,6 +5556,7 @@ impl State {
                 .deck
                 .index
                 .and_then(|index| self.deck.slides.get(index).cloned()),
+            build: self.build(),
         }
     }
 
@@ -5810,7 +6174,10 @@ pub(crate) fn parse_transition(
     if !transition_type.is_known() {
         return Err(invalid(format!(
             "`{kind}` is not a transition (cut, fade, through-black, blur-in, drop-in, \
-             fade-and-scale, rise, film-dissolve, slide, wipe or zoom)"
+             fade-and-scale, rise, reveal, film-dissolve, slide, wipe, cover, uncover, split, zoom, \
+             circle, diamond, box, plus, clock, wedge, wheel, blinds, checkerboard, bars, strips, \
+             comb, newsflash, dissolve, flash, ripple, honeycomb, glitter, shred, window, cube, flip, doors, \
+             pan, ferris-wheel, conveyor, gallery or fly-through)"
         )));
     }
     let duration = match seconds {
@@ -5825,8 +6192,8 @@ pub(crate) fn parse_transition(
             let direction = Direction::from(text);
             if !direction.is_known() {
                 return Err(invalid(format!(
-                    "`{text}` is not a direction (left, right, up or down; in or out for a \
-                     zoom)"
+                    "`{text}` is not a direction (left, right, up, down, in, out, horizontal, \
+                     vertical, down-right, down-left, up-right or up-left)"
                 )));
             }
             Some(direction)
@@ -6152,6 +6519,50 @@ enum Direction {
     Back,
 }
 
+/// Where Next or Previous takes Live or Preview.
+enum Stepped {
+    /// The slide stays, with this many clicks of its builds played.
+    Click(usize),
+    /// Another slide.
+    Slide(usize),
+    Stay,
+}
+
+/// Where a step in `direction` goes from slide `index` of `count`, with
+/// `played` of its builds' clicks played out of `most`. A slide's builds
+/// play first, a click at a time, and going back undoes them one by one;
+/// past either end it stays, or goes round when it `wrap`s.
+fn stepped(
+    direction: Direction,
+    (index, count): (usize, usize),
+    (played, most): (usize, usize),
+    wrap: bool,
+) -> Stepped {
+    let next = match direction {
+        Direction::Forward if played < most => return Stepped::Click(played + 1),
+        Direction::Back if played > 0 => return Stepped::Click(played - 1),
+        Direction::Forward if index + 1 < count => index + 1,
+        Direction::Forward if wrap => 0,
+        Direction::Back if index > 0 => index - 1,
+        Direction::Back if wrap => count.saturating_sub(1),
+        Direction::Forward | Direction::Back => return Stepped::Stay,
+    };
+    if next != index && next < count {
+        Stepped::Slide(next)
+    } else {
+        Stepped::Stay
+    }
+}
+
+/// How many clicks of slide `next`'s builds have played as a step brings
+/// it up: going back, it shows as it was left, all of it.
+fn built_coming(direction: Direction, item: Option<&ItemSlides>, next: usize) -> usize {
+    match direction {
+        Direction::Back => item.map_or(0, |item| item.builds(next)),
+        Direction::Forward => 0,
+    }
+}
+
 /// A preset needs a name, and Opal's names are taken.
 fn check_preset_name(command: &str, name: &str) -> Result<(), ApiError> {
     let problem = if name.is_empty() {
@@ -6233,6 +6644,7 @@ mod tests {
         Event::LiveSlideChanged {
             index: Some(index),
             text: Some(text.into()),
+            build: 0,
         }
     }
 
@@ -6274,7 +6686,8 @@ mod tests {
             events[1],
             Event::LiveSlideChanged {
                 index: None,
-                text: None
+                text: None,
+                build: 0,
             }
         );
         assert_eq!(state.live_state().index, None);
@@ -6363,6 +6776,42 @@ mod tests {
             [Event::BlankChanged { blank: None }]
         );
         assert_eq!(run(&mut state, Unblank {}), []);
+    }
+
+    #[test]
+    fn clearing_live_leaves_nothing_live_and_can_be_undone() {
+        let mut state = loaded(&["one", "two"]);
+        run(&mut state, NextSlide {});
+        run(&mut state, Blank::default());
+
+        let events = run(&mut state, opal_api::ClearLive {});
+        assert!(events.contains(&Event::SlidesReplaced { count: 0 }));
+        assert!(events.contains(&Event::BlankChanged { blank: None }));
+        let live = state.live_state();
+        assert_eq!((live.index, live.blank), (None, None));
+        assert_eq!(live.slides.len(), 0);
+        // Nothing is live now: there is nothing more to clear.
+        assert_eq!(
+            state.dispatch(opal_api::ClearLive {}.into()),
+            Err(ApiError::NoSlides)
+        );
+
+        run(&mut state, Undo {});
+        let live = state.live_state();
+        assert_eq!((live.slides.len(), live.index), (2, Some(1)));
+    }
+
+    #[test]
+    fn clearing_live_leaves_outputs_showing_the_desktop_aside() {
+        let mut state = loaded(&["one"]);
+        run(
+            &mut state,
+            Blank {
+                mode: BlankMode::Desktop,
+            },
+        );
+        run(&mut state, opal_api::ClearLive {});
+        assert_eq!(state.live_state().blank, Some(BlankMode::Desktop));
     }
 
     #[test]
@@ -7245,6 +7694,10 @@ mod tests {
             shown_in: None,
             pictured: None,
             animated: Vec::new(),
+            builds: Vec::new(),
+            undrawn: Vec::new(),
+            stand_ins: Vec::new(),
+            fonts_missing: Vec::new(),
             sections: vec![
                 section("V1", 0, 2),
                 section("C", 2, 2),

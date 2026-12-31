@@ -435,6 +435,63 @@ pub struct ItemTheme {
     pub missing: Vec<MissingTheme>,
 }
 
+/// The answer to `library.file_details`: what an item's file says about
+/// itself. Each is absent when it doesn't apply or couldn't be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FileDetails {
+    /// Its size in bytes.
+    pub size: Option<u64>,
+    /// The name its type goes by, such as `JPEG` or `MP4`. A presentation
+    /// or PDF has none: its kind already says.
+    pub format: Option<String>,
+    /// How a video's pictures are packed, such as `HEVC`.
+    pub codec: Option<String>,
+    /// How many slides a presentation shows, or pages a PDF has.
+    pub slides: Option<u32>,
+    /// A presentation's slide width and height, in the file's own units;
+    /// only their ratio means anything here.
+    pub slide_size: Option<[u32; 2]>,
+    /// When a presentation or PDF says it was last changed (RFC 3339).
+    pub modified: Option<String>,
+}
+
+/// The answer to `library.presentation_fonts`: the fonts a presentation
+/// names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PresentationFonts {
+    /// Each font, by name.
+    pub fonts: Vec<PresentationFont>,
+}
+
+/// A font a presentation names, and where it comes from on this
+/// computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PresentationFont {
+    /// Its family name, as the file has it.
+    pub name: String,
+    /// How many of the slides shown use it.
+    pub slides: usize,
+    /// `installed` (this computer or Opal has it), `stand_in` (a font
+    /// with the same letter widths, `other`, is used), `in_file` (the
+    /// presentation carries it), `added` (the item added its file),
+    /// `replaced` (the item uses `other` in its place) or `missing`
+    /// (nothing has it, and Opal's own font shows).
+    pub source: String,
+    /// The font used instead, for `stand_in` and `replaced`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<String>,
+}
+
+/// The answer to `library.missing_fonts`: the presentations asked about
+/// that Opal draws.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MissingFonts {
+    /// Each one, by id, with the fonts it names that nothing here has:
+    /// none when it has them all, or while it hasn't been drawn on this
+    /// computer.
+    pub presentations: BTreeMap<String, Vec<String>>,
+}
+
 /// The answer to `library.theme_usage`: where a theme is used.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ThemeUsage {
@@ -976,6 +1033,13 @@ pub struct ConflictInfo {
     pub suggested: ConflictSuggestion,
     /// The files, the primary first.
     pub files: Vec<ConflictFileInfo>,
+}
+
+/// The answer to `library.list_restricted_fonts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RestrictedFonts {
+    /// The fonts' names, in order, each once.
+    pub fonts: Vec<String>,
 }
 
 /// The answer to `library.list_conflicts`.

@@ -312,6 +312,32 @@ impl Previewer {
         Some(slint::Image::from_rgba8(buffer))
     }
 
+    /// `slide` part of the way in by `transition` (`mix` from 0 to 1) over
+    /// `from`, or over black without one, at `width` × `height`. `None`
+    /// without a GPU.
+    pub fn picture_coming(
+        &mut self,
+        slide: &Arc<opal_render::Slide>,
+        from: Option<&Arc<opal_render::Slide>>,
+        (transition, mix): (opal_render::Transition, f32),
+        (width, height): (u32, u32),
+    ) -> Option<slint::Image> {
+        if matches!(self.renderer, Renderer::NotYet) {
+            self.renderer = new_renderer();
+        }
+        let Renderer::Ready(renderer) = &mut self.renderer else {
+            return None;
+        };
+        let picture = opal_render::Picture {
+            from: from.cloned(),
+            mix,
+            transition,
+            ..opal_render::Picture::still(Some(Arc::clone(slide)))
+        };
+        let image = renderer.render(&picture, None, width, height).ok()?;
+        Some(image_of(&image))
+    }
+
     /// `slide` drawn over `still`, a frame of its theme's background video
     /// (`content`), at `width` × `height`: as Preview shows a slide whose
     /// background is a video.

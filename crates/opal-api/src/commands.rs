@@ -17,16 +17,17 @@ use crate::{
     BibleCatalogue, BibleFileInfo, BibleList, BibleSearchResults, BibleUsage, BlankMode, BookNames,
     CcliUsage, ChordNotation, CommandList, ConflictAction, ConflictList, CopyrightSeparator,
     CrashReports, DockTarget, Duplicates, EditorSplit, EditorState, EndOfItem, EntryLoop,
-    EntrySlides, FieldFilter, FolderList, FolderTab, ItemDetails, ItemFromFile, ItemPreview,
-    ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
+    EntrySlides, FieldFilter, FileDetails, FolderList, FolderTab, ItemDetails, ItemFromFile,
+    ItemPreview, ItemTheme, ItemVersion, ItemVersions, Keying, LanguageModelStatus, LayoutState,
     LibraryComparison, LibraryList, LibraryState, LibraryStats, LibraryTab, LiveState, McpAccess,
-    MediaAction, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment, ObsState,
-    OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
-    PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PreviewState,
-    PrintOptions, ReferenceSeparators, Scope, Screenshot, SearchResults, SearchSort, ServiceDay,
-    ServiceState, Settings, SettingsImport, SharedChanges, SharedField, SharedValues, SlideFollow,
-    SongDraft, SongMatches, SoundRole, SpellingLanguages, TagList, ThemeBackground, ThemeLevel,
-    ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets, VerseLayout, VersionComparison,
+    MediaAction, MissingFonts, NdiFrameRate, NdiPage, NdiResolution, NdiStatus, ObsMoment,
+    ObsState, OrderPreview, OutputId, OutputList, OutputRegion, PackContents, PackItemChoice,
+    PackStyleChoice, PanelId, PassageStatus, PassageText, PresentationApps, PresentationFonts,
+    PreviewState, PrintOptions, ReferenceSeparators, RestrictedFonts, Scope, Screenshot,
+    SearchResults, SearchSort, ServiceDay, ServiceState, Settings, SettingsImport, SharedChanges,
+    SharedField, SharedValues, SlideFollow, SongDraft, SongMatches, SoundRole, SpellingLanguages,
+    TagList, ThemeBackground, ThemeLevel, ThemeUsage, Thumbnail, Tour, UpdateCheck, VerseBrackets,
+    VerseLayout, VersionComparison,
 };
 use crate::{
     DownloadedPlugin, PluginCheck, PluginList, PluginLog, PluginUpdates, PluginValidation,
@@ -122,6 +123,74 @@ define_api! {
                 /// What to do.
                 action: crate::LoopAction,
                 /// With `repeat`: on or off.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
+        /// Starts or stops the live presentation's slides moving on by
+        /// themselves after the times its file sets, until another item
+        /// goes live. Without `on`, it changes to the other. Turning it
+        /// on gives the live slide its whole time again. Refused when what
+        /// is live has no timed slides.
+        SetLiveTimings {
+            id: "live.set_timings",
+            fluent: "command-live-set-timings",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// On or off; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
+        /// Shows or hides speaker notes beside the live item's slides in
+        /// the interface, until another item goes live. Without `on`, it
+        /// changes to the other. Stage displays are not changed.
+        ShowLiveNotes {
+            id: "live.show_notes",
+            fluent: "command-live-show-notes",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// Shown or hidden; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
+        /// Shows or hides speaker notes beside the slides in Preview,
+        /// until another item comes to Preview. Without `on`, it changes
+        /// to the other.
+        ShowPreviewNotes {
+            id: "preview.show_notes",
+            fluent: "command-preview-show-notes",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// Shown or hidden; null for the other.
+                #[serde(default)]
+                on: Option<bool>,
+            },
+        }
+
+        /// Starts or stops the presentation in Preview moving through its
+        /// slides after the times its file sets, to try them out. Without
+        /// `on`, it changes to the other. It stops by itself when another
+        /// item comes to Preview. Refused when what is in Preview has no
+        /// timed slides.
+        PlayPreviewTimings {
+            id: "preview.play_timings",
+            fluent: "command-preview-play-timings",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// On or off; null for the other.
                 #[serde(default)]
                 on: Option<bool>,
             },
@@ -262,6 +331,20 @@ define_api! {
             scope: Control,
             undoable: false,
             shortcuts: ["D"],
+            args: {},
+        }
+
+        /// Takes what is live off: Live is left with no item, as before
+        /// anything went live, its video, sound or track stops, and a blank
+        /// is lifted (outputs that have stepped aside for the desktop stay
+        /// aside). The service and Preview keep theirs. Refused when nothing
+        /// is live.
+        ClearLive {
+            id: "live.clear",
+            fluent: "command-live-clear",
+            scope: Control,
+            undoable: true,
+            shortcuts: ["C"],
             args: {},
         }
 
@@ -1706,18 +1789,25 @@ define_api! {
                 /// are.
                 #[serde(default)]
                 theme: Option<String>,
-                /// The transition between this entry's slides, in place of
-                /// its theme's: `cut`, `fade`, `through-black`, `blur-in`,
-                /// `drop-in`, `fade-and-scale`, `rise`, `film-dissolve`,
-                /// `slide`, `wipe` or `zoom`; empty for the theme's own.
+                /// The transition between this entry's slides, in place of its
+                /// theme's: `cut`, `fade`, `through-black`, `blur-in`,
+                /// `drop-in`, `fade-and-scale`, `rise`, `reveal`, `film-dissolve`,
+                /// `slide`, `wipe`, `cover`, `uncover`, `split`, `zoom`,
+                /// `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`,
+                /// `wheel`, `blinds`, `checkerboard`, `bars`, `strips`, `comb`,
+                /// `newsflash`, `dissolve`, `flash`, `ripple`, `honeycomb`,
+                /// `glitter`, `shred`, `window`, `cube`, `flip`, `doors`, `pan`,
+                /// `ferris-wheel`, `conveyor`, `gallery` or `fly-through`; empty
+                /// for the theme's own.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to
                 /// 10).
                 #[serde(default)]
                 transition_seconds: Option<f64>,
-                /// With `transition`: `left`, `right`, `up` or `down`
-                /// (slide).
+                /// With `transition`: the way it goes, for a kind that goes one:
+                /// `left`, `right`, `up` or `down`; `in` or `out`; `horizontal`
+                /// or `vertical`; or a corner such as `down-right`.
                 #[serde(default)]
                 transition_direction: Option<String>,
                 /// The transition into this entry when it replaces the item
@@ -1954,6 +2044,31 @@ define_api! {
                 /// The zero-based index of the slide.
                 index: usize,
             },
+        }
+
+        /// Moves Preview on as `live.next_slide` moves Live: the next click
+        /// of the chosen slide's animations when it has one left (a
+        /// presentation Opal draws), otherwise the next slide. It stays at
+        /// the last slide.
+        PreviewNextSlide {
+            id: "preview.next_slide",
+            fluent: "command-preview-next-slide",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {},
+        }
+
+        /// Moves Preview back as `live.previous_slide` moves Live: undoes
+        /// the chosen slide's last click, otherwise goes to the slide
+        /// before, shown whole. It stays at the first slide.
+        PreviewPreviousSlide {
+            id: "preview.previous_slide",
+            fluent: "command-preview-previous-slide",
+            scope: Control,
+            undoable: false,
+            shortcuts: [],
+            args: {},
         }
 
         /// Sends what is in Preview live, starting at the slide chosen there:
@@ -2308,6 +2423,15 @@ define_api! {
                 /// timings say.
                 #[serde(default)]
                 slide_timings: Option<bool>,
+                /// The slides of presentations Opal draws wait for the
+                /// operator, rather than moving on after the times their
+                /// files set.
+                #[serde(default)]
+                timings_off: Option<bool>,
+                /// Speaker notes stay hidden beside the slides in Preview
+                /// and Live.
+                #[serde(default)]
+                notes_off: Option<bool>,
                 /// PowerPoint shows its Presenter View on the operator's
                 /// screen.
                 #[serde(default)]
@@ -3174,10 +3298,16 @@ define_api! {
                 /// folder.
                 #[serde(default)]
                 service_folder: Option<String>,
-                /// The transition when one item replaces another live,
-                /// unless a service entry chooses its own: `cut`, `fade`,
+                /// The transition when one item replaces another live, unless a
+                /// service entry chooses its own: `cut`, `fade`,
                 /// `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
-                /// `rise`, `film-dissolve`, `slide`, `wipe` or `zoom`; empty
+                /// `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`,
+                /// `uncover`, `split`, `zoom`, `circle`, `diamond`, `box`,
+                /// `plus`, `clock`, `wedge`, `wheel`, `blinds`, `checkerboard`,
+                /// `bars`, `strips`, `comb`, `newsflash`, `dissolve`, `flash`,
+                /// `ripple`, `honeycomb`, `glitter`, `shred`, `window`, `cube`,
+                /// `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`, `gallery`
+                /// or `fly-through`; empty
                 /// for the new item's theme's own.
                 #[serde(default)]
                 item_transition: Option<String>,
@@ -3335,6 +3465,91 @@ define_api! {
                 id: String,
                 /// Its new title.
                 title: String,
+            },
+        }
+
+        /// Chooses how a presentation file is shown: `drawn` (Opal reads
+        /// the file and draws its slides itself; `PowerPoint` `.pptx` and
+        /// `.ppsx` files only), `live` (in its own app, which Opal moves
+        /// through) or `images` (as pictures an app makes of its slides).
+        /// Without one it goes back to the usual way for its kind of
+        /// file.
+        SetPresentationShow {
+            id: "library.set_presentation_show",
+            fluent: "command-library-set-presentation-show",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// `drawn`, `live` or `images`; null for the usual way.
+                #[serde(default)]
+                show: Option<String>,
+            },
+        }
+
+        /// Says whether a presentation's slides move on by themselves
+        /// after the times its file sets, when Opal draws it: on or off
+        /// for this presentation, or, without `timings`, as the
+        /// computer's setting says (`settings.set_presentations`).
+        SetPresentationTimings {
+            id: "library.set_presentation_timings",
+            fluent: "command-library-set-presentation-timings",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// On or off; null to follow the computer's setting.
+                #[serde(default)]
+                timings: Option<bool>,
+            },
+        }
+
+        /// Says whether a presentation's speaker notes show beside its
+        /// slides in Preview and Live: shown or hidden for this
+        /// presentation, or, without `notes`, as the computer's setting
+        /// says (`settings.set_presentations`).
+        SetPresentationNotes {
+            id: "library.set_presentation_notes",
+            fluent: "command-library-set-presentation-notes",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// Shown or hidden; null to follow the computer's setting.
+                #[serde(default)]
+                notes: Option<bool>,
+            },
+        }
+
+        /// Deals with a font a presentation Opal draws names. With
+        /// `file`, that font file is copied into the library and used
+        /// for the font; with `replacement`, that font is used in its
+        /// place; with neither, the font goes back to being looked for
+        /// on each computer. The choice is kept in the item, so it goes
+        /// wherever the item goes.
+        SetPresentationFont {
+            id: "library.set_presentation_font",
+            fluent: "command-library-set-presentation-font",
+            scope: Edit,
+            undoable: true,
+            shortcuts: [],
+            args: {
+                /// The presentation's id.
+                id: String,
+                /// The font's name, as the file has it.
+                font: String,
+                /// The font to use in its place.
+                #[serde(default)]
+                replacement: Option<String>,
+                /// A font file (`.ttf`, `.otf` or `.ttc`) to use for it.
+                #[serde(default)]
+                file: Option<String>,
             },
         }
 
@@ -3782,6 +3997,23 @@ define_api! {
             id: "library.convert_to_pdf",
             fluent: "command-library-convert-to-pdf",
             scope: Edit,
+            undoable: false,
+            shortcuts: [],
+            args: {
+                /// The presentation item's id.
+                id: String,
+            },
+        }
+
+        /// Opens a presentation's file, the library's own copy, in the app
+        /// the computer uses for it, to be edited there. When the file is
+        /// saved, Opal reads it again: the item follows its file, and its
+        /// slides are drawn afresh. The file the presentation was added
+        /// from is not changed.
+        EditPresentationFile {
+            id: "library.edit_presentation_file",
+            fluent: "command-library-edit-presentation-file",
+            scope: Control,
             undoable: false,
             shortcuts: [],
             args: {
@@ -4321,15 +4553,22 @@ define_api! {
                 #[serde(default)]
                 all: bool,
                 /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
-                /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`,
-                /// `wipe` or `zoom`.
+                /// `fade-and-scale`, `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`,
+                /// `cover`, `uncover`, `split`, `zoom`, `circle`, `diamond`,
+                /// `box`, `plus`, `clock`, `wedge`, `wheel`, `blinds`,
+                /// `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
+                /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`,
+                /// `shred`, `window`, `cube`, `flip`, `doors`, `pan`,
+                /// `ferris-wheel`, `conveyor`, `gallery` or `fly-through`.
                 #[serde(default)]
                 transition: Option<String>,
                 /// With `transition`: how long it takes, in seconds (0 to
                 /// 10).
                 #[serde(default)]
                 transition_seconds: Option<f64>,
-                /// With `transition`: `left`, `right`, `up` or `down`.
+                /// With `transition`: the way it goes, for a kind that goes one:
+                /// `left`, `right`, `up` or `down`; `in` or `out`; `horizontal`
+                /// or `vertical`; or a corner such as `down-right`.
                 #[serde(default)]
                 transition_direction: Option<String>,
                 /// The loop's Default.
@@ -5270,6 +5509,56 @@ define_api! {
             },
         }
 
+        /// Reads what the file of a picture, video, sound or presentation
+        /// says about itself: its size and type, a video's codec, and a
+        /// presentation's slides, their shape and when it was last
+        /// changed. An item without a file has none of them.
+        GetFileDetails {
+            id: "library.file_details",
+            fluent: "command-library-file-details",
+            scope: Read,
+            shortcuts: [],
+            output: FileDetails,
+            args: {
+                /// The item's id.
+                id: String,
+            },
+        }
+
+        /// Lists the fonts a presentation Opal draws names, each with how
+        /// many slides use it and where it comes from on this computer:
+        /// installed, carried in the file, added or replaced by the item,
+        /// or missing. Empty for a presentation Opal doesn't draw.
+        GetPresentationFonts {
+            id: "library.presentation_fonts",
+            fluent: "command-library-presentation-fonts",
+            scope: Read,
+            shortcuts: [],
+            output: PresentationFonts,
+            args: {
+                /// The presentation's id.
+                id: String,
+            },
+        }
+
+        /// Says which of some presentations Opal draws, and the fonts each
+        /// names that this computer doesn't have: the ones its item
+        /// neither added nor replaced. It reads what was found the last
+        /// time each was drawn here, and draws nothing itself, so it is
+        /// quick enough to ask for a whole list.
+        GetMissingFonts {
+            id: "library.missing_fonts",
+            fluent: "command-library-missing-fonts",
+            scope: Read,
+            shortcuts: [],
+            output: MissingFonts,
+            args: {
+                /// The items' ids. Anything but a presentation Opal draws
+                /// is left out of the answer.
+                items: Vec<String>,
+            },
+        }
+
         /// Says where a theme is used: whether it is the library's default
         /// or Bible theme, and which items and services choose it (an
         /// item's own theme, a service's themes, or a service entry's).
@@ -5505,6 +5794,23 @@ define_api! {
                 /// The most verses to return. Defaults to 100.
                 #[serde(default)]
                 limit: Option<u32>,
+            },
+        }
+
+        /// Lists the fonts items carry whose files say they may not be
+        /// embedded, to warn before the items are sent to someone else
+        /// (`library.export_pack`): the fonts added for a presentation,
+        /// and a theme's.
+        ListRestrictedFonts {
+            id: "library.list_restricted_fonts",
+            fluent: "command-library-list-restricted-fonts",
+            scope: Read,
+            shortcuts: [],
+            output: RestrictedFonts,
+            args: {
+                /// The ids of the items to look in.
+                #[serde(default)]
+                items: Vec<String>,
             },
         }
 

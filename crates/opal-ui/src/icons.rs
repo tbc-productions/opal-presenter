@@ -98,7 +98,7 @@ pub fn for_command(id: &str) -> &'static str {
         "live.control_media" | "preview.control_media" => "play",
         "edit.undo" => "undo",
         "edit.redo" => "redo",
-        "layout.close_panel" | "editor.close" => "dismiss",
+        "layout.close_panel" | "editor.close" | "live.clear" => "dismiss",
         "layout.reset" | "layout.restore" | "library.reindex" | "library.rescan" => "restart",
         "output.identify" => "identify",
         "output.screenshot" | "settings.set_logo" | "live.blank_to_logo" => "blank-logo",
@@ -136,6 +136,7 @@ pub fn for_command(id: &str) -> &'static str {
         "library.open"
         | "service.open"
         | "library.show_in_folder"
+        | "library.edit_presentation_file"
         | "library.show_folder"
         | "library.move_to_folder"
         | "library.folders" => "open",

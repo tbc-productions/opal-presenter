@@ -21,6 +21,10 @@ pub enum Event {
         index: Option<usize>,
         /// The live slide's text, or null when none is live.
         text: Option<String>,
+        /// How many clicks of the slide's builds have played: 0 for a
+        /// slide as it comes up, and for one with no builds.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        build: usize,
     },
     /// The output was blanked or unblanked.
     BlankChanged {
@@ -143,6 +147,9 @@ pub enum Event {
         count: usize,
         /// The chosen slide, or null when Preview is empty.
         index: Option<usize>,
+        /// How many clicks of that slide's animations have played.
+        #[serde(default)]
+        build: usize,
     },
     /// A different service entry is live, or none.
     LiveEntryChanged {
@@ -253,10 +260,20 @@ pub enum Event {
         /// everything.
         scope: Option<String>,
     },
-    /// Moving on by itself started, changed or stopped.
+    /// Moving on by itself started, changed or stopped. Also sent, with
+    /// `advance` as it was, when a presentation's own slide timings are
+    /// started or stopped (`live.set_timings`, or the setting).
     AdvanceChanged {
         /// How it moves on now, or null when it has stopped.
         advance: Option<crate::AutoAdvance>,
+    },
+    /// Speaker notes were shown or hidden beside the slides in Live or
+    /// Preview (`live.show_notes`, `preview.show_notes`).
+    SlideNotesShown {
+        /// Preview's slides; otherwise Live's.
+        preview: bool,
+        /// Whether they show now.
+        on: bool,
     },
     /// Whether Opal reopens the last library and service at start
     /// changed.
@@ -689,6 +706,12 @@ pub struct EventRecord {
     /// What changed.
     #[serde(flatten)]
     pub event: Event,
+}
+
+/// Whether a count is nothing, and so left out when written.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 #[cfg(test)]

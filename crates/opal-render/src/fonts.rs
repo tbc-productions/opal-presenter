@@ -10,11 +10,18 @@
 //!   each embed a different font called, say, "Gotham" never see each
 //!   other's: a scope's fonts are registered under a private family name,
 //!   and a slide in that scope asks for the private name first.
+//! - **Other apps' fonts**: Microsoft Office keeps fonts such as Aptos in
+//!   its own folders, where the system doesn't offer them. A family nothing
+//!   else has is looked for there ([`app_font_files`]) and used where it
+//!   is: such a font counts as installed on this computer only, and is
+//!   never copied.
 //! - **Used fonts**: [`FontReport`] lists the font each run of text was
 //!   drawn with and where it came from, so the theme editor can warn when a
 //!   theme relies on a font that is not embedded.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride};
 use parley::{FontContext, FontData, FontFamilyName, GenericFamily};
@@ -30,8 +37,12 @@ pub struct BundledFont {
     pub data: &'static [u8],
 }
 
-/// The fonts bundled with Opal, in fallback order. Italics are slanted
-/// from the upright faces, which keeps the bundle small.
+/// The fonts bundled with Opal. The first three are the fallbacks, and
+/// their italics are slanted from the upright faces, which keeps the
+/// bundle small. The rest stand in for fonts presentations often name
+/// (Calibri, Cambria, Arial, Times New Roman, Courier New): each has the
+/// same letter widths as the font it replaces, in all four faces, so
+/// lines break where they did.
 pub const BUNDLED: &[BundledFont] = &[
     BundledFont {
         family: "Inter",
@@ -57,6 +68,106 @@ pub const BUNDLED: &[BundledFont] = &[
         family: "Source Serif 4",
         file: "SourceSerif4-Bold.ttf",
         data: include_bytes!("../fonts/SourceSerif4-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-Regular.ttf",
+        data: include_bytes!("../fonts/Carlito-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-Bold.ttf",
+        data: include_bytes!("../fonts/Carlito-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-Italic.ttf",
+        data: include_bytes!("../fonts/Carlito-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Carlito",
+        file: "Carlito-BoldItalic.ttf",
+        data: include_bytes!("../fonts/Carlito-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-Regular.ttf",
+        data: include_bytes!("../fonts/Caladea-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-Bold.ttf",
+        data: include_bytes!("../fonts/Caladea-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-Italic.ttf",
+        data: include_bytes!("../fonts/Caladea-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Caladea",
+        file: "Caladea-BoldItalic.ttf",
+        data: include_bytes!("../fonts/Caladea-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-Regular.ttf",
+        data: include_bytes!("../fonts/LiberationSans-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-Bold.ttf",
+        data: include_bytes!("../fonts/LiberationSans-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-Italic.ttf",
+        data: include_bytes!("../fonts/LiberationSans-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Sans",
+        file: "LiberationSans-BoldItalic.ttf",
+        data: include_bytes!("../fonts/LiberationSans-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-Regular.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-Bold.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-Italic.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Serif",
+        file: "LiberationSerif-BoldItalic.ttf",
+        data: include_bytes!("../fonts/LiberationSerif-BoldItalic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-Regular.ttf",
+        data: include_bytes!("../fonts/LiberationMono-Regular.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-Bold.ttf",
+        data: include_bytes!("../fonts/LiberationMono-Bold.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-Italic.ttf",
+        data: include_bytes!("../fonts/LiberationMono-Italic.ttf"),
+    },
+    BundledFont {
+        family: "Liberation Mono",
+        file: "LiberationMono-BoldItalic.ttf",
+        data: include_bytes!("../fonts/LiberationMono-BoldItalic.ttf"),
     },
 ];
 
@@ -138,6 +249,112 @@ impl FontReport {
             .iter()
             .all(|font| matches!(font.origin, FontOrigin::Embedded | FontOrigin::Bundled))
     }
+}
+
+/// The folders where Microsoft Office keeps the fonts it doesn't install
+/// for other apps: inside each app on a Mac, and the fonts it downloads as
+/// they are needed on either system.
+fn app_font_folders() -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if cfg!(target_os = "macos") {
+        for app in ["PowerPoint", "Word", "Excel", "Outlook"] {
+            folders.push(PathBuf::from(format!(
+                "/Applications/Microsoft {app}.app/Contents/Resources/DFonts"
+            )));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            folders.push(
+                Path::new(&home)
+                    .join("Library/Group Containers/UBF8T346G9.Office/FontCache/4/CloudFonts"),
+            );
+        }
+    } else if cfg!(target_os = "windows")
+        && let Some(local) = std::env::var_os("LOCALAPPDATA")
+    {
+        folders.push(Path::new(&local).join("Microsoft/FontCache/4/CloudFonts"));
+    }
+    folders
+}
+
+/// A name with only its letters and digits, in lower case, to compare a
+/// family with a file's name by.
+fn plain(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The font files in `folders` and the folders in them, each with its
+/// [`plain`] name, once each by that name.
+fn font_files_in(folders: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    let look = |folder: &Path, files: &mut Vec<(String, PathBuf)>| -> Vec<PathBuf> {
+        let mut inside = Vec::new();
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                inside.push(path);
+                continue;
+            }
+            let is_font = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| ["ttf", "otf", "ttc"].contains(&e.to_ascii_lowercase().as_str()));
+            let stem = path.file_stem().and_then(|s| s.to_str()).map(plain);
+            if let (true, Some(stem)) = (is_font, stem)
+                && !files.iter().any(|(name, _)| *name == stem)
+            {
+                files.push((stem, path));
+            }
+        }
+        inside
+    };
+    for folder in folders {
+        for inside in look(folder, &mut files) {
+            look(&inside, &mut files);
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Whether other apps' fonts are looked for.
+static APP_FONTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Turns the search of other apps' fonts on or off, for everything drawn
+/// from now on: off where what is drawn must not depend on the apps a
+/// computer has, as for pictures compared in tests.
+pub fn use_app_fonts(on: bool) {
+    APP_FONTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The files among `files` that may hold `family`, going by their names:
+/// those that start as the family does (`Aptos-Bold` and `aptosdisplay`
+/// for Aptos), at most [`APP_FILES_TRIED`].
+fn files_for<'a>(family: &str, files: &'a [(String, PathBuf)]) -> Vec<&'a Path> {
+    let family = plain(family);
+    if family.len() < 3 {
+        return Vec::new();
+    }
+    // Files shorten long names (`timesbd` for Times New Roman Bold).
+    let start: String = family.chars().take(5).collect();
+    files
+        .iter()
+        .filter(|(name, _)| name.starts_with(&start))
+        .map(|(_, path)| path.as_path())
+        .take(APP_FILES_TRIED)
+        .collect()
+}
+
+/// How many files are read at most to find one family.
+const APP_FILES_TRIED: usize = 48;
+
+/// The font files other apps on this computer keep to themselves, listed
+/// once.
+fn app_font_files() -> &'static [(String, PathBuf)] {
+    static FILES: OnceLock<Vec<(String, PathBuf)>> = OnceLock::new();
+    FILES.get_or_init(|| font_files_in(&app_font_folders()))
 }
 
 /// The private family name a scope's font is registered under.
@@ -223,7 +440,7 @@ fn public_name(name: &str) -> &str {
 }
 
 /// The fonts known to a [`crate::text::TextLayout`] beyond the system's.
-pub(crate) struct Fonts {
+pub struct Fonts {
     /// Family names (lower case) each scope has, mapped to the private name.
     scopes: HashMap<FontScope, HashMap<String, String>>,
     /// Files already loaded into a scope, by (scope, content hash).
@@ -234,6 +451,9 @@ pub(crate) struct Fonts {
     names: HashMap<(u64, u32), String>,
     /// Whether a font has an OpenType feature, by (blob id, index, tag).
     features: HashMap<(u64, u32, [u8; 4]), bool>,
+    /// The families (lower case) already looked for among other apps'
+    /// fonts.
+    sought: BTreeSet<String>,
 }
 
 impl Fonts {
@@ -245,6 +465,7 @@ impl Fonts {
             origins: HashMap::new(),
             names: HashMap::new(),
             features: HashMap::new(),
+            sought: BTreeSet::new(),
         };
         for font in BUNDLED {
             let blob = Blob::new(std::sync::Arc::new(font.data));
@@ -265,6 +486,32 @@ impl Fonts {
             .collect();
         names.dedup();
         names
+    }
+
+    /// Makes `family` available when only another app on this computer
+    /// has it (see [`app_font_files`]): its files are read where they are.
+    /// Does nothing for a family already to hand, or looked for before.
+    pub(crate) fn want(&mut self, font_cx: &mut FontContext, family: &str) {
+        if !APP_FONTS.load(std::sync::atomic::Ordering::Relaxed)
+            || font_cx.collection.family_id(family).is_some()
+            || !self.sought.insert(family.to_lowercase())
+        {
+            return;
+        }
+        for path in files_for(family, app_font_files()) {
+            let Ok(data) = std::fs::read(path) else {
+                continue;
+            };
+            let blob = Blob::from(data);
+            if family_names_in(&blob)
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(family))
+            {
+                // No origin is kept: it is this computer's, as a system
+                // font is.
+                font_cx.collection.register_fonts(blob, None);
+            }
+        }
     }
 
     /// Loads an embedded font into `scope` and returns its family name.
@@ -306,15 +553,59 @@ impl Fonts {
         Ok(family)
     }
 
+    /// Loads an embedded font into `scope` under `name` as well as (or
+    /// instead of) the family name inside it, for a file that calls its
+    /// font something else. Loading the same file under the same name
+    /// again does nothing.
+    pub(crate) fn embed_as(
+        &mut self,
+        font_cx: &mut FontContext,
+        scope: FontScope,
+        data: Vec<u8>,
+        name: &str,
+    ) -> Result<(), FontError> {
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            data.hash(&mut hasher);
+            name.to_lowercase().hash(&mut hasher);
+            hasher.finish()
+        };
+        let blob = Blob::from(data);
+        let inside = family_names_in(&blob);
+        if inside.is_empty() {
+            return Err(FontError::Unreadable);
+        }
+        // Under its own name it is found already.
+        if inside
+            .iter()
+            .any(|family| family.eq_ignore_ascii_case(name))
+        {
+            return Ok(());
+        }
+        let private = scoped_name(scope, name);
+        if self.loaded.insert((scope, hash)) {
+            self.origins.insert(blob.id(), FontOrigin::Embedded);
+            font_cx.collection.register_fonts(
+                blob,
+                Some(FontInfoOverride {
+                    family_name: Some(&private),
+                    ..FontInfoOverride::default()
+                }),
+            );
+        }
+        self.scopes
+            .entry(scope)
+            .or_default()
+            .insert(name.to_lowercase(), private);
+        Ok(())
+    }
+
     /// The family list for `list` (CSS-style, such as `"Gotham, Arial"`)
     /// in `scope`: each family the scope embeds is tried as the embedded
     /// font first, then as an installed one; the bundled fallbacks and a
     /// generic sans-serif come last, so something is always found.
-    pub(crate) fn families(
-        &self,
-        list: &str,
-        scope: Option<FontScope>,
-    ) -> Vec<FontFamilyName<'static>> {
+    pub fn families(&self, list: &str, scope: Option<FontScope>) -> Vec<FontFamilyName<'static>> {
         let mut out: Vec<FontFamilyName<'static>> = Vec::new();
         let mut push = |name: FontFamilyName<'static>| {
             if !out.contains(&name) {
@@ -356,7 +647,7 @@ impl Fonts {
         list
     }
 
-    fn scoped(&self, scope: Option<FontScope>, family: &str) -> Option<&str> {
+    pub(crate) fn scoped(&self, scope: Option<FontScope>, family: &str) -> Option<&str> {
         self.scopes
             .get(&scope?)?
             .get(&family.to_lowercase())
@@ -366,12 +657,16 @@ impl Fonts {
     /// True if `family` (as a slide or run asked for it) is provided by
     /// some font: embedded in `scope`, bundled, registered or installed.
     pub(crate) fn has_family(
-        &self,
+        &mut self,
         font_cx: &mut FontContext,
         family: &str,
         scope: Option<FontScope>,
     ) -> bool {
-        self.scoped(scope, family).is_some() || font_cx.collection.family_id(family).is_some()
+        if self.scoped(scope, family).is_some() {
+            return true;
+        }
+        self.want(font_cx, family);
+        font_cx.collection.family_id(family).is_some()
     }
 
     /// True if `font` has the OpenType substitution feature `tag`.
@@ -401,6 +696,13 @@ impl Fonts {
             origin,
         }
     }
+}
+
+/// The family names in the font file `data`, without repeats; none when
+/// it isn't a font.
+#[must_use]
+pub fn family_names(data: &[u8]) -> Vec<String> {
+    family_names_in(&Blob::from(data.to_vec()))
 }
 
 /// The family names in a font file, without repeats, read with a
@@ -437,6 +739,50 @@ fn family_names_by_index(blob: &Blob<u8>) -> Vec<(u32, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_family_is_looked_for_in_files_named_like_it() {
+        let files: Vec<(String, PathBuf)> = [
+            "Aptos-Bold.ttf",
+            "Aptos.ttf",
+            "Aptos-Display.ttf",
+            "calibri.ttf",
+            "timesbd.ttf",
+        ]
+        .iter()
+        .map(|name| (plain(name.trim_end_matches(".ttf")), PathBuf::from(name)))
+        .collect();
+        let names = |family: &str| -> Vec<String> {
+            files_for(family, &files)
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect()
+        };
+        assert_eq!(
+            names("Aptos"),
+            ["Aptos-Bold.ttf", "Aptos.ttf", "Aptos-Display.ttf"]
+        );
+        assert_eq!(names("Times New Roman"), ["timesbd.ttf"]);
+        assert_eq!(names("Georgia"), Vec::<String>::new());
+        // Too short to tell files by.
+        assert_eq!(names("Ap"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn font_files_are_found_in_a_folder_and_the_folders_in_it() {
+        let folder = std::env::temp_dir().join(format!("opal-app-fonts-{}", std::process::id()));
+        let inside = folder.join("Family");
+        std::fs::create_dir_all(&inside).unwrap();
+        for file in ["One.ttf", "notes.txt", "Family/Two-Bold.OTF"] {
+            std::fs::write(folder.join(file), b"").unwrap();
+        }
+        let found: Vec<String> = font_files_in(std::slice::from_ref(&folder))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(found, ["one", "twobold"]);
+    }
 
     #[test]
     fn a_variable_font_offers_every_weight_it_covers() {

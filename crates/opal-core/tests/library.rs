@@ -3253,6 +3253,8 @@ impl opal_core::ports::ShowPort for FakeShows {
                 app: "Keynote".into(),
                 place,
                 animated: Vec::new(),
+                notes: Vec::new(),
+                notes_marks: Vec::new(),
             })
         })
     }
@@ -3303,7 +3305,7 @@ impl opal_core::ports::ShowPort for FakeShows {
             Ok(opal_core::ports::SlidePictures {
                 root,
                 pages,
-                animated: Vec::new(),
+                ..opal_core::ports::SlidePictures::default()
             })
         })
     }
@@ -4113,7 +4115,8 @@ async fn preview_holds_an_entry_until_it_goes_live() {
         .unwrap();
     assert!(receipt.events.contains(&Event::PreviewChanged {
         count: 3,
-        index: Some(0)
+        index: Some(0),
+        build: 0,
     }));
     let preview = core.ask(GetPreviewState {}).await.unwrap();
     assert_eq!(preview.item.unwrap().title, "Amazing Grace");

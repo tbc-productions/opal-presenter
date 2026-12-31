@@ -164,6 +164,53 @@ fn video_fills_the_background() {
     }
 }
 
+/// Two videos in their own boxes both play, and a third over them.
+#[test]
+fn several_videos_play_each_in_its_box() {
+    let mut renderer = renderer_or_skip!();
+    let boxed = |x: f64, width: f64, colour: [u8; 4]| {
+        let video = VideoFrames::new(renderer.gpu());
+        video.set_placement(opal_model::media::VideoPlacement {
+            within: Some(opal_model::media::PageBox {
+                x,
+                y: 0.25,
+                width,
+                height: 0.5,
+                aspect: 16.0 / 9.0,
+            }),
+            ..opal_model::media::VideoPlacement::default()
+        });
+        let pixels = (0..64 * 36).flat_map(|_| colour).collect();
+        video.upload_still(&RgbaImage {
+            width: 64,
+            height: 36,
+            pixels,
+        });
+        video
+    };
+    let (red, blue, green) = (
+        boxed(0.05, 0.4, [220, 30, 30, 255]),
+        boxed(0.55, 0.4, [30, 30, 220, 255]),
+        boxed(0.4, 0.2, [30, 200, 30, 255]),
+    );
+    let picture = Picture::still(Some(Arc::new(Slide::default())));
+    let image = renderer
+        .render_over(&picture, &[&red, &blue, &green], 320, 180)
+        .unwrap();
+    let most = |pixel: [u8; 4]| (0..3).max_by_key(|at| pixel[*at]).unwrap();
+    assert_eq!(most(image.pixel(40, 90)), 0, "the first in its box");
+    assert_eq!(most(image.pixel(280, 90)), 2, "the second in its box");
+    // The last is over the others where they meet.
+    assert_eq!(most(image.pixel(160, 90)), 1);
+    assert_eq!(most(image.pixel(130, 90)), 1);
+    // Around them there is nothing.
+    assert!(!is_lit(image.pixel(160, 10)) && !is_lit(image.pixel(5, 90)));
+    // One video alone is as it always was.
+    let alone = renderer.render_over(&picture, &[&red], 320, 180).unwrap();
+    let plain = renderer.render(&picture, Some(&red), 320, 180).unwrap();
+    assert_eq!(alone.pixels, plain.pixels);
+}
+
 /// A video's still frame (a thumbnail's, a screenshot's) comes back in
 /// its own colours: red on the left, blue on the right.
 #[test]
@@ -261,4 +308,105 @@ fn keys_are_white_where_the_picture_is() {
         [0, 0, 0, 255],
         "no background: black corners"
     );
+}
+
+/// A slide that draws plain-coloured pictures side by side, one to a
+/// column.
+#[derive(Debug)]
+struct Columns {
+    key: u64,
+    pictures: Vec<vello::peniko::ImageData>,
+}
+
+impl Columns {
+    fn slide(key: u64, pictures: &[((u32, u32), [u8; 4])]) -> Slide {
+        let pictures = pictures
+            .iter()
+            .map(|&((width, height), colour)| vello::peniko::ImageData {
+                data: vello::peniko::Blob::new(Arc::new(
+                    colour.repeat(width as usize * height as usize),
+                )),
+                format: vello::peniko::ImageFormat::Rgba8,
+                alpha_type: vello::peniko::ImageAlphaType::Alpha,
+                width,
+                height,
+            })
+            .collect();
+        Slide {
+            drawn: Some(opal_render::DrawnSlide::new(Arc::new(Self {
+                key,
+                pictures,
+            }))),
+            ..Slide::default()
+        }
+    }
+}
+
+impl opal_render::Drawn for Columns {
+    fn key(&self) -> u64 {
+        self.key
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn scene(
+        &self,
+        _text: &mut opal_render::text::TextLayout,
+        width: u32,
+        height: u32,
+    ) -> vello::Scene {
+        use vello::kurbo::Affine;
+
+        let mut scene = vello::Scene::new();
+        let column = f64::from(width) / self.pictures.len() as f64;
+        for (at, picture) in self.pictures.iter().enumerate() {
+            let place = Affine::translate((column * at as f64, 0.0))
+                * Affine::scale_non_uniform(
+                    column / f64::from(picture.width),
+                    f64::from(height) / f64::from(picture.height),
+                );
+            scene.draw_image(&vello::peniko::ImageBrush::new(picture.clone()), place);
+        }
+        scene
+    }
+}
+
+/// A slide's pictures are all drawn whatever was drawn before it: a wide
+/// picture is not left out because another presentation's pictures have
+/// left it no room.
+#[test]
+fn a_wide_picture_is_drawn_after_another_presentations_pictures() {
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+    let mut renderer = renderer_or_skip!();
+    let first = Columns::slide(
+        1,
+        &[
+            ((1799, 2048), RED),
+            ((1784, 1462), RED),
+            ((944, 1204), RED),
+            ((1358, 2048), RED),
+            ((1730, 2048), RED),
+        ],
+    );
+    let second = Columns::slide(
+        2,
+        &[
+            ((1760, 992), BLUE),
+            ((1760, 992), BLUE),
+            ((1760, 992), BLUE),
+            ((1760, 992), BLUE),
+            ((4096, 2304), GREEN),
+        ],
+    );
+    renderer.render_slide(&first, 500, 100).unwrap();
+    for _ in 0..2 {
+        let image = renderer.render_slide(&second, 500, 100).unwrap();
+        assert_eq!(image.pixel(50, 50), BLUE);
+        assert_eq!(image.pixel(450, 50), GREEN, "the wide picture is drawn");
+    }
+    // And the first slide's again, after the second's.
+    let image = renderer.render_slide(&first, 500, 100).unwrap();
+    assert_eq!(image.pixel(450, 50), RED);
 }

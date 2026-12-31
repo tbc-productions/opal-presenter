@@ -100,12 +100,17 @@ export struct LibraryRow {
     // For a presentation, its file: "pdf", "powerpoint", "keynote" or
     // "impress". Empty for anything else.
     file-type: string,
+    // A presentation Opal draws itself, so its fonts can be seen and
+    // changed (Fonts…).
+    fonts: bool,
     // Media and Presentations: a picture, video or presentation file,
     // whose thumbnail (in `thumbnail`) shows at the start of its row.
     // Empty until it arrives; `no-picture` when there is none (a missing
     // or unreadable file), when its icon shows instead.
     pictured: bool,
     no-picture: bool,
+    // The picture is an old one, shown while it is drawn again.
+    redrawing: bool,
     // One of several items chosen together (with Shift or Command/Ctrl).
     chosen: bool,
 }
@@ -135,6 +140,10 @@ export struct LibraryColumnChoice {
 // items are of it. None chosen shows every type.
 export struct LibraryToggle {
     title: string,
+    // Its type, such as "video" or "pdf", for its icon.
+    kind: string,
+    // Its place among the tab's types, to choose it by.
+    index: int,
     on: bool,
     count: string,
 }
@@ -302,6 +311,7 @@ export global LibraryModel {
     in property <string> preview-text;
     in property <string> delete-menu-text;
     in property <string> export-text;
+    in property <string> export-one-text;
     in property <string> export-pack-text;
     in property <string> export-openlyrics-text;
     in property <string> export-slides-text;
@@ -321,6 +331,13 @@ export global LibraryModel {
     // presentations.
     in property <string> convert-pdf-text;
     in property <string> set-up-show-text;
+    // Opens a presentation's file in its app: named for PowerPoint where
+    // that is the app.
+    in property <string> edit-in-powerpoint-text;
+    in property <string> edit-file-text;
+    in property <string> details-text;
+    in property <string> presentation-text;
+    in property <string> fonts-text;
     // Whether PowerPoint is here to open its slide show settings.
     in property <bool> powerpoint-here;
     in property <string> actions-label;
@@ -438,6 +455,9 @@ export global LibraryModel {
     callback use-theme(tab: int, use: int);
     callback convert-to-pdf(tab: int);
     callback set-up-show(tab: int);
+    callback edit-file(tab: int);
+    // Opens the selected presentation's fonts.
+    callback show-fonts(tab: int);
     // Goes up by one to open the item menu of tab `menu-tab`'s selected
     // row, as from the keyboard (for checking it by screenshot).
     in property <int> menu-requests;
@@ -530,6 +550,31 @@ global KindIcons {
             return Icons.web;
         }
         return Icons.presentations;
+    }
+}
+
+// The icon for a type of item in the sidebar's Types.
+global TypeIcons {
+    pure public function of(type: string) -> image {
+        if type == "image" {
+            return Icons.blank-logo;
+        }
+        if type == "video" {
+            return Icons.media;
+        }
+        if type == "audio" {
+            return Icons.speaker;
+        }
+        if type == "live_feed" {
+            return Icons.record;
+        }
+        if type == "pdf" {
+            return Icons.pdf;
+        }
+        if type == "powerpoint" || type == "keynote" || type == "impress" {
+            return Icons.slide-files;
+        }
+        return KindIcons.of(type);
     }
 }
 
@@ -783,6 +828,7 @@ component ItemRow inherits Rectangle {
                     width: LibraryMetrics.row-thumbnail-width;
                     height: LibraryMetrics.row-thumbnail-height;
                     source: item.thumbnail;
+                    redrawing: item.redrawing;
                     label: item.title;
                 }
                 if !item.pictured || item.no-picture: Image {
@@ -1125,6 +1171,7 @@ component GridTile inherits Rectangle {
         height: root.picture-width * 9 / 16;
         source: item.thumbnail;
         no-picture: !item.pictured || item.no-picture;
+        redrawing: item.redrawing;
         icon: KindIcons.of(item.kind);
         label: item.title;
     }
@@ -2083,21 +2130,20 @@ component LibrarySidebar inherits Rectangle {
             }
             }
 
-            // The kinds of item the table shows (Media): a click shows one
-            // kind (again, every kind), Command/Ctrl-click adds or takes
-            // one away. A chosen kind fills as a folder does.
+            // The types of item the table shows (Media and Presentations):
+            // a click shows one type (again, every type), Command/Ctrl-click
+            // adds or takes one away. A chosen type fills as a folder does.
             if state.toggles.length > 0: SidebarHeading {
                 text: LibraryModel.types-label;
             }
 
             for toggle[n] in state.toggles: SidebarRow {
-                // In MEDIA_TOGGLES' order: pictures, videos, sound, live feeds.
-                icon: n == 0 ? Icons.blank-logo : n == 1 ? Icons.media : n == 2 ? Icons.speaker : Icons.record;
+                icon: TypeIcons.of(toggle.kind);
                 text: toggle.title;
                 count: toggle.count;
                 selected: toggle.on;
                 clicked => {
-                    LibraryModel.toggle-chosen(tab, n, self.adding);
+                    LibraryModel.toggle-chosen(tab, toggle.index, self.adding);
                 }
             }
 
@@ -2319,8 +2365,8 @@ export component LibraryPanel inherits Rectangle {
         }
     }
 
-    // The item's menu, in the order operators know: Edit; Preview, Go
-    // live, Add to service; Delete; then what suits the kind of item.
+    // The item's menu, in the same five groups for every kind of item:
+    // show it, edit it, organise it, its file and copies, delete it.
     item-menu := ChoiceMenu {
         property <int> selected: LibraryModel.selected[tab];
         property <LibraryRow> picked: selected >= 0 && selected < state.rows.length ? state.rows[selected] : { };
@@ -2342,56 +2388,74 @@ export component LibraryPanel inherits Rectangle {
         // PowerPoint files have PowerPoint's own slide show settings.
         property <bool> convertible: picked.kind == "presentation" && picked.file-type != "pdf" && picked.file-type != "";
         property <bool> powerpoint: picked.file-type == "powerpoint" && LibraryModel.powerpoint-here;
+        // Items with no editor, which open in the details dialog.
+        property <bool> details: picked.kind != "song" && picked.kind != "slides" && picked.kind != "style" && picked.kind != "theme" && picked.kind != "loop";
+        // A presentation with something of its own to offer (slide show
+        // settings, fonts or a PDF to make) has a menu for it.
+        property <bool> presentation-menu: picked.kind == "presentation" && !several && (convertible || powerpoint || picked.fonts);
         // Several items chosen: only what can act on them all is on.
         property <bool> several: LibraryModel.chosen-counts[tab] > 1;
         choices: Menus.join([
             [
-                { id: "edit", text: LibraryModel.edit-text, icon: MenuIcons.edit, disabled: item-menu.several },
-                { id: "rename", text: LibraryModel.rename-text, icon: MenuIcons.rename, disabled: item-menu.several || state.grid },
-                { separator: true, hidden: !item-menu.showable },
+                // Show it.
                 { id: "preview", text: LibraryModel.preview-text, icon: MenuIcons.preview, disabled: !item-menu.live || item-menu.several, hidden: !item-menu.showable },
                 { id: "go-live", text: LibraryModel.go-live-text, icon: MenuIcons.live, disabled: !item-menu.live || item-menu.several, hidden: !item-menu.showable },
                 { id: "add-to-service", text: LibraryModel.add-to-service-text, icon: MenuIcons.add-to-service, disabled: !item-menu.live && !item-menu.several, hidden: !item-menu.showable },
                 // A new loop of the items chosen (those a loop can show), or
                 // them added to one of the library's loops.
-                { separator: true, hidden: !item-menu.loopable },
                 { id: "loop", text: LibraryModel.add-to-loop-text, hidden: !item-menu.loopable },
                 { id: "new-loop", text: LibraryModel.new-loop-from-text, icon: MenuIcons.repeat, level: 1 },
                 { separator: true, level: 1 },
             ],
             Menus.list(LibraryModel.loops, 1, "loop:"),
             [
-                { separator: true },
-                { id: "delete", text: LibraryModel.delete-menu-text, icon: MenuIcons.delete },
+                // Edit it. An item with no editor opens its details, and says
+                // so; a presentation's file opens in its app.
+                { separator: true, hidden: !item-menu.showable },
+                { id: "edit-file", text: item-menu.powerpoint ? LibraryModel.edit-in-powerpoint-text : LibraryModel.edit-file-text, icon: MenuIcons.edit, disabled: item-menu.several, hidden: !item-menu.convertible },
+                { id: "edit", text: item-menu.details ? LibraryModel.details-text : LibraryModel.edit-text, icon: MenuIcons.edit, disabled: item-menu.several },
+                { id: "rename", text: LibraryModel.rename-text, icon: MenuIcons.rename, disabled: item-menu.several || state.grid },
                 // A theme: what it is the default for.
-                { separator: true, hidden: item-menu.picked.kind != "theme" },
                 { id: "use", text: LibraryModel.use-for-text, icon: MenuIcons.checkmark, disabled: item-menu.several, hidden: item-menu.picked.kind != "theme" },
                 { id: "use:0", text: LibraryModel.use-songs-text, checkable: true, checked: item-menu.picked.for-songs, level: 1 },
                 { id: "use:1", text: LibraryModel.use-bibles-text, checkable: true, checked: item-menu.picked.for-bibles, level: 1 },
                 { id: "use:2", text: LibraryModel.use-everything-text, checkable: true, checked: item-menu.picked.badge != "" && item-menu.picked.for-songs && (item-menu.picked.for-bibles || item-menu.picked.badge == LibraryModel.use-everything-text), level: 1 },
-                { separator: true, hidden: !state.folder-tab },
+                // Organise it.
+                { separator: true },
                 { id: "move", text: LibraryModel.move-to-folder-text, icon: MenuIcons.move-to-folder, hidden: !state.folder-tab },
                 { id: "top", text: state.top-text, level: 1 },
             ],
             LibraryModel.folder-lines(state.folders, 1, "folder:"),
             [
                 { id: "tags", text: LibraryModel.tags-text, icon: MenuIcons.tag, hidden: !state.folder-tab },
+                { id: "favourite", text: LibraryModel.favourite-text, checkable: true, checked: item-menu.picked.favourite },
+                // Its file and its copies. What only a presentation has is
+                // in a menu of its own.
                 { separator: true },
+                { id: "presentation", text: LibraryModel.presentation-text, hidden: !item-menu.presentation-menu },
+                { id: "set-up-show", text: LibraryModel.set-up-show-text, icon: MenuIcons.settings, disabled: item-menu.several, hidden: !item-menu.powerpoint, level: 1 },
+                { id: "fonts", text: LibraryModel.fonts-text, disabled: item-menu.several, hidden: !item-menu.picked.fonts, level: 1 },
+                { id: "convert", text: LibraryModel.convert-pdf-text, icon: MenuIcons.pdf, disabled: item-menu.several, hidden: !item-menu.convertible, level: 1 },
+                { separator: true, level: 1 },
+                { id: "show-in-folder", text: LibraryModel.show-in-folder-text, icon: MenuIcons.open, level: 1 },
                 { id: "duplicate", text: LibraryModel.duplicate-text, icon: MenuIcons.copy, disabled: item-menu.several, hidden: !item-menu.copyable },
                 // Copies in another library on this computer.
                 { id: "copy-to", text: LibraryModel.copy-to-text, hidden: LibraryModel.copy-targets.length == 0 },
             ],
             Menus.list(LibraryModel.copy-targets, 1, "copy:"),
             [
-                { id: "history", text: LibraryModel.history-text, icon: MenuIcons.history, disabled: item-menu.several },
-                { id: "export", text: LibraryModel.export-text, icon: MenuIcons.export },
+                // One way to export is an item, not a menu of one. Slint's
+                // own menus also take no more than four submenus.
+                { id: "export-pack", text: LibraryModel.export-one-text, icon: MenuIcons.export, hidden: item-menu.lyrics },
+                { id: "export", text: LibraryModel.export-text, icon: MenuIcons.export, hidden: !item-menu.lyrics },
                 { id: "export-pack", text: LibraryModel.export-pack-text, level: 1 },
                 { id: "export-openlyrics", text: LibraryModel.export-openlyrics-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },
                 { id: "export-slides", text: LibraryModel.export-slides-text, disabled: item-menu.several, hidden: !item-menu.lyrics, level: 1 },
-                { id: "convert", text: LibraryModel.convert-pdf-text, icon: MenuIcons.pdf, disabled: item-menu.several, hidden: !item-menu.convertible },
-                { id: "set-up-show", text: LibraryModel.set-up-show-text, icon: MenuIcons.settings, disabled: item-menu.several, hidden: !item-menu.powerpoint },
-                { id: "show-in-folder", text: LibraryModel.show-in-folder-text, icon: MenuIcons.open, hidden: !item-menu.has-file && !item-menu.several },
-                { id: "favourite", text: LibraryModel.favourite-text, checkable: true, checked: item-menu.picked.favourite },
+                { id: "history", text: LibraryModel.history-text, icon: MenuIcons.history, disabled: item-menu.several },
+                { id: "show-in-folder", text: LibraryModel.show-in-folder-text, icon: MenuIcons.open, hidden: item-menu.presentation-menu || (!item-menu.has-file && !item-menu.several) },
+                // Delete it: last, and apart.
+                { separator: true },
+                { id: "delete", text: LibraryModel.delete-menu-text, icon: MenuIcons.delete },
             ],
         ]);
         chosen(id) => {
@@ -2433,8 +2497,12 @@ export component LibraryPanel inherits Rectangle {
                 LibraryModel.export-slides(tab);
             } else if id == "convert" {
                 LibraryModel.convert-to-pdf(tab);
+            } else if id == "edit-file" {
+                LibraryModel.edit-file(tab);
             } else if id == "set-up-show" {
                 LibraryModel.set-up-show(tab);
+            } else if id == "fonts" {
+                LibraryModel.show-fonts(tab);
             } else if id == "show-in-folder" {
                 LibraryModel.show-in-folder(tab);
             } else if id == "favourite" {

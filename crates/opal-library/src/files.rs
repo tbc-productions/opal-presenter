@@ -229,6 +229,69 @@ impl Library {
         Some(to)
     }
 
+    /// Follows presentation files that were saved again where they are
+    /// (opened from the library and edited in their app): each
+    /// presentation whose file no longer holds what the item says is
+    /// pointed at what the file holds now, so it is still the item's file
+    /// and is never taken for one nothing uses. With `paths`, only the
+    /// files among them are looked at; without, every presentation's.
+    /// Returns what changed, for events; the changes can't be undone, as
+    /// the file's earlier contents are gone.
+    pub fn follow_saved_files(&mut self, paths: Option<&[PathBuf]>) -> Vec<crate::Change> {
+        let only: Option<BTreeSet<String>> = paths.map(|paths| {
+            paths
+                .iter()
+                .filter_map(|path| crate::fsio::relative(&self.root, path))
+                .collect()
+        });
+        // The items to look at, with the file each names and its hash.
+        let mut stale = Vec::new();
+        for entry in self.entries() {
+            let summary = &entry.summary;
+            if summary.read_only
+                || entry.problem.is_some()
+                || summary.kind != opal_model::Kind::Presentation
+            {
+                continue;
+            }
+            for (hash, path) in summary.assets.iter().zip(&summary.asset_paths) {
+                if path.is_empty() || only.as_ref().is_some_and(|only| !only.contains(path)) {
+                    continue;
+                }
+                if let Some(now) = self.index.hash_at(path)
+                    && now != *hash
+                {
+                    stale.push((summary.id, hash.clone(), now));
+                }
+            }
+        }
+        let mut changes = Vec::new();
+        for (id, was, now) in stale {
+            let Ok(read) = self.read_item(&id) else {
+                continue;
+            };
+            let mut item = read.item;
+            let (old, new) = (AssetRef::blake3(&was), AssetRef::blake3(&now));
+            let opal_model::Body::Presentation { content, .. } = &mut item.body else {
+                continue;
+            };
+            // Only the file it shows: its pictures and fonts are Opal's.
+            if content.asset != old {
+                continue;
+            }
+            content.asset = new;
+            for entry in &mut item.assets {
+                if entry.blake3 == was {
+                    entry.blake3.clone_from(&now);
+                }
+            }
+            if let Ok(outcome) = self.save_item(item) {
+                changes.extend(outcome.changes);
+            }
+        }
+        changes
+    }
+
     /// Moves files no item uses (and not used for a day) to the trash:
     /// only once every file has been hashed and every item file could be
     /// read, so nothing in use is mistaken for unused. Only files Opal
@@ -245,6 +308,9 @@ impl Library {
             return 0;
         }
         self.collected = true;
+        // A presentation's file saved again while the library was closed
+        // is still its file.
+        let _ = self.follow_saved_files(None);
         let used: BTreeSet<&str> = self
             .files
             .values()

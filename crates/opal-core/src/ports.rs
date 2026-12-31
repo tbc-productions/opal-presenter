@@ -206,6 +206,12 @@ pub struct OpenedShow {
     pub place: ShowPlace,
     /// The slides that play an animation on a click, from 0.
     pub animated: Vec<usize>,
+    /// Each slide's speaker notes, in order; empty when none has any or
+    /// they aren't known.
+    pub notes: Vec<String>,
+    /// Where each slide's notes are formatted, in order; empty when none
+    /// are.
+    pub notes_marks: Vec<Vec<opal_api::TextMark>>,
 }
 
 /// A move in a presentation shown in its own app.
@@ -222,7 +228,7 @@ pub enum ShowStep {
 /// A presentation converted to pictures: the folder holding them (each at
 /// `assets/<first two hex digits>/<hash>.png`) and each slide's picture by
 /// its BLAKE3 hash, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SlidePictures {
     /// The folder holding the pictures.
     pub root: std::path::PathBuf,
@@ -230,9 +236,121 @@ pub struct SlidePictures {
     pub pages: Vec<String>,
     /// The slides that play an animation on a click, from 0.
     pub animated: Vec<usize>,
+    /// Each slide's speaker notes, in order; empty when none has any or
+    /// they aren't known.
+    pub notes: Vec<String>,
+    /// Where each slide's notes are formatted, in order; empty when none
+    /// are.
+    pub notes_marks: Vec<Vec<opal_api::TextMark>>,
+    /// How each slide comes in, as its file says, in order (`None` for a
+    /// slide with no transition of its own); empty when none has one.
+    pub transitions: Vec<Option<opal_model::theme::Transition>>,
+    /// The seconds after which each slide moves on by itself, as its file
+    /// says, in order (`None` for one that waits); empty when none does.
+    pub advance_after: Vec<Option<f64>>,
+    /// For a presentation Opal draws itself: how many clicks each slide's
+    /// animations take, in order; empty when none takes any.
+    pub builds: Vec<usize>,
+    /// For a presentation Opal draws itself: what each slide has that
+    /// isn't drawn (such as `chart`), in order; empty for a slide drawn in
+    /// full, and altogether when every slide is.
+    pub missing: Vec<Vec<String>>,
+    /// For a presentation Opal draws itself: the slides (from 0) that show
+    /// as a picture an app made instead, because they have something Opal
+    /// doesn't draw.
+    pub stand_ins: Vec<usize>,
+    /// For a presentation Opal draws itself: each font it names, and
+    /// where that comes from on this computer.
+    pub fonts: Vec<opal_api::PresentationFont>,
 }
 
+/// What an item says about the fonts of a presentation Opal draws.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DrawFonts {
+    /// The font to use in place of another, by that one's name.
+    pub replacements: std::collections::BTreeMap<String, String>,
+    /// The font files the item added, each with the name of the font it
+    /// is for.
+    pub files: Vec<(String, std::path::PathBuf)>,
+    /// The videos and sounds the presentation links to that the item
+    /// keeps: each link as the presentation writes it, with its file.
+    pub linked: Vec<(String, std::path::PathBuf)>,
+}
+
+impl DrawFonts {
+    /// What the presentation `content`, in the library at `root`, says
+    /// about its fonts and the files it links to. A file that is gone is
+    /// left out.
+    #[must_use]
+    pub fn of(
+        root: &std::path::Path,
+        content: &opal_model::presentation::PresentationContent,
+    ) -> Self {
+        Self {
+            replacements: content.font_replacements.clone(),
+            files: content
+                .fonts
+                .iter()
+                .flat_map(|family| family.faces.iter().map(move |face| (family, face)))
+                .filter_map(|(family, face)| {
+                    let path = opal_library::asset_path(root, &face.asset)?;
+                    path.is_file().then(|| (family.family.clone(), path))
+                })
+                .collect(),
+            linked: content
+                .linked
+                .iter()
+                .filter_map(|linked| {
+                    let path = opal_library::asset_path(root, &linked.asset)?;
+                    path.is_file().then(|| (linked.link.clone(), path))
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What a slide is said to be missing when its video or sound is only
+/// linked to and the file isn't with the item. A picture of the slide
+/// would not bring it back.
+pub const LINKED_MEDIA: &str = "linked media";
+
+/// What a slide is said to be missing when a video or sound of its own
+/// doesn't play: [`LINKED_MEDIA`], one on a web page, and a MIDI sound.
+/// A picture of the slide would bring none of them back.
+pub const NOT_PLAYED: [&str; 3] = [LINKED_MEDIA, "online video", "MIDI sound"];
+
 impl SlidePictures {
+    /// Whether slide `index` has something Opal doesn't draw that a
+    /// picture of the slide would show.
+    #[must_use]
+    pub fn wants_picture(&self, index: usize) -> bool {
+        self.missing.get(index).is_some_and(|missing| {
+            missing
+                .iter()
+                .any(|thing| !NOT_PLAYED.contains(&thing.as_str()))
+        })
+    }
+
+    /// Whether any slide does (see [`Self::wants_picture`]).
+    #[must_use]
+    pub fn wants_pictures(&self) -> bool {
+        (0..self.missing.len()).any(|index| self.wants_picture(index))
+    }
+
+    /// These facts about the presentation's slides (which play animations,
+    /// and their notes) with the pictures `drawn` of them.
+    #[must_use]
+    pub fn drawn_as(self, drawn: Self) -> Self {
+        Self {
+            animated: self.animated,
+            notes: self.notes,
+            notes_marks: self.notes_marks,
+            transitions: self.transitions,
+            advance_after: self.advance_after,
+            ..drawn
+        }
+    }
+
     /// Where the picture with hash `page` is.
     #[must_use]
     pub fn picture(&self, page: &str) -> std::path::PathBuf {
@@ -402,6 +520,52 @@ pub trait ShowPort: Send + Sync {
     /// The apps for presentations installed on this computer.
     fn installed_apps(&self) -> BoxFuture<'_, Vec<opal_api::PresentationApp>> {
         Box::pin(async { Vec::new() })
+    }
+}
+
+/// Draws presentations Opal reads itself (`PowerPoint` `.pptx` files),
+/// with no other app. `opal-output` implements it with Opal's renderer.
+pub trait DrawPort: Send + Sync {
+    /// Reads the presentation file at `path`, whose contents hash to
+    /// `hash`, and draws a picture of each slide its show shows (once; they
+    /// are kept in the cache by that hash and what `fonts` says), in the
+    /// fonts its item chose. Returns
+    /// [`ApiError::PresentationNotImported`] for a file that can't be read.
+    /// It says how many slides it has drawn through `progress`, and gives
+    /// up between slides once that is stopped.
+    fn draw(
+        &self,
+        path: std::path::PathBuf,
+        hash: String,
+        fonts: DrawFonts,
+        progress: Progress,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>>;
+
+    /// The fonts nothing here has, for each of `files` (a presentation's
+    /// hash, and what its item says about its fonts), as far as that is
+    /// known without drawing anything: none for one not drawn here yet.
+    fn fonts_missing(&self, files: &[(String, DrawFonts)]) -> Vec<Vec<String>> {
+        files.iter().map(|_| Vec::new()).collect()
+    }
+}
+
+/// The draw port used until a real one is plugged in: nothing is drawn.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoDrawings;
+
+impl DrawPort for NoDrawings {
+    fn draw(
+        &self,
+        _path: std::path::PathBuf,
+        _hash: String,
+        _fonts: DrawFonts,
+        _progress: Progress,
+    ) -> BoxFuture<'_, Result<SlidePictures, ApiError>> {
+        Box::pin(async {
+            Err(ApiError::NoPresentationApp {
+                kind: opal_model::presentation::PresentationType::Powerpoint.to_string(),
+            })
+        })
     }
 }
 
@@ -839,6 +1003,15 @@ pub enum ThumbnailSource {
         /// The page.
         page: u32,
     },
+    /// A slide of a presentation Opal draws itself (0 is the first shown).
+    DrawnSlide {
+        /// The presentation file.
+        path: std::path::PathBuf,
+        /// The slide.
+        slide: u32,
+        /// What its item says about its fonts.
+        fonts: DrawFonts,
+    },
     /// A custom slide drawn as the outputs draw it: its words, in its
     /// theme, over its background.
     Slide(Box<SlideThumbnail>),
@@ -981,6 +1154,8 @@ pub struct Ports {
     pub media: Arc<dyn MediaProbe>,
     /// What shows presentations in their own apps.
     pub shows: Arc<dyn ShowPort>,
+    /// What draws presentations Opal reads itself.
+    pub drawings: Arc<dyn DrawPort>,
     /// Who may use the MCP server.
     pub access: Arc<dyn AccessPort>,
     /// OBS.
@@ -1008,6 +1183,7 @@ impl Default for Ports {
             items: Arc::new(FileItems),
             media: Arc::new(NoProbe),
             shows: Arc::new(NoShows),
+            drawings: Arc::new(NoDrawings),
             access: Arc::new(NoAccess),
             obs: Arc::new(NoObs),
             print: Arc::new(NoPrint),

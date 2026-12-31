@@ -65,11 +65,57 @@ pub(super) fn transition_drawing(kind: Option<&TransitionType>) -> &'static str 
         Some(TransitionType::DropIn) => "M4 11h16v10H4z M12 2v6 M9 5l3 3l3-3",
         Some(TransitionType::FadeAndScale) => "M3 5h18v14H3z M8 9h8v6H8z",
         Some(TransitionType::Rise) => "M4 11h16v10H4z M12 9V2 M9 5l3-3l3 3",
+        Some(TransitionType::Reveal) => "M3 7h12v10H3z M9 9h12v8H9z M17 4l3 2l-3 2",
         Some(TransitionType::FilmDissolve) => "M3 6h18v12H3z M7 6v12 M17 6v12",
         Some(TransitionType::Slide) => "M2 6h12v12H2z M14 6h8 M14 18h8 M18 9l3 3l-3 3",
         Some(TransitionType::Wipe) => "M3 6h18v12H3z M14 6v12 M16 9l3 3l-3 3",
+        Some(TransitionType::Cover) => "M2 6h14v12H2z M9 6h13v12H9z M12 12h7 M16 9l3 3l-3 3",
+        Some(TransitionType::Uncover) => "M2 6h20v12H2z M12 6v12 M14 12h6 M17 9l3 3l-3 3",
+        Some(TransitionType::Split) => "M3 6h18v12H3z M9 6v12 M15 6v12 M8 12H5 M16 12h3",
         Some(TransitionType::Zoom) => {
             "M4 10a6 6 0 1 0 12 0a6 6 0 1 0 -12 0 M14.5 14.5L21 21 M7 10h6 M10 7v6"
+        }
+        Some(TransitionType::Circle) => "M3 6h18v12H3z M12 8.5a3.5 3.5 0 1 0 0.01 0z",
+        Some(TransitionType::Diamond) => "M3 6h18v12H3z M12 8l4 4l-4 4l-4-4z",
+        Some(TransitionType::Box) => "M3 6h18v12H3z M8.5 9.5h7v5h-7z",
+        Some(TransitionType::Plus) => "M3 6h18v12H3z M10 6v4H3 M14 6v4h7 M10 18v-4H3 M14 18v-4h7",
+        Some(TransitionType::Clock) => "M3 6h18v12H3z M12 12V6 M12 12l5 4",
+        Some(TransitionType::Wedge) => "M3 6h18v12H3z M12 12L7 6 M12 12l5-6",
+        Some(TransitionType::Wheel) => "M12 4a8 8 0 1 0 0.01 0z M12 4v16 M4 12h16",
+        Some(TransitionType::Blinds) => "M3 6h18v12H3z M3 9h18 M3 12h18 M3 15h18",
+        Some(TransitionType::Checkerboard) => "M3 6h18v12H3z M9 6v12 M15 6v12 M3 12h18",
+        Some(TransitionType::Bars) => "M3 6h18v12H3z M6 6v12 M8 6v12 M13 6v12 M17 6v12 M18.5 6v12",
+        Some(TransitionType::Strips) => "M3 6h18v12H3z M6 18v-3h4v-3h4V9h4V6",
+        Some(TransitionType::Comb) => "M3 6h18v12H3z M3 9h10 M11 12h10 M3 15h10",
+        Some(TransitionType::Newsflash) => "M3 6h18v12H3z M12 8.5l4 2.5l-2.5 4l-4-2.5z",
+        Some(TransitionType::Dissolve) => {
+            "M3 6h18v12H3z M7 9h1v1H7z M11 10h1v1h-1z M15 8h1v1h-1z M9 13h1v1H9z M13 14h1v1h-1z M17 12h1v1h-1z M6 15h1v1H6z"
+        }
+        Some(TransitionType::Flash) => "M3 6h18v12H3z M13 8l-3 4.5h3.5L11 16",
+        Some(TransitionType::Ripple) => {
+            "M12 10a2 2 0 1 0 0.01 0z M12 7a5 5 0 1 0 0.01 0z M12 4a8 8 0 1 0 0.01 0z"
+        }
+        Some(TransitionType::Honeycomb) => "M3 6h18v12H3z M12 8.5l3 1.7v3.6l-3 1.7l-3-1.7v-3.6z",
+        Some(TransitionType::Glitter) => {
+            "M3 6h18v12H3z M8 9l1.5 1.5L8 12l-1.5-1.5z M14 11l1.5 1.5L14 14l-1.5-1.5z M17 8l1 1l-1 1l-1-1z"
+        }
+        Some(TransitionType::Shred) => "M3 6h18v12H3z M7 6v8 M11 10v8 M15 6v9 M18 9v9",
+        Some(TransitionType::Window) => "M3 6h7v12H3z M14 6h7v12h-7z M9 12H6 M15 12h3",
+        Some(TransitionType::Cube) => "M4 8l8-4l8 4v8l-8 4l-8-4z M4 8l8 4l8-4 M12 12v8",
+        Some(TransitionType::Flip) => "M12 4v16 M9 7L4 9v6l5 2z M15 7l5 2v6l-5 2z",
+        Some(TransitionType::Doors) => "M3 6h18v12H3z M3 6l6 3v6l-6 3 M21 6l-6 3v6l6 3",
+        Some(TransitionType::Pan) => {
+            "M2 6h20v12H2z M12 6v2 M12 11v2 M12 16v2 M15 12h4 M17 10l2 2l-2 2"
+        }
+        Some(TransitionType::FerrisWheel) => {
+            "M12 4a8 8 0 1 0 0.01 0z M12 12v-8 M12 12l6.9 4 M12 12l-6.9 4 M9 20h6"
+        }
+        Some(TransitionType::Conveyor) => {
+            "M3 7h7v6H3z M14 7h7v6h-7z M4 17h16 M4 17a1.5 1.5 0 1 0 0.01 0z M20 17a1.5 1.5 0 1 0 0.01 0z"
+        }
+        Some(TransitionType::Gallery) => "M3 5l8 2v10l-8 2z M13 7.5l8 1.5v6l-8 1.5z M2 21h20",
+        Some(TransitionType::FlyThrough) => {
+            "M3 5h18v14H3z M9 9.5h6v5H9z M3 5l6 4.5 M21 5l-6 4.5 M3 19l6-4.5 M21 19l-6-4.5"
         }
         Some(_) => "M3 6h18v12H3z",
     }
@@ -152,9 +198,43 @@ pub(super) fn searched(mut items: Vec<GalleryItem>, typed: &str) -> (Vec<Gallery
     (items, slot)
 }
 
+/// As [`searched`], for choices under headings: each one's place is
+/// counted among those shown in its own group, in alphabetical order,
+/// after the first choice of all (the plainest, such as Cut).
+pub(super) fn searched_in_groups(
+    mut items: Vec<GalleryItem>,
+    typed: &str,
+) -> (Vec<GalleryItem>, i32) {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_cached_key(|&i| (i != 0, items[i].name.to_lowercase()));
+    let mut slots = std::collections::BTreeMap::new();
+    let mut shown = 0;
+    for i in order {
+        let item = &mut items[i];
+        item.shown = found_by(&item.name, typed);
+        let slot = slots.entry(item.group).or_insert(0);
+        item.slot = *slot;
+        if item.shown {
+            *slot += 1;
+            shown += 1;
+        }
+    }
+    (items, shown)
+}
+
+/// The headings of the transitions' groups.
+pub(super) fn transition_groups(text: &opal_i18n::Localiser) -> Vec<SharedString> {
+    theme::TRANSITION_GROUPS
+        .iter()
+        .map(|group| text.text(&format!("ribbon-transitions-{group}")).into())
+        .collect()
+}
+
 impl Operator {
     /// Puts the ribbon's words in place, from Fluent.
     pub(super) fn set_ribbon_texts(&self) {
+        self.editor_model()
+            .set_transition_groups(ModelRc::new(VecModel::from(transition_groups(&self.text))));
         let t = |id: &str| -> SharedString { self.text.text(&format!("ribbon-{id}")).into() };
         self.editor_model().set_ribbon(RibbonLabels {
             ribbon: t("label"),
@@ -658,10 +738,14 @@ impl Operator {
                 .into(),
                 drawing: transition_drawing(k).into(),
                 selected: k == kind.as_ref(),
+                // The theme's own goes with the first group.
+                group: k.map_or(0, |k| {
+                    i32::try_from(theme::transition_group(k)).unwrap_or(0)
+                }),
                 ..GalleryItem::default()
             })
             .collect();
-        let (items, shown) = searched(items, &typed);
+        let (items, shown) = searched_in_groups(items, &typed);
         slide.set_transition_items(ModelRc::new(VecModel::from(items)));
         slide.set_transition_shown(shown);
         slide.set_transition(
@@ -861,6 +945,30 @@ fn transition_at<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_choices_run_alphabetically_after_the_first() {
+        let item = |name: &str, group: i32| crate::GalleryItem {
+            name: name.into(),
+            group,
+            ..Default::default()
+        };
+        let items = vec![
+            item("Cut", 0),
+            item("Fade", 0),
+            item("Blur", 0),
+            item("Wipe", 1),
+            item("Cover", 1),
+        ];
+        let (items, shown) = super::searched_in_groups(items, "");
+        let slots: Vec<i32> = items.iter().map(|item| item.slot).collect();
+        assert_eq!(slots, [0, 2, 1, 1, 0]);
+        assert_eq!(shown, 5);
+        // The search closes the gaps.
+        let (items, shown) = super::searched_in_groups(items, "e");
+        assert_eq!(shown, 3);
+        assert_eq!((items[1].slot, items[3].slot, items[4].slot), (0, 1, 0));
+    }
 
     #[test]
     fn finds_every_match_whatever_the_case() {

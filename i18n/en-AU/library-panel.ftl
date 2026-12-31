@@ -137,6 +137,13 @@ library-panel-problem-warnings = { $count ->
     [one] 1 warning. Open the item to see it.
    *[other] { $count } warnings. Open the item to see them.
 }
+# A presentation naming fonts this computer doesn't have: the mark after
+# its title in the library and the service. Fonts is the item's menu line.
+library-panel-problem-fonts = { $count ->
+    [one] Missing font: { $fonts }. Locate or replace it in Fonts.
+   *[other] Missing fonts: { $fonts }. Locate or replace them in Fonts.
+}
+library-panel-problem-fonts-more = Missing fonts: { $fonts } and { $more } more. Locate or replace them in Fonts.
 
 ## No library open
 
@@ -236,6 +243,16 @@ library-panel-add-to-service = Add to service
 library-panel-import-pack = Import Opal file…
 library-panel-export-pack = Opal file…
 library-panel-export-title = Save as an Opal file
+# Asked before saving items whose added fonts say they may not be embedded.
+library-panel-export-fonts-heading = { $count ->
+    [one] This font doesn’t allow embedding
+   *[other] These fonts don’t allow embedding
+}
+library-panel-export-fonts-body = { $count ->
+    [one] { $fonts } goes in the Opal file with its item. Check its licence before sharing.
+   *[other] { $fonts } go in the Opal file with their items. Check their licences before sharing.
+}
+library-panel-export-fonts-confirm = Save
 library-panel-pack-files = Opal files
 library-panel-exported = { $file } saved
 library-panel-export-openlyrics = OpenLyrics…
@@ -248,6 +265,7 @@ library-panel-actions = Item actions
 library-panel-preview = Preview
 library-panel-delete-menu = Delete…
 library-panel-export = Export
+library-panel-export-one = Export…
 library-panel-show-in-folder = { $system ->
     [macos] Show in Finder
     [windows] Show in File Explorer
@@ -255,6 +273,14 @@ library-panel-show-in-folder = { $system ->
 }
 library-panel-convert-pdf = Convert to PDF
 library-panel-set-up-show = Set up slide show…
+library-panel-edit-in-powerpoint = Edit in PowerPoint
+library-panel-edit-file = Open to edit
+# In an item's menu: opens the details of an item with no editor (a
+# presentation, picture, video, countdown and so on), where a song has Edit.
+library-panel-details = Properties…
+# In a presentation's menu: opens what only a presentation has.
+library-panel-presentation = Presentation
+library-panel-fonts = Fonts…
 # Shown while an app makes the PDF, and once it is in the library.
 library-panel-converting-pdf = Converting “{ $title }” to PDF…
 library-panel-converted-pdf = “{ $title }” PDF added
@@ -265,6 +291,15 @@ library-panel-delete-body = It stays in the library’s trash for 30 days.
 # Deleting several items chosen together.
 library-panel-delete-several-heading = Delete { $count } items?
 library-panel-delete-several-body = They stay in the library’s trash for 30 days.
+# Added to either question when what is deleted is on the screens or in the
+# service. $count is how many of the items are in the service.
+library-panel-delete-live = It’s live, and stays live until something else is.
+library-panel-delete-in-service = It’s in the service, which will show it as missing.
+library-panel-delete-several-live = One is live, and stays live until something else is.
+library-panel-delete-several-in-service = { $count ->
+    [one] One is in the service, which will show it as missing.
+   *[other] { $count } are in the service, which will show them as missing.
+}
 library-panel-cancel = Cancel
 # A theme's delete question says where it is used.
 library-panel-delete-theme-body = It stays in the library’s trash for 30 days.
@@ -376,7 +411,8 @@ ccli-summary = { $songs ->
 ## Folders, tags and saved filters (Media and Presentations)
 
 library-panel-folders = Folders
-# The heading over Media's kinds of item, each shown or hidden.
+# The heading over Media's and Presentations' types of item, each shown or
+# hidden.
 library-panel-types = Types
 # The divider beside the folders column, for screen readers.
 library-panel-folders-width = Folders width

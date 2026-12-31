@@ -3,7 +3,8 @@
 //! no GPU work, so it is easy to test.
 //!
 //! A change runs a [`Transition`] (cut, fade, through black, blur in, drop
-//! in, fade and scale, slide, wipe, zoom, rise or film dissolve) over a
+//! in, fade and scale, slide, wipe, zoom, rise, film dissolve, cover,
+//! uncover or split) over a
 //! duration with an [`Easing`] curve.
 //! Progress is a function of time, never of frames drawn, so it looks the
 //! same at any refresh rate; outputs ask for the picture at the moment the
@@ -122,14 +123,153 @@ pub enum TransitionKind {
     /// Both pictures drift upwards as they cross-fade: the old one rises
     /// out of its place as the new one rises into it.
     Rise,
+    /// Both pictures drift the way it points as they cross-fade: the
+    /// old one drifts away as the new one drifts into place behind it.
+    Reveal(Direction),
     /// A cross-fade in linear light, as film dissolves: bright parts stay
     /// bright through it rather than dimming half-way.
     FilmDissolve,
+    /// The new picture moves in over the old one, which stays still.
+    Cover(Direction),
+    /// The old picture moves away, uncovering the new one behind it.
+    Uncover(Direction),
+    /// Two soft edges part from the middle, uncovering the new picture.
+    SplitOut,
+    /// Two soft edges meet in the middle, uncovering the new picture.
+    SplitIn,
+    /// A shape opens from the middle (or, `closing`, closes on it),
+    /// uncovering the new picture.
+    Shape {
+        /// Which shape.
+        shape: RevealShape,
+        /// Whether it closes on the middle rather than opening from it.
+        closing: bool,
+    },
+    /// An edge sweeps round from the top like a clock's hand.
+    Clock,
+    /// Slats open: horizontal ones stacked down the screen, or vertical
+    /// ones ranged across it.
+    Blinds(Axis),
+    /// Squares open in two lots, one after the other, each across
+    /// (horizontal) or downwards.
+    Checkerboard(Axis),
+    /// Thin bars, horizontal or vertical, show a few at a time.
+    Bars(Axis),
+    /// Two edges sweep round from the top, one each way.
+    Wedge,
+    /// Four edges sweep round like a wheel's spokes.
+    Wheel,
+    /// A stepped edge crosses towards a corner.
+    Strips(Corner),
+    /// The new picture comes in as strips from both sides, moving across
+    /// (horizontal) or up and down.
+    Comb(Axis),
+    /// The new picture spins in from the middle as it grows.
+    Newsflash,
+    /// The new picture shows through a few specks at a time.
+    Dissolve,
+    /// The old picture flashes to white, and the new one comes out of
+    /// it.
+    Flash,
+    /// A ripple spreads from the middle, leaving the new picture.
+    Ripple,
+    /// The new picture shows through six-sided cells, a few at a time.
+    Honeycomb,
+    /// Small diamonds turn to the new picture in a wave crossing the way
+    /// it points.
+    Glitter(Direction),
+    /// The new picture's strips come in from above and below; or,
+    /// `leaving`, the old one's go.
+    Shred {
+        /// Whether the old picture's strips leave.
+        leaving: bool,
+    },
+    /// The old picture parts in the middle and its halves move away:
+    /// along a horizontal line, up and down, or along a vertical one,
+    /// sideways.
+    Window(Axis),
+    /// The two pictures are faces of a cube that turns the way it points.
+    Cube(Direction),
+    /// The old picture turns over like a card, the way it points, and the
+    /// new one is on its back.
+    Flip(Direction),
+    /// The old picture's halves swing away like doors, and the new one
+    /// comes forward between them: side by side, where they meet along a
+    /// vertical line, or one above the other, along a horizontal one.
+    Doors(Axis),
+    /// The old picture moves out as the new one moves in behind it, the
+    /// way it points, with a soft join between them rather than an edge.
+    Pan(Direction),
+    /// The two pictures ride a great wheel the way it points: the old one
+    /// swings away round it as the new one swings in.
+    FerrisWheel(Direction),
+    /// The pictures step back and travel along the way it points, as on a
+    /// conveyor belt, and the new one comes forward.
+    Conveyor(Direction),
+    /// The pictures hang side by side on a wall that is walked along, the
+    /// way it points.
+    Gallery(Direction),
+    /// The old picture flies out past the viewer as the new one comes up
+    /// from far away.
+    FlyThroughIn,
+    /// The old picture flies off into the distance as the new one comes in
+    /// from behind the viewer.
+    FlyThroughOut,
+}
+
+/// The shape a [`TransitionKind::Shape`] opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RevealShape {
+    /// A circle.
+    Circle,
+    /// A diamond.
+    Diamond,
+    /// A box the screen's own shape.
+    Box,
+    /// A plus.
+    Plus,
+}
+
+/// Whether slats, squares, bars and strips lie or move across the screen
+/// or up and down it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Axis {
+    /// Across.
+    Horizontal,
+    /// Up and down.
+    Vertical,
+}
+
+/// The corner a [`TransitionKind::Strips`] edge moves towards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Corner {
+    /// The top left.
+    UpLeft,
+    /// The top right.
+    UpRight,
+    /// The bottom left.
+    DownLeft,
+    /// The bottom right.
+    DownRight,
+}
+
+impl Corner {
+    /// The way to the corner as a vector in texture coordinates (y
+    /// down).
+    #[must_use]
+    pub fn vector(self) -> [f32; 2] {
+        match self {
+            Self::UpLeft => [-1.0, -1.0],
+            Self::UpRight => [1.0, -1.0],
+            Self::DownLeft => [-1.0, 1.0],
+            Self::DownRight => [1.0, 1.0],
+        }
+    }
 }
 
 impl TransitionKind {
     /// Every kind, for tests, tools and pickers.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 96] = [
         Self::Cut,
         Self::Fade,
         Self::ThroughBlack,
@@ -147,7 +287,109 @@ impl TransitionKind {
         Self::ZoomIn,
         Self::ZoomOut,
         Self::Rise,
+        Self::Reveal(Direction::Left),
+        Self::Reveal(Direction::Right),
+        Self::Reveal(Direction::Up),
+        Self::Reveal(Direction::Down),
         Self::FilmDissolve,
+        Self::Cover(Direction::Left),
+        Self::Cover(Direction::Right),
+        Self::Cover(Direction::Up),
+        Self::Cover(Direction::Down),
+        Self::Uncover(Direction::Left),
+        Self::Uncover(Direction::Right),
+        Self::Uncover(Direction::Up),
+        Self::Uncover(Direction::Down),
+        Self::SplitOut,
+        Self::SplitIn,
+        Self::Shape {
+            shape: RevealShape::Circle,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Circle,
+            closing: true,
+        },
+        Self::Shape {
+            shape: RevealShape::Diamond,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Diamond,
+            closing: true,
+        },
+        Self::Shape {
+            shape: RevealShape::Box,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Box,
+            closing: true,
+        },
+        Self::Clock,
+        Self::Blinds(Axis::Horizontal),
+        Self::Blinds(Axis::Vertical),
+        Self::Checkerboard(Axis::Horizontal),
+        Self::Checkerboard(Axis::Vertical),
+        Self::Bars(Axis::Horizontal),
+        Self::Bars(Axis::Vertical),
+        Self::Shape {
+            shape: RevealShape::Plus,
+            closing: false,
+        },
+        Self::Shape {
+            shape: RevealShape::Plus,
+            closing: true,
+        },
+        Self::Wedge,
+        Self::Wheel,
+        Self::Strips(Corner::DownRight),
+        Self::Strips(Corner::DownLeft),
+        Self::Strips(Corner::UpRight),
+        Self::Strips(Corner::UpLeft),
+        Self::Comb(Axis::Horizontal),
+        Self::Comb(Axis::Vertical),
+        Self::Newsflash,
+        Self::Dissolve,
+        Self::Flash,
+        Self::Ripple,
+        Self::Honeycomb,
+        Self::Glitter(Direction::Left),
+        Self::Glitter(Direction::Right),
+        Self::Glitter(Direction::Up),
+        Self::Glitter(Direction::Down),
+        Self::Shred { leaving: false },
+        Self::Shred { leaving: true },
+        Self::Window(Axis::Horizontal),
+        Self::Window(Axis::Vertical),
+        Self::Cube(Direction::Left),
+        Self::Cube(Direction::Right),
+        Self::Cube(Direction::Up),
+        Self::Cube(Direction::Down),
+        Self::Flip(Direction::Left),
+        Self::Flip(Direction::Right),
+        Self::Flip(Direction::Up),
+        Self::Flip(Direction::Down),
+        Self::Doors(Axis::Horizontal),
+        Self::Doors(Axis::Vertical),
+        Self::Pan(Direction::Left),
+        Self::Pan(Direction::Right),
+        Self::Pan(Direction::Up),
+        Self::Pan(Direction::Down),
+        Self::FerrisWheel(Direction::Left),
+        Self::FerrisWheel(Direction::Right),
+        Self::FerrisWheel(Direction::Up),
+        Self::FerrisWheel(Direction::Down),
+        Self::Conveyor(Direction::Left),
+        Self::Conveyor(Direction::Right),
+        Self::Conveyor(Direction::Up),
+        Self::Conveyor(Direction::Down),
+        Self::Gallery(Direction::Left),
+        Self::Gallery(Direction::Right),
+        Self::Gallery(Direction::Up),
+        Self::Gallery(Direction::Down),
+        Self::FlyThroughIn,
+        Self::FlyThroughOut,
     ];
 
     /// A short name such as `push-left`, for files and command lines.
@@ -158,6 +400,10 @@ impl TransitionKind {
             Direction::Right => "right",
             Direction::Up => "up",
             Direction::Down => "down",
+        };
+        let axis = |a: Axis| match a {
+            Axis::Horizontal => "horizontal",
+            Axis::Vertical => "vertical",
         };
         match self {
             Self::Cut => "cut".into(),
@@ -171,7 +417,56 @@ impl TransitionKind {
             Self::ZoomIn => "zoom-in".into(),
             Self::ZoomOut => "zoom-out".into(),
             Self::Rise => "rise".into(),
+            Self::Reveal(d) => format!("reveal-{}", direction(d)),
             Self::FilmDissolve => "film-dissolve".into(),
+            Self::Cover(d) => format!("cover-{}", direction(d)),
+            Self::Uncover(d) => format!("uncover-{}", direction(d)),
+            Self::SplitOut => "split-out".into(),
+            Self::SplitIn => "split-in".into(),
+            Self::Shape { shape, closing } => {
+                let shape = match shape {
+                    RevealShape::Circle => "circle",
+                    RevealShape::Diamond => "diamond",
+                    RevealShape::Box => "box",
+                    RevealShape::Plus => "plus",
+                };
+                format!("{shape}-{}", if closing { "in" } else { "out" })
+            }
+            Self::Clock => "clock".into(),
+            Self::Blinds(a) => format!("blinds-{}", axis(a)),
+            Self::Checkerboard(a) => format!("checkerboard-{}", axis(a)),
+            Self::Bars(a) => format!("bars-{}", axis(a)),
+            Self::Wedge => "wedge".into(),
+            Self::Wheel => "wheel".into(),
+            Self::Strips(corner) => format!(
+                "strips-{}",
+                match corner {
+                    Corner::UpLeft => "up-left",
+                    Corner::UpRight => "up-right",
+                    Corner::DownLeft => "down-left",
+                    Corner::DownRight => "down-right",
+                }
+            ),
+            Self::Comb(a) => format!("comb-{}", axis(a)),
+            Self::Newsflash => "newsflash".into(),
+            Self::Dissolve => "dissolve".into(),
+            Self::Flash => "flash".into(),
+            Self::Ripple => "ripple".into(),
+            Self::Honeycomb => "honeycomb".into(),
+            Self::Glitter(d) => format!("glitter-{}", direction(d)),
+            Self::Shred { leaving } => {
+                format!("shred-{}", if leaving { "out" } else { "in" })
+            }
+            Self::Window(a) => format!("window-{}", axis(a)),
+            Self::Cube(d) => format!("cube-{}", direction(d)),
+            Self::Flip(d) => format!("flip-{}", direction(d)),
+            Self::Doors(a) => format!("doors-{}", axis(a)),
+            Self::Pan(d) => format!("pan-{}", direction(d)),
+            Self::FerrisWheel(d) => format!("ferris-wheel-{}", direction(d)),
+            Self::Conveyor(d) => format!("conveyor-{}", direction(d)),
+            Self::Gallery(d) => format!("gallery-{}", direction(d)),
+            Self::FlyThroughIn => "fly-through-in".into(),
+            Self::FlyThroughOut => "fly-through-out".into(),
         }
     }
 

@@ -228,6 +228,8 @@ const CARDS: [(usize, &[&str]); 32] = [
             "settings-presentations",
             "settings-presentation-apps",
             "settings-presentation-apps-hint",
+            "settings-presentation-notes",
+            "settings-presentation-notes-detail",
             "settings-powerpoint",
             "settings-powerpoint-timings",
             "settings-powerpoint-presenter",

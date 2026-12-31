@@ -19,6 +19,9 @@ pub(super) enum Thumb {
     Pending,
     /// Drawn.
     Ready(slint::Image),
+    /// Asked for again since its file changed: the picture it had, which
+    /// shows until the new one arrives.
+    Redrawing(slint::Image),
     /// There is none (sound, a live feed, a missing or unreadable file).
     None,
 }
@@ -34,6 +37,9 @@ pub(super) struct ThumbView {
     /// recently used go first.
     used: HashMap<(String, u32), u64>,
     asks: u64,
+    /// The pictures of thumbnails forgotten since their files changed,
+    /// to show while they are drawn again.
+    old: HashMap<(String, u32), slint::Image>,
     /// Who to tell when each pending one arrives.
     waiting: HashMap<(String, u32), Vec<Then>>,
     /// The items Live's and Preview's slide lists picture, if they do.
@@ -58,9 +64,10 @@ impl Operator {
         let asks = view.asks;
         view.used.insert(key.clone(), asks);
         match view.thumbs.get(&key) {
-            Some(Thumb::Pending) => {
+            Some(thumb @ (Thumb::Pending | Thumb::Redrawing(_))) => {
+                let thumb = thumb.clone();
                 view.waiting.entry(key).or_default().push(Box::new(then));
-                return Thumb::Pending;
+                return thumb;
             }
             Some(thumb) => return thumb.clone(),
             None => {}
@@ -68,7 +75,11 @@ impl Operator {
         if view.thumbs.len() >= HELD {
             view.let_go();
         }
-        view.thumbs.insert(key.clone(), Thumb::Pending);
+        let asked = view
+            .old
+            .remove(&key)
+            .map_or(Thumb::Pending, Thumb::Redrawing);
+        view.thumbs.insert(key.clone(), asked.clone());
         view.waiting
             .entry(key.clone())
             .or_default()
@@ -103,30 +114,75 @@ impl Operator {
                     for then in waiting {
                         then(&operator);
                     }
+                    // A presentation's first picture is when it is drawn,
+                    // which is when its missing fonts are found.
+                    if key.1 == 0 && operator.listed_fonts(&key.0).is_some() {
+                        operator.check_listed_fonts();
+                    }
                 });
             });
         });
-        Thumb::Pending
+        asked
     }
 
     /// Forgets the thumbnails of the items `ids` (their files may have
-    /// changed), so they are asked for again.
-    pub(super) fn forget_thumbs(&self, ids: &HashSet<String>) {
-        let mut view = self.thumbs.borrow_mut();
-        view.thumbs
-            .retain(|(id, _), thumb| matches!(thumb, Thumb::Pending) || !ids.contains(id));
-        view.used.retain(|(id, _), _| !ids.contains(id));
+    /// changed), so they are asked for again. With `keep`, the pictures
+    /// they had show while they are drawn again. A slide list showing one
+    /// of them asks again at once: its rows are in view already, and
+    /// would otherwise keep what they had (nothing, for a presentation
+    /// whose pictures have only now been made).
+    pub(super) fn forget_thumbs(&self, ids: &HashSet<String>, keep: bool) {
+        let (gone, preview, live) = {
+            let mut view = self.thumbs.borrow_mut();
+            let gone = view.forget(ids, keep);
+            (gone, view.preview.clone(), view.live.clone())
+        };
+        for (id, index) in gone {
+            let Ok(index) = usize::try_from(index) else {
+                continue;
+            };
+            if preview.as_deref() == Some(id.as_str()) {
+                self.slide_thumbnail_wanted(SlideList::Preview, index);
+            }
+            if live.as_deref() == Some(id.as_str()) {
+                self.slide_thumbnail_wanted(SlideList::Live, index);
+            }
+        }
     }
 }
 
 impl ThumbView {
+    /// Forgets the thumbnails of the items `ids`, but none still being
+    /// drawn, and says which. With `keep`, their pictures are kept to show
+    /// meanwhile.
+    fn forget(&mut self, ids: &HashSet<String>, keep: bool) -> Vec<(String, u32)> {
+        let waited = |thumb: &Thumb| matches!(thumb, Thumb::Pending | Thumb::Redrawing(_));
+        let gone: Vec<(String, u32)> = self
+            .thumbs
+            .iter()
+            .filter(|((id, _), thumb)| ids.contains(id) && !waited(thumb))
+            .map(|(key, _)| key.clone())
+            .collect();
+        if self.old.len() + gone.len() > HELD {
+            self.old.clear();
+        }
+        self.old.retain(|(id, _), _| !ids.contains(id));
+        for key in &gone {
+            if let (Some(Thumb::Ready(image)), true) = (self.thumbs.remove(key), keep) {
+                self.old.insert(key.clone(), image);
+            }
+        }
+        self.used.retain(|(id, _), _| !ids.contains(id));
+        gone
+    }
+
     /// Lets go of the least recently used quarter of the thumbnails held
     /// (never one still being drawn).
     fn let_go(&mut self) {
         let mut held: Vec<(u64, (String, u32))> = self
             .thumbs
             .iter()
-            .filter(|(_, thumb)| !matches!(thumb, Thumb::Pending))
+            .filter(|(_, thumb)| !matches!(thumb, Thumb::Pending | Thumb::Redrawing(_)))
             .map(|(key, _)| (self.used.get(key).copied().unwrap_or(0), key.clone()))
             .collect();
         held.sort_unstable_by_key(|(used, _)| *used);
@@ -203,9 +259,14 @@ impl Thumb {
     /// The image, or an empty one (the placeholder, or the icon for none).
     pub(super) fn image(&self) -> slint::Image {
         match self {
-            Self::Ready(image) => image.clone(),
+            Self::Ready(image) | Self::Redrawing(image) => image.clone(),
             Self::Pending | Self::None => slint::Image::default(),
         }
+    }
+
+    /// Whether the picture is an old one, shown while it is drawn again.
+    pub(super) const fn redrawing(&self) -> bool {
+        matches!(self, Self::Redrawing(_))
     }
 
     /// Whether there is no picture to wait for: the icon shows instead.
@@ -258,6 +319,7 @@ impl Operator {
             if let Some(thumb) = thumb {
                 row.thumbnail = thumb.image();
                 row.no_picture = thumb.none();
+                row.redrawing = thumb.redrawing();
             }
         }
     }
@@ -302,7 +364,31 @@ impl Operator {
         if let Some(mut row) = rows.row_data(index) {
             row.thumbnail = thumb.image();
             row.no_picture = thumb.none();
+            row.redrawing = thumb.redrawing();
             rows.set_row_data(index, row);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_says_which_thumbnails_to_ask_for_again() {
+        let mut view = ThumbView::default();
+        let key = |id: &str, index| (id.to_owned(), index);
+        // One found to have no picture, one still being drawn, and one of
+        // another item.
+        view.thumbs.insert(key("talk", 0), Thumb::None);
+        view.thumbs.insert(key("talk", 1), Thumb::Pending);
+        view.thumbs.insert(key("song", 0), Thumb::None);
+
+        let gone = view.forget(&std::iter::once("talk".to_owned()).collect(), true);
+        assert_eq!(gone, vec![key("talk", 0)]);
+        // The one being drawn is told of when it arrives, as before.
+        assert!(view.thumbs.contains_key(&key("talk", 1)));
+        assert!(view.thumbs.contains_key(&key("song", 0)));
+        assert!(!view.thumbs.contains_key(&key("talk", 0)));
     }
 }

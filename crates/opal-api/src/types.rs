@@ -131,9 +131,29 @@ pub struct LiveState {
     /// any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
+    /// Each slide's speaker notes (a presentation's, as its author wrote
+    /// them), as plain text with a line for each paragraph, a bulleted or
+    /// numbered one after its bullet or number: one for each
+    /// slide, empty for a slide without. Empty when no slide has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, as `notes` has. Empty when no
+    /// slide's notes have any formatting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_marks: Vec<Vec<TextMark>>,
     /// The zero-based index of the live slide, or null when no slides are
     /// loaded.
     pub index: Option<usize>,
+    /// How many clicks of the live slide's builds have played, when it is
+    /// a presentation's slide with animations: `live.next_slide` plays the
+    /// next before it moves on. 0 for a slide as it comes up.
+    #[serde(default, skip_serializing_if = "crate::event::is_zero")]
+    pub build: usize,
+    /// How many clicks the live slide's builds take in all; 0 for a slide
+    /// with none.
+    #[serde(default, skip_serializing_if = "crate::event::is_zero")]
+    pub builds: usize,
     /// How the output is blanked, or null when the slide is showing.
     pub blank: Option<BlankMode>,
     /// The item the slides came from (`live.load_item`), or null for text
@@ -143,6 +163,26 @@ pub struct LiveState {
     /// moves between slides.
     #[serde(default)]
     pub advance: Option<AutoAdvance>,
+    /// For a presentation Opal draws whose file times its slides: how
+    /// many seconds each slide stays before it moves on by itself, null
+    /// for a slide that waits. Empty when no slide is timed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timings: Vec<Option<f64>>,
+    /// Whether those timings run: the presentation's own choice, else
+    /// the computer's setting, else what `live.set_timings` last said for what is live.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timings_on: bool,
+    /// Whether speaker notes show beside the slides in the interface: as
+    /// `live.show_notes` last said for what is live, else the
+    /// presentation's own choice, else the computer's setting.
+    #[serde(default)]
+    pub notes_on: bool,
+    /// How many seconds are left before the live slide moves on by its
+    /// timing, as this snapshot was taken; null when it won't (it waits,
+    /// its timings are off, it has clicks left to play, it is the last
+    /// slide or the output is blanked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing_left: Option<f64>,
     /// The alert shown over the slide on audience outputs
     /// (`live.show_alert`), or null.
     #[serde(default)]
@@ -184,9 +224,28 @@ pub struct PreviewState {
     /// any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
+    /// Each slide's speaker notes (a presentation's, as its author wrote
+    /// them), as plain text with a line for each paragraph, a bulleted or
+    /// numbered one after its bullet or number: one for each
+    /// slide, empty for a slide without. Empty when no slide has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, as `notes` has. Empty when no
+    /// slide's notes have any formatting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_marks: Vec<Vec<TextMark>>,
     /// The zero-based index of the chosen slide, or null when Preview is
     /// empty.
     pub index: Option<usize>,
+    /// How many clicks of the chosen slide's animations have played
+    /// (`preview.next_slide`); 0 before the first.
+    #[serde(default)]
+    pub build: usize,
+    /// How many clicks the chosen slide's animations take in all; 0 for a
+    /// slide without any.
+    #[serde(default)]
+    pub builds: usize,
     /// The item in Preview, or null.
     pub item: Option<LiveItem>,
     /// The service entry it came from (`preview.load_entry`), or null.
@@ -201,6 +260,28 @@ pub struct PreviewState {
     /// is playing (it stops when it goes live).
     #[serde(default)]
     pub media: Option<MediaProgress>,
+    /// For a presentation Opal draws whose file times its slides: how
+    /// many seconds each slide stays before it moves on by itself, null
+    /// for a slide that waits. Empty when no slide is timed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timings: Vec<Option<f64>>,
+    /// Whether those timings run: the presentation's own choice, else
+    /// the computer's setting.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timings_on: bool,
+    /// Whether speaker notes show beside the slides: as
+    /// `preview.show_notes` last said for what is in Preview, else the
+    /// presentation's own choice, else the computer's setting.
+    #[serde(default)]
+    pub notes_on: bool,
+    /// Whether Preview is moving through the slides by those timings
+    /// (`preview.play_timings`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timings_playing: bool,
+    /// While it is, the seconds before Preview's slide moves on, or null
+    /// for a slide that waits and for the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing_left: Option<f64>,
     /// Where the loop in Preview is (`preview.control_loop`), or null when
     /// no loop is in Preview.
     #[serde(default)]
@@ -310,6 +391,10 @@ pub struct EntryInfo {
     /// library.
     #[serde(default)]
     pub item_kind: Option<String>,
+    /// What sort of presentation or media its item is, such as
+    /// `powerpoint`, `pdf` or `video`; null for other items.
+    #[serde(default)]
+    pub item_type: Option<String>,
     /// A passage's Bible and reference, or null.
     #[serde(default)]
     pub passage: Option<EntryPassage>,
@@ -541,16 +626,46 @@ pub struct LoopItemChoice {
 /// between items.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EntryTransition {
-    /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`,
-    /// `fade-and-scale`, `rise`, `film-dissolve`, `slide`, `wipe` or
-    /// `zoom`.
+    /// `cut`, `fade`, `through-black`, `blur-in`, `drop-in`, `fade-and-scale`,
+    /// `rise`, `reveal`, `film-dissolve`, `slide`, `wipe`, `cover`, `uncover`, `split`,
+    /// `zoom`, `circle`, `diamond`, `box`, `plus`, `clock`, `wedge`, `wheel`,
+    /// `blinds`, `checkerboard`, `bars`, `strips`, `comb`, `newsflash`,
+    /// `dissolve`, `flash`, `ripple`, `honeycomb`, `glitter`, `shred`,
+    /// `window`, `cube`, `flip`, `doors`, `pan`, `ferris-wheel`, `conveyor`,
+    /// `gallery` or `fly-through`.
     pub kind: String,
     /// How long it takes, in seconds, or null for the default (half a
     /// second).
     pub seconds: Option<f64>,
-    /// `left`, `right`, `up` or `down` (slide and wipe), or `in` or `out`
-    /// (zoom); null for the default.
+    /// The way it goes, for a kind that goes one: `left`, `right`, `up` or
+    /// `down`; `in` or `out`; `horizontal` or `vertical`; or `down-right`,
+    /// `down-left`, `up-right` or `up-left`. Null for the kind's default.
     pub direction: Option<String>,
+}
+
+/// A stretch of text with formatting of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent marks of the text, each as its author set it"
+)]
+pub struct TextMark {
+    /// Its first character, counted in characters from 0.
+    pub start: usize,
+    /// The character after its last.
+    pub end: usize,
+    /// Bold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    /// Italic.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    /// Underlined.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// Struck through.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
 }
 
 /// An entry's slides (`service.entry_slides`), as they would show live.
@@ -564,6 +679,17 @@ pub struct EntrySlides {
     /// any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Vec<[usize; 2]>>,
+    /// Each slide's speaker notes (a presentation's, as its author wrote
+    /// them), as plain text with a line for each paragraph, a bulleted or
+    /// numbered one after its bullet or number: one for each
+    /// slide, empty for a slide without. Empty when no slide has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// Where each slide's notes are bold, italic, underlined or struck
+    /// through: one list for each slide, as `notes` has. Empty when no
+    /// slide's notes have any formatting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_marks: Vec<Vec<TextMark>>,
     /// The sections they come from, as `live.state` lists them.
     pub sections: Vec<LiveSection>,
 }
@@ -1428,6 +1554,17 @@ pub struct PresentationSettings {
     /// than waiting for the operator.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub slide_timings: bool,
+    /// The slides of a presentation Opal draws wait for the operator,
+    /// rather than moving on after the times its file sets. A
+    /// presentation can say otherwise for itself
+    /// (`library.set_presentation_timings`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub timings_off: bool,
+    /// Speaker notes stay hidden beside the slides in Preview and Live.
+    /// A presentation can say otherwise for itself
+    /// (`library.set_presentation_notes`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes_off: bool,
     /// PowerPoint shows its Presenter View (notes and the next slide) on the
     /// operator's screen while the slide show runs.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -2399,6 +2536,25 @@ pub struct LiveItem {
     /// play an animation on a click, so they take more than one press.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animated: Vec<usize>,
+    /// For a presentation Opal draws itself: how many clicks each slide's
+    /// animations take, a count for each slide. Empty when no slide has
+    /// any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builds: Vec<usize>,
+    /// For a presentation Opal draws itself: what each slide has that
+    /// Opal doesn't draw (such as `chart`), a list for each slide, empty
+    /// for a slide drawn in full. Empty when every slide is drawn in full.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undrawn: Vec<Vec<String>>,
+    /// For a presentation Opal draws itself: the slides (from 0) that
+    /// show as a picture an app made of them instead, because they have
+    /// something Opal doesn't draw. Such a slide is whole, but still.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stand_ins: Vec<usize>,
+    /// For a presentation Opal draws itself: the fonts it names that
+    /// nothing here has, so Opal's own font shows in their place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts_missing: Vec<String>,
     /// It shows as it is, without an Opal theme: a presentation made in
     /// another app, a picture, video, sound, web page or live feed. It
     /// can't be given a theme, nor blanked to one

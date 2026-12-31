@@ -59,7 +59,7 @@ pub(super) struct ServiceView {
 /// The transitions a picker offers after its first choice (the theme's own,
 /// or the default), in order: each kind, its direction, and its Fluent
 /// message.
-pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 18] = [
+pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 96] = [
     ("cut", None, "transition-cut"),
     ("fade", None, "transition-fade"),
     ("through-black", None, "transition-through-black"),
@@ -67,6 +67,10 @@ pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 18] = [
     ("drop-in", None, "transition-drop-in"),
     ("fade-and-scale", None, "transition-fade-and-scale"),
     ("rise", None, "transition-rise"),
+    ("reveal", Some("left"), "transition-reveal-left"),
+    ("reveal", Some("right"), "transition-reveal-right"),
+    ("reveal", Some("up"), "transition-reveal-up"),
+    ("reveal", Some("down"), "transition-reveal-down"),
     ("film-dissolve", None, "transition-film-dissolve"),
     ("slide", Some("left"), "transition-slide-left"),
     ("slide", Some("right"), "transition-slide-right"),
@@ -76,8 +80,94 @@ pub(super) const TRANSITIONS: [(&str, Option<&str>, &str); 18] = [
     ("wipe", Some("right"), "transition-wipe-right"),
     ("wipe", Some("up"), "transition-wipe-up"),
     ("wipe", Some("down"), "transition-wipe-down"),
+    ("cover", Some("left"), "transition-cover-left"),
+    ("cover", Some("right"), "transition-cover-right"),
+    ("cover", Some("up"), "transition-cover-up"),
+    ("cover", Some("down"), "transition-cover-down"),
+    ("uncover", Some("left"), "transition-uncover-left"),
+    ("uncover", Some("right"), "transition-uncover-right"),
+    ("uncover", Some("up"), "transition-uncover-up"),
+    ("uncover", Some("down"), "transition-uncover-down"),
+    ("split", Some("out"), "transition-split-out"),
+    ("split", Some("in"), "transition-split-in"),
     ("zoom", Some("in"), "transition-zoom-in"),
     ("zoom", Some("out"), "transition-zoom-out"),
+    ("circle", Some("out"), "transition-circle-out"),
+    ("circle", Some("in"), "transition-circle-in"),
+    ("diamond", Some("out"), "transition-diamond-out"),
+    ("diamond", Some("in"), "transition-diamond-in"),
+    ("box", Some("out"), "transition-box-out"),
+    ("box", Some("in"), "transition-box-in"),
+    ("plus", Some("out"), "transition-plus-out"),
+    ("plus", Some("in"), "transition-plus-in"),
+    ("clock", None, "transition-clock"),
+    ("wedge", None, "transition-wedge"),
+    ("wheel", None, "transition-wheel"),
+    ("blinds", Some("horizontal"), "transition-blinds-horizontal"),
+    ("blinds", Some("vertical"), "transition-blinds-vertical"),
+    (
+        "checkerboard",
+        Some("horizontal"),
+        "transition-checkerboard-horizontal",
+    ),
+    (
+        "checkerboard",
+        Some("vertical"),
+        "transition-checkerboard-vertical",
+    ),
+    ("bars", Some("horizontal"), "transition-bars-horizontal"),
+    ("bars", Some("vertical"), "transition-bars-vertical"),
+    ("strips", Some("down-right"), "transition-strips-down-right"),
+    ("strips", Some("down-left"), "transition-strips-down-left"),
+    ("strips", Some("up-right"), "transition-strips-up-right"),
+    ("strips", Some("up-left"), "transition-strips-up-left"),
+    ("comb", Some("horizontal"), "transition-comb-horizontal"),
+    ("comb", Some("vertical"), "transition-comb-vertical"),
+    ("newsflash", None, "transition-newsflash"),
+    ("dissolve", None, "transition-dissolve"),
+    ("flash", None, "transition-flash"),
+    ("ripple", None, "transition-ripple"),
+    ("honeycomb", None, "transition-honeycomb"),
+    ("glitter", Some("left"), "transition-glitter-left"),
+    ("glitter", Some("right"), "transition-glitter-right"),
+    ("glitter", Some("up"), "transition-glitter-up"),
+    ("glitter", Some("down"), "transition-glitter-down"),
+    ("shred", Some("in"), "transition-shred-in"),
+    ("shred", Some("out"), "transition-shred-out"),
+    ("window", Some("horizontal"), "transition-window-horizontal"),
+    ("window", Some("vertical"), "transition-window-vertical"),
+    ("cube", Some("left"), "transition-cube-left"),
+    ("cube", Some("right"), "transition-cube-right"),
+    ("cube", Some("up"), "transition-cube-up"),
+    ("cube", Some("down"), "transition-cube-down"),
+    ("flip", Some("left"), "transition-flip-left"),
+    ("flip", Some("right"), "transition-flip-right"),
+    ("flip", Some("up"), "transition-flip-up"),
+    ("flip", Some("down"), "transition-flip-down"),
+    ("doors", Some("vertical"), "transition-doors-vertical"),
+    ("doors", Some("horizontal"), "transition-doors-horizontal"),
+    ("pan", Some("left"), "transition-pan-left"),
+    ("pan", Some("right"), "transition-pan-right"),
+    ("pan", Some("up"), "transition-pan-up"),
+    ("pan", Some("down"), "transition-pan-down"),
+    ("ferris-wheel", Some("left"), "transition-ferris-wheel-left"),
+    (
+        "ferris-wheel",
+        Some("right"),
+        "transition-ferris-wheel-right",
+    ),
+    ("ferris-wheel", Some("up"), "transition-ferris-wheel-up"),
+    ("ferris-wheel", Some("down"), "transition-ferris-wheel-down"),
+    ("conveyor", Some("left"), "transition-conveyor-left"),
+    ("conveyor", Some("right"), "transition-conveyor-right"),
+    ("conveyor", Some("up"), "transition-conveyor-up"),
+    ("conveyor", Some("down"), "transition-conveyor-down"),
+    ("gallery", Some("left"), "transition-gallery-left"),
+    ("gallery", Some("right"), "transition-gallery-right"),
+    ("gallery", Some("up"), "transition-gallery-up"),
+    ("gallery", Some("down"), "transition-gallery-down"),
+    ("fly-through", Some("in"), "transition-fly-through-in"),
+    ("fly-through", Some("out"), "transition-fly-through-out"),
 ];
 
 /// A transition picker's choices: `first` (the theme's own, or the
@@ -99,7 +189,9 @@ pub(super) fn transition_index(transition: Option<&opal_api::EntryTransition>) -
             TRANSITIONS.iter().position(|(kind, direction, _)| {
                 *kind == t.kind
                     && direction.is_none_or(|d| {
-                        let usual = if t.kind == "zoom" { "in" } else { "left" };
+                        // With no way given, a kind goes its usual one.
+                        let kind = opal_model::theme::TransitionType::from(t.kind.as_str());
+                        let usual = kind.ways().first().map_or("left", |way| way.as_str());
                         t.direction.as_deref().unwrap_or(usual) == d
                     })
             })
@@ -185,6 +277,7 @@ impl Operator {
         if let Some(mut row) = self.service_rows.row_data(index) {
             row.thumbnail = thumb.image();
             row.no_picture = thumb.none();
+            row.redrawing = thumb.redrawing();
             self.service_rows.set_row_data(index, row);
         }
     }
@@ -303,7 +396,7 @@ impl Operator {
         model.set_recovered_text(t("service-panel-recovered"));
         model.set_themes_heading(t("service-panel-themes"));
         model.set_actions_label(t("service-panel-actions"));
-        model.set_show_text(t("service-panel-show"));
+        model.set_show_text(t("service-panel-go-live"));
         model.set_move_up_text(t("service-panel-move-up"));
         model.set_move_down_text(t("service-panel-move-down"));
         model.set_to_top_text(t("service-panel-to-top"));
@@ -311,6 +404,9 @@ impl Operator {
         model.set_remove_text(t("service-panel-remove"));
         model.set_notes_label(t("service-panel-notes"));
         model.set_properties_text(t("service-panel-properties"));
+        model.set_fonts_text(t("library-panel-fonts"));
+        model.set_edit_in_powerpoint_text(t("library-panel-edit-in-powerpoint"));
+        model.set_edit_file_text(t("library-panel-edit-file"));
         model.set_properties_tooltip(t("service-panel-properties-tooltip"));
         model.set_properties_heading(t("service-properties-heading"));
         model.set_general_heading(t("service-properties-general"));
@@ -643,6 +739,40 @@ impl Operator {
             let with = with.clone();
             model.on_properties(move |index| {
                 opal_crash::guard(|| with(&|o| o.open_properties(index)));
+            });
+        }
+        {
+            let with = with.clone();
+            model.on_edit_file({
+                let with = with.clone();
+                move |index| {
+                    opal_crash::guard(|| {
+                        with(&|o| {
+                            let item = o.service_row(index).and_then(|(entry, _)| {
+                                let view = o.service.borrow();
+                                let entries = &view.service.as_ref()?.entries;
+                                entries.iter().find(|e| e.id == entry)?.item.clone()
+                            });
+                            if let Some(id) = item {
+                                o.dispatch(opal_api::EditPresentationFile { id }.into());
+                            }
+                        });
+                    });
+                }
+            });
+            model.on_show_fonts(move |index| {
+                opal_crash::guard(|| {
+                    with(&|o| {
+                        let item = o.service_row(index).and_then(|(entry, _)| {
+                            let view = o.service.borrow();
+                            let entries = &view.service.as_ref()?.entries;
+                            entries.iter().find(|e| e.id == entry)?.item.clone()
+                        });
+                        if let Some(id) = item {
+                            o.show_presentation_fonts(id);
+                        }
+                    });
+                });
             });
         }
         {
@@ -1250,6 +1380,8 @@ impl Operator {
                             opal_api::EntrySlides {
                                 slides: Vec::new(),
                                 raised: Vec::new(),
+                                notes: Vec::new(),
+                                notes_marks: Vec::new(),
                                 sections: Vec::new(),
                             },
                         );
@@ -1267,6 +1399,7 @@ impl Operator {
                 }
                 self.refresh_service_choices().await;
                 self.show_service();
+                self.check_listed_fonts();
                 self.refresh_entry_theme().await;
             }
             Err(error) => self.show_error(&error),
@@ -1404,6 +1537,13 @@ impl Operator {
                 detail.push(original.clone());
             }
             let loop_kind = super::service_loops::loop_kind(entry);
+            // A presentation Opal draws: its fonts, and a mark while any
+            // are missing.
+            let fonts = entry
+                .item
+                .as_deref()
+                .filter(|_| entry.item_kind.as_deref() == Some("presentation"))
+                .and_then(|id| self.listed_fonts(id));
             if own_words(entry) {
                 detail.push(self.text.text(if loop_kind == 0 {
                     "service-panel-own-words"
@@ -1456,11 +1596,16 @@ impl Operator {
                 background: takes_background(entry),
                 loop_kind,
                 can_loop: super::service_loops::can_loop(entry),
-                problem: entry
-                    .problem
-                    .as_ref()
-                    .map_or_default(|p| crate::text::problem(&self.text, &p.problem))
-                    .into(),
+                problem: super::presentation_fonts::with_problem(
+                    &entry
+                        .problem
+                        .as_ref()
+                        .map_or_default(|p| crate::text::problem(&self.text, &p.problem)),
+                    fonts.as_deref().unwrap_or_default(),
+                )
+                .into(),
+                fonts: fonts.is_some(),
+                edit_file: edit_file(entry),
                 problem_error: entry
                     .problem
                     .as_ref()
@@ -1503,6 +1648,7 @@ impl Operator {
                 if let Some(thumb) = self.thumb_held(&id, index) {
                     row.thumbnail = thumb.image();
                     row.no_picture = thumb.none();
+                    row.redrawing = thumb.redrawing();
                 }
             }
         }
@@ -1842,12 +1988,21 @@ impl Operator {
                         slint::StyledText::default()
                     }
                 };
+                // A presentation's slide: its speaker notes, where it has
+                // no words of its own to show.
+                let notes = slides
+                    .notes
+                    .get(index)
+                    .filter(|_| words.is_empty())
+                    .map_or("", String::as_str);
                 ServiceRow {
                     marked,
                     styled: styled(super::RAISED_LIGHT),
                     styled_dark: styled(super::RAISED_DARK),
                     id: entry.into(),
                     title: words.into(),
+                    notes: super::wrapped(notes, 64).into(),
+                    note_line: super::one_line(notes).into(),
                     slide: true,
                     tag: tag.into(),
                     tags: tags_sample.as_str().into(),
@@ -2312,6 +2467,20 @@ pub(super) fn takes_background(entry: &opal_api::EntryInfo) -> bool {
                 entry.item_kind.as_deref(),
                 Some("song" | "slides" | "countdown")
             ))
+}
+
+/// Whether an entry is a presentation whose file can be opened to edit,
+/// as the entry menu wants it: 0 no, 1 a PowerPoint file, 2 another
+/// app's. A PDF has no app to edit it in.
+fn edit_file(entry: &opal_api::EntryInfo) -> i32 {
+    if entry.item.is_none() || entry.item_kind.as_deref() != Some("presentation") {
+        return 0;
+    }
+    match entry.item_type.as_deref() {
+        None | Some("" | "pdf") => 0,
+        Some("powerpoint") => 1,
+        Some(_) => 2,
+    }
 }
 
 fn own_words(entry: &opal_api::EntryInfo) -> bool {

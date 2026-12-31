@@ -41,6 +41,13 @@ i-slint-backend-testing = "=1.19.1"
 wgpu = "=30.0.2"
 vello = "=0.12.0"
 parley = "=0.12.0"
+# Letter outlines, for text bent into a shape (opal-render): the release
+# vello already uses. MIT or Apache-2.0.
+skrifa = "=0.49.0"
+# The packer vello keeps its pictures with (opal-render follows it, to know
+# when a picture would be left out): the release vello already uses.
+# MIT or Apache-2.0.
+guillotiere = { version = "=0.7.0", default-features = false, features = ["std"] }
 # Word boundaries for double clicks in the words box: the release Slint
 # already uses.
 unicode-segmentation = "=1.13.3"
@@ -142,7 +149,7 @@ directories = "=6.0.0"
 fluent-bundle = "=0.16.0"
 unic-langid = "=0.9.6"
 opal-docking = { path = "crates/opal-docking" }
-opal-fluent = { git = "https://github.com/tbc-productions/opal-fluent.git", tag = "v0.4.1" }
+opal-fluent = { git = "https://github.com/tbc-productions/opal-fluent.git", tag = "v0.4.2" }
 opal-dirs = { path = "crates/opal-dirs" }
 opal-crash = { path = "crates/opal-crash" }
 opal-spell = { path = "crates/opal-spell" }
@@ -169,8 +176,8 @@ minisign-verify = "=0.3.2"
 minisign = { version = "=0.11.0", default-features = false }
 # Plugin code: WebAssembly components, run by wasmtime in
 # `opal-plugin-host` only. Pinned exactly; the two move together.
-wasmtime = { version = "=51.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "component-model", "parallel-compilation"] }
-wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
+wasmtime = { version = "=51.0.2", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "component-model", "parallel-compilation"] }
+wasmtime-wasi = { version = "=51.0.2", default-features = false, features = ["p2"] }
 # The plugin SDK's side of the interface, built into plugins.
 wit-bindgen = { version = "=0.64.0", default-features = false, features = ["macros", "realloc", "std"] }
 getrandom = "=0.4.3"
@@ -192,6 +199,8 @@ boon = "=0.6.1"
 # that uses SQLite shares this entry. blake3 names assets, as the library's
 # asset store does.
 roxmltree = "=0.21.2"
+# Unpacks the compressed fonts PowerPoint saves in a presentation.
+eotrs = "=0.1.0"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 # HTTPS for downloading freely licensed Bibles (opal-bible). rustls with
 # ring, and the operating system's certificate store (so church networks'
@@ -232,6 +241,8 @@ opal-ui-slint = { path = "crates/opal-ui-slint" }
 opal-render = { path = "crates/opal-render" }
 opal-media = { path = "crates/opal-media" }
 opal-present = { path = "crates/opal-present" }
+opal-pptx = { path = "crates/opal-pptx" }
+opal-pptx-draw = { path = "crates/opal-pptx-draw" }
 opal-web = { path = "crates/opal-web" }
 # Memory in use, for the soak test (opal-cli). MIT or Apache-2.0.
 memory-stats = "=1.2.0"

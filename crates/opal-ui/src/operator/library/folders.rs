@@ -9,7 +9,7 @@ use opal_api::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{MEDIA_TOGGLES, TabView};
+use super::{TabView, toggles};
 use crate::operator::{Operator, spawn};
 use crate::{LibraryChip, LibraryFolder, LibraryModel, LibrarySaved, LibraryTag, PromptModel};
 
@@ -55,10 +55,10 @@ pub(super) const fn folder_tab(tab: LibraryTab) -> Option<FolderTab> {
     }
 }
 
-/// The types a saved filter keeps for the Media tab's switches: the types
-/// shown, or none when every type is.
+/// The types a saved filter keeps for a tab's switches: the types shown,
+/// or none when every type is.
 fn shown_types(view: &TabView) -> Vec<String> {
-    MEDIA_TOGGLES
+    toggles(view.tab)
         .iter()
         .filter(|(kind, _)| view.types.contains(kind))
         .map(|(kind, _)| (*kind).to_owned())
@@ -354,10 +354,10 @@ impl Operator {
                     tab: Some(folder_tab),
                 })
                 .await;
-            // The Media tab: how many items of each type, for the sidebar.
-            let mut type_counts = [0; MEDIA_TOGGLES.len()];
-            if tab == LibraryTab::Media {
-                for (count, (kind, _)) in type_counts.iter_mut().zip(MEDIA_TOGGLES) {
+            // How many items of each type, for the sidebar.
+            let mut type_counts = vec![0; toggles(tab).len()];
+            {
+                for (count, (kind, _)) in type_counts.iter_mut().zip(toggles(tab)) {
                     let search = opal_api::Search {
                         kinds: tab.kinds().iter().map(|k| (*k).to_owned()).collect(),
                         types: vec![(*kind).to_owned()],
@@ -736,7 +736,7 @@ impl Operator {
             view.folder.clone_from(&filter.folder);
             view.tags.clone_from(&filter.tags);
             view.favourites = filter.favourites;
-            view.types = MEDIA_TOGGLES
+            view.types = toggles(view.tab)
                 .iter()
                 .filter(|(kind, _)| filter.types.iter().any(|t| t == kind))
                 .map(|(kind, _)| *kind)

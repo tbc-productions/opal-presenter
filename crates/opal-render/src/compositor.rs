@@ -30,7 +30,7 @@
 use crate::filter::{ColourStep, FilterChain, VIGNETTE_WGSL};
 use crate::renderer::Layer;
 use crate::slide::{AnimatedGradient, GradientEffect, MAX_GRADIENT_STOPS, Rgba};
-use crate::transition::{Direction, Transition, TransitionKind};
+use crate::transition::{Axis, Direction, RevealShape, Transition, TransitionKind};
 use crate::video::{Nv12Textures, VideoFrames};
 
 const PRELUDE: &str = r"
@@ -45,6 +45,7 @@ struct Side {
     // x: vignette amount, y: vignette size.
     vignette: vec4<f32>,
     // x: 0 none, 1 colour, 2 video, 3 image, 4 animated gradient.
+    // y: 1 when the image shows around a video in a box.
     kind: vec4<f32>,
     // Animated gradient: x (0 linear, 1 radial), y (1 wave, 2 flow, 3 swirl, 4 pulse),
     // z (linear angle in radians, or radial radius), w (cycle duration in seconds).
@@ -319,9 +320,13 @@ fn background(s: Side, ty: texture_2d<f32>, tuv: texture_2d<f32>, image: texture
     }
     if kind < 2.5 {
         // NV12, BT.709 limited range, to non-linear RGB. Outside the
-        // video (a contained one), its background colour.
+        // video (a contained one), its background colour, or the picture
+        // it plays over.
         let vuv = uv * s.crop.xy + s.crop.zw;
         if any(vuv < vec2<f32>(0.0)) || any(vuv > vec2<f32>(1.0)) {
+            if s.kind.y > 0.5 {
+                return premul(textureSampleLevel(image, samp, uv, 0.0));
+            }
             return premul(s.colour);
         }
         let y = (textureSampleLevel(ty, samp, vuv, 0.0).r - 16.0 / 255.0) * (255.0 / 219.0);
@@ -460,8 +465,8 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
 /// A transition's shader: its name (also the pipeline's label) and its
 /// `transition(uv, p)` function. `params` reach the shader as
-/// `u.params` (a slide's or wipe's direction in `xy` and a wipe's softness
-/// in `z`; a blur, drop or rise amount in `x`; a scale's start and the old
+/// `u.params` (a slide's, wipe's, cover's or uncover's direction in `xy`
+/// and a wipe's or split's softness in `z`; whether a split closes in `x`; a blur, drop or rise amount in `x`; a scale's start and the old
 /// picture's growth, or a zoom's growth and shrink, in `xy`).
 #[derive(Clone, Copy, Debug)]
 pub struct TransitionShader {
@@ -508,6 +513,500 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     let edge = p * (1.0 + soft);
     let shown = 1.0 - smoothstep(edge - soft, edge, along);
     return mix(from_at(uv), to_at(uv), shown);
+}
+";
+
+const COVER: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture moves in the way u.params.xy points, over the old
+    // one, which stays where it is.
+    let at = uv + u.params.xy * (1.0 - p);
+    let covered = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+    return mix(from_at(uv), to_at(at), covered);
+}
+";
+
+const UNCOVER: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture moves away the way u.params.xy points; the new one
+    // is already in its place behind it.
+    let at = uv - u.params.xy * p;
+    let covered = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+    return mix(to_at(uv), from_at(at), covered);
+}
+";
+
+const SPLIT: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Two soft edges u.params.z wide, one each side of the middle: they
+    // part from it (u.params.x of 0) or meet there (1), and the new
+    // picture shows where they have been.
+    let soft = u.params.z;
+    var along = abs(uv.x - 0.5) * 2.0;
+    if u.params.x > 0.5 {
+        along = 1.0 - along;
+    }
+    let edge = p * (1.0 + soft);
+    let shown = 1.0 - smoothstep(edge - soft, edge, along);
+    return mix(from_at(uv), to_at(uv), shown);
+}
+";
+
+const REVEAL: &str = r"
+fn speck(at: vec2<f32>) -> f32 {
+    return fract(sin(dot(at, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture shows where `along` (0 where it shows first, 1
+    // where last) is behind an edge u.params.z wide. u.params.x chooses
+    // what `along` follows, and u.params.y its variant: a shape closing
+    // (1), or slats, squares and bars ranged down the screen (1).
+    // u.params.zw of a stepped edge or a wave are the way it goes.
+    let mode = i32(u.params.x + 0.5);
+    let other = u.params.y > 0.5;
+    var soft = u.params.z;
+    let aspect = max(u.state.w, 0.1);
+    let wide = vec2<f32>(aspect, 1.0);
+    let q = uv - vec2<f32>(0.5);
+    let run = select(uv.x, uv.y, other);
+    // Round from the top, clockwise, from 0 to 1.
+    let round = fract(atan2(q.x * aspect, -q.y) / 6.2831853 + 1.0);
+    var along = 0.0;
+    if mode == 0 {
+        along = length(q * wide) / length(0.5 * wide);
+    } else if mode == 1 {
+        along = abs(q.x) + abs(q.y);
+    } else if mode == 2 {
+        along = max(abs(q.x), abs(q.y)) * 2.0;
+    } else if mode == 3 {
+        along = min(abs(q.x), abs(q.y)) * 2.0;
+    } else if mode == 4 {
+        along = round;
+    } else if mode == 5 {
+        along = 1.0 - abs(round * 2.0 - 1.0);
+    } else if mode == 6 {
+        along = fract(round * 4.0);
+    } else if mode == 7 {
+        along = fract(run * 6.0);
+    } else if mode == 8 {
+        // Eight squares across the longer way; every other square, in
+        // both ways, opens in the second half.
+        let cells = select(vec2<f32>(8.0, 8.0 / aspect), vec2<f32>(8.0 * aspect, 8.0), aspect < 1.0);
+        let cell = floor(uv * cells);
+        let late = (i32(cell.x) + i32(cell.y)) % 2;
+        let within = fract(select(uv.x * cells.x, uv.y * cells.y, other));
+        along = (within + f32(late)) * 0.5;
+    } else if mode == 9 {
+        // Each bar's turn comes by its number, scattered.
+        along = speck(vec2<f32>(floor(run * 96.0), 7.0));
+    } else if mode == 10 {
+        // Steps towards the corner u.params.zw points to.
+        let step = (floor(uv * 14.0) + vec2<f32>(0.5)) / 14.0 - vec2<f32>(0.5);
+        along = 0.5 + dot(step, u.params.zw) * 0.5;
+        soft = 0.02;
+    } else if mode == 11 {
+        along = speck(floor(uv * wide * 90.0));
+        soft = 0.02;
+    } else if mode == 12 {
+        // Six-sided cells, twelve rows of them.
+        let h = uv * wide * 12.0;
+        let r = vec2<f32>(1.0, 1.7320508);
+        let a = (h / r - floor(h / r)) * r - r * 0.5;
+        let hb = h - r * 0.5;
+        let b = (hb / r - floor(hb / r)) * r - r * 0.5;
+        let cell = select(h - a, h - b, dot(a, a) > dot(b, b));
+        along = speck(floor(cell * 8.0 + vec2<f32>(0.5)));
+        soft = 0.1;
+    } else {
+        // Diamonds, in a wave the way u.params.zw points, each a little
+        // before or after its place in it.
+        let g = uv * wide * 28.0;
+        let cell = floor(vec2<f32>(g.x + g.y, g.x - g.y));
+        along = (0.5 + dot(q, u.params.zw)) * 0.75 + speck(cell) * 0.25;
+        soft = 0.04;
+    }
+    if other && mode < 4 {
+        along = 1.0 - along;
+    }
+    let edge = p * (1.0 + soft);
+    let shown = 1.0 - smoothstep(edge - soft, edge, along);
+    return mix(from_at(uv), to_at(uv), shown);
+}
+";
+
+const COMB: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Ten strips, each the new picture pushing the old one out: every
+    // other strip the other way. u.params.x of 1 has them move down and
+    // up rather than across.
+    let down = u.params.x > 0.5;
+    let strip = floor(select(uv.y, uv.x, down) * 10.0);
+    let way = select(-1.0, 1.0, i32(strip) % 2 == 0);
+    let axis = select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), down);
+    let coming = uv + axis * way * (1.0 - p);
+    let at = select(coming.x, coming.y, down);
+    if at >= 0.0 && at <= 1.0 {
+        return to_at(coming);
+    }
+    return from_at(uv - axis * way * p);
+}
+";
+
+const NEWSFLASH: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The new picture grows from the middle, turning twice round as it
+    // comes, over the old one.
+    let aspect = max(u.state.w, 0.1);
+    let wide = vec2<f32>(aspect, 1.0);
+    let turn = (1.0 - p) * 12.566371;
+    let q = (uv - vec2<f32>(0.5)) * wide / max(p, 0.0001);
+    let spun = vec2<f32>(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
+    let at = spun / wide + vec2<f32>(0.5);
+    let within = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+    return mix(from_at(uv), to_at(at), within);
+}
+";
+
+const FLASH: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Quickly up to white, then the new picture out of it.
+    let white = vec4<f32>(1.0);
+    if p < 0.25 {
+        return mix(from_at(uv), white, p * 4.0);
+    }
+    return mix(white, to_at(uv), (p - 0.25) / 0.75);
+}
+";
+
+const RIPPLE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Rings spread from the middle, bending both pictures a little as
+    // they pass; the new one is left behind the widest.
+    let aspect = max(u.state.w, 0.1);
+    let wide = vec2<f32>(aspect, 1.0);
+    let q = (uv - vec2<f32>(0.5)) * wide;
+    let far = length(q) / length(0.5 * wide);
+    let swell = sin(p * 3.1415927);
+    let wave = sin(far * 30.0 - p * 18.0) * 0.012 * swell;
+    let bent = inside(uv + normalize(q + vec2<f32>(0.00001)) / wide * wave);
+    let front = p * 1.3;
+    let shown = 1.0 - smoothstep(front - 0.3, front, far);
+    return mix(from_at(bent), to_at(bent), shown);
+}
+";
+
+const SHRED: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Thirty strips, each in its own time and every other one the other
+    // way: the new picture's come in from above and below (u.params.x of
+    // 0), or the old one's leave (1).
+    let strip = floor(uv.x * 30.0);
+    let way = select(-1.0, 1.0, i32(strip) % 2 == 0);
+    let wait = fract(sin(strip * 12.9898) * 43758.5453) * 0.5;
+    let own = clamp(p * 1.5 - wait, 0.0, 1.0);
+    if u.params.x > 0.5 {
+        let going = uv.y - way * own;
+        if going >= 0.0 && going <= 1.0 {
+            return from_at(vec2<f32>(uv.x, going));
+        }
+        return to_at(uv);
+    }
+    let coming = uv.y + way * (1.0 - own);
+    if coming >= 0.0 && coming <= 1.0 {
+        return to_at(vec2<f32>(uv.x, coming));
+    }
+    return from_at(uv);
+}
+";
+
+/// What the transitions that turn pictures in space share: the screen is
+/// a square two across at depth 0, seen from `EYE` in front of its
+/// middle, and a picture is a sheet standing in that space.
+const SPACE: &str = r"
+const EYE: f32 = 3.0;
+
+// Where the ray through the screen at `s` (-1 to 1 each way) meets the
+// sheet through `o` whose width runs along `w` (a unit vector lying
+// flat): how far along its width and up its height from `o`, and how far
+// along the ray. A ray that misses, or meets it behind the eye, gives a
+// distance of -1.
+fn sheet(s: vec2<f32>, o: vec3<f32>, w: vec3<f32>) -> vec3<f32> {
+    let eye = vec3<f32>(0.0, 0.0, -EYE);
+    let ray = vec3<f32>(s, EYE);
+    let normal = vec3<f32>(-w.z, 0.0, w.x);
+    let facing = dot(ray, normal);
+    if abs(facing) < 1e-5 {
+        return vec3<f32>(0.0, 0.0, -1.0);
+    }
+    let t = dot(o - eye, normal) / facing;
+    if t <= 0.0 {
+        return vec3<f32>(0.0, 0.0, -1.0);
+    }
+    let at = eye + ray * t - o;
+    return vec3<f32>(dot(at, w), at.y, t);
+}
+
+// The screen at `uv` with the way in u.params.xy made to run leftwards:
+// -1 to 1 each way.
+fn turned(uv: vec2<f32>) -> vec2<f32> {
+    var s = uv * 2.0 - vec2<f32>(1.0);
+    if abs(u.params.y) > 0.5 {
+        s = s.yx;
+    }
+    if u.params.x + u.params.y > 0.0 {
+        s.x = -s.x;
+    }
+    return s;
+}
+
+// A place on a picture (-1 to 1 each way), as `turned` gave the screen,
+// back as the picture has it.
+fn unturned(at: vec2<f32>) -> vec2<f32> {
+    var s = at;
+    if u.params.x + u.params.y > 0.0 {
+        s.x = -s.x;
+    }
+    if abs(u.params.y) > 0.5 {
+        s = s.yx;
+    }
+    return s * 0.5 + vec2<f32>(0.5);
+}
+
+// What shows round a picture turned away: black, or nothing where the
+// two pictures share a background, which stays still behind them.
+fn dark() -> vec4<f32> {
+    if u.state.z > 0.5 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+// `colour` in less light, from 0 (none) to 1 (as it is).
+fn lit(colour: vec4<f32>, light: f32) -> vec4<f32> {
+    return vec4<f32>(colour.rgb * light, colour.a);
+}
+";
+
+const CUBE: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture is the front of a cube and the new one its side:
+    // the cube turns a quarter of the way round, set back a little while
+    // it turns so its corner stays on the screen.
+    let s = turned(uv);
+    let angle = p * 1.5707963;
+    let c = cos(angle);
+    let n = sin(angle);
+    let middle = vec3<f32>(0.0, 0.0, 1.0 + 0.9 * sin(p * 3.1415927));
+    // The front's width runs to the right, and the side's away.
+    let front_w = vec3<f32>(c, 0.0, -n);
+    let side_w = vec3<f32>(n, 0.0, c);
+    let front = sheet(s, middle - side_w, front_w);
+    let side = sheet(s, middle + front_w, side_w);
+    let on_front = front.z > 0.0 && abs(front.x) <= 1.0 && abs(front.y) <= 1.0;
+    let on_side = side.z > 0.0 && abs(side.x) <= 1.0 && abs(side.y) <= 1.0;
+    if on_side && (!on_front || side.z < front.z) {
+        return lit(to_at(inside(unturned(side.xy))), mix(0.45, 1.0, n));
+    }
+    if on_front {
+        return lit(from_at(inside(unturned(front.xy))), mix(0.45, 1.0, c));
+    }
+    return dark();
+}
+";
+
+const FLIP: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // A card turns half-way round on its middle, set back a little while
+    // it turns: the old picture is its face and the new one its back.
+    let s = turned(uv);
+    let angle = p * 3.1415927;
+    let w = vec3<f32>(cos(angle), 0.0, -sin(angle));
+    let card = sheet(s, vec3<f32>(0.0, 0.0, 0.9 * sin(angle)), w);
+    if card.z <= 0.0 || abs(card.x) > 1.0 || abs(card.y) > 1.0 {
+        return dark();
+    }
+    let light = mix(1.0, 0.45, sin(angle));
+    if p < 0.5 {
+        return lit(from_at(inside(unturned(card.xy))), light);
+    }
+    return lit(to_at(inside(unturned(vec2<f32>(-card.x, card.y)))), light);
+}
+";
+
+const DOORS: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture's halves are doors hung on the screen's edges,
+    // side by side or (u.params.x of 1) one above the other. They swing
+    // away, past square to the screen until they are out of sight, and
+    // the new picture comes forward between them.
+    var s = uv * 2.0 - vec2<f32>(1.0);
+    let stacked = u.params.x > 0.5;
+    if stacked {
+        s = s.yx;
+    }
+    let angle = p * 1.92;
+    let c = cos(angle);
+    let n = sin(angle);
+    // The nearer door for this side of the screen: its width runs from
+    // its hinge towards the middle.
+    let side = select(-1.0, 1.0, s.x >= 0.0);
+    let door = sheet(s, vec3<f32>(side, 0.0, 0.0), vec3<f32>(-side * c, 0.0, n));
+    if door.z > 0.0 && door.x >= 0.0 && door.x <= 1.0 && abs(door.y) <= 1.0 {
+        var at = vec2<f32>(side * (1.0 - door.x), door.y);
+        if stacked {
+            at = at.yx;
+        }
+        return lit(from_at(inside(at * 0.5 + vec2<f32>(0.5))), mix(1.0, 0.5, min(p * 1.4, 1.0)));
+    }
+    // The new picture, from a little way back.
+    let back = (1.0 - p) * 0.6;
+    var at = s * (EYE + back) / EYE;
+    if abs(at.x) > 1.0 || abs(at.y) > 1.0 {
+        return dark();
+    }
+    if stacked {
+        at = at.yx;
+    }
+    return lit(to_at(inside(at * 0.5 + vec2<f32>(0.5))), mix(0.4, 1.0, p));
+}
+";
+
+const PAN: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The pictures move as in a slide, the way u.params.xy points, but
+    // where they meet they run into each other across a band up to
+    // u.params.z of the screen wide, widest half-way.
+    let d = u.params.xy;
+    // How far across the screen, against the way they move.
+    let across = dot(uv - vec2<f32>(0.5), -d) + 0.5;
+    let wide = max(u.params.z * sin(p * 3.1415927), 1e-4);
+    let coming = smoothstep(-0.5 * wide, 0.5 * wide, across - (1.0 - p));
+    // Clamped, so each picture's edge fills its side of the band.
+    return mix(from_at(inside(uv - d * p)), to_at(inside(uv + d * (1.0 - p))), coming);
+}
+";
+
+const FERRIS_WHEEL: &str = r"
+// `v` turned by `angle` about the wheel's hub at `hub`.
+fn about(v: vec2<f32>, hub: vec2<f32>, angle: f32) -> vec2<f32> {
+    let c = cos(angle);
+    let n = sin(angle);
+    let out = v - hub;
+    return hub + vec2<f32>(c * out.x - n * out.y, n * out.x + c * out.y);
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The two pictures are a little way apart on the rim of a great wheel
+    // whose hub is far below the screen: it turns, and the old one swings
+    // away over the top as the new one swings in after it. Each is a
+    // little smaller on the way.
+    let s = turned(uv);
+    let hub = vec2<f32>(0.0, 4.2);
+    let apart = 0.56;
+    let small = 1.0 - 0.12 * sin(p * 3.1415927);
+    let last = about(s, hub, p * apart) / small;
+    let next = about(s, hub, -(1.0 - p) * apart) / small;
+    return over(over(to_at(unturned(next)), from_at(unturned(last))), dark());
+}
+";
+
+const CONVEYOR: &str = r"
+// What stands on the belt at `at` (-1 to 1 each way on the picture, and
+// below it): the picture, or under it, faintly, the picture upside down
+// in the belt's shine.
+fn standing(at: vec2<f32>, next: bool) -> vec4<f32> {
+    var place = at;
+    var shown = 1.0;
+    if at.y > 1.0 {
+        place.y = 2.0 - at.y;
+        shown = 0.22 * clamp(1.0 - (at.y - 1.0) / 0.5, 0.0, 1.0);
+    }
+    if next {
+        return to_at(unturned(place)) * shown;
+    }
+    return from_at(unturned(place)) * shown;
+}
+
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The pictures step back, travel along the way u.params.xy points with
+    // a gap between them, and the new one comes forward: back and forward
+    // in the first and last parts, along in the middle.
+    let s = turned(uv);
+    let small = 1.0 - 0.3 * smoothstep(0.0, 0.3, p) * (1.0 - smoothstep(0.7, 1.0, p));
+    let along = smoothstep(0.1, 0.9, p) * 2.4;
+    let last = s / small + vec2<f32>(along, 0.0);
+    let next = s / small - vec2<f32>(2.4 - along, 0.0);
+    // The shine is only on the belt, which shows across the turned way.
+    let lies = abs(u.params.y) < 0.5;
+    var going = standing(last, false);
+    var coming = standing(next, true);
+    if !lies {
+        going = from_at(unturned(last));
+        coming = to_at(unturned(next));
+    }
+    return over(over(coming, going), dark());
+}
+";
+
+const GALLERY: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The pictures hang side by side on a wall. The viewer steps back and
+    // turns a little along it, walks from the old one to the new, and
+    // turns to face that: the wall is a sheet set back and swung, and the
+    // pictures move along it.
+    let s = turned(uv);
+    let away = sin(p * 3.1415927);
+    let swing = 0.5 * away;
+    let w = vec3<f32>(cos(swing), 0.0, sin(swing));
+    let wall = sheet(s, vec3<f32>(0.0, 0.0, 0.8 * away), w);
+    if wall.z <= 0.0 {
+        return dark();
+    }
+    let along = smoothstep(0.0, 1.0, p) * 2.3;
+    let light = mix(1.0, 0.8, away);
+    let last = vec2<f32>(wall.x + along, wall.y);
+    let next = vec2<f32>(wall.x - (2.3 - along), wall.y);
+    let coming = lit(to_at(unturned(next)), light);
+    let going = lit(from_at(unturned(last)), light);
+    return over(over(coming, going), dark());
+}
+";
+
+const FLY_THROUGH: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    let c = vec2<f32>(0.5);
+    if u.params.x < 0.5 {
+        // In: the old picture flies out past the viewer, growing fast as
+        // it fades, and the new one comes up from far away behind it.
+        let near = from_at(c + (uv - c) / (1.0 + 2.2 * p * p));
+        let far = to_at(c + (uv - c) / mix(0.45, 1.0, smoothstep(0.0, 1.0, p)));
+        let behind = over(far * smoothstep(0.0, 0.5, p), dark());
+        let gone = smoothstep(0.15, 0.8, p);
+        return near * (1.0 - gone) + behind * gone;
+    }
+    // Out: the old picture flies off into the distance as it fades, and
+    // the new one comes in from behind the viewer, large at first.
+    let far = from_at(c + (uv - c) / mix(1.0, 0.45, smoothstep(0.0, 1.0, p)));
+    let near = to_at(c + (uv - c) / (1.0 + 2.2 * (1.0 - p) * (1.0 - p)));
+    let behind = over(far * (1.0 - smoothstep(0.5, 1.0, p)), dark());
+    let here = smoothstep(0.2, 0.85, p);
+    return behind * (1.0 - here) + near * here;
+}
+";
+
+const WINDOW: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // The old picture's halves move apart from the middle: across, or
+    // (u.params.x of 1) up and down.
+    let down = u.params.x > 0.5;
+    let at = select(uv.x, uv.y, down);
+    let side = select(-1.0, 1.0, at >= 0.5);
+    let source = at - side * p * 0.5;
+    if (source - 0.5) * side < 0.0 {
+        return to_at(uv);
+    }
+    return from_at(select(vec2<f32>(source, uv.y), vec2<f32>(uv.x, source), down));
 }
 ";
 
@@ -625,6 +1124,18 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 }
 ";
 
+const DRIFT: &str = r"
+fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
+    // Both pictures drift u.params.z of the screen the way u.params.xy
+    // points, at one pace, as they cross-fade: the old one away from its
+    // place as the new one comes into its own.
+    let way = u.params.xy * u.params.z;
+    // Clamped, so backgrounds fill the strips the movement leaves (see the
+    // drop).
+    return mix(from_at(inside(uv - way * p)), to_at(inside(uv + way * (1.0 - p))), p);
+}
+";
+
 const FILM_DISSOLVE: &str = r"
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
@@ -688,12 +1199,24 @@ pub const FADE_AND_SCALE_START: f32 = 0.92;
 /// How much the old picture grows as a Fade and scale takes it away.
 pub const FADE_AND_SCALE_LEAVING: f32 = 0.04;
 
+/// How wide the band is where a Pan's two pictures run into each other,
+/// as a fraction of the screen, at its widest.
+pub const PAN_SOFTNESS: f32 = 0.3;
+
+/// How far a Reveal drifts each picture, as a fraction of the screen:
+/// further than a Rise, as it plays over a longer time.
+pub const REVEAL_DISTANCE: f32 = 0.08;
+
 /// How far a Rise moves each picture, as a fraction of the screen: like a
 /// Drop in's, a movement the eye reads without chasing the words.
 pub const RISE_DISTANCE: f32 = 0.05;
 
 /// A wipe's soft edge, as a fraction of the screen.
 pub const WIPE_SOFTNESS: f32 = 0.08;
+
+/// The soft edge of slats, squares, bars and a clock's hand, as a
+/// fraction of their run: finer than a wipe's, as they are smaller.
+pub const REVEAL_SOFTNESS: f32 = 0.03;
 
 /// How much a zoom grows the picture growing (0.4: to 140%) and shrinks
 /// the one shrinking (0.2: to 80%).
@@ -717,6 +1240,17 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
         wgsl,
         params: [0.0; 4],
     };
+    // A reveal's soft edge is in `z`, unless it goes some `way`: then
+    // the shader has its own, and the way is in `zw`.
+    let reveal = |mode: f32, other: bool, softness: f32, way: Option<[f32; 2]>| TransitionShader {
+        name: "reveal",
+        wgsl: REVEAL,
+        params: match way {
+            None => [mode, f32::from(u8::from(other)), softness, 0.0],
+            Some([x, y]) => [mode, f32::from(u8::from(other)), x, y],
+        },
+    };
+    let upright = |a: Axis| f32::from(u8::from(a == Axis::Vertical));
     let with = |name, wgsl, value| TransitionShader {
         name,
         wgsl,
@@ -746,7 +1280,71 @@ pub fn shader_for(kind: TransitionKind) -> TransitionShader {
             params: [ZOOM_GROWTH, ZOOM_SHRINK, 0.0, 0.0],
         },
         TransitionKind::Rise => with("rise", RISE, RISE_DISTANCE),
+        TransitionKind::Reveal(d) => directed("drift", DRIFT, d, REVEAL_DISTANCE),
         TransitionKind::FilmDissolve => plain("film-dissolve", FILM_DISSOLVE),
+        TransitionKind::Cover(d) => directed("cover", COVER, d, 0.0),
+        TransitionKind::Uncover(d) => directed("uncover", UNCOVER, d, 0.0),
+        TransitionKind::SplitOut => TransitionShader {
+            name: "split",
+            wgsl: SPLIT,
+            params: [0.0, 0.0, WIPE_SOFTNESS, 0.0],
+        },
+        TransitionKind::SplitIn => TransitionShader {
+            name: "split",
+            wgsl: SPLIT,
+            params: [1.0, 0.0, WIPE_SOFTNESS, 0.0],
+        },
+        TransitionKind::Shape { shape, closing } => reveal(
+            match shape {
+                RevealShape::Circle => 0.0,
+                RevealShape::Diamond => 1.0,
+                RevealShape::Box => 2.0,
+                RevealShape::Plus => 3.0,
+            },
+            closing,
+            WIPE_SOFTNESS,
+            None,
+        ),
+        TransitionKind::Clock => reveal(4.0, false, REVEAL_SOFTNESS, None),
+        TransitionKind::Wedge => reveal(5.0, false, REVEAL_SOFTNESS, None),
+        TransitionKind::Wheel => reveal(6.0, false, REVEAL_SOFTNESS, None),
+        // Horizontal slats and bars are ranged down the screen; squares
+        // that open downwards are the vertical ones.
+        TransitionKind::Blinds(a) => reveal(7.0, a == Axis::Horizontal, WIPE_SOFTNESS, None),
+        TransitionKind::Checkerboard(a) => reveal(8.0, a == Axis::Vertical, WIPE_SOFTNESS, None),
+        TransitionKind::Bars(a) => reveal(9.0, a == Axis::Horizontal, REVEAL_SOFTNESS, None),
+        TransitionKind::Strips(corner) => reveal(10.0, false, 0.0, Some(corner.vector())),
+        TransitionKind::Dissolve => reveal(11.0, false, 0.0, None),
+        TransitionKind::Honeycomb => reveal(12.0, false, 0.0, None),
+        TransitionKind::Glitter(d) => reveal(13.0, false, 0.0, Some(d.vector())),
+        TransitionKind::Comb(a) => with("comb", COMB, upright(a)),
+        TransitionKind::Newsflash => plain("newsflash", NEWSFLASH),
+        TransitionKind::Flash => plain("flash", FLASH),
+        TransitionKind::Ripple => plain("ripple", RIPPLE),
+        TransitionKind::Shred { leaving } => with("shred", SHRED, f32::from(u8::from(leaving))),
+        TransitionKind::Window(a) => with("window", WINDOW, 1.0 - upright(a)),
+        TransitionKind::Doors(a) => with("doors", DOORS, 1.0 - upright(a)),
+        _ => through_space(kind),
+    }
+}
+
+/// The shader for a kind that turns or carries the pictures through
+/// space.
+fn through_space(kind: TransitionKind) -> TransitionShader {
+    let (name, wgsl, way, value) = match kind {
+        TransitionKind::Cube(d) => ("cube", CUBE, d.vector(), 0.0),
+        TransitionKind::Flip(d) => ("flip", FLIP, d.vector(), 0.0),
+        TransitionKind::Pan(d) => ("pan", PAN, d.vector(), PAN_SOFTNESS),
+        TransitionKind::FerrisWheel(d) => ("ferris-wheel", FERRIS_WHEEL, d.vector(), 0.0),
+        TransitionKind::Conveyor(d) => ("conveyor", CONVEYOR, d.vector(), 0.0),
+        TransitionKind::Gallery(d) => ("gallery", GALLERY, d.vector(), 0.0),
+        TransitionKind::FlyThroughOut => ("fly-through", FLY_THROUGH, [1.0, 0.0], 0.0),
+        _ => ("fly-through", FLY_THROUGH, [0.0, 0.0], 0.0),
+    };
+    TransitionShader {
+        name,
+        wgsl,
+        params: [way[0], way[1], value, 0.0],
     }
 }
 
@@ -786,6 +1384,9 @@ pub enum BackgroundRef<'a> {
     Colour(Rgba),
     /// The latest frame of a video, with filters whose cheap steps apply.
     Video(&'a VideoFrames, &'a FilterChain),
+    /// The latest frame of a video in its box, and a picture drawn at the
+    /// target's size everywhere around it: other videos, say.
+    VideoOver(&'a VideoFrames, &'a Layer),
     /// A still image layer, drawn at the target's size.
     Image(&'a Layer),
     /// A GPU-animated gradient, evaluated every frame in the shader.
@@ -800,6 +1401,9 @@ impl BackgroundRef<'_> {
         match (self, other) {
             (Self::Colour(a), Self::Colour(b)) => a == b,
             (Self::Video(a, fa), Self::Video(b, fb)) => std::ptr::eq(*a, *b) && fa == fb,
+            (Self::VideoOver(a, under_a), Self::VideoOver(b, under_b)) => {
+                std::ptr::eq(*a, *b) && under_a.texture == under_b.texture
+            }
             (Self::Image(a), Self::Image(b)) => a.texture == b.texture,
             (Self::Gradient(a), Self::Gradient(b)) => a == b,
             _ => false,
@@ -820,6 +1424,69 @@ impl crate::transition::Background {
     }
 }
 
+/// The videos that play beneath an output's top one, drawn together into
+/// one picture the size of the output, for the top one to play over
+/// ([`BackgroundRef::VideoOver`]).
+#[derive(Debug, Default)]
+pub struct VideosBeneath {
+    /// Two pictures, drawn in turn: each video goes over the one before.
+    layers: [Option<Layer>; 2],
+}
+
+impl VideosBeneath {
+    /// Draws the latest frame of each of `videos` in its place, the first
+    /// at the bottom, and gives the picture. `None` with no videos.
+    /// `room` is the safe area their slide keeps to, as for a
+    /// [`Side`]. Each is its own submission, made before the frame that
+    /// uses the picture is recorded.
+    pub fn draw(
+        &mut self,
+        compositor: &mut Compositor,
+        gpu: &crate::Gpu,
+        videos: &[&VideoFrames],
+        room: Option<opal_model::theme::SafeArea>,
+        (width, height): (u32, u32),
+    ) -> Option<Layer> {
+        let mut under: Option<Layer> = None;
+        for (at, video) in videos.iter().enumerate() {
+            let slot = &mut self.layers[at % 2];
+            if slot
+                .as_ref()
+                .is_none_or(|layer| layer.size() != (width, height))
+            {
+                *slot = Some(Layer::new(&gpu.device, width, height));
+            }
+            let target = slot.clone()?;
+            let background = match &under {
+                Some(under) => BackgroundRef::VideoOver(video, under),
+                None => BackgroundRef::Video(video, &NO_FILTERS),
+            };
+            let mut encoder = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("videos beneath"),
+                });
+            compositor.draw(
+                &mut encoder,
+                &Frame {
+                    to: Side {
+                        layer: None,
+                        background: Some(background),
+                        room,
+                    },
+                    mix: 1.0,
+                    ..Frame::default()
+                },
+                &[(&target.view, crate::renderer::LAYER_FORMAT)],
+                (width, height),
+            );
+            gpu.gate.submit(|| gpu.queue.submit([encoder.finish()]));
+            under = Some(target);
+        }
+        under
+    }
+}
+
 /// No filters, for video given without any.
 pub static NO_FILTERS: FilterChain = FilterChain(Vec::new());
 
@@ -830,6 +1497,9 @@ pub struct Side<'a> {
     pub layer: Option<&'a Layer>,
     /// What is behind it.
     pub background: Option<BackgroundRef<'a>>,
+    /// The safe area its slide keeps to, when it draws itself inside
+    /// one: a video on its page goes inside the same.
+    pub room: Option<opal_model::theme::SafeArea>,
 }
 
 /// What to draw in one frame.
@@ -1007,7 +1677,11 @@ impl Compositor {
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some(shader.name),
                     source: wgpu::ShaderSource::Wgsl(
-                        format!("{PRELUDE}\n{VIGNETTE_WGSL}\n{}\n{ENDING}", shader.wgsl).into(),
+                        format!(
+                            "{PRELUDE}\n{VIGNETTE_WGSL}\n{SPACE}\n{}\n{ENDING}",
+                            shader.wgsl
+                        )
+                        .into(),
                     ),
                 });
             self.modules.push((shader.name, module.clone()));
@@ -1189,8 +1863,20 @@ impl Compositor {
             self.no_video.uv.clone(),
             self.no_layer.view.clone(),
         );
-        match side.background {
-            None => {}
+        // A video over a picture is a video, with the picture around it.
+        let (background, around) = match side.background {
+            Some(BackgroundRef::VideoOver(video, around)) => {
+                (Some(BackgroundRef::Video(video, &NO_FILTERS)), Some(around))
+            }
+            other => (other, None),
+        };
+        if let Some(around) = around {
+            // Until the video has a picture, the one around it is all.
+            uniform.kind = [3.0, 1.0, 0.0, 0.0];
+            textures.2 = around.view.clone();
+        }
+        match background {
+            None | Some(BackgroundRef::VideoOver(..)) => {}
             Some(BackgroundRef::Colour(colour)) => {
                 uniform.kind[0] = 1.0;
                 uniform.colour = colour.0.map(|v| f32::from(v) / 255.0);
@@ -1202,6 +1888,7 @@ impl Compositor {
                         &placement,
                         ring.width as f32 / ring.height as f32,
                         target_aspect,
+                        side.room.filter(|_| placement.within.is_some()),
                     );
                     uniform.crop = [scale[0], scale[1], offset[0], offset[1]];
                     let colour = placement.background.unwrap_or([0, 0, 0, 255]);
@@ -1274,8 +1961,26 @@ fn crop(
     placement: &opal_model::media::VideoPlacement,
     video_aspect: f32,
     target_aspect: f32,
+    room: Option<opal_model::theme::SafeArea>,
 ) -> ([f32; 2], [f32; 2]) {
-    let (scale, offset) = placement.rect(f64::from(video_aspect), f64::from(target_aspect));
+    // Inside a safe area, the page sits whole in the middle of that.
+    let room = room
+        .map(|room| room.rect(opal_model::theme::Size::new(1.0, 1.0)))
+        .filter(|room| room.width > 0.0 && room.height > 0.0);
+    let (scale, offset) = match room {
+        Some(room) => {
+            let aspect = f64::from(target_aspect) * room.width / room.height;
+            let (scale, offset) = placement.rect(f64::from(video_aspect), aspect);
+            (
+                [scale[0] * room.width, scale[1] * room.height],
+                [
+                    room.x + offset[0] * room.width,
+                    room.y + offset[1] * room.height,
+                ],
+            )
+        }
+        None => placement.rect(f64::from(video_aspect), f64::from(target_aspect)),
+    };
     let axis = |scale: f64, offset: f64| {
         let scale = scale.max(1e-6);
         ((1.0 / scale) as f32, (-offset / scale) as f32)
@@ -1292,7 +1997,47 @@ mod tests {
     use opal_model::media::{VideoFit, VideoPlacement};
 
     fn cover(video_aspect: f32, target_aspect: f32) -> ([f32; 2], [f32; 2]) {
-        crop(&VideoPlacement::default(), video_aspect, target_aspect)
+        crop(
+            &VideoPlacement::default(),
+            video_aspect,
+            target_aspect,
+            None,
+        )
+    }
+
+    #[test]
+    fn a_video_on_a_page_goes_inside_the_safe_area_the_page_keeps_to() {
+        use opal_model::media::PageBox;
+        use opal_model::theme::SafeArea;
+        // The right half of a page as wide as the screen.
+        let placement = VideoPlacement {
+            within: Some(PageBox {
+                x: 0.5,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+                aspect: 16.0 / 9.0,
+            }),
+            ..VideoPlacement::default()
+        };
+        // Where the video's left and top edges, and its size, are on the
+        // screen.
+        let placed = |room| {
+            let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0, room);
+            [
+                -offset[0] / scale[0],
+                -offset[1] / scale[1],
+                1.0 / scale[0],
+                1.0 / scale[1],
+            ]
+        };
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        assert!(near(placed(None), [0.5, 0.0, 0.5, 1.0]));
+        // A tenth in from every edge, the page is four fifths the size.
+        assert!(near(
+            placed(Some(SafeArea::uniform(0.1))),
+            [0.5, 0.1, 0.4, 0.8]
+        ));
     }
 
     #[test]
@@ -1303,7 +2048,7 @@ mod tests {
         };
         // 4:3 on 16:9: the video's x runs 0 to 1 across the middle three
         // quarters of the screen.
-        let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0);
+        let (scale, offset) = crop(&placement, 4.0 / 3.0, 16.0 / 9.0, None);
         assert!((scale[0] - 4.0 / 3.0).abs() < 1e-6);
         assert!((offset[0] + 1.0 / 6.0).abs() < 1e-6);
         assert!((scale[1] - 1.0).abs() < 1e-6 && offset[1].abs() < 1e-6);

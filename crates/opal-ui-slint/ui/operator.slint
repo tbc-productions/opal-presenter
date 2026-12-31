@@ -32,6 +32,7 @@ import { HistoryDialog, HistoryModel } from "history.slint";
 import { CompareLibrariesDialog, CompareLibrariesModel } from "compare-libraries.slint";
 import { WhatsNewDialog, WhatsNewModel } from "whats-new.slint";
 import { ArrangementChoiceDialog, ArrangementChoiceModel } from "arrangement-choice.slint";
+import { PresentationFontsDialog, PresentationFontsModel } from "presentation-fonts.slint";
 import { TourAnchor, TourModel, TourOverlay } from "tour.slint";
 
 // One part of the status bar.
@@ -1460,7 +1461,7 @@ export component OperatorWindow inherits Window {
             keys.focus();
         }
     }
-    property <bool> dialog-open: TourModel.open || SetupModel.open || AccessModel.stage != 0 || ConflictModel.open || PackModel.open || TidyModel.open || CcliModel.open || GetBibleModel.open || BibleNameModel.open || BibleDetailsModel.open || BiblesModel.open || SettingsModel.open || AboutModel.open || ShortcutsModel.open || ItemDetailsModel.open || HistoryModel.open || CompareLibrariesModel.open || WhatsNewModel.open || ArrangementChoiceModel.open;
+    property <bool> dialog-open: TourModel.open || SetupModel.open || AccessModel.stage != 0 || ConflictModel.open || PackModel.open || TidyModel.open || CcliModel.open || GetBibleModel.open || BibleNameModel.open || BibleDetailsModel.open || BiblesModel.open || SettingsModel.open || AboutModel.open || ShortcutsModel.open || ItemDetailsModel.open || HistoryModel.open || CompareLibrariesModel.open || WhatsNewModel.open || ArrangementChoiceModel.open || PresentationFontsModel.open;
     changed dialog-open => {
         if !self.dialog-open {
             keys.focus();
@@ -1870,6 +1871,11 @@ export component OperatorWindow inherits Window {
         }
 
         if ItemDetailsModel.open: ItemDetailsDialog {
+            width: root.width;
+            height: root.height;
+        }
+
+        if PresentationFontsModel.open: PresentationFontsDialog {
             width: root.width;
             height: root.height;
         }

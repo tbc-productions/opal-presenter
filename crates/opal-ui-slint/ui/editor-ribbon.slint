@@ -15,6 +15,7 @@ import { ComboBox } from "@opal-fluent/fields.slint";
 import { Button, LineEdit, TextEdit } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { SlidePicker } from "slide-picker.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { AnchorGrid, Flyout, FocusRing, NumberField, ToggleSwitch } from "@opal-fluent/widgets.slint";
 import { Gallery, GalleryGrid, RibbonButton, RibbonFlyouts, RibbonGroup, RibbonRow, RibbonSeparator, RibbonSize, RibbonSplitButton, RibbonStack, RibbonStrip, RibbonTabs } from "@opal-fluent/ribbon.slint";
@@ -337,7 +338,7 @@ component HomeTab inherits HorizontalLayout {
                     mark: 4;
                 }
 
-                ColourPicker {
+                SlidePicker {
                     compact: true;
                     icon: Icons.text-colour;
                     hex: EditorModel.run-colour;
@@ -1627,7 +1628,8 @@ export component RibbonFlyoutHost inherits Rectangle {
     if RibbonFlyouts.open == "transitions": Flyout {
         anchor: RibbonFlyouts.anchor;
         anchor-width: RibbonFlyouts.anchor-width;
-        card-width: 440px;
+        card-width: 360px;
+        fitted: true;
         label: EditorModel.ribbon.all-transitions;
         dismissed => {
             SlideModel.transition-peek(-1);
@@ -1637,6 +1639,7 @@ export component RibbonFlyoutHost inherits Rectangle {
             query <=> RibbonFlyouts.search;
             items: SlideModel.transition-items;
             shown-count: SlideModel.transition-shown;
+            groups: EditorModel.transition-groups;
             label: EditorModel.ribbon.group-transition;
             search-label: EditorModel.ribbon.search-transitions;
             pictured: false;

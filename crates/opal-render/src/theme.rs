@@ -621,6 +621,15 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         Direction::Down => D::Down,
         _ => D::Left,
     };
+    let shape = |shape| K::Shape {
+        shape,
+        closing: t.direction == Direction::In,
+    };
+    let axis = if t.direction == Direction::Vertical {
+        crate::Axis::Vertical
+    } else {
+        crate::Axis::Horizontal
+    };
     let kind = match t.transition_type {
         TransitionType::Cut => K::Cut,
         TransitionType::BlurIn => K::BlurIn,
@@ -632,7 +641,48 @@ fn resolved_transition(t: &opal_model::theme::ResolvedTransition) -> crate::Tran
         TransitionType::Zoom if t.direction == Direction::Out => K::ZoomOut,
         TransitionType::Zoom => K::ZoomIn,
         TransitionType::Rise => K::Rise,
+        TransitionType::Reveal => K::Reveal(direction),
         TransitionType::FilmDissolve => K::FilmDissolve,
+        TransitionType::Cover => K::Cover(direction),
+        TransitionType::Uncover => K::Uncover(direction),
+        TransitionType::Split if t.direction == Direction::In => K::SplitIn,
+        TransitionType::Split => K::SplitOut,
+        TransitionType::Circle => shape(crate::RevealShape::Circle),
+        TransitionType::Diamond => shape(crate::RevealShape::Diamond),
+        TransitionType::Box => shape(crate::RevealShape::Box),
+        TransitionType::Plus => shape(crate::RevealShape::Plus),
+        TransitionType::Clock => K::Clock,
+        TransitionType::Wedge => K::Wedge,
+        TransitionType::Wheel => K::Wheel,
+        TransitionType::Blinds => K::Blinds(axis),
+        TransitionType::Checkerboard => K::Checkerboard(axis),
+        TransitionType::Bars => K::Bars(axis),
+        TransitionType::Strips => K::Strips(match t.direction {
+            Direction::UpLeft => crate::Corner::UpLeft,
+            Direction::UpRight => crate::Corner::UpRight,
+            Direction::DownLeft => crate::Corner::DownLeft,
+            _ => crate::Corner::DownRight,
+        }),
+        TransitionType::Comb => K::Comb(axis),
+        TransitionType::Newsflash => K::Newsflash,
+        TransitionType::Dissolve => K::Dissolve,
+        TransitionType::Flash => K::Flash,
+        TransitionType::Ripple => K::Ripple,
+        TransitionType::Honeycomb => K::Honeycomb,
+        TransitionType::Glitter => K::Glitter(direction),
+        TransitionType::Shred => K::Shred {
+            leaving: t.direction == Direction::Out,
+        },
+        TransitionType::Window => K::Window(axis),
+        TransitionType::Cube => K::Cube(direction),
+        TransitionType::Flip => K::Flip(direction),
+        TransitionType::Doors => K::Doors(axis),
+        TransitionType::Pan => K::Pan(direction),
+        TransitionType::FerrisWheel => K::FerrisWheel(direction),
+        TransitionType::Conveyor => K::Conveyor(direction),
+        TransitionType::Gallery => K::Gallery(direction),
+        TransitionType::FlyThrough if t.direction == Direction::Out => K::FlyThroughOut,
+        TransitionType::FlyThrough => K::FlyThroughIn,
         _ => K::Fade,
     };
     if kind == K::Cut {
@@ -1118,6 +1168,7 @@ pub fn background_video_placement(content: &ThemeContent) -> opal_model::media::
         fit,
         focus,
         background,
+        within: None,
     }
 }
 
@@ -1304,6 +1355,13 @@ fn placeholder_content(
             target.footer.as_ref()?.reference.as_deref()?,
         )),
         Placeholder::Footnotes => block(slide.footnotes.clone()?),
+        // The layer's own words stand in where the slide brings none.
+        Placeholder::Notes => block(
+            slide
+                .notes
+                .clone()
+                .or_else(|| text.text.as_deref().map(TextBlock::plain))?,
+        ),
         Placeholder::SlideNumber => {
             let (number, count) = target.number?;
             block(TextBlock::plain(&slide_number(number, count)))

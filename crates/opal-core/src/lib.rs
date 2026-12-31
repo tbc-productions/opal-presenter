@@ -37,10 +37,10 @@
 
 mod actor;
 mod alerts;
-mod animations;
 mod autosave;
 mod bible_usage;
 mod cloud;
+mod file_details;
 mod history;
 mod item_preview;
 pub mod items;

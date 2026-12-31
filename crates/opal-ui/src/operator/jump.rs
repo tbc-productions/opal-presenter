@@ -131,6 +131,10 @@ mod tests {
             shown_in: None,
             pictured: None,
             animated: Vec::new(),
+            builds: Vec::new(),
+            undrawn: Vec::new(),
+            stand_ins: Vec::new(),
+            fonts_missing: Vec::new(),
             sections: keys
                 .iter()
                 .enumerate()

@@ -23,6 +23,7 @@
 mod builtin;
 pub mod choice;
 pub mod edit;
+mod embedding;
 pub mod footer;
 pub mod format;
 pub mod geometry;
@@ -51,6 +52,7 @@ use crate::style::MarkSet;
 use crate::text::Marks;
 
 pub use choice::{LibraryThemes, ThemeChoice, ThemeLevel, ThemeRule, ThemeSource};
+pub use embedding::font_embeddable;
 pub use footer::{CLOCK_FLUENT, Footer, FooterText, LOOP_PLACE_FLUENT, SLIDE_NUMBER_FLUENT};
 pub use format::{Align, FitMode, Fitting, Outline, Shadow, TextFormat, VerticalAlign};
 pub use geometry::{Colour, Point, Rect, SafeArea, Size};
@@ -245,9 +247,10 @@ pub struct Transition {
     /// How long it takes, in seconds. Default 0.5 (0 for a cut).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
-    /// Which way `slide` and `wipe` move (default `left`: the new slide
-    /// comes in from the right), or whether `zoom` goes `in` (the default)
-    /// or `out`.
+    /// Which way `slide`, `wipe`, `cover` and `uncover` move (default
+    /// `left`: the new slide comes in from the right), whether `zoom` goes
+    /// `in` (the default) or `out`, or whether `split` opens `out` (the
+    /// default) or closes `in`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direction: Option<Direction>,
     /// Whether the footer takes part in the transition as the rest of the
@@ -289,8 +292,106 @@ named_enum! {
         /// The old slide rises out of its place as the new one rises into
         /// it.
         Rise = "rise",
+        /// The old slide drifts away as it fades, and the new one drifts
+        /// into place behind it, the way it points (`left` by default).
+        Reveal = "reveal",
         /// A cross-fade in which bright parts stay bright, as on film.
         FilmDissolve = "film-dissolve",
+        /// The new slide moves in over the old one, which stays still.
+        Cover = "cover",
+        /// The old slide moves away, uncovering the new one behind it.
+        Uncover = "uncover",
+        /// Two soft edges part from the middle (`out`, the default) or
+        /// meet there (`in`), uncovering the new slide.
+        Split = "split",
+        /// A soft-edged circle opens from the middle (`out`, the default)
+        /// or closes on it (`in`), uncovering the new slide.
+        Circle = "circle",
+        /// A soft-edged diamond opens from the middle (`out`, the
+        /// default) or closes on it (`in`).
+        Diamond = "diamond",
+        /// A soft-edged box opens from the middle (`out`, the default) or
+        /// closes on it (`in`).
+        Box = "box",
+        /// An edge sweeps round from the top like a clock's hand.
+        Clock = "clock",
+        /// Slats open: `horizontal` ones stacked down the screen (the
+        /// default), or `vertical` ones ranged across it.
+        Blinds = "blinds",
+        /// Squares open in two lots, one after the other, each across
+        /// (`horizontal`, the default) or downwards (`vertical`).
+        Checkerboard = "checkerboard",
+        /// Thin bars show a few at a time until all have: `horizontal`
+        /// ones (the default) or `vertical`.
+        Bars = "bars",
+        /// A soft-edged plus opens from the middle (`out`, the default)
+        /// or closes on it (`in`).
+        Plus = "plus",
+        /// Two edges sweep round from the top, one each way, and meet at
+        /// the bottom.
+        Wedge = "wedge",
+        /// Four edges sweep round like a wheel's spokes.
+        Wheel = "wheel",
+        /// A stepped edge crosses from one corner to the one opposite:
+        /// towards `down-right` (the default), `down-left`, `up-right`
+        /// or `up-left`.
+        Strips = "strips",
+        /// The new slide comes in as strips from both sides, like two
+        /// combs meeting: moving across (`horizontal`, the default) or up
+        /// and down (`vertical`).
+        Comb = "comb",
+        /// The new slide spins in from the middle as it grows.
+        Newsflash = "newsflash",
+        /// The new slide shows through a few specks at a time.
+        Dissolve = "dissolve",
+        /// The old slide flashes to white, and the new one comes out of
+        /// it.
+        Flash = "flash",
+        /// A ripple spreads from the middle, leaving the new slide.
+        Ripple = "ripple",
+        /// The new slide shows through six-sided cells, a few at a time.
+        Honeycomb = "honeycomb",
+        /// Small diamonds turn to the new slide in a wave that crosses
+        /// the way it points (`left` by default).
+        Glitter = "glitter",
+        /// The new slide's strips come in from above and below (`in`,
+        /// the default), or the old one's leave (`out`).
+        Shred = "shred",
+        /// The old slide parts in the middle and its halves move away:
+        /// along a `horizontal` line (the default), up and down; or
+        /// along a `vertical` one, sideways.
+        Window = "window",
+        /// The two slides are faces of a cube that turns the way it
+        /// points (`left` by default).
+        Cube = "cube",
+        /// The old slide turns over like a card, the way it points
+        /// (`left` by default), and the new one is on its back.
+        Flip = "flip",
+        /// The old slide's halves swing away like doors and the new one
+        /// comes forward between them: side by side, meeting along a
+        /// `vertical` line (the default), or one above the other, along a
+        /// `horizontal` one.
+        Doors = "doors",
+        /// The old slide moves out as the new one moves in behind it, the
+        /// way it points (`left` by default), with a soft join between
+        /// them rather than an edge.
+        Pan = "pan",
+        /// The two slides ride a great wheel, the way it points (`left`
+        /// by default): the old one swings away round it as the new one
+        /// swings in.
+        FerrisWheel = "ferris-wheel",
+        /// The slides step back and travel along, the way it points
+        /// (`left` by default), as on a conveyor belt, and the new one
+        /// comes forward.
+        Conveyor = "conveyor",
+        /// The slides hang side by side on a gallery wall that is walked
+        /// along, the way it points (`left` by default).
+        Gallery = "gallery",
+        /// The old slide flies out past the viewer as the new one comes
+        /// up from far away (`in`, the default); or the old one flies
+        /// off into the distance as the new one comes in from behind
+        /// the viewer (`out`).
+        FlyThrough = "fly-through",
     }
 }
 
@@ -309,6 +410,53 @@ named_enum! {
         In = "in",
         /// Zooming out.
         Out = "out",
+        /// Towards the top left corner.
+        UpLeft = "up-left",
+        /// Towards the top right corner.
+        UpRight = "up-right",
+        /// Towards the bottom left corner.
+        DownLeft = "down-left",
+        /// Towards the bottom right corner.
+        DownRight = "down-right",
+        /// Lying or moving across.
+        Horizontal = "horizontal",
+        /// Standing or moving up and down.
+        Vertical = "vertical",
+    }
+}
+
+impl TransitionType {
+    /// The ways this kind can go, the one it takes when it is given none
+    /// first. Empty for a kind that goes no way.
+    #[must_use]
+    pub fn ways(&self) -> &'static [Direction] {
+        use Direction as D;
+        const ACROSS: [D; 4] = [D::Left, D::Right, D::Up, D::Down];
+        const INWARDS: [D; 2] = [D::In, D::Out];
+        const OUTWARDS: [D; 2] = [D::Out, D::In];
+        const LYING: [D; 2] = [D::Horizontal, D::Vertical];
+        const STANDING: [D; 2] = [D::Vertical, D::Horizontal];
+        const CORNERS: [D; 4] = [D::DownRight, D::DownLeft, D::UpRight, D::UpLeft];
+        match self {
+            Self::Slide
+            | Self::Reveal
+            | Self::Wipe
+            | Self::Cover
+            | Self::Uncover
+            | Self::Glitter
+            | Self::Cube
+            | Self::Flip
+            | Self::Pan
+            | Self::FerrisWheel
+            | Self::Conveyor
+            | Self::Gallery => &ACROSS,
+            Self::Zoom | Self::Shred | Self::FlyThrough => &INWARDS,
+            Self::Split | Self::Circle | Self::Diamond | Self::Box | Self::Plus => &OUTWARDS,
+            Self::Blinds | Self::Checkerboard | Self::Bars | Self::Comb | Self::Window => &LYING,
+            Self::Doors => &STANDING,
+            Self::Strips => &CORNERS,
+            _ => &[],
+        }
     }
 }
 
@@ -418,6 +566,45 @@ impl ThemeContent {
     #[must_use]
     pub fn picture(asset: AssetRef, fit: Option<MediaFit>, focus: Option<Focus>) -> Self {
         builtin::picture(asset, fit, focus)
+    }
+
+    /// A presentation's slide for the people on stage: its picture, the
+    /// next slide's smaller under it, the slide's speaker `notes` beside
+    /// them (shrunk to fit), `position` (such as "2 / 12"), and the stage
+    /// theme's title and clock.
+    #[must_use]
+    pub fn stage_notes(
+        live: AssetRef,
+        next: Option<AssetRef>,
+        notes: &str,
+        position: &str,
+    ) -> Self {
+        builtin::stage_notes(Some(live), next, notes, position)
+    }
+
+    /// [`Self::stage_notes`] without the slide's own picture or anything
+    /// behind: for drawing over the slide itself, inside
+    /// [`Self::stage_notes_room`], while its video plays.
+    #[must_use]
+    pub fn stage_notes_around(next: Option<AssetRef>, notes: &str, position: &str) -> Self {
+        builtin::stage_notes(None, next, notes, position)
+    }
+
+    /// Where [`Self::stage_notes`] has the slide's picture on a screen
+    /// that keeps `safe` clear, as the insets from the screen's edges.
+    #[must_use]
+    pub fn stage_notes_room(safe: SafeArea) -> SafeArea {
+        let ((x, width), (y, height)) = builtin::STAGE_NOTES_LIVE;
+        let across = (1.0 - safe.left - safe.right).max(0.0);
+        let down = (1.0 - safe.top - safe.bottom).max(0.0);
+        let left = safe.left + x * across;
+        let top = safe.top + y * down;
+        SafeArea {
+            top,
+            right: 1.0 - left - width * across,
+            bottom: 1.0 - top - height * down,
+            left,
+        }
     }
 
     /// A video or sound playing: nothing drawn, so the output's video (or

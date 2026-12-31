@@ -784,6 +784,7 @@ impl Operator {
             }
         });
         on!(on_play, | | o => o.theme_editor_play());
+        on!(on_transition_peek, |i| o => o.theme_editor_peek(i));
         on!(on_video_paused_toggled, | | o => o.toggle_editor_video());
         on!(on_video_time_edited, |key, text| o => o.theme_editor_video_part(&key, &text));
         on!(on_animate_footer_toggled, |on| o => o.theme_editor_transition(|t, _| {
@@ -1411,12 +1412,43 @@ impl Operator {
     /// Plays the transition on the canvas, from the sample's first slide to
     /// its second, drawn as the outputs draw it.
     fn theme_editor_play(&self) {
-        let Some(item) = self.theme_editor_item() else {
+        if let Some(item) = self.theme_editor_item() {
+            self.theme_editor_play_item(&item);
+        }
+    }
+
+    /// Resting on transition `index` of the gallery plays it on the
+    /// canvas, at the theme's length, without choosing it; -1 shows the
+    /// slide again.
+    fn theme_editor_peek(&self, index: i32) {
+        let kind = usize::try_from(index)
+            .ok()
+            .and_then(|i| theme::TRANSITIONS.get(i));
+        let (Some(kind), Some(mut item)) = (kind, self.theme_editor_item()) else {
+            self.theme_editor_model().set_frame(-1);
             return;
         };
+        theme::change(&mut item, |content| {
+            let seconds = content
+                .transition
+                .as_ref()
+                .and_then(|t| t.duration)
+                .filter(|s| *s > 0.0)
+                .unwrap_or(0.5);
+            let seconds = if *kind == TransitionType::Cut {
+                0.0
+            } else {
+                seconds
+            };
+            content.transition = Some(opal_model::theme::Transition::new(kind.clone(), seconds));
+        });
+        self.theme_editor_play_item(&item);
+    }
+
+    fn theme_editor_play_item(&self, item: &Item) {
         let Some(sample) = preview::sample_while_editing(
             &self.text,
-            &item,
+            item,
             false,
             &self
                 .editor_window
@@ -1442,7 +1474,7 @@ impl Operator {
             .theme_editor
             .previewer
             .transition_frames(
-                &item,
+                item,
                 &sample,
                 root.as_deref(),
                 (safe, (!footer.is_empty()).then_some(footer.as_str())),
@@ -1787,6 +1819,7 @@ impl Operator {
     /// The theme's six named colours, for every picker's first row.
     fn show_theme_colours(&self, content: &opal_model::theme::ThemeContent) {
         use opal_model::theme::PaletteKey;
+        use slint::Model as _;
         let model = self.theme_editor_model();
         let palette = content.palette_or_empty();
         let swatches: Vec<crate::NamedSwatch> = PaletteKey::ALL
@@ -1811,7 +1844,19 @@ impl Operator {
         } else {
             (Vec::new(), Vec::new())
         };
-        model.set_theme_colours(ModelRc::new(VecModel::from(swatches)));
+        // Changed in place where it can be: a new list would make the
+        // palette's rows again, and with them the picker whose flyout a
+        // colour is being dragged in.
+        let shown = model.get_theme_colours();
+        if shown.row_count() == swatches.len() {
+            for (row, swatch) in swatches.into_iter().enumerate() {
+                if shown.row_data(row).as_ref() != Some(&swatch) {
+                    shown.set_row_data(row, swatch);
+                }
+            }
+        } else {
+            model.set_theme_colours(ModelRc::new(VecModel::from(swatches)));
+        }
         model.set_theme_colour_keys(strings(keys));
         let palettes: Vec<crate::ThemePalette> = theme_palettes(&self.text)
             .into_iter()
@@ -2172,10 +2217,11 @@ impl Operator {
                 name: self.text.text(&format!("transition-{}", k.as_str())).into(),
                 drawing: super::ribbon::transition_drawing(Some(k)).into(),
                 selected: *k == kind,
+                group: index(theme::transition_group(k)),
                 ..crate::GalleryItem::default()
             })
             .collect();
-        let (items, shown) = super::ribbon::searched(items, &typed);
+        let (items, shown) = super::ribbon::searched_in_groups(items, &typed);
         model.set_transition_items(ModelRc::new(VecModel::from(items)));
         model.set_transition_shown(shown);
         // The directions always show, so nothing moves; a zoom shows its

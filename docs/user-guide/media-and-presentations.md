@@ -14,12 +14,22 @@ While a video or sound is live, the Live panel shows how far it has got and
 how long is left, with a bar to move through it and a volume control. See
 [Preview and Live](preview-and-live.md#videos-and-sound).
 
-### A picture’s, video’s or sound’s details
+### A picture’s, video’s or sound’s properties
 
 Double-click a picture, video or sound (or right-click it and choose
-**Edit**) to open its details in a small window, with its picture, its
-**Title**, what Opal read from the file (its size, length and file name)
-and **Show in Finder** (**Show in File Explorer** on Windows):
+**Properties…**) to open its properties in a small window, with its picture, its
+**Title**, its file name and **Show in Finder** (**Show in File Explorer** on Windows).
+
+At the bottom is what the file is like. Only the lines that apply show:
+
+- **Type**, such as JPEG or MP4. A video in an MP4, QuickTime, Matroska or WebM file also says how its pictures are packed, such as HEVC.
+- **Resolution** and **Length**.
+- **Slides** and **Slide size** (its shape, such as 16:9) for a presentation, and **Slides** for a PDF.
+- **File size**.
+- **Modified**, for a presentation or PDF: when the file itself says it was last changed.
+- **Added**: when it came into the library. A copy made in another library keeps both dates.
+
+A video or sound also has:
 
 - **Start** and **End** play only part of a video or sound, with times such
   as `0:12` or `1:05.5`. Leave them empty to play it all.
@@ -98,9 +108,14 @@ PowerPoint to the front if it is waiting for you.
 
 - **PDFs** show as pictures, one page per slide, with Opal’s own transitions
   on every screen.
-- **PowerPoint, Keynote and Impress** files open in their own app, and Opal’s
-  next and previous move through them, animations included. The app must be
-  installed on this computer.
+- **PowerPoint** files (`.pptx` and `.ppsx`) are drawn by Opal itself, on
+  every screen, with no other app. See
+  [What works in PowerPoint files](powerpoint-files.md) for what Opal draws
+  and how it handles fonts.
+- **Keynote and Impress** files, and older `.ppt` files, open in their own
+  app, and Opal’s next and previous move through them, animations included.
+  The app must be installed on this computer. A PowerPoint file can be shown
+  this way too: set **Show in** in its **Item properties**.
 
 The first time Opal controls PowerPoint or Keynote on a Mac, the Mac asks
 whether to allow it. Choose **OK**. If you chose otherwise, see
