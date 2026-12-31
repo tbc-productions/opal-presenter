@@ -9,7 +9,11 @@
 //!
 //! A service file is the same, with `"format": "opal-service"`, the
 //! service first among its items, and `"media": false` when it was saved
-//! without its pictures, videos and presentation files.
+//! without its pictures, videos (a theme's or an item's background too)
+//! and presentation files. `"library"` is the library it was saved from,
+//! and `"defaultThemes"` that library's themes that show in it because
+//! nothing nearer chooses one; another library uses them in place of its
+//! own.
 //!
 //! Exporting follows references: the styles an item's runs use (and those
 //! it keeps snapshots of), its theme, a service's items and themes, and
@@ -28,7 +32,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 
+use opal_model::media::MediaType;
 use opal_model::style::{MarkSet, StyleDefinition, refresh_style_fallbacks};
+use opal_model::theme::{LibraryThemes, ThemeLevel, ThemeRule, ThemeSource};
 use opal_model::validate::validate_item_in;
 use opal_model::{AssetRef, Body, Issue, Item, ItemId, Kind, Line, LyricContent};
 use serde::{Deserialize, Serialize};
@@ -46,19 +52,29 @@ pub const PACK_FORMAT: &str = "opal-pack";
 pub const SERVICE_FORMAT: &str = "opal-service";
 /// The manifest field saying whether a service file holds its media.
 const MEDIA_KEY: &str = "media";
+/// The manifest field with the id of the library a service was saved from.
+const LIBRARY_KEY: &str = "library";
+/// The manifest field with that library's themes the service relies on.
+const DEFAULT_THEMES_KEY: &str = "defaultThemes";
 /// The pack format version this version of Opal writes.
 pub const PACK_VERSION: u32 = 1;
 const MANIFEST: &str = "manifest.json";
 
-/// How big a pack may be, to refuse archives built to fill a disk.
+/// How big a pack may be, to refuse archives built to fill the memory or
+/// the disk. Its files (pictures, videos and so on) may be any size that
+/// the library's disk has room for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PackLimits {
-    /// The most the whole pack may expand to, in bytes.
+    /// The most the manifest and items, which are read into memory, may
+    /// expand to together, in bytes.
     pub total: u64,
     /// The most one item file may be, in bytes.
     pub item: u64,
     /// The most entries the archive may have.
     pub entries: usize,
+    /// The room for what is imported, in bytes; what the library's disk
+    /// has free when `None`.
+    pub space: Option<u64>,
 }
 
 impl Default for PackLimits {
@@ -67,6 +83,7 @@ impl Default for PackLimits {
             total: 4 * 1024 * 1024 * 1024,
             item: 16 * 1024 * 1024,
             entries: 20_000,
+            space: None,
         }
     }
 }
@@ -157,11 +174,21 @@ pub struct PackReader<R = File> {
     pub manifest: PackManifest,
     /// The items, in the manifest's order (then any it does not list).
     pub items: Vec<Item>,
-    /// The archive entry of each asset, by hash: (index, extension).
-    assets: BTreeMap<String, (usize, String)>,
+    /// The archive entry of each asset, by hash.
+    assets: BTreeMap<String, PackedAsset>,
     limits: PackLimits,
-    /// Bytes read so far, against `limits.total`.
+    /// Bytes of the manifest and items read so far, against `limits.total`.
     read: u64,
+}
+
+/// An asset in a pack.
+#[derive(Debug, Clone)]
+struct PackedAsset {
+    /// Its entry in the archive.
+    index: usize,
+    extension: String,
+    /// How big the archive says it is, in bytes. No more than this is read.
+    size: u64,
 }
 
 impl<R> std::fmt::Debug for PackReader<R> {
@@ -248,26 +275,35 @@ impl<R: Read + Seek> PackReader<R> {
             if !names.insert(name.to_lowercase()) {
                 return Err(PackError::Duplicate(name));
             }
-            declared = declared.saturating_add(entry.size());
+            let size = entry.size();
             if entry.is_dir() {
                 continue;
             }
             if name == MANIFEST {
                 manifest_index = Some(index);
+                declared = declared.saturating_add(size);
             } else if name.starts_with("items/")
                 && name
                     .rsplit_once('.')
                     .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("opal"))
             {
                 item_indexes.push((index, name));
+                declared = declared.saturating_add(size);
             } else if let Some((hash, extension)) = asset_name(&name) {
-                assets.insert(hash, (index, extension));
+                assets.insert(
+                    hash,
+                    PackedAsset {
+                        index,
+                        extension,
+                        size,
+                    },
+                );
             }
             // Anything else is from a newer version and is ignored.
         }
         if declared > limits.total {
             return Err(PackError::TooBig(format!(
-                "it expands to {declared} bytes (at most {})",
+                "its items expand to {declared} bytes (at most {})",
                 limits.total
             )));
         }
@@ -360,6 +396,24 @@ impl<R: Read + Seek> PackReader<R> {
         self.assets.keys().cloned().collect()
     }
 
+    /// The most room importing the files `hashes` into `library` takes, in
+    /// bytes: the ones it lacks, and one at a time of those it has (each
+    /// is copied before it is found to be there).
+    fn room_for<'a>(&self, library: &Library, hashes: impl Iterator<Item = &'a String>) -> u64 {
+        let (mut new, mut copy) = (0_u64, 0_u64);
+        for hash in hashes {
+            let Some(asset) = self.assets.get(hash) else {
+                continue;
+            };
+            if library.has_asset(hash) {
+                copy = copy.max(asset.size);
+            } else {
+                new = new.saturating_add(asset.size);
+            }
+        }
+        new.saturating_add(copy)
+    }
+
     /// Copies a file into a library, checking its hash, to be placed when
     /// the item that uses it is written. `name` is the name it had (its
     /// extension is the pack's). Returns whether it was new.
@@ -369,16 +423,20 @@ impl<R: Read + Seek> PackReader<R> {
         hash: &str,
         name: Option<&str>,
     ) -> Result<bool, LibraryError> {
-        let Some((index, extension)) = self.assets.get(hash).cloned() else {
+        let Some(PackedAsset {
+            index,
+            extension,
+            size,
+        }) = self.assets.get(hash).cloned()
+        else {
             return Ok(false);
         };
-        let left = self.limits.total.saturating_sub(self.read);
         let entry = self
             .archive
             .by_index(index)
             .map_err(|error| PackError::NotAPack(error.to_string()))?;
         let mut limited = CountingReader {
-            inner: entry.take(left.saturating_add(1)),
+            inner: entry.take(size.saturating_add(1)),
             count: 0,
         };
         let name = name.map_or_else(
@@ -386,9 +444,11 @@ impl<R: Read + Seek> PackReader<R> {
             str::to_owned,
         );
         let stored = library.take_in(&mut limited, &name, Some(hash));
-        self.read += limited.count;
-        if self.read > self.limits.total {
-            return Err(PackError::TooBig("it expands past the size limit".into()).into());
+        if limited.count > size {
+            return Err(PackError::TooBig(format!(
+                "assets/{hash}.{extension} is bigger than it says"
+            ))
+            .into());
         }
         match stored {
             Ok(stored) => Ok(!stored.existing),
@@ -689,13 +749,22 @@ impl Library {
     /// Writes a pack of these items and everything they use to `path`
     /// (atomically). The items asked for come first in the manifest.
     pub fn export_pack(&self, ids: &[ItemId], path: &Path) -> Result<ExportReport, LibraryError> {
-        self.write_pack(Vec::new(), ids, path, PACK_FORMAT, false)
+        self.write_pack(
+            Vec::new(),
+            ids,
+            path,
+            PACK_FORMAT,
+            serde_json::Map::new(),
+            false,
+        )
     }
 
     /// Writes `service`, as it is now, as a service file at `path`
     /// (atomically), with everything it uses: its items, their styles and
-    /// themes, and their assets, except (when `without_media`) the files
-    /// of its pictures, videos and presentations. Its passages carry their
+    /// themes (the library's default and Bible themes too, where they show
+    /// at this computer's theme `level`), and their assets, except (when
+    /// `without_media`) the files of its pictures, videos and
+    /// presentations, and video backgrounds. Its passages carry their
     /// own words (`carried`, filled in by the caller), so no Bible is
     /// written. Items the library no longer has are left out; an entry's
     /// snapshot of its item still travels in the service.
@@ -704,6 +773,7 @@ impl Library {
         service: &Item,
         path: &Path,
         without_media: bool,
+        level: ThemeLevel,
     ) -> Result<ExportReport, LibraryError> {
         if service.kind() != Kind::Service {
             return Err(LibraryError::BadRequest(format!(
@@ -711,19 +781,103 @@ impl Library {
                 service.id
             )));
         }
+        let themes = self.defaults_shown(service, level);
+        let ids: Vec<ItemId> = themes.default.into_iter().chain(themes.bible).collect();
+        let mut extra = serde_json::Map::new();
+        extra.insert(MEDIA_KEY.into(), (!without_media).into());
+        extra.insert(LIBRARY_KEY.into(), self.id().to_string().into());
+        if !themes.is_empty()
+            && let Ok(themes) = serde_json::to_value(&themes)
+        {
+            extra.insert(DEFAULT_THEMES_KEY.into(), themes);
+        }
         self.write_pack(
             vec![service.clone()],
-            &[],
+            &ids,
             path,
             SERVICE_FORMAT,
+            extra,
             without_media,
         )
     }
 
+    /// The themes `service` shows with that it doesn't choose itself: the
+    /// library's default theme, if something falls back to it, and the
+    /// theme its Bible passages fall back to. (That one is given even when
+    /// it is the service's own, as another library's Bible theme would win
+    /// over it.)
+    fn defaults_shown(&self, service: &Item, level: ThemeLevel) -> LibraryThemes {
+        let mut found = LibraryThemes::default();
+        let Some(content) = service.body.service() else {
+            return found;
+        };
+        let choose = |own: Option<ItemId>, scripture: bool, entry: Option<ItemId>| {
+            let rule = ThemeRule {
+                service: content.themes.default,
+                service_bible: content.themes.bible,
+                entry,
+                // A global level is this computer's choice over every
+                // service, not something the service shows with.
+                level: match level {
+                    ThemeLevel::Global => ThemeLevel::Service,
+                    other => other,
+                },
+                ..ThemeRule::default()
+            };
+            self.choose_theme(own, scripture, rule)
+        };
+        let from_library = |id: Option<ItemId>| Some(self.read_item(&id?).ok()?.item);
+        for entry in content.entries.iter().filter(|entry| !entry.is_heading()) {
+            let chosen = entry.theme.as_ref().and_then(|theme| theme.theme);
+            if entry.is_passage() {
+                let choice = choose(None, true, chosen);
+                if matches!(
+                    choice.source,
+                    ThemeSource::DefaultBible | ThemeSource::Service | ThemeSource::Default
+                ) {
+                    found.bible = choice.theme;
+                }
+                continue;
+            }
+            let item = if entry.use_snapshot {
+                entry.snapshot_item().or_else(|| from_library(entry.item))
+            } else {
+                from_library(entry.item).or_else(|| entry.snapshot_item())
+            };
+            let looped =
+                entry
+                    .loop_content()
+                    .or_else(|| match item.as_ref().map(|item| &item.body) {
+                        Some(Body::Loop { content, .. }) => Some(content),
+                        _ => None,
+                    });
+            let shown: Vec<Item> = match looped {
+                Some(looped) => looped
+                    .items
+                    .iter()
+                    .filter_map(|shown| shown.own_item().or_else(|| from_library(Some(shown.item))))
+                    .collect(),
+                None => item.into_iter().collect(),
+            };
+            for item in shown {
+                // Nothing else shows with a theme.
+                if !matches!(item.kind(), Kind::Song | Kind::Slides | Kind::Countdown) {
+                    continue;
+                }
+                let own = item.theme.as_ref().and_then(|theme| theme.theme);
+                let choice = choose(own, false, chosen);
+                if choice.source == ThemeSource::Default {
+                    found.default = choice.theme;
+                }
+            }
+        }
+        found
+    }
+
     /// Writes `given` (items held in memory) and the library's items
     /// `ids`, then everything they use, to a file at `path` whose manifest
-    /// says `format`. Without media, the assets of pictures, videos and
-    /// presentations stay out.
+    /// says `format` and holds `extra`. Without media, the assets of
+    /// pictures, videos and presentations, and video backgrounds, stay out.
     #[allow(clippy::too_many_lines, reason = "the parts of a pack, in order")]
     fn write_pack(
         &self,
@@ -731,6 +885,7 @@ impl Library {
         ids: &[ItemId],
         path: &Path,
         format: &str,
+        extra: serde_json::Map<String, serde_json::Value>,
         without_media: bool,
     ) -> Result<ExportReport, LibraryError> {
         let mut seen: BTreeSet<ItemId> = given.iter().map(|item| item.id).collect();
@@ -769,10 +924,6 @@ impl Library {
             }
         }
 
-        let mut extra = serde_json::Map::new();
-        if format == SERVICE_FORMAT {
-            extra.insert(MEDIA_KEY.into(), (!without_media).into());
-        }
         let manifest = PackManifest {
             format: format.into(),
             version: PACK_VERSION,
@@ -817,6 +968,10 @@ impl Library {
                 };
                 let name = found.rsplit('/').next().unwrap_or(&found);
                 let extension = clean_extension(name.rsplit_once('.').map(|(_, e)| e));
+                if without_media && MediaType::from_extension(&extension) == Some(MediaType::Video)
+                {
+                    continue;
+                }
                 zip.start_file(format!("assets/{hash}.{extension}"), stored)
                     .map_err(zip_error)?;
                 let full = fsio::absolute(self.root(), &found);
@@ -963,12 +1118,68 @@ impl Library {
             self.import_reader(&mut reader, &choices, Some(&service))?;
         remap(&mut service, &remaps);
         remap_bibles(&mut service, &bibles);
+        self.keep_looks(&mut service, &reader.manifest);
         Ok(OpenedService {
             service,
             outcome,
             report,
             without_media,
         })
+    }
+
+    /// Refuses to add `needed` bytes to the library when its disk hasn't
+    /// that much free (`space`, or what the system says).
+    fn check_space(&self, needed: u64, space: Option<u64>) -> Result<(), LibraryError> {
+        // A disk that doesn't say is taken to have room: writing to it
+        // fails if it hasn't.
+        let Some(free) = space.or_else(|| fs4::available_space(self.root()).ok()) else {
+            return Ok(());
+        };
+        if needed <= free {
+            return Ok(());
+        }
+        Err(LibraryError::io(
+            self.root(),
+            io::Error::new(
+                io::ErrorKind::StorageFull,
+                format!("this needs {needed} bytes and the disk has {free} free"),
+            ),
+        ))
+    }
+
+    /// Keeps a service from another library looking as it did there: where
+    /// that library's default themes showed and this library would use
+    /// another, they become the service's own.
+    fn keep_looks(&self, service: &mut Item, manifest: &PackManifest) {
+        let from = manifest.extra.get(LIBRARY_KEY).and_then(|id| id.as_str());
+        if from == Some(self.id().to_string().as_str()) {
+            return;
+        }
+        let Some(themes) = manifest
+            .extra
+            .get(DEFAULT_THEMES_KEY)
+            .and_then(|themes| serde_json::from_value::<LibraryThemes>(themes.clone()).ok())
+        else {
+            return;
+        };
+        let Body::Service { content, .. } = &mut service.body else {
+            return;
+        };
+        for (theirs, scripture) in [(themes.default, false), (themes.bible, true)] {
+            let rule = ThemeRule {
+                service: content.themes.default,
+                service_bible: content.themes.bible,
+                ..ThemeRule::default()
+            };
+            if theirs.is_none() || self.choose_theme(None, scripture, rule).theme == theirs {
+                continue;
+            }
+            if scripture {
+                content.themes.bible = theirs;
+            } else {
+                content.themes.default = theirs;
+            }
+        }
     }
 
     /// Imports the items `reader` holds, as `choices` say, as one change
@@ -1068,6 +1279,12 @@ impl Library {
                 }
             }
         }
+        let items: u64 = writing
+            .iter()
+            .map(|(item, _)| item.to_canonical_bytes().len() as u64)
+            .sum();
+        let needed = reader.room_for(self, used.keys()).saturating_add(items);
+        self.check_space(needed, reader.limits.space)?;
         for (hash, name) in &used {
             if reader.import_asset(self, hash, name.as_deref())? {
                 report.new_assets += 1;

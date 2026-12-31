@@ -10,6 +10,7 @@ use opal_api::{
 };
 use opal_core::CoreBuilder;
 use opal_core::loops::SlotTime;
+use opal_model::theme::ThemeLevel;
 use serde_json::{Value, json};
 
 struct TempDir(PathBuf);
@@ -235,7 +236,7 @@ async fn a_loop_goes_live_as_its_items_and_can_change_for_one_service() {
         .unwrap()
         .item;
     library
-        .write_service_file(&evening, &service_file, false)
+        .write_service_file(&evening, &service_file, false, ThemeLevel::Item)
         .unwrap();
     core.dispatch(opal_api::OpenService {
         path: service_file.to_string_lossy().into_owned(),

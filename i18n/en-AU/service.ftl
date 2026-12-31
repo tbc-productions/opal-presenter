@@ -314,7 +314,7 @@ field-date-short = { $day }/{ $number }/{ $year }
 open-service-title = Open service
 save-service-as-title = Save service as
 # A checkbox in the Save service as dialog: whether the file carries the
-# service's pictures, videos and presentation files.
+# service's images, videos, presentation files and video backgrounds.
 save-include-media = Include media
 # The kind of file, in the open and save dialogs.
 service-file-kind = Opal services

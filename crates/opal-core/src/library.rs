@@ -90,6 +90,8 @@ pub(crate) enum Job {
         without_media: bool,
         /// How the passages' references are read.
         style: crate::scripture::VerseStyle,
+        /// Whose theme wins on this computer.
+        level: opal_model::theme::ThemeLevel,
         reply: oneshot::Sender<Result<(), ApiError>>,
     },
     /// `service.open`: a service file read, and what the library lacks of
@@ -667,10 +669,11 @@ impl Lane {
                 path,
                 without_media,
                 style,
+                level,
                 reply,
             } => {
                 let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                    self.save_service_file(*service, &path, without_media, &style)
+                    self.save_service_file(*service, &path, without_media, &style, level)
                 }))
                 .unwrap_or_else(|_| Err(panicked("service.save")));
                 let _ = reply.send(result);
@@ -1627,11 +1630,12 @@ impl Lane {
         path: &Path,
         without_media: bool,
         style: &crate::scripture::VerseStyle,
+        level: opal_model::theme::ThemeLevel,
     ) -> Result<(), ApiError> {
         let id = "service.save";
         self.carry_passages(&mut service, style);
         self.library()?
-            .write_service_file(&service, path, without_media)
+            .write_service_file(&service, path, without_media, level)
             .map_err(|error| match error {
                 opal_library::LibraryError::Io { path, source } => ApiError::FileError {
                     path: path.display().to_string(),
@@ -1680,7 +1684,12 @@ impl Lane {
         }
         let library = self.library()?;
         library
-            .write_service_file(service, &path, false)
+            .write_service_file(
+                service,
+                &path,
+                false,
+                opal_model::theme::ThemeLevel::default(),
+            )
             .map_err(|error| api_error(error, "library.import"))?;
         Ok(path)
     }

@@ -22991,7 +22991,7 @@
           },
           "without_media": {
             "default": false,
-            "description": "Leave out the pictures, videos and presentation files\n(the other computer must have them already).",
+            "description": "Leave out the pictures, videos and presentation files,\nand video backgrounds (the other computer must have them\nalready).",
             "type": "boolean"
           }
         },
