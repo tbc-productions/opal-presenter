@@ -703,21 +703,31 @@ impl Library {
         &self,
         item: &Item,
         scripture: bool,
-        mut rule: ThemeRule,
+        rule: ThemeRule,
     ) -> (Option<Item>, ThemeChoice) {
         let own = item.theme.as_ref().and_then(|theme| theme.theme);
-        rule.default = self.manifest.themes.default;
-        rule.default_bible = self.manifest.themes.bible;
-        let is_theme = |id: &ItemId| {
-            self.entry(id)
-                .is_some_and(|entry| entry.summary.kind == Kind::Theme && entry.problem.is_none())
-        };
-        let choice = rule.choose(own, scripture, is_theme);
+        let choice = self.choose_theme(own, scripture, rule);
         let theme = choice
             .theme
             .and_then(|id| self.read_item(&id).ok())
             .map(|read| read.item);
         (theme, choice)
+    }
+
+    /// The theme `rule` picks for something whose own theme is `own`, with
+    /// the library's default and Bible themes filled in.
+    pub(crate) fn choose_theme(
+        &self,
+        own: Option<ItemId>,
+        scripture: bool,
+        mut rule: ThemeRule,
+    ) -> ThemeChoice {
+        rule.default = self.manifest.themes.default;
+        rule.default_bible = self.manifest.themes.bible;
+        rule.choose(own, scripture, |id| {
+            self.entry(id)
+                .is_some_and(|entry| entry.summary.kind == Kind::Theme && entry.problem.is_none())
+        })
     }
 
     /// Where theme `id` is used: the items and services that choose it,

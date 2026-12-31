@@ -1086,8 +1086,7 @@ component SlideItem inherits Rectangle {
     // Room kept at the row's end for a loop slide's time.
     property <length> time-room: slide.time == "" ? 0 : time-text.preferred-width + 12px;
 
-    // The words' height as drawn: four lines at most. `preferred-height`
-    // ignores `max-height`, so the cap is applied here.
+    // The words' height as drawn: four lines at most (`max-lines`).
     property <length> words-height: min(92px, slide.marked ? styled.preferred-height : words.preferred-height);
 
     height: slide.pictured ? max(root.picture-height + 12px, root.words-height + 16px, root.notes-height + 16px) : max(40px, root.words-height + 16px);
@@ -1177,8 +1176,9 @@ component SlideItem inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
         vertical-alignment: center;
-        // At most about four lines per slide.
-        max-height: 92px;
+        // Longer slides end in "…". Limiting the height instead would draw
+        // the words off centre, as if the lines cut off were still there.
+        max-lines: 4;
     }
 
     // A presentation's speaker notes, beside the slide's picture: quieter

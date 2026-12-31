@@ -1911,8 +1911,9 @@ define_api! {
                 /// Where to write it, as an absolute path (usually ending
                 /// in `.opal-service`).
                 path: String,
-                /// Leave out the pictures, videos and presentation files
-                /// (the other computer must have them already).
+                /// Leave out the pictures, videos and presentation files,
+                /// and video backgrounds (the other computer must have them
+                /// already).
                 #[serde(default)]
                 without_media: bool,
             },

@@ -227,7 +227,12 @@ fn write_services(imported: &ImportOutput, out: &Path, folder: &Path) -> Result<
             });
             let path = folder.join(format!("{name}.opal-service"));
             library
-                .write_service_file(service, &path, false)
+                .write_service_file(
+                    service,
+                    &path,
+                    false,
+                    opal_model::theme::ThemeLevel::default(),
+                )
                 .map_err(|e| io(&path, &e))?;
         }
         Ok(())

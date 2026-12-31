@@ -20,7 +20,7 @@ menu:
 | **New service** | **File › New service** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) | Starts an empty running order. If the open service has changes that aren’t saved, Opal asks first. |
 | **Open** | **File › Open service…** (<kbd>Ctrl</kbd>+<kbd>O</kbd>) | Chooses a service file and opens it. **File › Recent services** lists the ones you opened or saved lately. |
 | **Save** | **File › Save service** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) | Saves the service to its file. The first time, it asks where, as Save As does. |
-| | **File › Save service as…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) | Saves the service as a new file and carries on in that one. The file it came from stays as it was last saved. Untick **Include media** in the window to leave out its pictures, videos and presentation files, for a computer that has them already. |
+| | **File › Save service as…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) | Saves the service as a new file and carries on in that one. The file it came from stays as it was last saved. Untick **Include media** in the window to leave out its pictures, videos, presentation files and video backgrounds, for a computer that has them already. |
 
 The open and save dialogs start in the folder chosen in **Settings ›
 Service › Default folder** (your Documents folder unless you choose
@@ -49,6 +49,9 @@ computer: the words of its songs and custom slides, the verses of its
 Bible readings (never the whole Bible), its themes and text styles, and
 its pictures, videos and presentation files (unless it was saved without
 media). Send it by email or a USB stick, or keep it in a shared folder.
+
+Your library’s default themes go in too, when the service shows with them.
+On a computer with other defaults, they become the service’s own themes.
 
 When you open a service file, the songs, slides, themes and files in it
 that your library doesn’t have yet are added to the library; those it has

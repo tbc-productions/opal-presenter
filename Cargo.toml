@@ -212,6 +212,9 @@ pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdf
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier", "gzip"] }
 blake3 = "=1.8.8"
 gethostname = "1.1"
+# The free space on a library's disk, before a pack is imported or a
+# service file opened (opal-library).
+fs4 = { version = "=1.1.1", default-features = false }
 opal-import = { path = "crates/opal-import" }
 # The optional language model (opal-lm): runs llama.cpp's server, which is
 # downloaded only when someone turns the language model on. tar reads its

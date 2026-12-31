@@ -8,13 +8,18 @@ use std::io::Write as _;
 use opal_library::{
     Clash, ImportChoices, ItemChoice, LibraryError, PackError, PackLimits, PackReader, StyleChoice,
 };
-use opal_model::{Body, Item, ItemId};
+use opal_model::service::{PassageRef, ServiceContent, ServiceCore, ServiceEntry};
+use opal_model::theme::edit::{Background, BackgroundKind, set_background};
+use opal_model::theme::{LibraryThemes, ThemeLevel};
+use opal_model::{Body, Item, ItemId, Kind, ThemeRef};
 use proptest::prelude::*;
 use support::{Fixture, song};
 use zip::write::SimpleFileOptions;
 
 const EMPHASIS: &[u8] = include_bytes!("../../../schemas/examples/emphasis.opal");
 const BE_THOU: &[u8] = include_bytes!("../../../schemas/examples/be-thou-my-vision.opal");
+const LIGHT: &[u8] = include_bytes!("../../../schemas/examples/opal-light.opal");
+const DARK: &[u8] = include_bytes!("../../../schemas/examples/opal-dark.opal");
 
 fn emphasis_id() -> ItemId {
     "0193b6c2-6d1e-7c55-9a0e-2f4d9c1b7a11".parse().unwrap()
@@ -302,7 +307,7 @@ fn unsafe_and_oversized_archives_are_refused() {
     let zeros = vec![0_u8; 10_000];
     assert!(matches!(
         read(
-            zip_of(&[("manifest.json", MANIFEST), ("assets/x.bin", &zeros)]),
+            zip_of(&[("manifest.json", MANIFEST), ("items/a.opal", &zeros)]),
             tiny
         ),
         Err(PackError::TooBig(_))
@@ -426,8 +431,6 @@ proptest! {
 /// song already, changed, and keeps its own; a song it lacks is added.
 #[test]
 fn a_service_file_brings_only_what_the_library_lacks() {
-    use opal_model::service::{ServiceContent, ServiceCore, ServiceEntry};
-
     let source = Fixture::new("service-source");
     let mut library = source.create();
     let hymn = song("Be Thou My Vision", "Be thou my vision");
@@ -443,9 +446,15 @@ fn a_service_file_brings_only_what_the_library_lacks() {
         },
     );
     let file = source.dir.path().join("Sunday.opal-service");
-    let report = library.write_service_file(&service, &file, false).unwrap();
+    let report = library
+        .write_service_file(&service, &file, false, ThemeLevel::Item)
+        .unwrap();
     assert_eq!(report.items, 2);
-    assert!(library.write_service_file(&hymn, &file, false).is_err());
+    assert!(
+        library
+            .write_service_file(&hymn, &file, false, ThemeLevel::Item)
+            .is_err()
+    );
 
     let destination = Fixture::new("service-destination");
     let mut other = destination.create();
@@ -492,9 +501,7 @@ fn a_service_file_brings_only_what_the_library_lacks() {
 /// that name (under another id) shows the passage from its own.
 #[test]
 fn a_passage_uses_the_librarys_own_bible_by_name() {
-    use opal_model::service::{
-        CarriedBible, PassageRef, ServiceContent, ServiceCore, ServiceEntry,
-    };
+    use opal_model::service::CarriedBible;
 
     let source = Fixture::new("passage-source");
     let library = source.create();
@@ -523,7 +530,9 @@ fn a_passage_uses_the_librarys_own_bible_by_name() {
         },
     );
     let file = source.dir.path().join("Sunday.opal-service");
-    library.write_service_file(&service, &file, false).unwrap();
+    library
+        .write_service_file(&service, &file, false, ThemeLevel::Item)
+        .unwrap();
 
     let destination = Fixture::new("passage-destination");
     let mut other = destination.create();
@@ -547,4 +556,277 @@ fn a_passage_uses_the_librarys_own_bible_by_name() {
     assert_eq!(passage.bible, web.id);
     assert_eq!(passage.carried[0].bible, web.id, "the words follow too");
     assert_eq!(other.bibles().len(), 1, "no Bible is added");
+}
+
+fn theme(bytes: &[u8]) -> Item {
+    Item::from_slice(bytes).unwrap().item
+}
+
+fn service_of(entries: Vec<ServiceEntry>) -> Item {
+    let content = ServiceContent {
+        entries,
+        ..ServiceContent::default()
+    };
+    Item::new(
+        ItemId::generate(),
+        "Sunday",
+        Body::Service {
+            core: ServiceCore::default(),
+            content,
+        },
+    )
+}
+
+fn passage_entry(id: &str) -> ServiceEntry {
+    let passage = PassageRef {
+        bible: "web".into(),
+        reference: "John 3:16".into(),
+        ..PassageRef::default()
+    };
+    ServiceEntry::of_passage(id, passage, "John 3:16")
+}
+
+/// The ids of the themes in the service file at `path`.
+fn themes_in(path: &std::path::Path) -> Vec<ItemId> {
+    let reader = PackReader::open(path, PackLimits::default()).unwrap();
+    let themes = reader.items.iter().filter(|i| i.kind() == Kind::Theme);
+    themes.map(|item| item.id).collect()
+}
+
+fn themes_of(service: &Item) -> LibraryThemes {
+    service.body.service().unwrap().themes.clone()
+}
+
+/// A service that shows with its library's default and Bible themes takes
+/// them along, and shows with them in a library with others.
+#[test]
+fn a_service_file_brings_the_default_themes_it_shows_with() {
+    let (light, dark) = (theme(LIGHT), theme(DARK));
+    let source = Fixture::new("defaults-source");
+    let mut library = source.create();
+    let hymn = song("Be Thou My Vision", "Be thou my vision");
+    for item in [&hymn, &light, &dark] {
+        library.save_item(item.clone()).unwrap();
+    }
+    let defaults = LibraryThemes {
+        default: Some(light.id),
+        bible: Some(dark.id),
+        ..LibraryThemes::default()
+    };
+    library.set_themes(defaults.clone()).unwrap();
+    let service = service_of(vec![
+        ServiceEntry::of_item("e1", &hymn),
+        passage_entry("e2"),
+    ]);
+    let file = source.dir.path().join("Sunday.opal-service");
+    library
+        .write_service_file(&service, &file, false, ThemeLevel::Item)
+        .unwrap();
+    assert_eq!(themes_in(&file), [light.id, dark.id]);
+
+    // The library it came from follows its own defaults, changed since.
+    library.set_themes(LibraryThemes::default()).unwrap();
+    let opened = library
+        .open_service_file(&file, PackLimits::default())
+        .unwrap();
+    assert!(themes_of(&opened.service).is_empty());
+
+    // A library with other defaults shows the service as it was.
+    let destination = Fixture::new("defaults-destination");
+    let mut other = destination.create();
+    let mut plain = theme(DARK);
+    plain.id = ItemId::generate();
+    other.save_item(plain.clone()).unwrap();
+    let ours = LibraryThemes {
+        default: Some(plain.id),
+        bible: Some(plain.id),
+        ..LibraryThemes::default()
+    };
+    other.set_themes(ours.clone()).unwrap();
+    let opened = other
+        .open_service_file(&file, PackLimits::default())
+        .unwrap();
+    assert_eq!(themes_of(&opened.service), defaults);
+    assert_eq!(other.manifest().themes, ours, "its own defaults stay");
+    assert!(other.read_item(&light.id).is_ok());
+
+    // One with the same defaults needs nothing chosen.
+    other.set_themes(defaults).unwrap();
+    let opened = other
+        .open_service_file(&file, PackLimits::default())
+        .unwrap();
+    assert!(themes_of(&opened.service).is_empty());
+}
+
+/// Default themes nothing shows with stay behind.
+#[test]
+fn a_service_file_leaves_out_default_themes_it_does_not_show_with() {
+    let (light, dark) = (theme(LIGHT), theme(DARK));
+    let source = Fixture::new("defaults-unused");
+    let mut library = source.create();
+    let mut hymn = song("Be Thou My Vision", "Be thou my vision");
+    hymn.theme = Some(ThemeRef {
+        theme: Some(dark.id),
+        ..ThemeRef::default()
+    });
+    for item in [&hymn, &light, &dark] {
+        library.save_item(item.clone()).unwrap();
+    }
+    library
+        .set_themes(LibraryThemes {
+            default: Some(light.id),
+            bible: Some(light.id),
+            ..LibraryThemes::default()
+        })
+        .unwrap();
+    let file = source.dir.path().join("Sunday.opal-service");
+    let save = |service: &Item, level| {
+        library
+            .write_service_file(service, &file, false, level)
+            .unwrap();
+        themes_in(&file)
+    };
+    let service = service_of(vec![
+        ServiceEntry::heading("e1", "Welcome"),
+        ServiceEntry::of_item("e2", &hymn),
+    ]);
+    assert_eq!(save(&service, ThemeLevel::Item), [dark.id]);
+    // At service level the song's own theme gives way to the default.
+    let found = save(&service, ThemeLevel::Service);
+    assert!(found.contains(&light.id), "{found:?}");
+    // A theme for the service leaves the default nothing to do.
+    let mut themed = service;
+    if let Body::Service { content, .. } = &mut themed.body {
+        content.themes.default = Some(dark.id);
+    }
+    for level in ThemeLevel::ALL {
+        assert_eq!(save(&themed, level), [dark.id]);
+    }
+}
+
+/// Passages that show with the service's theme do in a library with a
+/// Bible theme too.
+#[test]
+fn passages_keep_the_services_theme_in_a_library_with_a_bible_theme() {
+    let (light, dark) = (theme(LIGHT), theme(DARK));
+    let source = Fixture::new("passage-theme-source");
+    let mut library = source.create();
+    library.save_item(light.clone()).unwrap();
+    let mut service = service_of(vec![passage_entry("e1")]);
+    if let Body::Service { content, .. } = &mut service.body {
+        content.themes.default = Some(light.id);
+    }
+    let file = source.dir.path().join("Sunday.opal-service");
+    library
+        .write_service_file(&service, &file, false, ThemeLevel::Item)
+        .unwrap();
+
+    let destination = Fixture::new("passage-theme-destination");
+    let mut other = destination.create();
+    other.save_item(dark.clone()).unwrap();
+    other
+        .set_themes(LibraryThemes {
+            bible: Some(dark.id),
+            ..LibraryThemes::default()
+        })
+        .unwrap();
+    let opened = other
+        .open_service_file(&file, PackLimits::default())
+        .unwrap();
+    assert_eq!(themes_of(&opened.service).bible, Some(light.id));
+}
+
+/// Without media, a theme's video stays behind; its picture goes.
+#[test]
+fn a_service_file_without_media_leaves_out_theme_videos() {
+    let source = Fixture::new("theme-video");
+    let mut library = source.create();
+    let hymn = song("Be Thou My Vision", "Be thou my vision");
+    library.save_item(hymn.clone()).unwrap();
+    let mut save = |kind, name: &str| {
+        let bytes = name.as_bytes().repeat(100);
+        let stored = library.add_asset_bytes(&bytes, name).unwrap();
+        let mut look = theme(LIGHT);
+        look.id = ItemId::generate();
+        let mut background = Background::new(kind);
+        background.asset = Some(stored.asset);
+        set_background(&mut look, background).unwrap();
+        library.save_item(look.clone()).unwrap();
+        library
+            .set_themes(LibraryThemes {
+                default: Some(look.id),
+                ..LibraryThemes::default()
+            })
+            .unwrap();
+        let service = service_of(vec![ServiceEntry::of_item("e1", &hymn)]);
+        [false, true].map(|without_media| {
+            let file = source.dir.path().join(format!("{name}.opal-service"));
+            library
+                .write_service_file(&service, &file, without_media, ThemeLevel::Item)
+                .unwrap()
+                .assets
+        })
+    };
+    let [with, without] = save(BackgroundKind::Video, "waves.mp4");
+    assert_eq!(with, without + 1, "only the video stays behind");
+    let [with, without] = save(BackgroundKind::Picture, "hills.png");
+    assert_eq!(with, without, "a picture always goes");
+    assert!(with > 0);
+}
+
+/// How big a pack's files are is no matter while the disk has room for
+/// what the library lacks; without it, nothing is imported.
+#[test]
+fn packs_and_service_files_need_room_on_the_disk() {
+    let source = Fixture::new("space-source");
+    let mut library = source.create();
+    let video = vec![7_u8; 100_000];
+    let stored = library.add_asset_bytes(&video, "waves.mp4").unwrap();
+    let mut hymn = song("Be Thou My Vision", "Be thou my vision");
+    hymn.add_asset(&stored.asset);
+    library.save_item(hymn.clone()).unwrap();
+    let pack = source.dir.path().join("songs.opal-pack");
+    library.export_pack(&[hymn.id], &pack).unwrap();
+    let service = service_of(vec![ServiceEntry::of_item("e1", &hymn)]);
+    let file = source.dir.path().join("Sunday.opal-service");
+    library
+        .write_service_file(&service, &file, false, ThemeLevel::Item)
+        .unwrap();
+
+    let limits = |space| PackLimits {
+        // Far less than the video: only the text counts against it.
+        total: 20_000,
+        space: Some(space),
+        ..PackLimits::default()
+    };
+    let destination = Fixture::new("space-destination");
+    let mut other = destination.create();
+    let full = |error: LibraryError| {
+        assert!(
+            matches!(&error, LibraryError::Io { source, .. }
+                if source.kind() == std::io::ErrorKind::StorageFull),
+            "{error:?}"
+        );
+    };
+    let choices = ImportChoices::default();
+    full(
+        other
+            .import_pack(&pack, &choices, limits(100_000))
+            .unwrap_err(),
+    );
+    full(other.open_service_file(&file, limits(100_000)).unwrap_err());
+    assert!(other.is_empty());
+    assert!(!other.has_asset(stored.asset.hash().unwrap()));
+
+    other.import_pack(&pack, &choices, limits(120_000)).unwrap();
+    assert!(other.has_asset(stored.asset.hash().unwrap()));
+    // The library has all of it now, so opening the service adds nothing.
+    other.open_service_file(&file, limits(0)).unwrap();
+    // The disk itself is asked when no room is given.
+    let fresh = Fixture::new("space-fresh");
+    let opened = fresh
+        .create()
+        .open_service_file(&file, PackLimits::default())
+        .unwrap();
+    assert_eq!(opened.report.added, 1);
 }

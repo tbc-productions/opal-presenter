@@ -3431,16 +3431,15 @@ impl CoreHandle {
                 (std::path::PathBuf::from(path), media)
             }
         };
-        let defaults = boxed(|| self.read(|state| state.settings().defaults))
-            .await
-            .unwrap_or_default();
+        let settings = boxed(|| self.read(State::settings)).await?;
         let (reply, response) = oneshot::channel();
         self.library
             .send(Job::SaveServiceFile {
                 service: Box::new(service.clone()),
                 path: file,
                 without_media: media,
-                style: crate::scripture::VerseStyle::of(&defaults),
+                style: crate::scripture::VerseStyle::of(&settings.defaults),
+                level: crate::library::model_level(settings.theme_level),
                 reply,
             })
             .map_err(|_| ApiError::CoreStopped)?;

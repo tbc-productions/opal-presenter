@@ -1113,8 +1113,11 @@ assets/<hash>.<ext>    only the assets the items use
   style takes the pack's look, and imported items use it).
 - Readers reject absolute, parent-relative and backslashed paths, drive
   letters, duplicate entries (ignoring case), more than 20,000 entries, items
-  over 16 MiB and archives that expand beyond 4 GiB, counting the bytes
-  actually read rather than the sizes the archive claims. Items from a newer
+  over 16 MiB and items that together expand beyond 4 GiB, counting the
+  bytes actually read rather than the sizes the archive claims. Assets may
+  be any size: importing is refused, before anything is added, when the
+  library's disk hasn't room for what the library lacks. An asset that
+  expands beyond the size the archive claims is refused. Items from a newer
   format version are refused.
 
 ## Service files (`.opal-service`)
@@ -1125,7 +1128,7 @@ Documents folder unless another is chosen). It is a zip file laid out as a
 pack:
 
 ```
-manifest.json          {"format": "opal-service", "version": 1, "media": true, "items": [...]}
+manifest.json          {"format": "opal-service", "version": 1, "media": true, "library": "<id>", "items": [...]}
 items/<id>.opal        the service first, then each item it uses
 assets/<hash>.<ext>    the assets those items use
 ```
@@ -1134,14 +1137,23 @@ assets/<hash>.<ext>    the assets those items use
   service, its entries' items (songs and custom slides with their words,
   pictures, videos, presentations, web pages, countdowns, loops and the
   items in every loop, the service's own loops included), the themes the
-  service and its entries choose, the styles their words use, and the
-  assets of all of them. No Bible goes in: each Bible passage carries the
+  service and its entries choose, the library's default and Bible themes
+  where they show, the styles their words use, and the assets of all of
+  them. No Bible goes in: each Bible passage carries the
   words of the verses it shows (`carried`, above), filled in as the file is
   written.
 - `"media": false` when it was saved without media (Save without media…):
-  the assets of pictures, videos and presentations stay out, while their
-  items, and the assets of themes and styles, go in. The other computer
-  needs those files already.
+  the assets of pictures, videos and presentations, and video backgrounds
+  (a theme's, an item's or an entry's), stay out, while their items, and
+  the other assets of themes and items, go in. The other computer needs
+  those files already.
+- `"library"` is the id of the library it was saved from.
+  `"defaultThemes"` (`{"default": "<id>", "bible": "<id>"}`, each only
+  when it applies) names the themes that show though neither the service,
+  its entries nor its items choose them: `default` for songs, slides and
+  countdowns, `bible` for passages. Opened with another library that would
+  show other themes, they become the service's own theme and Bible theme.
+  The library it was saved from keeps following its own defaults.
 - The service's `title` is the file's name, without `.opal-service`.
 - **Opening** (`service.open`): the items the open library doesn't have
   (by `id`) are added to it, with their assets; those it has stay as they

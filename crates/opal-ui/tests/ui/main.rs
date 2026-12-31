@@ -25,6 +25,7 @@ mod logo;
 mod print_dialog;
 mod shared_libraries;
 mod slide_keys;
+mod slide_list;
 mod slide_properties;
 mod slider_fields;
 mod spelling;
@@ -67,6 +68,7 @@ const TESTS: &[Test] = &[
     test!(logo::the_logo_chosen_in_settings_is_kept),
     test!(print_dialog::the_print_buttons_stay_in_view_on_a_short_window),
     test!(slide_keys::the_slide_keys_move_the_panel_clicked),
+    test!(slide_list::long_slides_stay_inside_their_rows),
     test!(slide_properties::slide_properties_change_the_slide_its_section_and_reset),
     test!(
         slider_fields::slider_and_number_agree,
