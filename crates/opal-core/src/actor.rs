@@ -956,11 +956,14 @@ impl CoreHandle {
             }
             // An import can be stopped (`library.cancel_import`), which
             // reaches it through its job's switch while the lane is busy.
-            let import = matches!(command, Command::ImportFiles(_)).then(|| {
+            let import = if let Command::ImportFiles(opal_api::ImportFiles { path, .. }) = &command
+            {
                 let (job, stop) = self.imports.start_library_import();
                 let _ = self.library.send(Job::Import(job, stop));
-                job
-            });
+                Some((job, path.clone()))
+            } else {
+                None
+            };
             let kept = boxed(|| self.service_copy(&command)).await;
             let (reply, response) = oneshot::channel();
             let sent = self
@@ -971,8 +974,19 @@ impl CoreHandle {
                 Ok(()) => response.await.map_err(|_| ApiError::CoreStopped),
                 Err(error) => Err(error),
             };
-            if let Some(job) = import {
+            if let Some((job, path)) = import {
                 self.imports.finish(job);
+                // Whoever shows its progress (and may not have started it)
+                // learns here that it is over, so this one must arrive. It
+                // queues behind the job's progress, so it comes last.
+                let over = opal_api::Event::LibraryImportProgress {
+                    job,
+                    path,
+                    step: opal_api::ImportStep::Finished,
+                    done: 0,
+                    total: 0,
+                };
+                let _ = self.requests.send(Message::Announce(vec![over])).await;
             }
             let receipt = answer??;
             boxed(|| self.after_edits(&receipt, kept)).await?;

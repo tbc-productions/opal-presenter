@@ -6,11 +6,27 @@
 
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { InfoBar, InfoSeverity } from "@opal-fluent/widgets.slint";
+import { FluentIcons } from "@opal-fluent/icons.slint";
+import { Icons } from "icons.slint";
+
+// How to download a song: text, the Lyrics tab's icon, text, the button's
+// icon, text.
+export struct DownloadHint {
+    before: string,
+    middle: string,
+    after: string,
+    // The whole hint without the icons, for screen readers.
+    spoken: string,
+}
 
 export global SongSelectModel {
     in property <string> window-title;
-    // How to download the song on the page shown. Empty for none.
-    in property <string> hint;
+    // Whether the page shown is a song's, so the hint shows.
+    in property <bool> on-song;
+    // The hint for the site's narrow layout (an Export menu) and its wide
+    // one (a Download button).
+    in property <DownloadHint> export-hint;
+    in property <DownloadHint> download-hint;
     // How the last download's import went, in place of the hint until it
     // goes. Empty for none.
     in property <string> result;
@@ -19,6 +35,82 @@ export global SongSelectModel {
     // the page is laid under the bar again.
     callback layout-changed();
     callback dismiss-result();
+}
+
+component HintText inherits Text {
+    color: FluentTheme.text;
+    font-size: TypeScale.body-compact;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+component HintIcon inherits VerticalLayout {
+    in property <image> icon;
+    alignment: center;
+    padding-left: 5px;
+    padding-right: 5px;
+    Image {
+        source: root.icon;
+        colorize: FluentTheme.text;
+        width: 16px;
+        height: 16px;
+        accessible-role: none;
+    }
+}
+
+// The hint, drawn as an InfoBar is, which can't hold an icon in its text.
+component HintBar inherits Rectangle {
+    in property <DownloadHint> hint;
+    in property <image> icon;
+
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    background: FluentTheme.info-fill;
+    border-color: FluentTheme.info-stroke;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.hint.spoken;
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: FluentIcons.info;
+                colorize: FluentTheme.accent;
+                width: 16px;
+                height: 16px;
+                accessible-role: none;
+            }
+        }
+
+        Rectangle {
+            width: 8px;
+        }
+
+        HintText {
+            text: root.hint.before;
+        }
+
+        HintIcon {
+            icon: Icons.songselect-lyrics;
+        }
+
+        HintText {
+            text: root.hint.middle;
+        }
+
+        HintIcon {
+            icon: root.icon;
+        }
+
+        HintText {
+            text: root.hint.after;
+        }
+    }
 }
 
 export component SongSelectWindow inherits Window {
@@ -34,7 +126,9 @@ export component SongSelectWindow inherits Window {
     background: FluentTheme.panel;
 
     property <bool> has-result: SongSelectModel.result != "";
-    property <bool> bar-shown: root.has-result || SongSelectModel.hint != "";
+    property <bool> bar-shown: root.has-result || SongSelectModel.on-song;
+    // The site swaps its Export menu for a Download button at this width.
+    property <bool> wide-page: root.width >= 1280px;
     // Where the page starts: under the bar and its divider, or at the top.
     out property <length> page-top: root.bar-shown ? strip.preferred-height + 1px : 0px;
     changed page-top => {
@@ -66,10 +160,15 @@ export component SongSelectWindow inherits Window {
         height: root.bar-shown ? self.preferred-height : 0px;
         visible: root.bar-shown;
         padding: 8px;
-        InfoBar {
-            severity: !root.has-result ? InfoSeverity.informational : SongSelectModel.result-is-error ? InfoSeverity.error : InfoSeverity.success;
-            text: root.has-result ? SongSelectModel.result : SongSelectModel.hint;
-            dismissible: root.has-result;
+        if !root.has-result: HintBar {
+            hint: root.wide-page ? SongSelectModel.download-hint : SongSelectModel.export-hint;
+            icon: root.wide-page ? Icons.songselect-download : Icons.songselect-export;
+        }
+
+        if root.has-result: InfoBar {
+            severity: SongSelectModel.result-is-error ? InfoSeverity.error : InfoSeverity.success;
+            text: SongSelectModel.result;
+            dismissible: true;
             dismissed => {
                 SongSelectModel.dismiss-result();
             }

@@ -32,8 +32,9 @@ To bring songs in from CCLI SongSelect:
 1. In the **Songs** tab, choose **New › From SongSelect…**. SongSelect
    opens in a window inside Opal.
 2. Sign in with your church’s SongSelect account.
-3. Find a song and download its lyrics (lyrics, ChordPro or OpenLyrics).
-   Opal adds it to the library and says **Imported “…” from SongSelect**.
+3. Find a song and choose **Lyrics › Export › Download** (in a wide window,
+   **Lyrics › Download**). Opal adds it to the library and says
+   **“…” imported**.
 
 If the SongSelect window can’t open on this computer, download songs in your
 web browser, then add the files with **File › Import › Songs and slides

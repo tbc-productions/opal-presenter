@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use opal_api::{CreateLibrary, Event, ExportPack, GetLibraryState, Rescan, SaveItem};
+use opal_api::{
+    CreateLibrary, Event, ExportPack, GetLibraryState, ImportFiles, ImportStep, Rescan, SaveItem,
+};
 use opal_core::CoreBuilder;
 use opal_ui::operator::Operator;
 use opal_ui::{ConflictModel, LibraryModel, PackModel};
@@ -154,5 +156,98 @@ pub(super) fn conflicts_and_packs_through_the_dialogs() {
     wait_for("the import", || !packs.get_open());
     let state = runtime.block_on(core.ask(GetLibraryState {})).unwrap();
     assert_eq!(state.library.unwrap().items, 2, "left out");
+    drop(operator);
+}
+
+/// An import the File menu didn't start (a SongSelect download, or one from
+/// the remote) leaves the import card over Songs once it is over.
+pub(super) fn an_import_started_elsewhere_leaves_the_card() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let dir = TempDir::new("import-card");
+    let cache = TempDir::new("import-card-cache");
+    let core = CoreBuilder::new()
+        .library_cache_dir(&cache.0)
+        .spawn_on(runtime.handle());
+    runtime
+        .block_on(core.dispatch(CreateLibrary {
+            path: dir.0.join("Library").to_string_lossy().into_owned(),
+            name: "Church".into(),
+        }))
+        .unwrap();
+    let operator =
+        Operator::new(core.clone(), opal_docking::panels::default_layout(), None).unwrap();
+    operator.show().unwrap();
+    let window = operator.window();
+    let panel = window.global::<LibraryModel<'_>>();
+    wait_for("the library", || panel.get_open());
+
+    let song = dir.0.join("Made up-lyrics.txt");
+    std::fs::write(
+        &song,
+        "Made up\n\nVerse 1\nOne made-up line\n\nCCLI Song # 123\n",
+    )
+    .unwrap();
+    let mut events = core.subscribe();
+    runtime
+        .block_on(core.dispatch(ImportFiles {
+            path: song.to_string_lossy().into_owned(),
+            format: None,
+        }))
+        .unwrap();
+    // It did say how far it had got, which is what puts it on the card.
+    let mut shown = false;
+    runtime.block_on(async {
+        while let Ok(record) = events.recv().await {
+            if let Event::LibraryImportProgress { step, .. } = record.event {
+                if step == ImportStep::Finished {
+                    break;
+                }
+                shown = true;
+            }
+        }
+    });
+    assert!(shown, "no progress was announced");
+    pump(300);
+    assert_eq!(panel.get_library_imports().row_count(), 0);
+
+    // The button on a running import takes its row away at once, and
+    // nothing it announces afterwards brings the row back.
+    let songs = dir.0.join("Many");
+    std::fs::create_dir_all(&songs).unwrap();
+    for n in 0..1500 {
+        std::fs::write(
+            songs.join(format!("Made up {n}.txt")),
+            format!("Made up {n}\n\nVerse 1\nMade-up line {n}\n\nCCLI Song # {n}\n"),
+        )
+        .unwrap();
+    }
+    let import = runtime.spawn({
+        let core = core.clone();
+        async move {
+            core.dispatch(ImportFiles {
+                path: songs.to_string_lossy().into_owned(),
+                format: None,
+            })
+            .await
+        }
+    });
+    wait_for("the import's row", || {
+        panel.get_library_imports().row_count() == 1
+    });
+    let row = panel.get_library_imports().row_data(0).unwrap();
+    panel.invoke_cancel_import(row.job);
+    assert_eq!(panel.get_library_imports().row_count(), 0, "at once");
+    // The window goes on running, which is what sends the stop.
+    wait_for("the import to stop", || import.is_finished());
+    let receipt = runtime.block_on(import).unwrap().unwrap();
+    assert!(
+        receipt
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::LibraryImported { stopped: true, .. })),
+        "it was stopped too"
+    );
+    pump(300);
+    assert_eq!(panel.get_library_imports().row_count(), 0, "and for good");
     drop(operator);
 }

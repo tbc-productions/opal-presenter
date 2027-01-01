@@ -219,3 +219,4 @@ These are also used directly, mostly in the slide editor:
 | Preview sound output, in the status bar | `desktop_speaker_24_regular` |
 | History, at the foot of the editor’s pages and in the library’s menu | `history_24_regular` |
 | Compare with current, on the History page | `split_vertical_24_regular` |
+| SongSelect’s Lyrics tab, Export menu and Download button, in its window’s hint | `chat_24_regular`, `share_ios_24_regular`, `arrow_download_24_regular` |

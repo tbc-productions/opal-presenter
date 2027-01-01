@@ -388,6 +388,31 @@ impl Operator {
         });
     }
 
+    /// Puts each of `chosen` on the import card, returning their paths as
+    /// `library.import` takes them.
+    fn show_chosen_imports(
+        &self,
+        chosen: &[std::path::PathBuf],
+        format: Option<&'static str>,
+    ) -> Vec<String> {
+        let text = &self.text;
+        let shown: Vec<String> = chosen
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        for (path, file) in shown.iter().zip(chosen) {
+            let name = match format {
+                Some("easyworship") => text.text("menu-import-easyworship-name"),
+                Some("openlp") => text.text("menu-import-openlp-name"),
+                _ => file
+                    .file_name()
+                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned()),
+            };
+            self.library_import_started(path, &name);
+        }
+        shown
+    }
+
     /// Imports each of `chosen` (as `format`, another app's data folder,
     /// when given), showing it on a card over the Songs panel while it
     /// runs, then says what came in, what was already there and what
@@ -404,20 +429,7 @@ impl Operator {
         }
         // The card shows from the moment the folder is chosen, over the
         // Songs panel, brought to the front.
-        let shown: Vec<String> = chosen
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect();
-        for (path, file) in shown.iter().zip(&chosen) {
-            let name = match format {
-                Some("easyworship") => text.text("menu-import-easyworship-name"),
-                Some("openlp") => text.text("menu-import-openlp-name"),
-                _ => file
-                    .file_name()
-                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned()),
-            };
-            operator.library_import_started(path, &name);
-        }
+        let shown = operator.show_chosen_imports(&chosen, format);
         let songs = opal_api::PanelId::new("songs");
         let _ = operator
             .core
@@ -430,8 +442,15 @@ impl Operator {
         let mut not_imported = std::collections::BTreeMap::<String, u64>::new();
         let mut duplicates = 0;
         let mut stopped = false;
+        let mut left_out = false;
         let mut failed = None;
         for path in &shown {
+            // Stopped on the card before its turn came.
+            if operator.library_import_stopped(path) {
+                operator.library_import_finished(path);
+                left_out = true;
+                continue;
+            }
             let result = operator
                 .core
                 .dispatch(ImportFiles {
@@ -483,7 +502,14 @@ impl Operator {
             operator.show_error(&error);
             return;
         }
-        let message = import_result(text, &added, &skipped, &not_imported, duplicates, stopped);
+        let message = import_result(
+            text,
+            &added,
+            &skipped,
+            &not_imported,
+            duplicates,
+            stopped || left_out,
+        );
         let songs_added = added.get("song").copied().unwrap_or_default() > 0;
         // What couldn't be imported stays until it is read.
         let stays = !skipped.is_empty();

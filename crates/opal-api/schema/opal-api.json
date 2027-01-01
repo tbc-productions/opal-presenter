@@ -8146,7 +8146,7 @@
       "args_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Imports songs and more from a file or folder into the open\nlibrary: OpenLyrics, ChordPro, SongSelect, OpenSong, SongShow\nPlus and EasyWorship service files, an\nEasyWorship 6 or 7 song database, an OpenLP service file\n(`.osz`), or a whole OpenLP data folder (songs, custom slides,\nthemes, Bibles, images, media, presentations and\nservices). Each thing becomes a new item (Bibles go to the\nlibrary's Bibles); songs the library already has (the same\ntitle and words) are left out. The events name what was added,\nand a last `library_imported` event says what was imported and\nwhat didn't. While it runs, `library_import_progress` events say\nhow far it has got, and `library.cancel_import` stops it,\nkeeping what was already added.\n\nCommand id: `library.import`.",
+        "description": "Imports songs and more from a file or folder into the open\nlibrary: OpenLyrics, ChordPro, SongSelect, OpenSong, SongShow\nPlus and EasyWorship service files, an\nEasyWorship 6 or 7 song database, an OpenLP service file\n(`.osz`), or a whole OpenLP data folder (songs, custom slides,\nthemes, Bibles, images, media, presentations and\nservices). Each thing becomes a new item (Bibles go to the\nlibrary's Bibles); songs the library already has (the same\ntitle and words) are left out. The events name what was added,\nand a last `library_imported` event says what was imported and\nwhat didn't. While it runs, `library_import_progress` events say\nhow far it has got (the last one's step is `finished`), and\n`library.cancel_import` stops it, keeping what was already\nadded.\n\nCommand id: `library.import`.",
         "properties": {
           "format": {
             "default": null,
@@ -36601,6 +36601,11 @@
           {
             "const": "adding",
             "description": "Adding what it read to the library (`total` is how many items).",
+            "type": "string"
+          },
+          {
+            "const": "finished",
+            "description": "Over, whether it was imported, failed or was stopped: the last\nannouncement of its job (`done` and `total` are 0).",
             "type": "string"
           }
         ]

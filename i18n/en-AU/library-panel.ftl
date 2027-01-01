@@ -206,7 +206,11 @@ library-panel-new = New
 library-panel-new-song = New song
 library-panel-new-songselect = From SongSelect…
 songselect-window-title = SongSelect
-songselect-download-hint = To import this song, choose Export › Download.
+# { $lyrics } and { $button } are where the icons of the Lyrics tab and the
+# button are drawn, in that order. SongSelect shows an Export menu in a narrow
+# window and a Download button in a wide one.
+songselect-export-hint = To import this song, choose { $lyrics } Lyrics › Export { $button } › Download
+songselect-download-hint = To import this song, choose { $lyrics } Lyrics › Download { $button }
 songselect-unavailable = Can’t open SongSelect. Download songs in a browser, then import them.
 songselect-imported = “{ $title }” imported
 songselect-imported-several = { $count } songs imported

@@ -845,8 +845,9 @@ define_api! {
         /// title and words) are left out. The events name what was added,
         /// and a last `library_imported` event says what was imported and
         /// what didn't. While it runs, `library_import_progress` events say
-        /// how far it has got, and `library.cancel_import` stops it,
-        /// keeping what was already added.
+        /// how far it has got (the last one's step is `finished`), and
+        /// `library.cancel_import` stops it, keeping what was already
+        /// added.
         ImportFiles {
             id: "library.import",
             fluent: "command-library-import",

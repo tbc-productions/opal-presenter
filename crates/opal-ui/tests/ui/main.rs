@@ -23,6 +23,7 @@ mod help_tips;
 mod item_details;
 mod logo;
 mod print_dialog;
+mod service_pane;
 mod shared_libraries;
 mod slide_keys;
 mod slide_list;
@@ -60,6 +61,7 @@ macro_rules! test {
 
 const TESTS: &[Test] = &[
     test!(dialogs::conflicts_and_packs_through_the_dialogs),
+    test!(dialogs::an_import_started_elsewhere_leaves_the_card),
     test!(shared_libraries::whats_new_previews_copies_and_asks_about_arrangements),
     test!(editing::editing_a_song_through_the_panels),
     test!(footer_template::the_footer_field_holds_the_template_and_resets),
@@ -67,6 +69,7 @@ const TESTS: &[Test] = &[
     test!(item_details::a_web_page_opens_in_the_details_dialog),
     test!(logo::the_logo_chosen_in_settings_is_kept),
     test!(print_dialog::the_print_buttons_stay_in_view_on_a_short_window),
+    test!(service_pane::opening_a_service_shows_its_pane_if_open),
     test!(slide_keys::the_slide_keys_move_the_panel_clicked),
     test!(slide_list::long_slides_stay_inside_their_rows),
     test!(slide_properties::slide_properties_change_the_slide_its_section_and_reset),
