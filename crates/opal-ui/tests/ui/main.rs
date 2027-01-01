@@ -23,6 +23,7 @@ mod help_tips;
 mod item_details;
 mod logo;
 mod print_dialog;
+mod service_pane;
 mod shared_libraries;
 mod slide_keys;
 mod slide_list;
@@ -68,6 +69,7 @@ const TESTS: &[Test] = &[
     test!(item_details::a_web_page_opens_in_the_details_dialog),
     test!(logo::the_logo_chosen_in_settings_is_kept),
     test!(print_dialog::the_print_buttons_stay_in_view_on_a_short_window),
+    test!(service_pane::opening_a_service_shows_its_pane_if_open),
     test!(slide_keys::the_slide_keys_move_the_panel_clicked),
     test!(slide_list::long_slides_stay_inside_their_rows),
     test!(slide_properties::slide_properties_change_the_slide_its_section_and_reset),

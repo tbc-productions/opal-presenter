@@ -2443,9 +2443,27 @@ impl Operator {
                             steps.saturating_sub(1)
                         });
                     }
+                    if matches!(*retry, Command::OpenService(_)) {
+                        operator.show_open_service();
+                    }
                 }
             }
         });
+    }
+
+    /// Brings the Service panel's tab to the front once a service file has
+    /// been opened. A workspace with the panel closed is left as it is.
+    fn show_open_service(&self) {
+        let service = opal_docking::PanelId::new(opal_docking::panels::SERVICE);
+        let open = self.view.borrow().layout.is_open(&service);
+        if open {
+            self.dispatch(
+                ShowPanel {
+                    panel: PanelId::new(service.as_str()),
+                }
+                .into(),
+            );
+        }
     }
 
     /// A live slide was clicked: shows it, and clears a blank when the
