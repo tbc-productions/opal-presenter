@@ -67,6 +67,8 @@ const PROPER_PHRASES: &[&str] = &[
     // CCLI's name for a church's licence, in the song footer as the owner
     // asked (round 7).
     "CCLI Licence",
+    // SongSelect's Lyrics tab, after its icon (X).
+    "X Lyrics",
 ];
 const PROPER_WORDS: &[&str] = &[
     "Opal",

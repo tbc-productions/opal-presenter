@@ -60,6 +60,7 @@ macro_rules! test {
 
 const TESTS: &[Test] = &[
     test!(dialogs::conflicts_and_packs_through_the_dialogs),
+    test!(dialogs::an_import_started_elsewhere_leaves_the_card),
     test!(shared_libraries::whats_new_previews_copies_and_asks_about_arrangements),
     test!(editing::editing_a_song_through_the_panels),
     test!(footer_template::the_footer_field_holds_the_template_and_resets),

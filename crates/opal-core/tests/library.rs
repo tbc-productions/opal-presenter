@@ -4402,6 +4402,53 @@ async fn an_easyworship_library_is_found_and_reports_as_it_goes() {
     }
 }
 
+/// Every import, whether it works, fails or is the only thing running,
+/// ends by saying it has finished, so a card showing its progress goes even
+/// when something else started it (SongSelect, the remote, an assistant).
+#[tokio::test]
+async fn an_import_always_says_it_has_finished() {
+    use opal_api::{ImportFiles, ImportStep};
+
+    let setup = Setup::new("import-finished").await;
+    let song = setup.dir.0.join("Made up-lyrics.txt");
+    std::fs::write(
+        &song,
+        "Made up\n\nVerse 1\nOne made-up line\n\nCCLI Song # 123\n",
+    )
+    .unwrap();
+    let missing = setup.dir.0.join("missing.txt");
+    for (path, works) in [(song, true), (missing, false)] {
+        let mut events = setup.core.subscribe();
+        let path = path.to_string_lossy().into_owned();
+        let result = setup
+            .core
+            .dispatch(ImportFiles {
+                path: path.clone(),
+                format: None,
+            })
+            .await;
+        assert_eq!(result.is_ok(), works, "{result:?}");
+        let mut jobs = Vec::new();
+        let last = loop {
+            let record = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+                .await
+                .expect("the import says it has finished")
+                .unwrap();
+            if let Event::LibraryImportProgress {
+                job, step, path, ..
+            } = record.event
+            {
+                jobs.push(job);
+                if step == ImportStep::Finished {
+                    break path;
+                }
+            }
+        };
+        assert_eq!(last, path);
+        assert!(jobs.iter().all(|job| *job == jobs[0]), "{jobs:?}");
+    }
+}
+
 /// A folder that isn't an EasyWorship library is refused at once, saying
 /// what to choose, rather than searched file by file with nothing shown
 /// (which is how File › Import › EasyWorship seemed to do nothing).

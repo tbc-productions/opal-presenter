@@ -129,6 +129,9 @@ pub(super) struct LibraryView {
     imports: Vec<opal_api::PresentationImport>,
     /// Imports from files and other apps (`library.import`) running.
     library_imports: Vec<imports::LibraryImport>,
+    /// Imports stopped with their button, whose rows are off the cards:
+    /// anything more they announce before they end is ignored.
+    stopped_imports: std::collections::BTreeSet<u64>,
     /// Each tab's rows, built as they scroll into view.
     rows: [std::rc::Rc<rows::LibraryRows>; 5],
     /// An item is being put in Preview, and the one chosen since, to put
@@ -410,6 +413,7 @@ impl Default for LibraryView {
             suggest_from: 0,
             imports: Vec::new(),
             library_imports: Vec::new(),
+            stopped_imports: std::collections::BTreeSet::new(),
             rows: Default::default(),
             previewing: false,
             preview_next: None,

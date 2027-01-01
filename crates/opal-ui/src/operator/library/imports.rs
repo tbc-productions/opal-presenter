@@ -34,6 +34,9 @@ pub(in crate::operator) struct LibraryImport {
     step: Option<ImportStep>,
     done: u64,
     total: u64,
+    /// Stopped before it said its job: off the card, and stopped as soon
+    /// as it says it, or never started.
+    stopped: bool,
 }
 
 impl Operator {
@@ -50,6 +53,7 @@ impl Operator {
                 step: None,
                 done: 0,
                 total: 0,
+                stopped: false,
             });
         self.show_library_imports();
     }
@@ -63,7 +67,19 @@ impl Operator {
         done: u64,
         total: u64,
     ) {
-        {
+        if step == ImportStep::Finished {
+            let mut view = self.library.borrow_mut();
+            view.stopped_imports.remove(&job);
+            view.library_imports
+                .retain(|import| import.job != Some(job));
+            drop(view);
+            self.show_library_imports();
+            return;
+        }
+        if self.library.borrow().stopped_imports.contains(&job) {
+            return;
+        }
+        let stopped = {
             let mut view = self.library.borrow_mut();
             let imports = &mut view.library_imports;
             let known = imports.iter().position(|i| i.job == Some(job)).or_else(|| {
@@ -82,6 +98,7 @@ impl Operator {
                     step: None,
                     done: 0,
                     total: 0,
+                    stopped: false,
                 });
                 imports.len() - 1
             });
@@ -90,8 +107,21 @@ impl Operator {
             import.step = Some(step);
             import.done = done;
             import.total = total;
+            import.stopped
+        };
+        if stopped {
+            self.cancel_import(Some(job));
         }
         self.show_library_imports();
+    }
+
+    /// Whether the import of `path` was stopped before it started.
+    pub(in crate::operator) fn library_import_stopped(&self, path: &str) -> bool {
+        self.library
+            .borrow()
+            .library_imports
+            .iter()
+            .any(|import| import.path == path && import.stopped)
     }
 
     /// Takes a finished import of `path` off the card.
@@ -113,7 +143,9 @@ impl Operator {
             .borrow()
             .library_imports
             .iter()
-            .map(|import| {
+            .enumerate()
+            .filter(|(_, import)| !import.stopped)
+            .map(|(index, import)| {
                 let count = |n: u64| grouped(n);
                 let (status, fraction) = match import.step {
                     None => (text.text("library-panel-import-starting"), -1.0),
@@ -145,7 +177,7 @@ impl Operator {
                     job: import
                         .job
                         .and_then(|job| i32::try_from(job).ok())
-                        .unwrap_or(-1),
+                        .unwrap_or_else(|| no_job(index)),
                     name: import.name.clone().into(),
                     status: status.into(),
                     progress: fraction,
@@ -166,6 +198,12 @@ impl Operator {
     pub(in crate::operator) fn import_changed(&self, import: &PresentationImport) {
         {
             let mut view = self.library.borrow_mut();
+            if view.stopped_imports.contains(&import.job) {
+                if import.stage.finished() {
+                    view.stopped_imports.remove(&import.job);
+                }
+                return;
+            }
             let imports = &mut view.imports;
             match imports.iter_mut().find(|i| i.job == import.job) {
                 // A late progress report never takes a file back a stage.
@@ -229,8 +267,27 @@ impl Operator {
         self.show_imports();
     }
 
-    /// Stops one import, or all of them.
+    /// Stops one import, or all of them. Its row goes at once, whatever
+    /// the core has to say about it: a card can always be put away.
     pub(in crate::operator) fn cancel_import(&self, job: Option<u64>) {
+        {
+            let mut view = self.library.borrow_mut();
+            let wanted = |each: u64| job.is_none_or(|job| job == each);
+            let going: Vec<u64> = view
+                .imports
+                .iter()
+                .filter(|import| !import.stage.finished())
+                .map(|import| import.job)
+                .chain(view.library_imports.iter().filter_map(|import| import.job))
+                .filter(|each| wanted(*each))
+                .collect();
+            view.imports.retain(|import| !going.contains(&import.job));
+            view.library_imports
+                .retain(|import| import.job.is_none_or(|each| !going.contains(&each)));
+            view.stopped_imports.extend(going);
+        }
+        self.show_imports();
+        self.show_library_imports();
         let core = self.core.clone();
         let operator = self.rc();
         spawn(async move {
@@ -238,6 +295,15 @@ impl Operator {
                 operator.show_error(&error);
             }
         });
+    }
+
+    /// Stops the import at `index` of the card over Songs, which hasn't
+    /// said its job yet.
+    fn stop_unstarted_import(&self, index: usize) {
+        if let Some(import) = self.library.borrow_mut().library_imports.get_mut(index) {
+            import.stopped = true;
+        }
+        self.show_library_imports();
     }
 
     fn show_imports(&self) {
@@ -286,12 +352,12 @@ impl Operator {
         let weak = self.this.clone();
         model.on_cancel_import(move |job| {
             opal_crash::guard(|| {
-                // An import that hasn't said its job yet (-1) can't be
-                // stopped by it; stopping "none" would stop every one.
-                if let Some(operator) = weak.upgrade()
-                    && let Ok(job) = u64::try_from(job)
-                {
-                    operator.cancel_import(Some(job));
+                let Some(operator) = weak.upgrade() else {
+                    return;
+                };
+                match u64::try_from(job) {
+                    Ok(job) => operator.cancel_import(Some(job)),
+                    Err(_) => operator.stop_unstarted_import(place_of(job)),
                 }
             });
         });
@@ -316,6 +382,17 @@ impl Operator {
         model.set_cancel_all_imports_text(set("library-panel-import-cancel-all"));
         model.set_dismiss_import_text(set("library-panel-import-dismiss"));
     }
+}
+
+/// What a row's button says in place of a job for the import at `index`,
+/// which hasn't said its job yet: -1 for the first, -2 for the second.
+fn no_job(index: usize) -> i32 {
+    i32::try_from(index).map_or(i32::MIN, |index| -index - 1)
+}
+
+/// The index [`no_job`] was given.
+fn place_of(job: i32) -> usize {
+    usize::try_from(-(i64::from(job) + 1)).unwrap_or(usize::MAX)
 }
 
 /// A count with its thousands grouped: 1,450.
@@ -382,6 +459,14 @@ mod tests {
             total: None,
             id: None,
             error,
+        }
+    }
+
+    #[test]
+    fn a_row_without_a_job_is_found_again() {
+        for index in [0, 1, 7] {
+            assert!(super::no_job(index) < 0);
+            assert_eq!(super::place_of(super::no_job(index)), index);
         }
     }
 

@@ -3045,6 +3045,9 @@ pub enum ImportStep {
     Reading,
     /// Adding what it read to the library (`total` is how many items).
     Adding,
+    /// Over, whether it was imported, failed or was stopped: the last
+    /// announcement of its job (`done` and `total` are 0).
+    Finished,
 }
 
 /// One presentation file being imported (`presentation_import_changed`).

@@ -15,7 +15,7 @@ use slint::ComponentHandle;
 
 use super::{Operator, spawn};
 use crate::wgpu_bridge;
-use crate::{SongSelectModel, SongSelectWindow};
+use crate::{DownloadHint, SongSelectModel, SongSelectWindow};
 
 /// How often the page's address is checked, to show or hide the hint: the
 /// site moves between pages without loading new ones, so no event says so.
@@ -162,9 +162,10 @@ impl Operator {
 
     fn set_songselect_texts(&self, window: &SongSelectWindow) {
         let text = &self.text;
-        window
-            .global::<SongSelectModel<'_>>()
-            .set_window_title(text.text("songselect-window-title").into());
+        let model = window.global::<SongSelectModel<'_>>();
+        model.set_window_title(text.text("songselect-window-title").into());
+        model.set_export_hint(download_hint(text, "songselect-export-hint"));
+        model.set_download_hint(download_hint(text, "songselect-download-hint"));
         let fluent = self.fluent_texts();
         {
             use crate::{
@@ -220,7 +221,6 @@ impl Operator {
         let Some(view) = &*songselect else { return };
         let weak = view.window.as_weak();
         let page = Rc::clone(&view.page);
-        let hint = self.text.text("songselect-download-hint");
         view.watch
             .start(slint::TimerMode::Repeated, WATCH_TIME, move || {
                 opal_crash::guard(|| {
@@ -231,10 +231,7 @@ impl Operator {
                         .and_then(SongSelect::url)
                         .is_some_and(|url| is_song_page(&url));
                     let model = window.global::<SongSelectModel<'_>>();
-                    let wanted = if on_song { hint.as_str() } else { "" };
-                    if model.get_hint() != wanted {
-                        model.set_hint(wanted.into());
-                    }
+                    model.set_on_song(on_song);
                 });
             });
     }
@@ -327,6 +324,21 @@ impl Operator {
     }
 }
 
+/// The hint `id`, cut where its two icons are drawn.
+fn download_hint(text: &opal_i18n::Localiser, id: &str) -> DownloadHint {
+    // A character no translation would hold, standing in for an icon.
+    const ICON: &str = "\u{fffc}";
+    let whole = text.text_with(id, &[("lyrics", ICON), ("button", ICON)]);
+    // The bar spaces the icons from the text itself.
+    let mut pieces = whole.splitn(3, ICON).map(|piece| piece.trim().into());
+    DownloadHint {
+        before: pieces.next().unwrap_or_default(),
+        middle: pieces.next().unwrap_or_default(),
+        after: pieces.next().unwrap_or_default(),
+        spoken: whole.replace(&format!(" {ICON}"), "").into(),
+    }
+}
+
 /// Where the page goes in `window`: everything under the bar.
 fn page_area(window: &SongSelectWindow) -> Area {
     let size = window.window().size();
@@ -342,5 +354,28 @@ fn page_area(window: &SongSelectWindow) -> Area {
         )]
         top: (top.max(0.0) as u32).min(size.height),
         bottom: size.height,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_hint;
+
+    /// The icons stand between the pieces of text, and screen readers hear
+    /// the hint without them.
+    #[test]
+    fn the_hint_is_cut_at_its_icons() {
+        let text = crate::text::localiser();
+        let hint = download_hint(&text, "songselect-export-hint");
+        assert_eq!(hint.before, "To import this song, choose");
+        assert_eq!(hint.middle, "Lyrics › Export");
+        assert_eq!(hint.after, "› Download");
+        assert_eq!(
+            hint.spoken,
+            "To import this song, choose Lyrics › Export › Download"
+        );
+        let hint = download_hint(&text, "songselect-download-hint");
+        assert_eq!(hint.middle, "Lyrics › Download");
+        assert_eq!(hint.after, "");
     }
 }
