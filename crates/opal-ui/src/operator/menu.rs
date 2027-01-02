@@ -225,6 +225,11 @@ impl Operator {
         if self.setup_showing() && id != "app.quit" {
             return;
         }
+        // The Edit menu acts on the web page that has the keyboard
+        // (SongSelect, the user guide).
+        if page_edit(id).is_some_and(opal_web::edit_page) {
+            return;
+        }
         // Undo and Redo while typing act on the text field's own typing.
         if matches!(id, "edit.undo" | "edit.redo") && self.undo_in_text_field(id == "edit.redo") {
             return;
@@ -592,6 +597,20 @@ impl Operator {
         };
         send_keys(window, key, shift);
     }
+}
+
+/// What the Edit menu's entry `id` does in a web page.
+fn page_edit(id: &str) -> Option<opal_web::Edit> {
+    use opal_web::Edit;
+    Some(match id {
+        "edit.undo" => Edit::Undo,
+        "edit.redo" => Edit::Redo,
+        "edit.cut" => Edit::Cut,
+        "edit.copy" => Edit::Copy,
+        "edit.paste" => Edit::Paste,
+        "edit.select-all" => Edit::SelectAll,
+        _ => return None,
+    })
 }
 
 /// One format in File › Import: its name's Fluent id and the extensions

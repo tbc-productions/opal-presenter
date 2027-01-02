@@ -11,12 +11,14 @@
 
 use raw_window_handle::HasWindowHandle;
 
+mod edit;
 pub mod guide;
 #[cfg(windows)]
 mod host;
 mod snapshot;
 pub mod songselect;
 
+pub use edit::{Edit, edit_page};
 pub use snapshot::Snapshot;
 
 /// A page to show.
@@ -327,6 +329,9 @@ pub(crate) struct Placed {
     view: wry::WebView,
     #[cfg(windows)]
     host: host::Host,
+    /// The editing keys, for a page that takes the keyboard.
+    #[cfg(target_os = "macos")]
+    _keys: Option<edit::EditKeys>,
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -352,12 +357,14 @@ impl Placed {
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = activate;
             let view = builder
                 .with_bounds(spot.rect())
                 .build_as_child(window)
                 .map_err(|e| e.to_string())?;
-            Ok(Self { view })
+            Ok(Self {
+                view,
+                _keys: activate.then(edit::EditKeys::watch),
+            })
         }
     }
 
