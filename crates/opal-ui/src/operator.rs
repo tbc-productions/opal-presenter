@@ -2392,6 +2392,9 @@ impl Operator {
             if let Some(live) = opening {
                 operator.opening(live, false);
             }
+            if let Command::CopyItems(copy) = &*retry {
+                operator.whats_new_copy_ended(copy, answer.is_ok());
+            }
             match answer {
                 // Reaching either end, or there being nothing to move
                 // through, is not a problem for the operator.
@@ -2894,7 +2897,6 @@ impl Operator {
                 }
                 let message = parts.join(" ");
                 self.compare_libraries_event();
-                self.whats_new_copied(&library);
                 self.show_message(&message, false);
             }
             // The Service panel marks the item a live loop shows.
