@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-opal-plugin"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "minisign",
  "opal-plugins",
@@ -4811,7 +4811,7 @@ dependencies = [
 
 [[package]]
 name = "opal-api"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "fluent-syntax",
@@ -4824,7 +4824,7 @@ dependencies = [
 
 [[package]]
 name = "opal-bible"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "roxmltree",
@@ -4838,7 +4838,7 @@ dependencies = [
 
 [[package]]
 name = "opal-cli"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "memory-stats",
  "opal-api",
@@ -4856,7 +4856,7 @@ dependencies = [
 
 [[package]]
 name = "opal-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "jiff 1.0.3",
@@ -4884,14 +4884,14 @@ dependencies = [
 
 [[package]]
 name = "opal-crash"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "jiff 1.0.3",
 ]
 
 [[package]]
 name = "opal-dirs"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "directories",
  "serde_json",
@@ -4899,7 +4899,7 @@ dependencies = [
 
 [[package]]
 name = "opal-docking"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "opal-dirs",
  "serde",
@@ -4923,14 +4923,14 @@ dependencies = [
 
 [[package]]
 name = "opal-guide"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "pulldown-cmark",
 ]
 
 [[package]]
 name = "opal-i18n"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "fluent-bundle",
  "unic-langid",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "opal-import"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -4955,7 +4955,7 @@ dependencies = [
 
 [[package]]
 name = "opal-integrations"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "obws",
  "opal-api",
@@ -4967,7 +4967,7 @@ dependencies = [
 
 [[package]]
 name = "opal-library"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "fluent-syntax",
@@ -4988,7 +4988,7 @@ dependencies = [
 
 [[package]]
 name = "opal-lm"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.3",
@@ -5004,7 +5004,7 @@ dependencies = [
 
 [[package]]
 name = "opal-mcp"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5025,7 +5025,7 @@ dependencies = [
 
 [[package]]
 name = "opal-mcp-stdio"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "opal-api",
  "opal-i18n",
@@ -5037,7 +5037,7 @@ dependencies = [
 
 [[package]]
 name = "opal-media"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "gstreamer",
  "gstreamer-app",
@@ -5048,7 +5048,7 @@ dependencies = [
 
 [[package]]
 name = "opal-model"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "boon",
@@ -5064,7 +5064,7 @@ dependencies = [
 
 [[package]]
 name = "opal-output"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "jiff 1.0.3",
@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "opal-plugin"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "wit-bindgen",
@@ -5098,7 +5098,7 @@ dependencies = [
 
 [[package]]
 name = "opal-plugin-host"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "minisign",
  "opal-api",
@@ -5114,7 +5114,7 @@ dependencies = [
 
 [[package]]
 name = "opal-plugins"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "minisign",
@@ -5130,7 +5130,7 @@ dependencies = [
 
 [[package]]
 name = "opal-pptx"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "eotrs",
  "roxmltree",
@@ -5139,7 +5139,7 @@ dependencies = [
 
 [[package]]
 name = "opal-pptx-draw"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "opal-model",
  "opal-pptx",
@@ -5150,7 +5150,7 @@ dependencies = [
 
 [[package]]
 name = "opal-present"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "block2 0.6.2",
@@ -5170,7 +5170,7 @@ dependencies = [
 
 [[package]]
 name = "opal-presenter"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.4.3",
  "opal-api",
@@ -5194,7 +5194,7 @@ dependencies = [
 
 [[package]]
 name = "opal-render"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "flate2",
@@ -5214,7 +5214,7 @@ dependencies = [
 
 [[package]]
 name = "opal-spell"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "libloading",
  "objc2 0.6.5",
@@ -5232,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "opal-ui"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -5275,7 +5275,7 @@ dependencies = [
 
 [[package]]
 name = "opal-ui-slint"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "opal-fluent",
  "slint",
@@ -5284,7 +5284,7 @@ dependencies = [
 
 [[package]]
 name = "opal-web"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -9661,7 +9661,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "opal-guide",
  "serde_json",

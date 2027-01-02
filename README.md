@@ -42,15 +42,10 @@ Download the installer for your computer from the
 | Windows 10 or 11 | `…-windows-x64-setup.exe`, or `…-windows-x64.zip` to run without installing |
 | Linux | `…-linux-x86_64.flatpak` |
 
-The installers aren’t signed yet, so your computer warns you before it opens
-them:
-
-- **Mac:** Open the `.dmg` and drag Opal Presenter into Applications. Open
-  it, and when macOS says it can’t check the app, choose Done. Then go to
-  System Settings › Privacy & Security, scroll down, and choose Open Anyway
-  next to Opal Presenter.
-- **Windows:** If SmartScreen says it protected your PC, choose More info,
-  then Run anyway. The installer needs no administrator rights.
+- **Mac:** Open the `.dmg` and drag Opal Presenter into Applications.
+- **Windows:** Opal isn’t signed for Windows yet. If SmartScreen says it
+  protected your PC, choose More info, then Run anyway. The installer needs
+  no administrator rights.
 - **Linux:** Run `flatpak install --user Opal-Presenter-*.flatpak`. Flatpak
   downloads the runtime it needs from Flathub.
 

@@ -11,12 +11,13 @@
 //! (`OPAL_DIST_CACHE`, or `.cache/opal-dist` in the home folder) between
 //! builds. The installers are written to `dist/` in the repository.
 //!
-//! The builds are not signed yet. On macOS the app gets an ad-hoc
-//! signature, which Apple Silicon needs to run it at all.
+//! On macOS the app is signed and notarised when the environment names a
+//! certificate ([`signing`]). The Windows builds are not signed yet.
 
 mod linux;
 mod macos;
 pub mod notices;
+mod signing;
 mod windows;
 
 use std::ffi::OsStr;
