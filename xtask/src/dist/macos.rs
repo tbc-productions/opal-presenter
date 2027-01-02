@@ -15,6 +15,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::signing::Signing;
 use super::{
     Context, Download, GSTREAMER_VERSION, copy_file, describe, fresh_dir, remove_left_out_plugins,
     run, write_notices,
@@ -65,6 +66,8 @@ const GSTREAMER_RPATH: &str = "@executable_path/../Frameworks/GStreamer.framewor
 const APP_NAME: &str = "Opal Presenter.app";
 
 pub fn dist(context: &Context) -> Result<(), String> {
+    // First, so a mistake in its settings shows before the long build.
+    let signing = Signing::from_env()?;
     let gstreamer = prepare_gstreamer(context)?;
     let pdfium = prepare_pdfium(context)?;
 
@@ -85,8 +88,16 @@ pub fn dist(context: &Context) -> Result<(), String> {
     let app = stage.join(APP_NAME);
     bundle(context, &app, &release, &gstreamer.runtime, &pdfium)?;
 
+    let packaging = context.root.join("packaging");
+    signing.sign_app(&app, &packaging.join("macos/entitlements.plist"))?;
+    // The app gets a ticket of its own, as well as the disk image, so it
+    // still opens offline once it is copied out.
+    signing.notarise(&app, &stage)?;
+
     let dmg = context.artefact("macos-arm64.dmg");
-    make_dmg(&context.root.join("packaging"), &stage, &app, &dmg)?;
+    make_dmg(&packaging, &stage, &app, &dmg)?;
+    signing.sign_dmg(&dmg)?;
+    signing.notarise(&dmg, &stage)?;
     println!("Wrote {}", dmg.display());
     Ok(())
 }
@@ -343,17 +354,7 @@ fn bundle(
 
     run(Command::new("install_name_tool")
         .args(["-add_rpath", GSTREAMER_RPATH])
-        .arg(contents.join("MacOS/opal-presenter")))?;
-
-    // Not a Developer ID signature (that needs Apple's certificate), but
-    // Apple Silicon runs nothing without one, and changing the program
-    // above broke the linker's.
-    run(Command::new("codesign")
-        .args(["--force", "--deep", "--sign", "-"])
-        .arg(app))?;
-    run(Command::new("codesign")
-        .args(["--verify", "--deep", "--strict"])
-        .arg(app))
+        .arg(contents.join("MacOS/opal-presenter")))
 }
 
 fn make_dmg(packaging: &Path, stage: &Path, app: &Path, dmg: &Path) -> Result<(), String> {

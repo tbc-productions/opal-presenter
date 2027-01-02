@@ -390,6 +390,18 @@ fn inside(uv: vec2<f32>) -> vec2<f32> {
     return clamp(uv, half, vec2<f32>(1.0) - half);
 }
 
+// A number from 0 to 1 for the whole numbers in `at`, scattered so that
+// neighbours have nothing in common. In whole-number arithmetic, which
+// every GPU does alike: one made with sin() differs from GPU to GPU.
+fn scatter(at: vec2<f32>) -> f32 {
+    let n = bitcast<vec2<u32>>(vec2<i32>(at));
+    var h = (n.x * 1597334677u) ^ (n.y * 3812015801u);
+    h = (h ^ (h >> 16u)) * 2246822519u;
+    h = (h ^ (h >> 13u)) * 3266489917u;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) / 16777216.0;
+}
+
 fn over(top: vec4<f32>, below: vec4<f32>) -> vec4<f32> {
     return top + below * (1.0 - top.a);
 }
@@ -553,10 +565,6 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
 ";
 
 const REVEAL: &str = r"
-fn speck(at: vec2<f32>) -> f32 {
-    return fract(sin(dot(at, vec2<f32>(12.9898, 78.233))) * 43758.5453);
-}
-
 fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     // The new picture shows where `along` (0 where it shows first, 1
     // where last) is behind an edge u.params.z wide. u.params.x chooses
@@ -599,14 +607,14 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
         along = (within + f32(late)) * 0.5;
     } else if mode == 9 {
         // Each bar's turn comes by its number, scattered.
-        along = speck(vec2<f32>(floor(run * 96.0), 7.0));
+        along = scatter(vec2<f32>(floor(run * 96.0 + 0.01), 7.0));
     } else if mode == 10 {
         // Steps towards the corner u.params.zw points to.
         let step = (floor(uv * 14.0) + vec2<f32>(0.5)) / 14.0 - vec2<f32>(0.5);
         along = 0.5 + dot(step, u.params.zw) * 0.5;
         soft = 0.02;
     } else if mode == 11 {
-        along = speck(floor(uv * wide * 90.0));
+        along = scatter(floor(uv * wide * 90.0));
         soft = 0.02;
     } else if mode == 12 {
         // Six-sided cells, twelve rows of them.
@@ -616,14 +624,14 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
         let hb = h - r * 0.5;
         let b = (hb / r - floor(hb / r)) * r - r * 0.5;
         let cell = select(h - a, h - b, dot(a, a) > dot(b, b));
-        along = speck(floor(cell * 8.0 + vec2<f32>(0.5)));
+        along = scatter(floor(cell * 8.0 + vec2<f32>(0.5)));
         soft = 0.1;
     } else {
         // Diamonds, in a wave the way u.params.zw points, each a little
         // before or after its place in it.
         let g = uv * wide * 28.0;
-        let cell = floor(vec2<f32>(g.x + g.y, g.x - g.y));
-        along = (0.5 + dot(q, u.params.zw)) * 0.75 + speck(cell) * 0.25;
+        let cell = floor(vec2<f32>(g.x + g.y, g.x - g.y) + vec2<f32>(0.01));
+        along = (0.5 + dot(q, u.params.zw)) * 0.75 + scatter(cell) * 0.25;
         soft = 0.04;
     }
     if other && mode < 4 {
@@ -663,8 +671,10 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     let q = (uv - vec2<f32>(0.5)) * wide / max(p, 0.0001);
     let spun = vec2<f32>(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
     let at = spun / wide + vec2<f32>(0.5);
-    let within = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
-    return mix(from_at(uv), to_at(at), within);
+    // A hair inside the picture, so a pixel right on its edge is drawn
+    // the same by every GPU.
+    let inner = step(vec2<f32>(0.0001), at) * step(at, vec2<f32>(0.9999));
+    return mix(from_at(uv), to_at(at), inner.x * inner.y);
 }
 ";
 
@@ -703,7 +713,7 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     // 0), or the old one's leave (1).
     let strip = floor(uv.x * 30.0);
     let way = select(-1.0, 1.0, i32(strip) % 2 == 0);
-    let wait = fract(sin(strip * 12.9898) * 43758.5453) * 0.5;
+    let wait = scatter(vec2<f32>(strip, 0.0)) * 0.5;
     let own = clamp(p * 1.5 - wait, 0.0, 1.0);
     if u.params.x > 0.5 {
         let going = uv.y - way * own;
@@ -1003,7 +1013,9 @@ fn transition(uv: vec2<f32>, p: f32) -> vec4<f32> {
     let at = select(uv.x, uv.y, down);
     let side = select(-1.0, 1.0, at >= 0.5);
     let source = at - side * p * 0.5;
-    if (source - 0.5) * side < 0.0 {
+    // A hair to spare, so a pixel right on the edge is drawn the same by
+    // every GPU.
+    if (source - 0.5) * side < -0.0001 {
         return to_at(uv);
     }
     return from_at(select(vec2<f32>(source, uv.y), vec2<f32>(uv.x, source), down));

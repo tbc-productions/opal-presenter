@@ -130,10 +130,43 @@ pre-release part is marked as a pre-release. Pushing the same tag again
 replaces the installers. Pull requests that change packaging build the
 installers without releasing them.
 
-The installers are not signed yet. The release's description tells people how
-to open them anyway. Signing slots into `cargo xtask dist` later: a Developer
-ID, `codesign` with the hardened runtime and `notarytool` on macOS, and
-Authenticode for the program and Setup on Windows.
+## Signing the macOS app
+
+`cargo xtask dist` signs the app with a Developer ID certificate, has Apple
+notarise the app and the `.dmg`, and staples the tickets to both, so Opal
+opens without a warning, offline too. It does so when these are set; without
+them the app gets an ad-hoc signature, which runs only after Open Anyway:
+
+| Variable | What it is |
+|---|---|
+| `OPAL_SIGN_IDENTITY` | The certificate: `Developer ID Application` |
+| `OPAL_SIGN_KEYCHAIN` | Its keychain, if not one macOS searches |
+| `OPAL_NOTARY_PROFILE` | A profile saved with `xcrun notarytool store-credentials` |
+| `OPAL_NOTARY_KEY`, `OPAL_NOTARY_KEY_ID`, `OPAL_NOTARY_ISSUER` | Instead of a profile: an App Store Connect API key's `.p8` file, its ID and its issuer |
+
+The release workflow takes them from these secrets. A release fails without
+them, Run workflow builds an unsigned app, and pull requests never see them:
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERTIFICATE` | The Developer ID Application certificate and its private key, as a `.p12` in Base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | The `.p12`'s password |
+| `MACOS_NOTARY_KEY` | The text of the API key's `.p8` file |
+| `MACOS_NOTARY_KEY_ID` | The key's ID |
+| `MACOS_NOTARY_ISSUER` | The team's issuer ID |
+
+Notarising needs the hardened runtime, which stops a program doing certain
+things unless `macos/entitlements.plist` allows them:
+
+| Entitlement | Why Opal needs it |
+|---|---|
+| `automation.apple-events` | Controls Keynote and PowerPoint |
+| `cs.allow-unsigned-executable-memory` | Plugins' code, and GStreamer's picture and sound conversions, are compiled as they are used. macOS closes Opal without it |
+| `cs.disable-library-validation` | Loads the NDI runtime, which its own makers sign |
+| `device.audio-input`, `device.camera` | Live feeds |
+
+The Windows installers are not signed yet. Authenticode for the program and
+Setup slots into `cargo xtask dist` later.
 
 ## Releases and the update check
 

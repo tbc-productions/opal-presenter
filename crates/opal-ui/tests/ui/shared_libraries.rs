@@ -210,6 +210,8 @@ pub(super) fn whats_new_previews_copies_and_asks_about_arrangements() {
     assert_eq!(ask.get_copied().detail, "Key A");
     assert_eq!(ask.get_copied().order.row_count(), 3);
     assert_eq!(ask.get_same_text(), "", "the only one that differs");
+    // However long the answer takes, the copy is still marked as done.
+    pump(600);
     ask.set_choice(1);
     ask.invoke_ok();
     wait_for("the copy", || news.get_copy_text() == "Copied to Church");

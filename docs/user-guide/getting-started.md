@@ -2,13 +2,13 @@
 
 ## Installing Opal
 
-Install Opal on the computer that drives the screens. The installers aren’t
-signed yet, so the computer may warn you the first time:
+Install Opal on the computer that drives the screens:
 
-- **On a Mac**, if Opal won’t open, go to **System Settings › Privacy &
-  Security** and choose **Open Anyway** for Opal Presenter.
-- **On Windows**, if a blue “Windows protected your PC” box appears, choose
-  **More info**, then **Run anyway**.
+- **On a Mac**, open the `.dmg` and drag Opal Presenter into
+  **Applications**.
+- **On Windows**, run the installer. Opal isn’t signed for Windows yet: if a
+  blue “Windows protected your PC” box appears, choose **More info**, then
+  **Run anyway**.
 
 ## The first run
 

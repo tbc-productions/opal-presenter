@@ -31,7 +31,7 @@ pub(super) struct WhatsNewView {
     preview: Option<(String, ItemPreview)>,
     /// The slide shown (from 0).
     slide: usize,
-    /// The item being copied, until the copy is done.
+    /// The item being copied, until the copy ends or asks something.
     copying: Option<String>,
     /// Items copied while the window is open, by id.
     copied: BTreeSet<String>,
@@ -526,28 +526,24 @@ impl Operator {
             }
             .into(),
         );
-        // Asking about lookalikes or arrangements, or failing, leaves it
-        // uncopied: Copy is offered again once the copy has had its turn.
-        let operator = self.rc();
-        slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
-            opal_crash::guard(|| {
-                operator.whats_new.borrow_mut().copying = None;
-                operator.show_whats_new_buttons();
-            });
-        });
     }
 
-    /// Items were copied into `library` (a name): marks the one What's new
-    /// was copying as copied.
-    pub(super) fn whats_new_copied(&self, library: &str) {
+    /// A copy ended, however long it took: marks what it copied from the
+    /// library shown into the open one. One that failed, or has a question
+    /// to ask first, is offered again.
+    pub(super) fn whats_new_copy_ended(&self, copy: &CopyItems, done: bool) {
+        let from_shown = copy.from == self.shown_shared_library().map(|library| library.path);
         {
             let mut view = self.whats_new.borrow_mut();
-            let into_mine = view.mine.as_ref().is_some_and(|(_, name)| name == library);
-            match view.copying.take() {
-                Some(id) if into_mine => {
-                    view.copied.insert(id);
-                }
-                other => view.copying = other,
+            let Some((mine, _)) = &view.mine else {
+                return;
+            };
+            if !from_shown || *mine != copy.to {
+                return;
+            }
+            view.copying = None;
+            if done {
+                view.copied.extend(copy.items.iter().cloned());
             }
         }
         self.show_whats_new_buttons();

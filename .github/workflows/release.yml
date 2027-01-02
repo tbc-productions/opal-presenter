@@ -9,7 +9,9 @@ name: Release
 # - Pull requests that change packaging, and Run workflow, build the
 #   installers without releasing them.
 #
-# The installers are not signed yet; packaging/release-body.md, the
+# The macOS app is signed and notarised for releases and Run workflow, with
+# the secrets packaging/README.md lists; pull requests never see them. The
+# Windows installers are not signed yet; packaging/release-body.md, the
 # release's description, tells people how to open them.
 #
 # The same file runs on Gitea and GitHub, and releases on the host it runs
@@ -123,9 +125,70 @@ jobs:
           # with video would otherwise rebuild CI's every time.
           echo "CARGO_TARGET_DIR=$HOME/.cache/opal-dist/target" >> "$GITHUB_ENV"
 
+      # In a keychain of its own: the runner may have no login keychain to
+      # use, and nothing is left behind.
+      - name: Unpack the signing certificate
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          for name in CERTIFICATE CERTIFICATE_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER; do
+            if [ -z "${!name}" ]; then
+              case "$GITHUB_REF" in
+                refs/tags/*)
+                  echo "::error::The secret MACOS_$name isn't set, so this release can't be signed and notarised."
+                  exit 1 ;;
+              esac
+              echo "::warning::The secret MACOS_$name isn't set, so the app won't be signed or notarised."
+              exit 0
+            fi
+          done
+          umask 077
+          FOLDER="$(mktemp -d)"
+          echo "SIGNING_FOLDER=$FOLDER" >> "$GITHUB_ENV"
+          KEYCHAIN="$FOLDER/signing.keychain-db"
+          PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$FOLDER/certificate.p12"
+          printf '%s\n' "$NOTARY_KEY" > "$FOLDER/notary.p8"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          # Stays unlocked for six hours, longer than any build.
+          security set-keychain-settings -t 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security import "$FOLDER/certificate.p12" -k "$KEYCHAIN" -f pkcs12 \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$FOLDER/certificate.p12"
+          if ! security find-identity -p codesigning "$KEYCHAIN" | grep "Developer ID Application" > /dev/null; then
+            echo "::error::MACOS_CERTIFICATE isn't a Developer ID Application certificate with its private key."
+            exit 1
+          fi
+          # Lets codesign use the key without asking.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" > /dev/null
+          {
+            echo "OPAL_SIGN_IDENTITY=Developer ID Application"
+            echo "OPAL_SIGN_KEYCHAIN=$KEYCHAIN"
+            echo "OPAL_NOTARY_KEY=$FOLDER/notary.p8"
+            echo "OPAL_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "OPAL_NOTARY_ISSUER=$NOTARY_ISSUER"
+          } >> "$GITHUB_ENV"
+
       - name: Build the installer
         shell: bash
         run: cargo xtask dist
+
+      - name: Remove the signing certificate
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "${SIGNING_FOLDER:-}" ]; then
+            security delete-keychain "$SIGNING_FOLDER/signing.keychain-db" || true
+            rm -rf "$SIGNING_FOLDER"
+          fi
 
       - name: Upload to the release
         if: needs.release.outputs.release_id != ''
