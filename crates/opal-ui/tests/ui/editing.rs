@@ -167,7 +167,12 @@ fn sample_a_colour(editor_window: &opal_ui::EditorWindow) {
     click(on_slide(0.25), PointerEventButton::Left);
     assert!(!editor.get_sampling());
     assert_eq!(editor.get_sample_taken(), "#ff0000");
-    assert!(dropper().is_some(), "the flyout opens again");
+    // Taking it changes the words, so the editor draws its own slide, or
+    // none on a computer without a GPU: the eyedropper goes with it.
+    wait_for("the flyout opens again", || {
+        paint();
+        dropper().is_some()
+    });
     let hex = ElementHandle::find_by_accessible_label(editor_window, "Hex")
         .find_map(|field| field.accessible_value());
     assert_eq!(hex.as_deref(), Some("#ff0000"));
