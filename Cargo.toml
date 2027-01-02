@@ -136,7 +136,7 @@ windows = { version = "=0.62.2", features = [
 x11rb = { version = "=0.13.2", default-features = false }
 # The desktop portal's save dialog on Linux, with its “Include media”
 # choice: the D-Bus release Slint's accessibility support already uses.
-zbus = { version = "=5.19.2", default-features = false, features = [
+zbus = { version = "=5.19.3", default-features = false, features = [
     "async-io",
     "blocking-api",
 ] }
